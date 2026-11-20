@@ -8,6 +8,7 @@ import * as path from "node:path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import {
   addCelloHooks,
+  allowsCello,
   addCelloPermission,
   addCelloPlugin,
   CELLO_HOOKS,
@@ -15,6 +16,7 @@ import {
   detectFormat,
   formatSettings,
   installCello,
+  leaveToUser,
   readSettingsFile,
   removeCelloHooks,
   removeCelloPermission,
@@ -538,5 +540,86 @@ describe("settingsPaths", () => {
       user: "/home/me/.claude/settings.json",
     })
     expect(settingsPaths({ projectRoot: "/repo", home: undefined }).user).toBeNull()
+  })
+})
+
+// ── moving out of a project's settings once the user's file has Cello (CEL-214) ────────────────────
+
+describe("leaveToUser", () => {
+  const folder = "/home/me/.local/share/cello/claude-plugin"
+  const nebula = { matcher: "Bash", hooks: [{ type: "command", command: "nebula hook pre-tool-use" }] }
+  /** A project's file as an old `cello install claude` left it, with another tool's PreToolUse hook added before Cello's. */
+  const installed = (extra: Record<string, unknown> = {}) => ({
+    model: "opus",
+    hooks: addCelloHooks({ hooks: { PreToolUse: [nebula] } }).settings.hooks,
+    enabledPlugins: { "cello@cello": true, "formatter@team": true },
+    extraKnownMarketplaces: { cello: { source: { source: "directory", path: folder } } },
+    permissions: { allow: ["Bash(git status)", "Bash(cello:*)"], deny: ["Bash(rm:*)"] },
+    ...extra,
+  })
+
+  it("takes out Cello's hooks, its marketplace, cello@cello and its rule, and nothing else, in the same order", () => {
+    const merged = leaveToUser(installed(), { folder, userAllows: true })
+    expect(merged.changed).toBe(true)
+    expect(merged).toMatchObject({ hooks: true, plugin: true, permission: true })
+    expect(merged.settings).toEqual({
+      model: "opus",
+      hooks: { PreToolUse: [nebula] },
+      enabledPlugins: { "formatter@team": true },
+      permissions: { allow: ["Bash(git status)"], deny: ["Bash(rm:*)"] },
+    })
+    expect(Object.keys(merged.settings)).toEqual(["model", "hooks", "enabledPlugins", "permissions"])
+  })
+
+  it("a cello@cello of false is the user turning Cello off in this repo: it stays, and so does the rest of what that file says", () => {
+    const off = installed({ enabledPlugins: { "cello@cello": false } })
+    const merged = leaveToUser(off, { folder, userAllows: true })
+    expect((merged.settings as { enabledPlugins: unknown }).enabledPlugins).toEqual({ "cello@cello": false })
+    expect(merged.settings).not.toHaveProperty("extraKnownMarketplaces")
+  })
+
+  it("takes Bash(cello:*) out only when the user's file allows it, and never Bash(cello *), which isn't Cello's", () => {
+    expect((leaveToUser(installed(), { folder, userAllows: false }).settings as { permissions: unknown }).permissions)
+      .toEqual({ allow: ["Bash(git status)", "Bash(cello:*)"], deny: ["Bash(rm:*)"] })
+    const spaced = installed({ permissions: { allow: ["Bash(cello *)"] } })
+    expect(leaveToUser(spaced, { folder, userAllows: true }).settings).toHaveProperty("permissions", { allow: ["Bash(cello *)"] })
+  })
+
+  it("keeps a cello marketplace that isn't Cello's folder, and the cello@cello that enables it", () => {
+    const theirs = {
+      extraKnownMarketplaces: { cello: { source: { source: "github", repo: "someone/cello" } } },
+      enabledPlugins: { "cello@cello": true },
+    }
+    expect(leaveToUser(theirs, { folder, userAllows: true })).toMatchObject({ changed: false, settings: theirs })
+  })
+
+  it("drops the keys it leaves empty, and a file with nothing of Cello's comes back as it was, unchanged", () => {
+    const only = installCello({}, { hooks: CELLO_HOOKS, plugin: { folder, declare: true, enable: true }, permission: true }).settings
+    expect(leaveToUser(only, { folder, userAllows: true }).settings).toEqual({})
+    const plain = { model: "opus", hooks: { PreToolUse: [nebula] } }
+    const merged = leaveToUser(plain, { folder, userAllows: true })
+    expect(merged.changed).toBe(false)
+    expect(merged.settings).toBe(plain)
+  })
+
+  it("does not change its input", () => {
+    const before = installed()
+    const copy = structuredClone(before)
+    leaveToUser(before, { folder, userAllows: true })
+    expect(before).toEqual(copy)
+  })
+
+  it("a shape it can't work in is an error sentence, never an overwrite", () => {
+    expect(() => leaveToUser([], { folder, userAllows: true })).toThrow("it isn't a JSON object")
+    expect(() => leaveToUser({ hooks: { Stop: "x" } }, { folder, userAllows: true })).toThrow("\"hooks.Stop\" isn't a list")
+    expect(() => leaveToUser({ enabledPlugins: [] }, { folder, userAllows: true })).toThrow("\"enabledPlugins\" isn't an object")
+  })
+
+  it("allowsCello says whether a file already lets `cello` commands run", () => {
+    expect(allowsCello({ permissions: { allow: ["Bash(cello:*)"] } })).toBe(true)
+    expect(allowsCello({ permissions: { allow: ["Bash(cello *)"] } })).toBe(true)
+    expect(allowsCello({ permissions: { allow: ["Bash(git status)"] } })).toBe(false)
+    expect(allowsCello({})).toBe(false)
+    expect(allowsCello(null)).toBe(false)
   })
 })

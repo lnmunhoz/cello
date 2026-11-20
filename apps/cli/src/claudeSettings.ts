@@ -295,6 +295,51 @@ export const uninstallCello = (settings: unknown, folder: string | null): CelloM
   }
 }
 
+// ── moving out of a project's settings (CEL-214) ────────────────────────────────────────────────
+//
+// Cello used to go into each project's .claude/settings.local.json. It now goes into the user's file once,
+// for every project, so `cello install claude` takes Cello's entries out of the project files it finds
+// (this repo's and every project's on the board). Only what Cello wrote and the user's file now covers.
+
+/** Whether a settings file already lets `cello` commands run without a permission check (either spelling of the rule). */
+export const allowsCello = (settings: unknown): boolean => {
+  if (!isRecord(settings) || !isRecord(settings.permissions) || !Array.isArray(settings.permissions.allow)) return false
+  return settings.permissions.allow.some((rule) => typeof rule === "string" && SAME_RULES.includes(rule))
+}
+
+/**
+ * A project's settings without what the user's file now says for every project: Cello's hooks; its
+ * `cello` marketplace when it's exactly Cello's `folder`; `cello@cello` only when it is `true` (a `false`
+ * is the user turning Cello off in this repo, which stays), and not when the file declares someone else's
+ * `cello` marketplace; and `Bash(cello:*)` only when the user's file allows it (`userAllows`). Every other
+ * hook, plugin, rule and setting stays, in order; keys left empty go. An unreadable shape is an error
+ * sentence. Doesn't change its input.
+ */
+export const leaveToUser = (settings: unknown, options: { readonly folder: string | null; readonly userAllows: boolean }): CelloMerged => {
+  const hooks = removeCelloHooks(settings)
+  const marketplaces = objectAt(hooks.settings, "extraKnownMarketplaces")
+  const plugins = objectAt(hooks.settings, "enabledPlugins")
+  const current = marketplaces[CELLO_MARKETPLACE]
+  const ours = options.folder !== null && isCelloMarketplace(current, options.folder)
+  let next = hooks.settings
+  const without = (object: Json, key: string) => {
+    const { [key]: _, ...rest } = object
+    return Object.keys(rest).length === 0 ? undefined : rest
+  }
+  if (ours) next = withKey(next, "extraKnownMarketplaces", without(marketplaces, CELLO_MARKETPLACE))
+  if ((ours || current === undefined) && plugins[CELLO_PLUGIN_ID] === true) next = withKey(next, "enabledPlugins", without(plugins, CELLO_PLUGIN_ID))
+  const plugin = next !== hooks.settings
+  const permission = options.userAllows ? removeCelloPermission(next) : { settings: next, changed: false }
+  return {
+    settings: permission.settings,
+    changed: hooks.changed || plugin || permission.changed,
+    hooks: hooks.changed,
+    plugin,
+    permission: permission.changed,
+    off: false,
+  }
+}
+
 /** How a settings file is laid out, so writing it back changes as little as possible. */
 export interface Format {
   readonly indent: string
