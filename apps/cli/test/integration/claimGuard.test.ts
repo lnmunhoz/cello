@@ -18,7 +18,7 @@ import { beforeAll, describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import { connect } from "../../../server/test/integration/harness.ts"
 import { claimDenyReason } from "../../src/claudeHook.ts"
-import { cello, gitRepo, hookInProcess, hookProcess, installSetup, TEST_HOME, UNDER_LOAD } from "./cli.ts"
+import { cello, gitRepo, hookInProcess, hookProcess, installSetup, rememberProject, TEST_HOME, UNDER_LOAD } from "./cli.ts"
 
 const claude = (session: string) => ({ CLAUDE_CODE_SESSION_ID: session, CLAUDE_PID: String(process.pid) })
 
@@ -195,9 +195,11 @@ describe("cello hook claude pre-tool-use: the claim guard", () => {
 
   it.live("Artifact calls still go to the artifact guard, which needs no claim and no server", () =>
     Effect.gen(function* () {
-      const { repo, hook, call } = yield* setup
+      const { repo, hook, call, tmp } = yield* setup
       const publish = call({ cwd: repo, tool: "Artifact", toolInput: { file_path: path.join(repo, "r.html") } })
-      expect(JSON.parse((yield* hook(publish, { CELLO_PORT: deadPort() })).stdout).hookSpecificOutput.permissionDecisionReason)
+      const down = { CELLO_PORT: deadPort() }
+      rememberProject(tmp, down.CELLO_PORT, repo, "APP")
+      expect(JSON.parse((yield* hook(publish, down)).stdout).hookSpecificOutput.permissionDecisionReason)
         .toContain("This project uses Cello.")
     }).pipe(Effect.scoped))
 

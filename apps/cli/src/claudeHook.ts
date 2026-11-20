@@ -301,8 +301,9 @@ export const turnEndedReport = (input: HookInput): ActivityReport | null =>
 
 // ── the artifact guard (CEL-57) ─────────────────────────────────────────────────────────────────
 // In a Cello project, what an agent shows Lucas goes into Cello as a page, never a claude.ai artifact.
-// `cello install claude` puts a PreToolUse hook on the `Artifact` tool into the project's settings; it
-// turns publishes away and lets everything else (read, list, open, delete, pin, quickstart) through.
+// `cello install claude` puts a PreToolUse hook on the `Artifact` tool into Claude Code's settings (for
+// every project, CEL-214; the hook itself checks the repo is a Cello project first); it turns publishes
+// away and lets everything else (read, list, open, delete, pin, quickstart) through.
 
 /** The env var that lets artifact publishes through, for when Lucas asks for a Claude artifact by name. */
 export const ALLOW_ARTIFACTS_VARIABLE = "CELLO_ALLOW_ARTIFACTS"

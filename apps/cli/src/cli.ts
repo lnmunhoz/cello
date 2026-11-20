@@ -87,6 +87,8 @@ import {
   hookSession,
   insideAny,
   parseHookInput,
+  projectCache,
+  projectCacheDir,
   stopNudge,
   subagentContext,
   subagentTranscript,
@@ -1942,10 +1944,9 @@ const followTests = (input: HookInput, event: "pre-tool-use" | "post-tool-use-fa
   })
 
 /** What the comment hooks do: take the new comments for the session on stdin and print them for Claude Code. */
-const deliverToClaude = (event: DeliveryEvent) =>
+const deliverToClaude = (event: DeliveryEvent) => (hook: HookInput) =>
   Effect.gen(function* () {
-    const { env, cwd, now, readStdin } = yield* CliEnv
-    const hook = parseHookInput(yield* Effect.promise(readStdin))
+    const { env, cwd, now } = yield* CliEnv
     const action = hookAction(hook, env)
     if (action === "nothing") return
     // Inside a subagent the call is that agent's (CEL-55): the server checks it in under the session.
@@ -2048,9 +2049,8 @@ const guardAskUser = (hook: HookInput) =>
  * to `cello doc publish`; no server needed), AskUserQuestion to its guard (CEL-124: denied where nobody
  * watches the window, pointing to `cello task ask`), an edit to the claim guard (CEL-61).
  */
-const guardToolUse = Effect.gen(function* () {
-  const { env, readStdin } = yield* CliEnv
-  const input = parseHookInput(yield* Effect.promise(readStdin))
+const guardToolUse = (input: HookInput) => Effect.gen(function* () {
+  const { env } = yield* CliEnv
   const answer = artifactGuard(input, env)
   if (answer) return yield* print(JSON.stringify(answer))
   if (input.toolName === "AskUserQuestion") return yield* guardAskUser(input)
@@ -2060,10 +2060,7 @@ const guardToolUse = Effect.gen(function* () {
 })
 
 /** PostToolUseFailure (CEL-134): a Bash test command that failed ends its foreground run, failed. */
-const toolFailed = Effect.gen(function* () {
-  const { readStdin } = yield* CliEnv
-  yield* followTests(parseHookInput(yield* Effect.promise(readStdin)), "post-tool-use-failure")
-})
+const toolFailed = (input: HookInput) => followTests(input, "post-tool-use-failure")
 
 /** How much of a subagent's last reply a stop sends: the verdict leads it (CEL-160). */
 const LAST_MESSAGE_CHARS = 500
@@ -2075,10 +2072,9 @@ const LAST_MESSAGE_CHARS = 500
  * (CEL-133): a subagent whose own work is among it is waiting on it, not finished, and the start of its
  * last reply (CEL-160), where a reviewer's verdict is read.
  */
-const subagentHook = (state: "started" | "stopped") =>
+const subagentHook = (state: "started" | "stopped") => (hook: HookInput) =>
   Effect.gen(function* () {
-    const { env, cwd, readStdin } = yield* CliEnv
-    const hook = parseHookInput(yield* Effect.promise(readStdin))
+    const { env, cwd } = yield* CliEnv
     const agent = hook.agent
     if (agent === null) return
     if (state === "started") yield* print(JSON.stringify(subagentContext(agent)))
@@ -2102,6 +2098,32 @@ const subagentHook = (state: "started" | "stopped") =>
     })
   })
 
+/**
+ * Whether the hook runs in a Cello project (CEL-214). The hooks are installed once, for every project, so
+ * they run in every repo Claude Code opens; outside a Cello project each one stays silent and leaves
+ * nothing on the board. The repo is the main checkout of the input's folder, asked about once an hour
+ * (a repo that isn't a project: once a minute, so `cello init` counts soon) and remembered in a file
+ * under TMPDIR (projectCache). The question is asked with no session header, so the server resolves it to
+ * the human and records no session or actor. No repo, no server or no answer in time means no, and is
+ * not remembered: the hooks fail open and silent, like every guard here.
+ */
+const inCelloProject = (hook: HookInput) =>
+  Effect.gen(function* () {
+    const { env, cwd, now } = yield* CliEnv
+    const dir = hook.cwd ?? cwd
+    const repoPath = repoRootFor(dir)
+    if (repoPath === null) return false
+    const cache = projectCache(projectCacheDir(env), { port: String(portOf(env)), repoPath })
+    const known = cache.read(now())
+    if (known !== null) return known.project !== null
+    const who = yield* withClient((client) => client["whoami"]({ project: { repoPath } }), { headers: identityHeaders({}, dir) }).pipe(
+      Effect.catch(() => Effect.succeed(null)),
+    )
+    if (who === null) return false
+    cache.remember(now(), who.project?.key ?? null)
+    return who.project !== null
+  })
+
 const HOOK_WORK = {
   "stop": deliverToClaude("stop"),
   "post-tool-use": deliverToClaude("post-tool-use"),
@@ -2123,15 +2145,24 @@ const hookClaude = Command.make("claude", {
   ),
 }, (input) =>
   Effect.gen(function* () {
-    const { env, exit } = yield* CliEnv
+    const { env, exit, readStdin } = yield* CliEnv
     const known = (HOOK_EVENTS as ReadonlyArray<string>).includes(input.event)
-    const work = known ? HOOK_WORK[input.event as HookEvent] : Effect.void
+    // Stdin is read once, here, and handed to the work. Only a Cello project gets any (inCelloProject).
+    const work = !known
+      ? Effect.void
+      : Effect.gen(function* () {
+        const hook = parseHookInput(yield* Effect.promise(readStdin))
+        if (yield* inCelloProject(hook)) yield* HOOK_WORK[input.event as HookEvent](hook)
+      })
     // It must never break or stall the session: a slow or missing server, bad input, anything, is silence and exit 0.
     yield* work.pipe(Effect.timeout(hookDeadline(env)), Effect.catchCause(() => Effect.void))
     // An explicit end: a stdin that never closes would otherwise keep the process alive.
     exit?.(0)
   })).pipe(Command.withDescription(
-    "Run by the hooks `cello install claude` adds, not by hand: reads Claude Code's hook JSON on stdin. stop and post-tool-use hand " +
+    "Run by the hooks `cello install claude` adds, not by hand: reads Claude Code's hook JSON on stdin. The hooks are installed once, for every " +
+      "project, so they run in every repo Claude Code opens; first each one checks that its folder is in a git repo the board has a project for " +
+      "(asking the server without a session, once an hour per repo, or once a minute for a repo that isn't a project), and outside a Cello project it " +
+      "prints nothing, exits 0 and leaves nothing on the board. In a project: stop and post-tool-use hand " +
       "new comments for its session back to the agent as context (on Stop it keeps the agent going); every run checks the session in, so the board shows it working; they print nothing " +
       "when there are none, inside a subagent (which only checks in), or when the server doesn't answer within 2 seconds. With nothing new, stop keeps a session that " +
       "holds a claim going once to start `cello inbox --wait` in the background, unless one is running for it (its lock file, or Claude Code's background_tasks) " +
@@ -2139,7 +2170,7 @@ const hookClaude = Command.make("claude", {
       "permission_mode on to the server, so a run Cello wakes uses the same mode, and its Claude Code transcript_path (inside a subagent, the subagent's own " +
       "file) with, after a tool call, that call in one line (Claude's description of a command: \"Bash · Run the tests\"), so the Agents page shows its live log and current step. pre-tool-use turns a Claude artifact publish " +
       "away with a pointer to `cello doc publish`, and lets every other Artifact call through (all of them with CELLO_ALLOW_ARTIFACTS=1); " +
-      "this artifact guard needs no server. It denies AskUserQuestion (Claude's own question dialog, which blocks the session) where " +
+      "this artifact guard needs no server once the repo is known to be a project. It denies AskUserQuestion (Claude's own question dialog, which blocks the session) where " +
       "nobody watches the window, with a pointer to `cello task ask`, and to `cello task create` when no open task the session holds fits: " +
       "inside a subagent or a run Cello woke (CELLO_WOKEN=1) at once, and in a session in orchestrate mode (`cello sessions orchestrate on`) " +
       "after asking the server, uncached; a session chatting with the human keeps the dialog, and so does every session when the server " +

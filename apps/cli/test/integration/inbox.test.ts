@@ -273,9 +273,9 @@ describe("screenshots in comments", () => {
 describe("receipts: Lucas sees how his comment was taken (CEL-76)", () => {
   it.live("the hook takes it as the hook, `cello inbox` as cello inbox; the comment carries which session took it", () =>
     Effect.gen(function* () {
-      const { hook, me, x, human } = yield* setup
+      const { hook, me, x, human, repo } = yield* setup
       yield* me("task", "comment", "CEL-1", "Taken by the hook")
-      yield* hook("post-tool-use", { session_id: X, cwd: "/tmp", hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: {} })
+      yield* hook("post-tool-use", { session_id: X, cwd: repo, hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: {} })
       yield* me("task", "comment", "CEL-1", "Taken by cello inbox")
       yield* x("inbox", "--new")
       const taskId = (yield* human["task.get"]({ key: "CEL-1" })).task.id
@@ -291,8 +291,8 @@ describe("receipts: Lucas sees how his comment was taken (CEL-76)", () => {
 describe("cello hook claude", () => {
   it.live("Stop: hands the comments back as hook feedback when something is new; otherwise it only asks for a waiter (CEL-74)", () =>
     Effect.gen(function* () {
-      const { hook, me } = yield* setup
-      const stop = { session_id: X, cwd: "/tmp", hook_event_name: "Stop", stop_hook_active: false, last_assistant_message: "Done." }
+      const { hook, me, repo } = yield* setup
+      const stop = { session_id: X, cwd: repo, hook_event_name: "Stop", stop_hook_active: false, last_assistant_message: "Done." }
       // Nothing new: X holds CEL-1 and nothing waits for it, so it's asked to start `cello inbox --wait` (inboxWait.test.ts).
       expect(JSON.parse((yield* hook("stop", stop)).out)).toEqual({ hookSpecificOutput: { hookEventName: "Stop", additionalContext: WAIT_NUDGE(["CEL-1"], "Lucas") } })
 
@@ -326,9 +326,9 @@ describe("cello hook claude", () => {
 
   it.live("three hooks at once (parallel tool calls): exactly one hands the comment over", () =>
     Effect.gen(function* () {
-      const { port, me } = yield* setup
+      const { port, me, repo } = yield* setup
       yield* me("task", "comment", "CEL-1", "Only once, please")
-      const stdin = JSON.stringify({ session_id: X, hook_event_name: "PostToolUse", tool_name: "Bash" })
+      const stdin = JSON.stringify({ session_id: X, cwd: repo, hook_event_name: "PostToolUse", tool_name: "Bash" })
       const env = { CELLO_PORT: String(port) }
       const runs = yield* Effect.all([1, 2, 3].map(() => hookProcess("post-tool-use", env, stdin)), { concurrency: "unbounded" })
       expect(runs.map((r) => r.exitCode)).toEqual([0, 0, 0])

@@ -9,6 +9,7 @@ import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import { CliEnv, run } from "../../src/cli.ts"
 import type { CliBuild } from "../../src/env.ts"
+import { projectCache, projectCacheDir } from "../../src/claudeHook.ts"
 import type { Env } from "../../src/identity.ts"
 
 export interface Output {
@@ -26,6 +27,20 @@ export interface Output {
  * finds nothing there instead of reaching Lucas's real board.
  */
 export const TEST_HOME = path.join(os.tmpdir(), `cello-test-home-${process.pid}-never-created`)
+
+/**
+ * TMPDIR for every command a test runs, unless the test sets its own (CEL-214): the hooks remember whether a
+ * repo is a Cello project, and a claim, in files under it. Removed when the test process ends.
+ */
+export const TEST_TMP = path.join(os.tmpdir(), `cello-test-tmp-${process.pid}`)
+process.on("exit", () => fs.rmSync(TEST_TMP, { recursive: true, force: true }))
+
+/**
+ * Tells the hooks, for a test whose server is down (or not the one a repo is linked on), that `repo` is Cello
+ * project `key` on `port`: what the board's answer, remembered, would say (CEL-214). `tmp` is the TMPDIR the hook runs with.
+ */
+export const rememberProject = (tmp: string, port: string | number, repo: string, key = "APP", at = Date.now()) =>
+  projectCache(projectCacheDir({ TMPDIR: tmp }), { port: String(port), repoPath: fs.realpathSync(repo) }).remember(at, key)
 
 export const cello = (options: {
   readonly port: number
@@ -62,7 +77,7 @@ export const cello = (options: {
       })
       const exit = yield* run(args).pipe(
         Effect.provideService(CliEnv, {
-          env: { CELLO_PORT: String(options.port), HOME: TEST_HOME, CELLO_DATA_DIR: path.join(TEST_HOME, ".cello"), ...options.env },
+          env: { CELLO_PORT: String(options.port), HOME: TEST_HOME, TMPDIR: TEST_TMP, CELLO_DATA_DIR: path.join(TEST_HOME, ".cello"), ...options.env },
           cwd: options.cwd,
           now: () => Date.now(),
           readStdin: () => Promise.resolve(options.stdin ?? ""),
@@ -97,7 +112,7 @@ const BIN = path.resolve(import.meta.dirname, "../../src/bin.ts")
 export const hookProcess = (event: string, env: Record<string, string>, stdin: string | null) =>
   Effect.promise(async () => {
     const proc = Bun.spawn(["bun", BIN, "hook", "claude", event], {
-      env: { PATH: process.env.PATH, ...env },
+      env: { PATH: process.env.PATH, TMPDIR: TEST_TMP, ...env },
       stdin: stdin === null ? "pipe" : new Blob([stdin]),
       stdout: "pipe",
       stderr: "pipe",
