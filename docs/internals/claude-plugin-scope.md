@@ -14,11 +14,11 @@ Decisions from CEL-214 (Nov 20). Lucas: "that is gonna cause a lot of drift ever
 - **What it does:** `cello hook claude <event>` reads stdin once, finds the main checkout of the input's folder, and asks the board whether it is a project (`whoami`, **without a session header**: the server resolves that to the human and records nothing). No git repo, no project, no server, no answer in time: print nothing, exit 0.
 - **The cache:** one 0o600 file per server port and repo, in `$TMPDIR/cello-projects`: a project is remembered for an hour, "not a project" for a minute (so `cello init` counts within a minute), a failed call never. A stamp in the future (a clock set back) isn't trusted. It shares its helper with the claim cache.
 - **A changed guarantee:** in a project with the server down and no answer remembered in the last hour, the artifact guard and SubagentStart's context say nothing. They fail open like the other guards. Before, the artifact guard needed no server at all.
-- **Cost:** about 70 ms per hook run in every repo (the process start; the check itself is a file read once the answer is cached). Lucas accepted it; the matchers are not narrowed, so comment delivery after any tool still works.
+- **Cost:** about 100 ms per hook run in every repo (measured on this Mac: 81 ms for the process start, 107 ms for a Stop hook in a repo that is no project, answer cached: finding the repo and one small file read). Lucas accepted it; the matchers are not narrowed, so comment delivery after any tool still works.
 
 ## Keeping the plugin folder current
 
-- **Trigger:** every command of a compiled `cello`, before it runs (`run()`), brings an installed plugin folder up to date with the files built into the binary. It's a check of about 8 small files, under 1 ms, in a process that costs about 70 ms anyway.
+- **Trigger:** every command of a compiled `cello`, before it runs (`run()`), brings an installed plugin folder up to date with the files built into the binary. It's a check of about 8 small files in a process that costs about 80 ms anyway (measured: `cello --version` takes 81 ms with the folder installed and with nothing to check alike).
 - **Why this trigger:** a release's deploy ends with `cello service restart`, run by the new binary, so the folder is current the moment a release goes live, before any new Claude session reads it. A binary replaced any other way heals on its first command or hook. A SessionStart hook would run after the session had already loaded the plugin.
 - **Rules:**
   - Only a folder `cello install claude` wrote (it holds `.cello-files.json`). Never creates one.
