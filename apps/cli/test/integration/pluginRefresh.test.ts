@@ -8,6 +8,7 @@ import * as path from "node:path"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import { CLAUDE_PLUGIN_FILES, OWN_FILES, writePluginFolder } from "../../src/claudePlugin.ts"
+import { CELLO_HOOKS, formatSettings, installCello } from "../../src/claudeSettings.ts"
 import type { CliBuild } from "../../src/env.ts"
 import { cello, installSetup, rememberProject } from "./cli.ts"
 
@@ -41,11 +42,18 @@ const settingsBytes = (dir: string) => {
   return out
 }
 
-/** A repo with Cello installed the way it used to be (`--local`), then its plugin folder rolled back to 0.4.17. */
+/**
+ * A repo whose settings.local.json holds Cello the way an old install wrote it (so there's a settings file a
+ * refresh must leave alone), and a plugin folder of 0.4.17. Written directly: running the install is most of
+ * a test's work (CEL-121).
+ */
 const installedOld = Effect.gen(function* () {
   const setup = yield* installSetup
-  expect((yield* setup.run(setup.repo)("install", "claude", "--local")).failure).toBeNull()
   const folder = path.join(setup.home, ".local", "share", "cello", "claude-plugin")
+  const old = installCello({}, { hooks: CELLO_HOOKS, plugin: { folder, declare: true, enable: true }, permission: true })
+  const file = path.join(setup.repo, ".claude", "settings.local.json")
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, formatSettings(old.settings, { indent: "  ", newline: "\n" }))
   writePluginFolder(folder, oldPlugin())
   return { ...setup, folder, read: (p: string) => fs.readFileSync(path.join(folder, p), "utf8") }
 })

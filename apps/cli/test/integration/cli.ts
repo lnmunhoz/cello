@@ -112,7 +112,9 @@ const BIN = path.resolve(import.meta.dirname, "../../src/bin.ts")
 export const hookProcess = (event: string, env: Record<string, string>, stdin: string | null) =>
   Effect.promise(async () => {
     const proc = Bun.spawn(["bun", BIN, "hook", "claude", event], {
-      env: { PATH: process.env.PATH, TMPDIR: TEST_TMP, ...env },
+      // Bun's own transpiler cache goes in the temp folder, never under the HOME a test hands the process
+      // (TEST_HOME must stay a path nothing ever creates: backup.test.ts checks it).
+      env: { PATH: process.env.PATH, TMPDIR: TEST_TMP, BUN_RUNTIME_TRANSPILER_CACHE_PATH: path.join(TEST_TMP, "bun-cache"), ...env },
       stdin: stdin === null ? "pipe" : new Blob([stdin]),
       stdout: "pipe",
       stderr: "pipe",

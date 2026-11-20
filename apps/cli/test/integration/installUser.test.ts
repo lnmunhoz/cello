@@ -9,9 +9,10 @@ import * as fs from "node:fs"
 import * as path from "node:path"
 import { newCommandId } from "@cello/client/client"
 import { startServer, tempDataDir } from "@cello/server/testing/servers"
-import { describe, expect, it } from "@effect/vitest"
+import { beforeAll, describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import { connect } from "../../../server/test/integration/harness.ts"
+import { CELLO_HOOKS, formatSettings, installCello } from "../../src/claudeSettings.ts"
 import { cello, gitRepo } from "./cli.ts"
 
 /** A port nothing listens on. */
@@ -22,17 +23,47 @@ const deadPort = () => {
   return port
 }
 
+/**
+ * What an old `cello install claude` (no flag: this project, this machine) left in a repo's settings.local.json,
+ * with a hook of the repo's own before Cello's and a setting: written here rather than by running the install
+ * again and again, which is most of a test's work (CEL-121). The plugin's folder is the one under `home`.
+ */
+const oldInstall = (repo: string, home: string) => {
+  const folder = path.join(home, ".local", "share", "cello", "claude-plugin")
+  const installed = installCello({ hooks: { PreToolUse: [NEBULA] }, model: "opus" }, { hooks: CELLO_HOOKS, plugin: { folder, declare: true, enable: true }, permission: true })
+  const file = path.join(repo, ".claude", "settings.local.json")
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, formatSettings(installed.settings, { indent: "  ", newline: "\n" }))
+}
+
 /** The hook a repo wrote itself, which a cleanup must leave. */
 const NEBULA = { matcher: "Bash", hooks: [{ type: "command", command: "nebula hook pre-tool-use" }] }
 
 /**
- * A server with projects APP (repo `app`) and OTH (repo `other`), a git repo `plain` that is no project,
- * and a temp HOME; `app`, `other` and `plain` each hold a settings.local.json an old `cello install claude`
- * wrote, with a hook of its own added. `run(cwd)` is `cello` there, with a fake `cello` on PATH.
+ * One server for the whole file (a server and its migrations per test took most of a test's time, and past
+ * Vitest's 5 s under load: CEL-121); every test makes its own HOME and repos in a folder of its own, removed
+ * when it ends, and its own projects on the shared board (their names are numbered, so their keys are free).
+ * These tests run `cello` in this process: no real OS process is the point, so they take no UNDER_LOAD.
+ */
+let shared: { readonly port: number; readonly root: string }
+let numbered = 0
+beforeAll(() =>
+  Effect.gen(function* () {
+    const root = yield* tempDataDir
+    const { port } = yield* startServer(path.join(root, "data"))
+    shared = { port, root }
+  })
+)
+
+/**
+ * Projects `app` and `other` on the board and a git repo `plain` that is no project, a temp HOME; `app`, `other`
+ * and `plain` each hold a settings.local.json an old `cello install claude` wrote, with a hook of its own
+ * added. `run(cwd)` is `cello` there, with a fake `cello` on PATH.
  */
 const world = Effect.gen(function* () {
-  const dir = yield* tempDataDir
-  const { port } = yield* startServer(path.join(dir, "data"))
+  const { port, root } = shared
+  const dir = fs.mkdtempSync(path.join(root, "t-"))
+  yield* Effect.addFinalizer(() => Effect.sync(() => fs.rmSync(dir, { recursive: true, force: true })))
   const home = path.join(dir, "home")
   const bin = path.join(dir, "bin")
   fs.mkdirSync(bin)
@@ -44,17 +75,11 @@ const world = Effect.gen(function* () {
   const plain = gitRepo(dir, "plain")
   const human = yield* connect(port)
   const workspaceId = (yield* human["snapshot.get"]({})).workspaces[0]!.id
-  yield* human["project.create"]({ commandId: newCommandId(), workspaceId, name: "App", key: "APP", repoPath: app })
-  yield* human["project.create"]({ commandId: newCommandId(), workspaceId, name: "Other", key: "OTH", repoPath: other })
+  numbered++
+  yield* human["project.create"]({ commandId: newCommandId(), workspaceId, name: `App ${numbered}`, repoPath: app })
+  yield* human["project.create"]({ commandId: newCommandId(), workspaceId, name: `Other ${numbered}`, repoPath: other })
   const local = (repo: string) => path.join(repo, ".claude", "settings.local.json")
-  // The old install: `--local` is what `cello install claude` did before.
-  for (const repo of [app, other, plain]) {
-    expect((yield* run(repo)("install", "claude", "--local")).failure).toBeNull()
-    const settings = JSON.parse(fs.readFileSync(local(repo), "utf8"))
-    settings.hooks.PreToolUse = [NEBULA, ...settings.hooks.PreToolUse]
-    settings.model = "opus"
-    fs.writeFileSync(local(repo), `${JSON.stringify(settings, null, 2)}\n`)
-  }
+  for (const repo of [app, other, plain]) oldInstall(repo, home)
   const user = path.join(home, ".claude", "settings.json")
   const plugin = path.join(home, ".local", "share", "cello", "claude-plugin")
   // Folders and the old files the world starts with, for "nothing else changed" checks.
@@ -138,17 +163,12 @@ describe("cello install claude (every project)", () => {
       const repos = [gitRepo(dir, "client"), gitRepo(dir, "side")]
       yield* human["project.create"]({ commandId: newCommandId(), workspaceId: second.id, name: "Client", key: "CLI", repoPath: repos[0]! })
       yield* human["project.create"]({ commandId: newCommandId(), workspaceId: third.id, name: "Side", key: "SID", repoPath: repos[1]! })
-      for (const repo of repos) {
-        expect((yield* run(repo)("install", "claude", "--local")).failure).toBeNull()
-        const settings = JSON.parse(fs.readFileSync(local(repo), "utf8"))
-        settings.model = "opus"
-        fs.writeFileSync(local(repo), `${JSON.stringify(settings, null, 2)}\n`)
-      }
+      for (const repo of repos) oldInstall(repo, home)
       // The first workspace's project too, installed `--local` before the user's file has Cello.
       const installed = yield* run(app)("install", "claude")
       expect(installed.failure).toBeNull()
       for (const repo of repos) {
-        expect(JSON.parse(fs.readFileSync(local(repo), "utf8"))).toEqual({ model: "opus" })
+        expect(JSON.parse(fs.readFileSync(local(repo), "utf8"))).toEqual(LEFT)
         expect(installed.out).toContain(`from ${local(repo)};`)
         expect(sweepBackups(home, repo)).toHaveLength(1)
       }
@@ -262,8 +282,6 @@ describe("cello install claude (every project)", () => {
       const { run, app, other, local, user, plugin, before } = yield* world
       fs.mkdirSync(path.dirname(user), { recursive: true })
       fs.writeFileSync(user, "{ broken")
-      // The old installs wrote the plugin folder; take it away so a write would show.
-      fs.rmSync(plugin, { recursive: true })
       expect(yield* run(app)("install", "claude")).toEqual({
         out: "",
         failure: `Can't update ${user}: it isn't valid JSON. Fix it first; Cello won't overwrite it.`,
