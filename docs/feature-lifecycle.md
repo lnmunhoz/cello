@@ -7,7 +7,7 @@ summary: The full life of a Cello feature, from an idea in chat to Done on the b
 
 Every feature goes through the same path. **The human says what they want, agents build and review it, and the human decides on the Review page.** Nothing reaches them without tests and visual evidence, and nothing reaches main without a review.
 
-**The steps are written down in [LIFECYCLE.md](../LIFECYCLE.md)** at the repo root, as instructions, in two workflows: `feature` (this page) and `small` (docs or a one-line fix, which skips the plan, the build agent and the review). `/cello:orchestrate` reads it first, picks a task's workflow and follows it (CEL-168). This page explains `feature` with diagrams. Change both together.
+**The steps are written down in [LIFECYCLE.md](../LIFECYCLE.md)** at the repo root, as instructions, in three workflows: `feature` (this page), `small` (docs or a one-line fix, which skips the plan, the build agent and the review) and `research` (a question the human decides before anything is planned: a `cello-researcher` agent's report with options and a recommendation, an ask on the card, then the follow-up tasks they picked; nothing is built). `/cello:orchestrate` reads it first, picks a task's workflow and follows it (CEL-168). This page explains `feature` with diagrams. Change both together.
 
 ```mermaid
 flowchart TD

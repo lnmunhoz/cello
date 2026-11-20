@@ -2354,7 +2354,7 @@ const writeCleanups = (cleanups: ReadonlyArray<Cleanup>, userFile: string) =>
 
 /** What the plugin gives a session, said after installing or updating it. */
 const PLUGIN_GIVES =
-  "The plugin gives new sessions /cello:orchestrate (run tasks the way the project's LIFECYCLE.md says, through builder and reviewer agents) and the cello skill."
+  "The plugin gives new sessions /cello:orchestrate (run tasks the way the project's LIFECYCLE.md says, through builder and reviewer agents), /cello:brainstorm (file ideas on the board, linked to related tasks, with no code) and the cello skill."
 
 /**
  * `cello install claude`'s work, also run by `cello init --hooks`: writes Cello's Claude Code plugin to
@@ -2506,7 +2506,7 @@ const installClaude = Command.make("claude", {
       "`cello task ask` on the card where nobody watches the window (orchestrating sessions, subagents, woken runs), and edits away until the session " +
       "has claimed a task (PreToolUse on Artifact, AskUserQuestion, Edit, Write and NotebookEdit; also Bash, to follow test runs), all running " +
       "`cello hook claude`, which does nothing outside a Cello project (`cello init` makes one). Installs Cello's Claude Code plugin too " +
-      "(/cello:orchestrate, the cello skill, and builder and reviewer agents): writes its files to $XDG_DATA_HOME/cello/claude-plugin (default " +
+      "(/cello:orchestrate, /cello:brainstorm, the cello skill, and builder and reviewer agents): writes its files to $XDG_DATA_HOME/cello/claude-plugin (default " +
       "~/.local/share/cello/claude-plugin) and enables it, and rewrites it on every run. After that a compiled `cello` keeps those files current by itself: every `cello` command (hooks " +
       "included) rewrites an installed folder that is older than this build, silently, never from source, never to downgrade a newer one, and never touching " +
       "a settings file. " +

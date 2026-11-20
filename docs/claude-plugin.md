@@ -1,15 +1,16 @@
 ---
 title: The Claude Code plugin, and the orchestrator thread
-summary: How Cello teaches Claude Code to work with the board. `cello install claude` turns on a plugin that gives a session /cello:orchestrate (run tasks the way the repo's LIFECYCLE.md says), the cello skill and two generic agents. What each piece does, where a project's own lifecycle lives, how it gets installed and updated, and how to change it.
+summary: How Cello teaches Claude Code to work with the board. `cello install claude` turns on a plugin that gives a session /cello:orchestrate (run tasks the way the repo's LIFECYCLE.md says), /cello:brainstorm (file ideas on the board, no code), the cello skill and two generic agents. What each piece does, where a project's own lifecycle lives, how it gets installed and updated, and how to change it.
 ---
 
 ## The short version
 
-**`cello install claude` turns on a Claude Code plugin called `cello`, once, for every project on the machine.** A new Claude Code session in a Cello project knows how to work with the board without being told: it has a command you type, a skill it loads by itself, and two agents the orchestrator can start.
+**`cello install claude` turns on a Claude Code plugin called `cello`, once, for every project on the machine.** A new Claude Code session in a Cello project knows how to work with the board without being told: it has commands you type, a skill it loads by itself, and two agents the orchestrator can start.
 
 | Piece | Who uses it | What it does |
 | --- | --- | --- |
 | **`/cello:orchestrate [keys, or a goal]`** | You, at the start of a thread | Makes the thread the **orchestrator**: it reads the repo's `LIFECYCLE.md`, hands the work to agents the way it says, and doesn't write the feature code itself |
+| **`/cello:brainstorm [a first idea]`** | You, when you want to talk ideas through | A planning-only thread: each idea is searched on the board, added to the tasks that already cover it in your words, or filed as a new task, linked to related ones and put in a milestone. No code, no claims |
 | **The `cello` skill** | Claude, by itself, in a Cello repo | The board's rules in a few lines, and "read `cello guide`" |
 | **`cello:builder`** | The orchestrator, when `LIFECYCLE.md` names it | Builds one task test first, where the brief says (its own worktree, or the main checkout), never pushes |
 | **`cello:reviewer`** | The orchestrator, when `LIFECYCLE.md` names it | Reads the change (a branch's diff, or the working-tree diff of the task's files) and the task text, never the builder's report, and gives a verdict |
@@ -105,6 +106,7 @@ flowchart TD
 
 - **Source:** `apps/cli/claude-plugin/` is a local marketplace with one plugin, `cello/`:
   - `commands/orchestrate.md`, which also holds the `LIFECYCLE.md` template
+  - `commands/brainstorm.md`
   - `skills/cello/SKILL.md`
   - `agents/builder.md` and `agents/reviewer.md`
   - `.claude-plugin/plugin.json`, whose version must match Cello's (a test checks it)

@@ -63,6 +63,8 @@ const files = {
   preload: path.join(appPath, "dist-electron/preload.cjs"),
   chromePreload: path.join(appPath, "dist-electron/chrome-preload.cjs"),
   chromeHtml: path.join(appPath, "dist-electron/chrome.html"),
+  findPreload: path.join(appPath, "dist-electron/find-preload.cjs"),
+  findHtml: path.join(appPath, "dist-electron/find.html"),
   devIcon: path.join(appPath, "resources/icon.png"),
   repoRoot: path.resolve(appPath, "../.."),
   stamp: stampFile({ isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, appPath }),
@@ -329,6 +331,8 @@ function run() {
       preload: files.preload,
       chromePreload: files.chromePreload,
       chromeHtml: files.chromeHtml,
+      findPreload: files.findPreload,
+      findHtml: files.findHtml,
       platform: process.platform,
       restartApp: restart,
       updateCommand,
@@ -527,6 +531,7 @@ function run() {
         window?.setFullScreen(!window.isFullScreen())
       },
       go: (direction) => live()?.go(direction, webContents.getFocusedWebContents()),
+      find: (key) => live()?.find(key, webContents.getFocusedWebContents()),
     }
     await refreshMenu()
     if (!app.isPackaged && fs.existsSync(files.devIcon)) app.dock?.setIcon(files.devIcon)

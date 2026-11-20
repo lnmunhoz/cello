@@ -70,3 +70,37 @@ export interface CelloPanelBridge {
   onState(listener: (state: PanelState) => void): void
   onFocusAddress(listener: () => void): void
 }
+
+/** Find bar → main: a search to run, a step through its matches, or closing the bar (CEL-203). */
+export const FIND_COMMAND = "cello:find-command"
+/** Main → find bar: how many matches, and which one is selected. */
+export const FIND_STATE = "cello:find-state"
+/**
+ * Main → find bar: a `FindFocus`. Put the cursor in the field and select its text (⌘F again while
+ * it's open), in the board's theme.
+ */
+export const FIND_FOCUS = "cello:find-focus"
+
+export type FindCommand =
+  | { readonly kind: "find"; readonly text: string; readonly direction: "next" | "previous" }
+  | { readonly kind: "close" }
+
+export interface FindFocus {
+  /** ⌘G or ⇧⌘G: also step to the next or previous match. */
+  readonly step: "next" | "previous" | null
+  /** The board's own theme (its sidebar switch), which can differ from the system's. */
+  readonly dark: boolean
+}
+
+export interface FindState {
+  /** "3 of 12", "No results", or "". */
+  readonly label: string
+  readonly none: boolean
+}
+
+/** What the find bar's preload exposes as `window.celloFind`. */
+export interface CelloFindBridge {
+  command(command: FindCommand): void
+  onState(listener: (state: FindState) => void): void
+  onFocus(listener: (focus: FindFocus) => void): void
+}

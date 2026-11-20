@@ -382,7 +382,7 @@ const AFTER = [
   "In a Cello project, orchestrating sessions, subagents and runs Cello woke can't ask you questions in Claude's own window, where nobody watches: they're told to ask on the card, where the task waits in Needs input. A session you chat with keeps the dialog. \"/cello:orchestrate off\" gives an orchestrating session it back; CELLO_ALLOW_ASK_USER=1 lets every session use it.",
   "In a Cello project, agents can't edit files in the repo until their session has claimed a Cello task: they're told to create or claim one first. Start Claude Code with CELLO_ALLOW_UNTRACKED=1 to turn that off.",
   "Outside Cello projects the hooks do nothing: they print nothing and leave nothing on the board.",
-  "The plugin gives new sessions /cello:orchestrate (run tasks the way the project's LIFECYCLE.md says, through builder and reviewer agents) and the cello skill.",
+  "The plugin gives new sessions /cello:orchestrate (run tasks the way the project's LIFECYCLE.md says, through builder and reviewer agents), /cello:brainstorm (file ideas on the board, linked to related tasks, with no code) and the cello skill.",
   "New Claude Code sessions pick them up.",
 ]
 /** Where install writes the plugin for a HOME without XDG_DATA_HOME (CEL-64). */

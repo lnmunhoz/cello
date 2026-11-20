@@ -177,6 +177,19 @@ Try Again and Quit.
 - **Keys:** ⌘\ toggles the panel (it comes back on the page it showed), ⌘L puts the cursor in the
   address field. Pages in the panel keep their sign-ins across launches (`persist:panel`).
 
+## Find in page
+
+⌘F (Ctrl+F on Linux and Windows, also **Edit › Find**) opens a small find bar at the top right of the
+board, or of the panel's page when the panel has focus (CEL-203). It searches as you type and shows
+"3 of 12". Enter or ⌘G goes to the next match, ⇧Enter or ⇧⌘G to the previous, Esc closes it and gives
+the page its focus back. It finds text in a task, a spec or any page the board shows in its side panel
+(Chromium's find covers frames too).
+
+- The bar is its own small view (`src/find/`), floating over the view it searches, so its field is
+  never one of the matches. Electron's `findInPage` does the searching; the key rules, where the bar
+  sits and the count's wording are `src/find/find.ts`, unit-tested.
+- Closing the panel while the bar searches it closes the bar.
+
 ## Back and forward
 
 The main window goes back and forward like a browser (CEL-54), in the board, or in the panel's page

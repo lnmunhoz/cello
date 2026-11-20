@@ -10,7 +10,7 @@ import { installSetup } from "./cli.ts"
 
 const pluginAt = (home: string) => path.join(home, ".local", "share", "cello", "claude-plugin")
 const GIVES =
-  "The plugin gives new sessions /cello:orchestrate (run tasks the way the project's LIFECYCLE.md says, through builder and reviewer agents) and the cello skill."
+  "The plugin gives new sessions /cello:orchestrate (run tasks the way the project's LIFECYCLE.md says, through builder and reviewer agents), /cello:brainstorm (file ideas on the board, linked to related tasks, with no code) and the cello skill."
 const ALREADY_ALLOWED = (file: string) => `\`cello\` commands are already allowed in ${file}.`
 
 describe("cello install claude: the plugin", () => {

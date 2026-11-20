@@ -26,6 +26,7 @@ describe("the embedded plugin", () => {
     expect(plugin).toMatchObject({ name: "cello", version: APP_VERSION })
     expect(CLAUDE_PLUGIN_FILES.map((f) => f.path)).toEqual(expect.arrayContaining([
       "cello/commands/orchestrate.md",
+      "cello/commands/brainstorm.md",
       "cello/skills/cello/SKILL.md",
       "cello/agents/builder.md",
       "cello/agents/reviewer.md",
@@ -37,6 +38,30 @@ describe("the embedded plugin", () => {
     const module = pluginFilesModule(files)
     expect(module).toContain(JSON.stringify("two `ticks` and ${not} a template\n"))
     expect(module.indexOf("\"a/x.json\"")).toBeLessThan(module.indexOf("\"b.md\""))
+  })
+})
+
+// /cello:brainstorm (CEL-209): a thread for ideas only. It files each idea on the board, linked to the
+// tasks that already cover it, and builds nothing.
+describe("/cello:brainstorm files ideas on the board and builds nothing (CEL-209)", () => {
+  const brainstorm = CLAUDE_PLUGIN_FILES.find((f) => f.path === "cello/commands/brainstorm.md")?.text ?? ""
+
+  it("says it's planning only: no code, no claim, no worktree", () => {
+    expect(brainstorm).toMatch(/^---\ndescription: .+\n/)
+    for (const rule of ["No code", "cello task claim", "cello task stage"]) expect(brainstorm, rule).toContain(rule)
+    expect(brainstorm).not.toContain('isolation: "worktree"')
+  })
+
+  it("searches before it creates, keeps the person's words, links related tasks and places them in milestones", () => {
+    for (const step of ["cello context", "cello search", "cello task comment", "cello task create", "--status Backlog", "--milestone", "cello milestone list", "cello task move"]) {
+      expect(brainstorm, step).toContain(step)
+    }
+    expect(brainstorm.indexOf("cello search")).toBeLessThan(brainstorm.indexOf("cello task create"))
+  })
+
+  it("names no project's keys, paths or agents", () => {
+    expect(brainstorm).not.toMatch(/\bCEL-\d/)
+    expect(brainstorm).not.toContain("cello-builder")
   })
 })
 
@@ -101,11 +126,28 @@ describe("the plugin follows the project's LIFECYCLE.md (CEL-168)", () => {
     const lifecycle = fs.readFileSync(path.join(REPO_ROOT, "LIFECYCLE.md"), "utf8")
     for (const heading of templateHeadings()) expect(lifecycle, heading).toContain(`\n${heading}\n`)
     // Today's flow is `feature`; AGENTS.md's "small changes skip steps 1-4" is a workflow of its own.
-    expect(workflows(lifecycle).map((w) => w.name)).toEqual(["feature", "small"])
+    // `research` (CEL-212): a question decided before anything is planned; nothing is built.
+    expect(workflows(lifecycle).map((w) => w.name)).toEqual(["feature", "small", "research"])
     for (const workflow of workflows(lifecycle)) expect(workflow.body, workflow.name).toMatch(/^Use it when: /m)
     const agents = fs.readFileSync(path.join(REPO_ROOT, "AGENTS.md"), "utf8")
     expect(agents).toContain("LIFECYCLE.md")
     expect(agents).not.toContain("## How a task flows")
+  })
+
+  // Lucas: "a specific research agent ... comes back with the plan for me to review or give input" (CEL-212).
+  it("Cello's research workflow runs a read-only cello-researcher that checks repos, publishes a report and asks on the card", () => {
+    const lifecycle = fs.readFileSync(path.join(REPO_ROOT, "LIFECYCLE.md"), "utf8")
+    const research = workflows(lifecycle).find((w) => w.name === "research")?.body ?? ""
+    for (const part of ["cello-researcher", "cello doc publish", "cello task ask", "cello task done"]) expect(research, part).toContain(part)
+    // With Merge after approval on, `cello task done` refuses until the human approves, so research ends with a packet (CEL-224).
+    expect(research).toContain("cello task submit")
+    expect(research.indexOf("cello task submit")).toBeLessThan(research.indexOf("cello task done"))
+    const researcher = fs.readFileSync(path.join(REPO_ROOT, ".claude/agents/cello-researcher.md"), "utf8")
+    const tools = /^tools: (.*)$/m.exec(researcher)?.[1] ?? ""
+    expect(tools).toContain("WebSearch")
+    for (const writer of ["Edit", "Write", "NotebookEdit"]) expect(tools.split(/,\s*/)).not.toContain(writer)
+    expect(researcher).toMatch(/^model: opus$/m)
+    expect(researcher).toContain("gh api repos/")
   })
 
   it("the builder and reviewer agents assume no worktree or branch: the brief and LIFECYCLE.md say where they work", () => {
