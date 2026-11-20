@@ -419,6 +419,49 @@ More: `--limit 20` shows more per kind; `--kind comment` shows only one kind.
 - **What's left out:** archived tasks and documents, deleted comments, packets replaced by a newer one, and archived projects. It searches the working folder's project; `--project KEY` searches another.
 - It sees a change the moment it's made: the index is updated in the same transaction as the change.
 
+## Related tasks, pages and packets
+
+`cello related CEL-n` shows what is linked to a task: the decisions, answers and reports around it. Run it before you plan or build, to find the page that explains the part you're about to change, the question the human already answered, and the packet that was sent back. `cello search` finds things by their words; `cello related` follows the links the board already holds.
+
+```bash
+cello related CEL-215                    # what links to the task directly
+cello related CEL-215 --depth 2          # also what those tasks and pages link to
+cello related CEL-215 --json | jq -r '.nodes[] | select(.type == "document") | .slug'
+```
+
+```
+$ cello related CEL-215
+CEL-215  In Review  Links between tasks, pages, questions, packets and commits
+Parent
+  CEL-211  Done  Semantic search and a knowledge graph
+Subtasks (1)
+  CEL-216  Todo  Typed relations
+Mentions (1)
+  CEL-115  Todo  Show a task's commits  in the description
+Mentioned by (1)
+  CEL-210  Backlog  Graph view  in 2 comments
+Pages (1)
+  plan-links-between-tasks  page  Plan: links between tasks  linked
+Questions (1)
+  answered  Approve the CEL-215 plan  3h ago
+Review packets (1)
+  open  Links done  2h ago
+        https://github.com/lnmunhoz/cello/pull/9
+```
+
+- **What counts as a link:**
+  - a subtask and its parent
+  - a page linked to a task (`cello doc publish --task`)
+  - a question or a review packet and the task it's on
+  - a packet's `--link` URLs
+  - a task key (`CEL-12`) written in a task's title or description, a comment, a review packet (summary, steps and the human's note), a question (its text, options and answers) or a page. The key must be upper case on word edges, as in `cello search`; it can be in any project.
+- **Depth.** `--depth 1` (default) lists what links to the task; `--depth 2` adds the tasks and pages those link to, under "Two steps away … through CEL-3". Only tasks and pages lead further: a packet, a question and a packet's URL are where a walk ends. At most 200 items; the last line says when it was cut.
+- **`--json`** prints the graph the app draws: `root`, `depth`, `nodes` (tasks, pages, questions, packets, URLs, each with its `depth`, `title` and what applies to it) and `edges` (`kind`: `subtask`, `mention`, `page`, `ask`, `packet` or `link`; `from`; `to`; and for a mention, `via`: where it was written). A kind or node type a newer Cello adds reads as `other`.
+- **What's left out:** archived tasks (unless it's the one you ask about), deleted comments, packets and questions that were replaced or withdrawn, archived pages, and keys that name no task.
+- **A key written before its task exists** doesn't link when the task is created; it links the next time the text is edited.
+- **Links follow each change:** they're updated in the same transaction as the task, comment, packet, question or page that holds them, so `cello related` is never behind.
+- **Commits** will appear here once Cello reads git history (CEL-115).
+
 ## Moving tasks
 
 ```bash
@@ -2230,6 +2273,20 @@ cello search [flags] <query...>
 | `--limit integer` | How many hits to print per kind, best first (1 to 50). |
 | `--project string` | Project key, instead of the working folder's. |
 | `--json` | Print the results as JSON for scripts: query, terms, key, jump (the task a key names) and groups of hits with their matched ranges. |
+
+### cello related
+
+Show what is linked to a task: its parent and subtasks, the tasks that name it (in a description, comment, review packet or question) and the ones it names, the pages linked to it, its questions and review packets with their PR links. Run it before you plan or build, to find the decisions, answers and packets around a task. --depth 2 adds what those tasks and pages are linked to. Archived tasks are left out.
+
+```
+cello related [flags] <key>
+```
+
+| | |
+| --- | --- |
+| `key string` | The task key, e.g. CEL-215. |
+| `--depth integer` | How many steps out to look: 1 (default) is what links to the task directly; 2 adds what those tasks and pages link to. |
+| `--json` | Print the graph as JSON for scripts: root, depth, nodes (tasks, pages, questions, packets, URLs) and edges between them. |
 
 ### cello whoami
 
