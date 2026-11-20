@@ -50,6 +50,7 @@ import {
   VersionConflict,
 } from "./errors.ts"
 import { StreamedEvent } from "./events.ts"
+import { TaskGraph } from "./links.ts"
 import { SearchKind, SearchResults } from "./search.ts"
 import { TaskStage } from "./stages.ts"
 import { AskWaited, DocumentList, Inbox, LabelList, MilestoneDetail, MilestoneList, ProjectContext, TaskDetail, TaskHistory, TaskList, TaskTimeline, Whoami } from "./views.ts"
@@ -655,6 +656,16 @@ export const CelloRpcs = RpcGroup.make(
       limit: Schema.optionalKey(Schema.Number),
     },
     success: SearchResults,
+    error: Schema.Union([NotFound, Invalid]),
+  }),
+
+  // What a task is linked to (CEL-215): its parent and subtasks, the pages, questions and review packets
+  // on it, a packet's PR links, and every task, comment, packet, question or page that names its key
+  // (`CEL-15`), as nodes and edges for `cello related` and the graph view. `key` is a task key; `depth` is
+  // 1 (default) or 2 steps out; anything else is Invalid. At most 200 nodes (`truncated` says so).
+  Rpc.make("task.related", {
+    payload: { key: Schema.String, depth: Schema.optionalKey(Schema.Number) },
+    success: TaskGraph,
     error: Schema.Union([NotFound, Invalid]),
   }),
 

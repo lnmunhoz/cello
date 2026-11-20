@@ -3,10 +3,12 @@
 // runs, so an older download never writes to a board a newer build already migrated.
 import * as SqliteMigrator from "@effect/sql-sqlite-bun/SqliteMigrator"
 import { APP_VERSION } from "@cello/release/version"
+import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
 import * as SqlClient from "effect/sql/SqlClient"
+import * as LinkIndex from "../links/LinkIndex.ts"
 import init from "./migrations/0001_init.ts"
 import reviews from "./migrations/0002_reviews.ts"
 import documents from "./migrations/0003_documents.ts"
@@ -37,6 +39,7 @@ import mergeAfterApproval from "./migrations/0027_merge_after_approval.ts"
 import agentVerdict from "./migrations/0028_agent_verdict.ts"
 import reviewRelayed from "./migrations/0029_review_relayed.ts"
 import agentCwd from "./migrations/0030_agent_cwd.ts"
+import links from "./migrations/0031_links.ts"
 
 /** Every migration by id. Tests of one migration run the ones before it from here. */
 export const records = {
@@ -70,6 +73,7 @@ export const records = {
   "0028_agent_verdict": agentVerdict,
   "0029_review_relayed": reviewRelayed,
   "0030_agent_cwd": agentCwd,
+  "0031_links": links,
 }
 
 export const migrations = SqliteMigrator.fromRecord(records)
@@ -118,6 +122,12 @@ const refuseNewer = Effect.gen(function* () {
 export const run: Effect.Effect<void, BoardTooNew, SqlClient.SqlClient> = Effect.gen(function* () {
   yield* refuseNewer.pipe(Effect.catchTag(["SqlError", "MigrationError"], (error) => Effect.die(error)))
   yield* SqliteMigrator.run({ loader: migrations, table: "migrations" }).pipe(Effect.orDie)
+  // Links (CEL-215): derived data that needs JS (task keys in text), built on the current schema. What
+  // migration 0031 queued, the first start after a release, and anything a cut-short start left, land here.
+  yield* Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient
+    yield* sql.withTransaction(LinkIndex.flushPending(sql, yield* Clock.currentTimeMillis))
+  }).pipe(Effect.orDie)
 }).pipe(Effect.withSpan("Migrations.run"))
 
 export const layer = Layer.effectDiscard(run)
