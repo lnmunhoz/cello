@@ -101,7 +101,7 @@ import {
 import { CLAUDE_PLUGIN_FILES, pluginFolder, writePluginFolder } from "./claudePlugin.ts"
 import {
   CELLO_PERMISSION,
-  celloHooksFor,
+  CELLO_HOOKS,
   ensureGitIgnored,
   formatSettings,
   installCello,
@@ -2292,8 +2292,8 @@ const installHooks = (scope: keyof typeof SCOPES) =>
     if (insideAny(folder, [dataDirOf(env)])) {
       return yield* new CliFailure({ message: `The plugin's folder ${folder} is inside Cello's data folder; set XDG_DATA_HOME to somewhere else.` })
     }
-    // The artifact guard is for Cello projects, so the user's settings (every project) don't get it.
-    const wanted = celloHooksFor(scope === "user" ? "user" : "project")
+    // Every file gets every hook: each one checks for a Cello project itself (CEL-214).
+    const wanted = CELLO_HOOKS
     // Both settings files are read and checked before anything is written: with --shared, a refusal on
     // this machine's file must not leave the committed one enabling cello@cello.
     const mainPlan = yield* planSettings(file, (settings) =>
@@ -2343,17 +2343,14 @@ const installHooks = (scope: keyof typeof SCOPES) =>
         ? [
           "Your comments and Send back notes on a task an agent session claimed now reach that session: when it stops, and after each tool call.",
           "The board names each subagent working under a session (a builder, a reviewer) and the task it was launched on: it hears them start, work and finish.",
-          ...(wanted.some((h) => h.projectOnly)
-            ? [
-              "Agents here can't publish Claude artifacts: they're told to publish a Cello page instead. " +
-              `Start Claude Code with ${ALLOW_ARTIFACTS_VARIABLE}=1 when you want one.`,
-              "Orchestrating sessions, subagents and runs Cello woke can't ask you questions in Claude's own window, where nobody watches: " +
-              "they're told to ask on the card, where the task waits in Needs input. A session you chat with keeps the dialog. " +
-              `"/cello:orchestrate off" gives an orchestrating session it back; ${ALLOW_ASK_USER_VARIABLE}=1 lets every session use it.`,
-              "Agents here can't edit files in the repo until their session has claimed a Cello task: they're told to create or claim one first. " +
-              `Start Claude Code with ${ALLOW_UNTRACKED_VARIABLE}=1 to turn that off.`,
-            ]
-            : []),
+          "In a Cello project, agents can't publish Claude artifacts: they're told to publish a Cello page instead. " +
+          `Start Claude Code with ${ALLOW_ARTIFACTS_VARIABLE}=1 when you want one.`,
+          "In a Cello project, orchestrating sessions, subagents and runs Cello woke can't ask you questions in Claude's own window, where nobody watches: " +
+          "they're told to ask on the card, where the task waits in Needs input. A session you chat with keeps the dialog. " +
+          `"/cello:orchestrate off" gives an orchestrating session it back; ${ALLOW_ASK_USER_VARIABLE}=1 lets every session use it.`,
+          "In a Cello project, agents can't edit files in the repo until their session has claimed a Cello task: they're told to create or claim one first. " +
+          `Start Claude Code with ${ALLOW_UNTRACKED_VARIABLE}=1 to turn that off.`,
+          "Outside Cello projects the hooks do nothing: they print nothing and leave nothing on the board.",
         ]
         : []),
       ...(pluginChanged ? [PLUGIN_GIVES] : []),

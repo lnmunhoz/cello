@@ -12,7 +12,6 @@ import {
   addCelloPlugin,
   CELLO_HOOKS,
   CELLO_PERMISSION,
-  celloHooksFor,
   detectFormat,
   formatSettings,
   installCello,
@@ -30,9 +29,9 @@ const postToolUse = { type: "command", command: "cello hook claude post-tool-use
 const preToolUse = { type: "command", command: "cello hook claude pre-tool-use", timeout: 10 }
 const subagentStart = { type: "command", command: "cello hook claude subagent-start", timeout: 10 }
 const subagentStop = { type: "command", command: "cello hook claude subagent-stop", timeout: 10 }
-/** The subagent hooks (CEL-55): SubagentStart only in a project's settings, SubagentStop everywhere. */
+/** The subagent hooks (CEL-55). */
 const subagents = { SubagentStart: [{ hooks: [subagentStart] }], SubagentStop: [{ hooks: [subagentStop] }] }
-/** A Bash call that failed ends a foreground test run (CEL-134); project settings only. */
+/** A Bash call that failed ends a foreground test run (CEL-134). */
 const toolFailure = { PostToolUseFailure: [{ matcher: "Bash", hooks: [{ type: "command", command: "cello hook claude post-tool-use-failure", timeout: 10 }] }] }
 
 describe("addCelloHooks", () => {
@@ -51,11 +50,10 @@ describe("addCelloHooks", () => {
     expect(CELLO_HOOKS.map((h) => h.event)).toEqual(["Stop", "PostToolUse", "PreToolUse", "PostToolUseFailure", "SubagentStart", "SubagentStop"])
   })
 
-  it("the artifact guard is for Cello projects only: user settings (every project) get just the comment hooks", () => {
-    expect(celloHooksFor("project")).toEqual(CELLO_HOOKS)
-    expect(addCelloHooks({}, celloHooksFor("user")).settings).toEqual({
-      hooks: { Stop: [{ hooks: [stop] }], PostToolUse: [{ matcher: "*", hooks: [postToolUse] }], SubagentStop: subagents.SubagentStop },
-    })
+  it("every settings file gets all six hooks, the user's too (CEL-214): each hook checks for a Cello project itself, so there is no project-only list", () => {
+    const events = Object.keys((addCelloHooks({}).settings as { hooks: object }).hooks)
+    expect(events).toEqual(["Stop", "PostToolUse", "PreToolUse", "PostToolUseFailure", "SubagentStart", "SubagentStop"])
+    expect(CELLO_HOOKS.every((hook) => !("projectOnly" in hook))).toBe(true)
   })
 
   it("adds the guard to settings installed before it existed (CEL-15's two hooks), and nothing else", () => {

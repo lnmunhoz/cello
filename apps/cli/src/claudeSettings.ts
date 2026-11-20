@@ -21,28 +21,25 @@ export const HOOK_TIMEOUT = 10
 /**
  * Cello's hooks: the comment hooks (CEL-15) and the PreToolUse guards, one command that routes by tool:
  * the artifact guard (CEL-57), the AskUserQuestion guard (CEL-124) and the claim guard on the edit
- * tools (CEL-61). The guards are
- * `projectOnly`: they're for Cello projects, so user settings (every project, Cello or not) don't get
- * them. The matcher has only letters and `|`, so Claude Code reads it as a list of exact tool names.
+ * tools (CEL-61). The matcher has only letters and `|`, so Claude Code reads it as a list of exact tool names.
  * The subagent hooks (CEL-55) tell the board when a subagent starts and finishes; SubagentStart also
- * hands it the --agent its `cello` commands need, which is Cello-project talk, so it's project-only.
- * Test runs (CEL-134) follow Bash too: PreToolUse says a test command starts (it does nothing else for
- * Bash, and asks the server only for a test command), PostToolUseFailure that one failed; project-only.
+ * hands it the --agent its `cello` commands need. Test runs (CEL-134) follow Bash too: PreToolUse says a
+ * test command starts (it does nothing else for Bash, and asks the server only for a test command),
+ * PostToolUseFailure that one failed.
+ *
+ * Every settings file gets all of them, the user's (every project) included (CEL-214): `cello hook claude`
+ * checks its repo is a Cello project before it does anything, and outside one prints nothing.
  */
 export const CELLO_HOOKS = [
-  { event: "Stop", matcher: undefined, command: "cello hook claude stop", projectOnly: false },
-  { event: "PostToolUse", matcher: "*", command: "cello hook claude post-tool-use", projectOnly: false },
-  { event: "PreToolUse", matcher: "Artifact|AskUserQuestion|Edit|Write|NotebookEdit|Bash", command: "cello hook claude pre-tool-use", projectOnly: true },
-  { event: "PostToolUseFailure", matcher: "Bash", command: "cello hook claude post-tool-use-failure", projectOnly: true },
-  { event: "SubagentStart", matcher: undefined, command: "cello hook claude subagent-start", projectOnly: true },
-  { event: "SubagentStop", matcher: undefined, command: "cello hook claude subagent-stop", projectOnly: false },
+  { event: "Stop", matcher: undefined, command: "cello hook claude stop" },
+  { event: "PostToolUse", matcher: "*", command: "cello hook claude post-tool-use" },
+  { event: "PreToolUse", matcher: "Artifact|AskUserQuestion|Edit|Write|NotebookEdit|Bash", command: "cello hook claude pre-tool-use" },
+  { event: "PostToolUseFailure", matcher: "Bash", command: "cello hook claude post-tool-use-failure" },
+  { event: "SubagentStart", matcher: undefined, command: "cello hook claude subagent-start" },
+  { event: "SubagentStop", matcher: undefined, command: "cello hook claude subagent-stop" },
 ] as const
 
 export type CelloHook = (typeof CELLO_HOOKS)[number]
-
-/** The hooks a settings file gets: a project's (local or shared) all of them, the user's all but the project-only ones. */
-export const celloHooksFor = (scope: "project" | "user"): ReadonlyArray<CelloHook> =>
-  CELLO_HOOKS.filter((hook) => scope === "project" || !hook.projectOnly)
 
 type Json = Record<string, unknown>
 
