@@ -23,6 +23,9 @@ import {
   hookSession,
   insideAny,
   parseHookInput,
+  PROJECT_CACHE_NO_MS,
+  PROJECT_CACHE_YES_MS,
+  projectCache,
   stopNudge,
   WAIT_HINT,
   WAIT_NUDGE,
@@ -669,6 +672,69 @@ describe("the claim guard (CEL-61)", () => {
       broken.remember(5)
       fs.writeFileSync(broken.file, "garbage")
       expect(broken.fresh(5)).toBe(false)
+    })
+  })
+
+  describe("projectCache: whether a repo is a Cello project isn't asked about on every hook run", () => {
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "cello-project-cache-")))
+    afterAll(() => fs.rmSync(dir, { recursive: true, force: true }))
+    const key = { port: "4747", repoPath: "/repo/app" }
+
+    it("nothing is known until something is remembered", () => {
+      expect(projectCache(dir, key).read(1_000)).toBeNull()
+    })
+
+    it("remembers a project and its key for an hour", () => {
+      const cache = projectCache(dir, key)
+      cache.remember(1_000, "APP")
+      expect(cache.read(1_000)).toEqual({ project: "APP" })
+      expect(cache.read(1_000 + PROJECT_CACHE_YES_MS - 1)).toEqual({ project: "APP" })
+      expect(cache.read(1_000 + PROJECT_CACHE_YES_MS)).toBeNull()
+    })
+
+    it("remembers 'not a project' for a minute only, so `cello init` takes effect soon", () => {
+      const cache = projectCache(dir, { ...key, repoPath: "/repo/plain" })
+      cache.remember(1_000, null)
+      expect(cache.read(1_000 + PROJECT_CACHE_NO_MS - 1)).toEqual({ project: null })
+      expect(cache.read(1_000 + PROJECT_CACHE_NO_MS)).toBeNull()
+      expect(PROJECT_CACHE_NO_MS).toBe(60_000)
+      expect(PROJECT_CACHE_YES_MS).toBe(3_600_000)
+    })
+
+    it("keeps one answer per server and per repo", () => {
+      projectCache(dir, { port: "4747", repoPath: "/repo/one" }).remember(1_000, "ONE")
+      expect(projectCache(dir, { port: "4748", repoPath: "/repo/one" }).read(1_000)).toBeNull()
+      expect(projectCache(dir, { port: "4747", repoPath: "/repo/two" }).read(1_000)).toBeNull()
+    })
+
+    it("an answer stamped in the future (a clock set back) isn't trusted", () => {
+      const cache = projectCache(dir, { ...key, repoPath: "/repo/future" })
+      cache.remember(10_000, "APP")
+      expect(cache.read(9_999)).toBeNull()
+      expect(cache.read(10_000)).toEqual({ project: "APP" })
+    })
+
+    it("the file and its folder are private to the owner", () => {
+      const private_ = path.join(dir, "private")
+      const cache = projectCache(private_, key)
+      cache.remember(1, "APP")
+      expect(fs.statSync(cache.file).mode & 0o777).toBe(0o600)
+      expect(fs.statSync(private_).mode & 0o777).toBe(0o700)
+    })
+
+    it("never throws: a folder it can't write, or a broken entry, just means no cache", () => {
+      const file = path.join(dir, "a-file")
+      fs.writeFileSync(file, "")
+      const blocked = projectCache(path.join(file, "below"), key)
+      expect(() => blocked.remember(1, "APP")).not.toThrow()
+      expect(blocked.read(1)).toBeNull()
+
+      const broken = projectCache(dir, { ...key, repoPath: "/repo/broken" })
+      broken.remember(5, "APP")
+      fs.writeFileSync(broken.file, "garbage")
+      expect(broken.read(5)).toBeNull()
+      fs.writeFileSync(broken.file, "5\nmaybe")
+      expect(broken.read(5)).toBeNull()
     })
   })
 })
