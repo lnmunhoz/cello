@@ -20,6 +20,9 @@ import type { Env } from "./identity.ts"
 
 export { CLAUDE_PLUGIN_FILES }
 
+/** Where the plugin's own version is written, in the folder and in the embedded files. */
+const PLUGIN_JSON = "cello/.claude-plugin/plugin.json"
+
 /** The list of files Cello wrote into the plugin folder, kept in that folder. */
 export const OWN_FILES = ".cello-files.json"
 
@@ -88,7 +91,7 @@ const ownFiles = (folder: string): ReadonlyArray<string> => {
  * Makes `folder` hold exactly `files`: writes the ones that are missing or different, removes the files
  * an earlier install wrote that aren't in `files` any more (never anything else), and keeps the list in
  * OWN_FILES. Refuses, before writing anything, when a folder inside it is a symlink. Says whether it
- * changed anything on disk.
+ * changed anything on disk. The version stamp (plugin.json) is written last of the plugin's files, then the list.
  */
 export const writePluginFolder = (folder: string, files: ReadonlyArray<PluginFile>): { readonly changed: boolean } => {
   const root = path.resolve(folder)
@@ -97,10 +100,13 @@ export const writePluginFolder = (folder: string, files: ReadonlyArray<PluginFil
     if (full === null) throw new Error(`${file.path} is outside ${root}`)
     const link = symlinkedFolder(root, full)
     if (link !== null) throw new Error(`${link} is a symlink; Cello only writes real folders inside ${root}`)
-    return { full, text: file.text }
+    return { full, text: file.text, version: file.path === PLUGIN_JSON }
   })
   let changed = false
-  for (const { full, text } of targets) {
+  // plugin.json carries the version, and a folder that says this build's version counts as current to
+  // refreshPluginFolder. So it goes in after every other file and after the removals (and OWN_FILES after
+  // it): a write that fails or is killed half way leaves the old version stamped, and the next refresh heals.
+  for (const { full, text } of targets.filter((t) => !t.version)) {
     if (sameFile(full, text)) continue
     replaceFile(full, text)
     changed = true
@@ -120,6 +126,11 @@ export const writePluginFolder = (folder: string, files: ReadonlyArray<PluginFil
       fs.rmdirSync(dir)
     }
   }
+  for (const { full, text } of targets.filter((t) => t.version)) {
+    if (sameFile(full, text)) continue
+    replaceFile(full, text)
+    changed = true
+  }
   const list = `${JSON.stringify([...wanted].sort(), null, 2)}\n`
   if (!sameFile(path.join(root, OWN_FILES), list)) {
     replaceFile(path.join(root, OWN_FILES), list)
@@ -129,9 +140,6 @@ export const writePluginFolder = (folder: string, files: ReadonlyArray<PluginFil
 }
 
 // ── kept current by every command (CEL-214) ─────────────────────────────────────────────────────
-
-/** Where the plugin's own version is written, in the folder and in the embedded files. */
-const PLUGIN_JSON = "cello/.claude-plugin/plugin.json"
 
 /** The version in a plugin.json's text, or null when it isn't JSON or has none. */
 const versionIn = (text: string): string | null => {

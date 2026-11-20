@@ -24,6 +24,7 @@ Decisions from CEL-214 (Nov 20). Lucas: "that is gonna cause a lot of drift ever
   - Only a folder `cello install claude` wrote (it holds `.cello-files.json`). Never creates one.
   - Never downgrades: the folder's plugin version newer than the binary's is left alone (an old `cello` still on the PATH).
   - Only a strictly older version is rewritten, or a file of the binary's manifest that is missing. The same version with different text is left alone: `compiled` is set for every build, a worktree's included, so a dev build with unreleased plugin text and the release (one version) would otherwise take turns rewriting it. `cello install claude` is what puts a same-version build's text in.
+  - **The version stamp lands last:** `writePluginFolder` writes `plugin.json` after every other file and the removals, and `.cello-files.json` after it. A refresh that fails or is killed half way leaves the old version stamped, so the next one (an older version) heals the folder instead of taking it for current.
   - Never touches a settings file, never prints, never fails a command; any error (inside the data folder, a symlinked subfolder, a read-only folder, two commands racing on the stale-file cleanup) leaves the folder as it was.
   - **Never from source:** `CliBuild.compiled` is set only by `apps/cli/scripts/build.ts`. Tests, `bun apps/cli/src/bin.ts` and a worktree's dev runs never write the plugin folder.
 

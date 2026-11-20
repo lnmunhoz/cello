@@ -371,6 +371,31 @@ describe("refreshPluginFolder", () => {
     expect(refreshPluginFolder(folder, plugin("0.9.0-beta.1", "Beta.\n"))).toBe("newer")
   })
 
+  // plugin.json carries the version, and a folder that says the new version is "current" to the next refresh: so
+  // it's written after every other file (and the list of files after it), and a refresh that dies half way
+  // leaves the old version behind, which heals.
+  it("a refresh that fails half way never leaves the new version stamped: the next one heals the folder", () => {
+    const withAgent = (version: string, body: string) => [
+      { path: PLUGIN_JSON, text: `${JSON.stringify({ name: "cello", version })}\n` },
+      { path: "cello/agents/builder.md", text: `Builder ${body}.\n` },
+      { path: "cello/commands/work.md", text: `Work ${body}.\n` },
+    ]
+    writePluginFolder(folder, withAgent("0.4.17", "old"))
+    const agents = path.join(folder, "cello", "agents")
+    fs.chmodSync(agents, 0o555)
+    try {
+      expect(refreshPluginFolder(folder, withAgent("0.8.0", "new"))).toBe("failed")
+      expect(JSON.parse(read(PLUGIN_JSON)).version).toBe("0.4.17")
+    } finally {
+      fs.chmodSync(agents, 0o755)
+    }
+    expect(refreshPluginFolder(folder, withAgent("0.8.0", "new"))).toBe("updated")
+    expect(read("cello/agents/builder.md")).toBe("Builder new.\n")
+    expect(read("cello/commands/work.md")).toBe("Work new.\n")
+    expect(JSON.parse(read(PLUGIN_JSON)).version).toBe("0.8.0")
+    expect(refreshPluginFolder(folder, withAgent("0.8.0", "new"))).toBe("current")
+  })
+
   it("an install whose version can't be read counts as older and is rewritten", () => {
     writePluginFolder(folder, [{ path: PLUGIN_JSON, text: "not json" }, { path: "cello/commands/work.md", text: "Old.\n" }])
     expect(refreshPluginFolder(folder, plugin("0.8.0"))).toBe("updated")
