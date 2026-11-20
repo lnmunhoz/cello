@@ -31,7 +31,7 @@ Decisions from CEL-214 (Nov 20). Lucas: "that is gonna cause a lot of drift ever
 
 - **`cello install claude` migrates.** After the plugin folder and the user's file are written, it takes Cello's entries out of this repo's `.claude/settings.local.json` and every board project's (archived ones too). The order means Cello is never off everywhere.
 - **Only Cello's entries:** its hooks (`cello hook claude …`); its `cello` marketplace when it is exactly Cello's folder; `cello@cello` only when `true` (a `false` is the user turning Cello off in that repo, and stays), and not when the file declares someone else's `cello` marketplace; `Bash(cello:*)` only when the user's file allows it. Other hooks, other settings, key order and the committed `.claude/settings.json` are never touched. A repo that isn't a project on the board isn't looked at.
-- **Every write goes through `writeFileAtomically`:** a `.bak` of the old bytes, a symlink followed (dotfiles keep working). One file that can't be read or written is skipped with a line; the install still succeeds. With the server down only this repo's file is tidied, and it says so.
+- **Every write goes through `writeFileAtomically`:** a `.bak` of the old bytes (in the other projects' files a `.bak` that already exists is never overwritten: the copy goes to `.bak.1`), a symlink followed (dotfiles keep working). One file that can't be read or written is skipped with a line; the install still succeeds. With the server down only this repo's file is tidied, and it says so.
 - **Do it after the release is live.** An old `cello` on the PATH running the new global hooks wouldn't have the project check.
 
 ## `--shared` and the user's file together

@@ -89,6 +89,17 @@ describe("cello install claude (every project)", () => {
       expect(installed.out).not.toContain(local(plain))
     }).pipe(Effect.scoped))
 
+  it.live("a .bak a project file already has (an earlier install's) is never overwritten: the new copy goes to .bak.1", () =>
+    Effect.gen(function* () {
+      const { run, app, local, before } = yield* world
+      fs.writeFileSync(`${local(app)}.bak`, "an older backup\n")
+      const installed = yield* run(app)("install", "claude")
+      expect(installed.failure).toBeNull()
+      expect(fs.readFileSync(`${local(app)}.bak`, "utf8")).toBe("an older backup\n")
+      expect(fs.readFileSync(`${local(app)}.bak.1`, "utf8")).toBe(before[app])
+      expect(installed.out).toContain(`Kept the old file as ${local(app)}.bak.1.`)
+    }).pipe(Effect.scoped))
+
   it.live("again changes nothing, and says so; --user is the same as no flag", () =>
     Effect.gen(function* () {
       const { run, app, other, local, user, plugin } = yield* world

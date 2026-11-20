@@ -2267,13 +2267,16 @@ const planSettings = <M extends Merged>(file: string, change: (settings: unknown
     return { file, merged, format: current.format }
   })
 
-/** Writes a planned change, if it changes anything, atomically (old bytes in .bak). */
-const writeSettings = <M extends Merged>(plan: Effect.Success<ReturnType<typeof planSettings<M>>>) =>
+/**
+ * Writes a planned change, if it changes anything, atomically (old bytes in .bak; with `backup: "new"` an
+ * existing .bak is left alone and the copy goes to the first free .bak.1, .bak.2…).
+ */
+const writeSettings = <M extends Merged>(plan: Effect.Success<ReturnType<typeof planSettings<M>>>, options: { readonly backup?: boolean | "new" } = {}) =>
   Effect.gen(function* () {
     const { file, merged, format } = plan
     if (!merged.changed) return { merged, backup: null }
     const written = yield* Effect.try({
-      try: () => writeFileAtomically(file, formatSettings(merged.settings, format)),
+      try: () => writeFileAtomically(file, formatSettings(merged.settings, format), options),
       catch: (e) => new CliFailure({ message: `Can't write ${file}: ${(e as Error).message}.` }),
     })
     return { merged, backup: written.backup }
@@ -2333,7 +2336,8 @@ const writeCleanups = (cleanups: ReadonlyArray<Cleanup>, userFile: string) =>
         continue
       }
       const { file, merged } = cleanup.plan
-      const written = yield* writeSettings(cleanup.plan).pipe(Effect.catch((e) => Effect.succeed(e)))
+      // Other projects' files: a .bak that is already there (an earlier install's) is never overwritten.
+      const written = yield* writeSettings(cleanup.plan, { backup: "new" }).pipe(Effect.catch((e) => Effect.succeed(e)))
       if (written instanceof CliFailure) {
         lines.push(`Couldn't update ${file}: ${written.message.replace(`Can't write ${file}: `, "")} Left as it is.`)
         continue
