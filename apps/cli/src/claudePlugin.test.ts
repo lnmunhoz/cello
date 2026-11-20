@@ -26,6 +26,7 @@ describe("the embedded plugin", () => {
     expect(plugin).toMatchObject({ name: "cello", version: APP_VERSION })
     expect(CLAUDE_PLUGIN_FILES.map((f) => f.path)).toEqual(expect.arrayContaining([
       "cello/commands/orchestrate.md",
+      "cello/commands/brainstorm.md",
       "cello/skills/cello/SKILL.md",
       "cello/agents/builder.md",
       "cello/agents/reviewer.md",
@@ -37,6 +38,30 @@ describe("the embedded plugin", () => {
     const module = pluginFilesModule(files)
     expect(module).toContain(JSON.stringify("two `ticks` and ${not} a template\n"))
     expect(module.indexOf("\"a/x.json\"")).toBeLessThan(module.indexOf("\"b.md\""))
+  })
+})
+
+// /cello:brainstorm (CEL-209): a thread for ideas only. It files each idea on the board, linked to the
+// tasks that already cover it, and builds nothing.
+describe("/cello:brainstorm files ideas on the board and builds nothing (CEL-209)", () => {
+  const brainstorm = CLAUDE_PLUGIN_FILES.find((f) => f.path === "cello/commands/brainstorm.md")?.text ?? ""
+
+  it("says it's planning only: no code, no claim, no worktree", () => {
+    expect(brainstorm).toMatch(/^---\ndescription: .+\n/)
+    for (const rule of ["No code", "cello task claim", "cello task stage"]) expect(brainstorm, rule).toContain(rule)
+    expect(brainstorm).not.toContain('isolation: "worktree"')
+  })
+
+  it("searches before it creates, keeps the person's words, links related tasks and places them in milestones", () => {
+    for (const step of ["cello context", "cello search", "cello task comment", "cello task create", "--status Backlog", "--milestone", "cello milestone list", "cello task move"]) {
+      expect(brainstorm, step).toContain(step)
+    }
+    expect(brainstorm.indexOf("cello search")).toBeLessThan(brainstorm.indexOf("cello task create"))
+  })
+
+  it("names no project's keys, paths or agents", () => {
+    expect(brainstorm).not.toMatch(/\bCEL-\d/)
+    expect(brainstorm).not.toContain("cello-builder")
   })
 })
 
