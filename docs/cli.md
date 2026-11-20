@@ -1556,7 +1556,7 @@ Generated from the CLI's own `--help` by `bun run docs:cli`. Don't edit it by ha
 
 ### cello context
 
-Start here: the project, its statuses, labels and open milestones, new comments for you, your claims and recent activity.
+Start here: the project, its statuses, labels and open milestones, new comments for you, your claims and recent activity. When this folder is the project's repo and the "Tracking work in Cello" section in its AGENTS.md (or CLAUDE.md) is older than this cello's, it says so in one line: `cello init --agents-md` brings it up to date. It only reads the file.
 
 ```
 cello context [flags]

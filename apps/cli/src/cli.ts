@@ -61,6 +61,7 @@ import * as Flag from "effect/cli/Flag"
 import * as GlobalFlag from "effect/cli/GlobalFlag"
 import { agentsText, findAgent, logPrinter } from "./agents.ts"
 import { addAgentsSection, agentsFile, type AgentsResult } from "./agentsMd.ts"
+import { staleAgentsSection } from "./agentsStale.ts"
 import { roundLabel } from "@cello/client/sync/asks"
 import { alreadyDeliveredText, answerLines, askResultText, askSpecFromArgs, askSpecFromFile, roundsText } from "./ask.ts"
 import { buildsText } from "./builds.ts"
@@ -392,7 +393,11 @@ const context = Command.make("context", { project, json }, (input) =>
     // New comments are shown, not taken: subagents run this as their parent's session.
     const ctx = yield* withClient((client) => client["context"]({ project: ref }))
     if (input.json) return yield* printJson(ctx)
-    const now = (yield* CliEnv).now()
+    const { cwd, now: clock } = yield* CliEnv
+    const now = clock()
+    // The repo's "Tracking work in Cello" section, when this folder is the project's repo and a newer cello's text differs (CEL-214).
+    const checkout = ctx.project.repoPath !== null && repoRootFor(cwd) === ctx.project.repoPath ? checkoutRootFor(cwd) : null
+    const stale = checkout === null ? null : staleAgentsSection(checkout, GUIDE, ctx.project.key)
     const visible = ctx.statuses.filter((s) => !s.hidden).map((s) => s.name)
     const hidden = ctx.statuses.filter((s) => s.hidden).map((s) => s.name)
     const lines = [
@@ -410,6 +415,9 @@ const context = Command.make("context", { project, json }, (input) =>
         ? "Merge after approval  on: submit before you merge (attach the PR with --link when this project uses PRs); the human's Approve tells you to merge, then `cello task done KEY`"
         : "Merge after approval  off: merge before you submit; the human's Approve moves the task to Done",
       ...(ctx.profile ? contextProfileLines(ctx.profile) : []),
+      ...(stale === null
+        ? []
+        : [`${path.basename(stale).padEnd(10)}its "Tracking work in Cello" section is older than this cello's: run \`cello init --agents-md\` to bring it up to date`]),
     ]
     if (ctx.inbox.length) {
       const sentBack = ctx.inbox.find((i) => i.kind === "send_back")
@@ -448,7 +456,11 @@ const context = Command.make("context", { project, json }, (input) =>
     })).map((l) => `  ${l}`))
     if (ctx.recent.length === 0) lines.push("  none yet")
     yield* print(lines.join("\n"))
-  })).pipe(Command.withDescription("Start here: the project, its statuses, labels and open milestones, new comments for you, your claims and recent activity."))
+  })).pipe(Command.withDescription(
+    "Start here: the project, its statuses, labels and open milestones, new comments for you, your claims and recent activity. " +
+      "When this folder is the project's repo and the \"Tracking work in Cello\" section in its AGENTS.md (or CLAUDE.md) is older than this cello's, " +
+      "it says so in one line: `cello init --agents-md` brings it up to date. It only reads the file.",
+  ))
 
 /** " (Terminal · WezTerm)": where a session runs (CEL-137), when it's known. */
 const origin = (session: AgentSession, now: number) => {
