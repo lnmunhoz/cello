@@ -1,6 +1,6 @@
 ---
 title: When to use which model and effort
-summary: Which Claude model and effort level each kind of agent work gets in Cello, why, and when to move up or down. Planners run Opus at high, builders Sonnet at high, reviews mostly Sonnet at medium, search Haiku, and effort is never below medium.
+summary: Which Claude model and effort level each kind of agent work gets in Cello, why, and when to move up or down. Researchers and planners run Opus at high, builders Sonnet at high, reviews mostly Sonnet at medium, search Haiku, and effort is never below medium.
 ---
 
 ## The short version
@@ -14,6 +14,7 @@ In Cello every agent has both pinned in its definition (`.claude/agents/*.md`), 
 
 | Agent | Model | Effort | In one line |
 | --- | --- | --- | --- |
+| `cello-researcher` (the `research` workflow) | Opus 5.5 | high | Weighs the options for a question the human decides before anything is planned, and recommends one |
 | `cello-planner` (first, for every build) | Opus 5.5 | high | Decides what to change, where and in what order: the judgment-heavy part |
 | `cello-builder` (every build) | Sonnet 5.5 | high | Follows the plan, test first |
 | `cello-data-reviewer` | Sonnet 5.5 | high | Only the risky part (migrations, deletes, settings writes): it reproduces failure cases; Opus takes a second look only at a blocker it can't settle |
@@ -22,6 +23,8 @@ In Cello every agent has both pinned in its definition (`.claude/agents/*.md`), 
 | Fable 5.2 | only when the human asks | | For the hardest open-ended problems |
 
 **Opus plans, Sonnet builds (Nov 18, CEL-158).** The human moved the hard thinking to a planner on Opus 5.5 at high, and builders to Sonnet 5.5 at high. A builder with a step-by-step plan is doing well-specified terminal work, where Sonnet matches Opus at half the price. The planner never writes code; the orchestrator publishes its plan on the task, and the reviewer checks the branch against it.
+
+**Research runs Opus too (Nov 20, CEL-212).** Researching a question is the same judgment-heavy work as planning: comparing approaches and libraries, and recommending one. The researcher never writes code; its report is published on the task, and the human picks before anything is planned.
 
 **Effort is never below medium.** The human decided this on Nov 15: low effort saves little on short jobs and risks sloppy work.
 
@@ -33,8 +36,8 @@ In Cello every agent has both pinned in its definition (`.claude/agents/*.md`), 
 
 ```mermaid
 flowchart TD
-    A["A piece of agent work"] --> P{"Does it plan the work?"}
-    P -->|yes| O1["Opus 5.5, high<br/>cello-planner, first for every build"]
+    A["A piece of agent work"] --> P{"Does it research a question<br/>or plan the work?"}
+    P -->|yes| O1["Opus 5.5, high<br/>cello-researcher, or cello-planner<br/>first for every build"]
     P -->|no| B{"Does it write the code?"}
     B -->|yes| SB["Sonnet 5.5, high<br/>cello-builder, following the plan"]
     B -->|no| C{"Could it hurt the human's data?<br/>migrations, backups, restore,<br/>settings files, deleting files,<br/>the desktop panel's security"}

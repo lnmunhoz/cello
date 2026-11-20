@@ -52,7 +52,7 @@ Cello's own backlog is the **CEL** project on the human's board. Run `cello cont
 
 ## Lifecycle
 
-How a task goes from Todo to Done is in [LIFECYCLE.md](LIFECYCLE.md): its workflows (`feature`: planner → the human approves the plan → builder in a worktree → code and data reviewers → submit → merge after their approval; `small`: docs or a one-line fix, the same without the plan, build agent and review), which agents run each step with which model, how work lands, and no release unless they ask. `/cello:orchestrate CEL-n` reads it first, picks the task's workflow and follows it ([docs/claude-plugin.md](docs/claude-plugin.md)). Full path with diagrams: [docs/feature-lifecycle.md](docs/feature-lifecycle.md). Change the flow in LIFECYCLE.md, not here.
+How a task goes from Todo to Done is in [LIFECYCLE.md](LIFECYCLE.md): its workflows (`feature`: planner → the human approves the plan → builder in a worktree → code and data reviewers → submit → merge after their approval; `small`: docs or a one-line fix, the same without the plan, build agent and review; `research`: a researcher's report with options, the human picks on the card, then the follow-up tasks; nothing built), which agents run each step with which model, how work lands, and no release unless they ask. `/cello:orchestrate CEL-n` reads it first, picks the task's workflow and follows it ([docs/claude-plugin.md](docs/claude-plugin.md)). Full path with diagrams: [docs/feature-lifecycle.md](docs/feature-lifecycle.md). Change the flow in LIFECYCLE.md, not here.
 
 ## How to work
 
