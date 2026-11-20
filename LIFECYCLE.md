@@ -42,7 +42,8 @@ Use it when: a question to decide before anything is planned (which approach, wh
 2. **Publish and ask.** Publish the report on the task (`cello doc publish report.md --task CEL-n --kind page`), then ask its questions on the card (`cello task ask`), linking the page, the recommended option first with its `because`. The task waits in Needs input.
    - Notes or a "dig deeper" go back to the same researcher (SendMessage), then a new version of the report and a new ask.
 3. **Create what they picked.** The follow-up tasks they approved, in Todo or Backlog as they said, each quoting their pick and linking the report. Each one later runs `feature` or `small`.
-4. **Done.** Comment what they picked and which tasks it created, then `cello task done CEL-n`. No branch, no merge and no review packet, unless they ask for one.
+4. **Submit a short packet** (`cello task submit`): what they picked, the tasks it created, and the report as a `--link`. No branch, no merge and no code review. Keep the claim and run `cello inbox --wait` in the background.
+5. **Done after their Approve:** `cello task done CEL-n`. With Merge after approval on, `cello task done` refuses until they approve.
 
 ## Agents
 

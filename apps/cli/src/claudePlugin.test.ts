@@ -139,6 +139,9 @@ describe("the plugin follows the project's LIFECYCLE.md (CEL-168)", () => {
     const lifecycle = fs.readFileSync(path.join(REPO_ROOT, "LIFECYCLE.md"), "utf8")
     const research = workflows(lifecycle).find((w) => w.name === "research")?.body ?? ""
     for (const part of ["cello-researcher", "cello doc publish", "cello task ask", "cello task done"]) expect(research, part).toContain(part)
+    // With Merge after approval on, `cello task done` refuses until the human approves, so research ends with a packet (CEL-224).
+    expect(research).toContain("cello task submit")
+    expect(research.indexOf("cello task submit")).toBeLessThan(research.indexOf("cello task done"))
     const researcher = fs.readFileSync(path.join(REPO_ROOT, ".claude/agents/cello-researcher.md"), "utf8")
     const tools = /^tools: (.*)$/m.exec(researcher)?.[1] ?? ""
     expect(tools).toContain("WebSearch")
