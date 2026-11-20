@@ -30,10 +30,10 @@ export const TEST_HOME = path.join(os.tmpdir(), `cello-test-home-${process.pid}-
 
 /**
  * TMPDIR for every command a test runs, unless the test sets its own (CEL-214): the hooks remember whether a
- * repo is a Cello project, and a claim, in files under it. Removed when the test process ends.
+ * repo is a Cello project, and a claim, in small files under it, never the machine's own temp folder. One fixed
+ * folder, so runs don't pile up new ones; the entries are named by server port and repo, which tests make new.
  */
-export const TEST_TMP = path.join(os.tmpdir(), `cello-test-tmp-${process.pid}`)
-process.on("exit", () => fs.rmSync(TEST_TMP, { recursive: true, force: true }))
+export const TEST_TMP = path.join(os.tmpdir(), "cello-test-tmp")
 
 /**
  * Tells the hooks, for a test whose server is down (or not the one a repo is linked on), that `repo` is Cello

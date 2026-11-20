@@ -173,17 +173,17 @@ describe("cello init", () => {
       expect(yield* projects).toEqual([])
     }).pipe(Effect.scoped))
 
-  it.live("--hooks also installs the Claude Code hooks and plugin, in the main checkout's settings.local.json", () =>
+  it.live("--hooks also installs the Claude Code hooks and plugin, once for every project, in ~/.claude/settings.json", () =>
     Effect.gen(function* () {
       const { dataDir, home, agent, url } = yield* setup
       const repo = gitRepo(dataDir, "cello")
-      const file = path.join(repo, ".claude", "settings.local.json")
+      const file = path.join(home, ".claude", "settings.json")
       const folder = path.join(home, ".local", "share", "cello", "claude-plugin")
       expect(yield* agent(repo)("init", "--hooks")).toEqual({
         out: [
           `Created project CEL · cello for ${repo} (tasks CEL-1, CEL-2, …)`,
           url("CEL"),
-          `Installed Cello's Claude Code hooks in ${file} (this machine only):`,
+          `Installed Cello's Claude Code hooks in ${file} (every project):`,
           "  Stop                cello hook claude stop",
           "  PostToolUse         cello hook claude post-tool-use",
           "  PreToolUse          cello hook claude pre-tool-use",
@@ -193,12 +193,12 @@ describe("cello init", () => {
           `Enabled Cello's Claude Code plugin in ${file}; its files are in ${folder}.`,
           `Allowed \`cello\` commands in ${file} ("Bash(cello:*)" in permissions.allow), so Claude Code runs them without a permission check: ` +
           "agents reach the board only through `cello`, and a check that fails can't cut them off it.",
-          `Added .claude/settings.local.json to ${path.join(repo, ".gitignore")}, so it stays on this machine.`,
           "Your comments and Send back notes on a task an agent session claimed now reach that session: when it stops, and after each tool call.",
           "The board names each subagent working under a session (a builder, a reviewer) and the task it was launched on: it hears them start, work and finish.",
-          "Agents here can't publish Claude artifacts: they're told to publish a Cello page instead. Start Claude Code with CELLO_ALLOW_ARTIFACTS=1 when you want one.",
-          "Orchestrating sessions, subagents and runs Cello woke can't ask you questions in Claude's own window, where nobody watches: they're told to ask on the card, where the task waits in Needs input. A session you chat with keeps the dialog. \"/cello:orchestrate off\" gives an orchestrating session it back; CELLO_ALLOW_ASK_USER=1 lets every session use it.",
-          "Agents here can't edit files in the repo until their session has claimed a Cello task: they're told to create or claim one first. Start Claude Code with CELLO_ALLOW_UNTRACKED=1 to turn that off.",
+          "In a Cello project, agents can't publish Claude artifacts: they're told to publish a Cello page instead. Start Claude Code with CELLO_ALLOW_ARTIFACTS=1 when you want one.",
+          "In a Cello project, orchestrating sessions, subagents and runs Cello woke can't ask you questions in Claude's own window, where nobody watches: they're told to ask on the card, where the task waits in Needs input. A session you chat with keeps the dialog. \"/cello:orchestrate off\" gives an orchestrating session it back; CELLO_ALLOW_ASK_USER=1 lets every session use it.",
+          "In a Cello project, agents can't edit files in the repo until their session has claimed a Cello task: they're told to create or claim one first. Start Claude Code with CELLO_ALLOW_UNTRACKED=1 to turn that off.",
+          "Outside Cello projects the hooks do nothing: they print nothing and leave nothing on the board.",
           "The plugin gives new sessions /cello:orchestrate (run tasks the way the project's LIFECYCLE.md says, through builder and reviewer agents) and the cello skill.",
           "New Claude Code sessions pick them up.",
         ].join("\n"),
@@ -225,10 +225,10 @@ describe("cello init", () => {
 
   it.live("when --hooks fails after the project was created, the output still says the project exists", () =>
     Effect.gen(function* () {
-      const { dataDir, agent, url } = yield* setup
+      const { dataDir, home, agent, url } = yield* setup
       const repo = gitRepo(dataDir, "cello")
-      const file = path.join(repo, ".claude", "settings.local.json")
-      fs.mkdirSync(path.dirname(file))
+      const file = path.join(home, ".claude", "settings.json")
+      fs.mkdirSync(path.dirname(file), { recursive: true })
       fs.writeFileSync(file, "{ not json")
       expect(yield* agent(repo)("init", "--hooks")).toEqual({
         out: [`Created project CEL · cello for ${repo} (tasks CEL-1, CEL-2, …)`, url("CEL")].join("\n"),

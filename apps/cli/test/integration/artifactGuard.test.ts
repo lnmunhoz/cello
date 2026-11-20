@@ -81,12 +81,12 @@ describe("cello install claude: the artifact guard", () => {
     Effect.gen(function* () {
       const { repo, run } = yield* installSetup
       const file = path.join(repo, ".claude", "settings.local.json")
-      expect((yield* run(repo)("install", "claude")).failure).toBeNull()
+      expect((yield* run(repo)("install", "claude", "--local")).failure).toBeNull()
       const installed = fs.readFileSync(file, "utf8")
       expect(JSON.parse(installed).hooks.PreToolUse).toEqual([GUARD])
 
       // The second line is the plugin's (CEL-64).
-      expect((yield* run(repo)("install", "claude")).out.split("\n")[0]).toBe(`Cello's Claude Code hooks are already in ${file}.`)
+      expect((yield* run(repo)("install", "claude", "--local")).out.split("\n")[0]).toBe(`Cello's Claude Code hooks are already in ${file}.`)
       expect(fs.readFileSync(file, "utf8")).toBe(installed)
 
       expect((yield* run(repo)("uninstall", "claude")).out.split("\n")[0]).toBe(`Removed Cello's Claude Code hooks, plugin and Bash(cello:*) rule from ${file}.`)
@@ -108,7 +108,7 @@ describe("cello install claude: the artifact guard", () => {
       }, null, 2)}\n`
       fs.writeFileSync(file, original)
 
-      const installed = yield* run(repo)("install", "claude")
+      const installed = yield* run(repo)("install", "claude", "--local")
       expect(installed.failure).toBeNull()
       expect(installed.out).toContain(`Kept the old file as ${file}.bak.`)
       const settings = JSON.parse(fs.readFileSync(file, "utf8"))

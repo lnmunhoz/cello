@@ -396,12 +396,13 @@ const alreadyAllowedIn = (file: string) => `\`cello\` commands are already allow
 /** Uninstall can't tell Cello's Bash(cello:*) from one someone added by hand, so it says so once. */
 const PUT_IT_BACK = "If you added the Bash(cello:*) rule yourself, put it back."
 
-describe("cello install claude", () => {
-  it.live("writes the project's .claude/settings.local.json by default, git-ignores it, and does nothing the second time", () =>
+// The default is every project (installUser.test.ts); these are --local, the project's own file, and --shared.
+describe("cello install claude --local and --shared", () => {
+  it.live("--local writes the project's .claude/settings.local.json, git-ignores it, and does nothing the second time", () =>
     Effect.gen(function* () {
       const { repo, home, run } = yield* installSetup
       const file = path.join(repo, ".claude", "settings.local.json")
-      expect(yield* run(path.join(repo, "src"))("install", "claude")).toEqual({
+      expect(yield* run(path.join(repo, "src"))("install", "claude", "--local")).toEqual({
         out: [
           `Installed Cello's Claude Code hooks in ${file} (this machine only):`,
           ...HOOK_LINES,
@@ -429,7 +430,7 @@ describe("cello install claude", () => {
       expect(Bun.spawnSync(["git", "status", "--porcelain", "--untracked-files=all"], { cwd: repo }).stdout.toString()).toBe("?? .gitignore\n")
 
       const before = fs.readFileSync(file, "utf8")
-      expect(yield* run(repo)("install", "claude")).toEqual({
+      expect(yield* run(repo)("install", "claude", "--local")).toEqual({
         out: [
           `Cello's Claude Code hooks are already in ${file}.`,
           `Cello's Claude Code plugin is already enabled in ${file}, and its files in ${pluginAt(home)} are current.`,
@@ -445,11 +446,11 @@ describe("cello install claude", () => {
     Effect.gen(function* () {
       const { repo, home, run } = yield* installSetup
       const file = path.join(repo, ".claude", "settings.local.json")
-      yield* run(repo)("install", "claude")
+      yield* run(repo)("install", "claude", "--local")
       const { permissions: _, ...older } = JSON.parse(fs.readFileSync(file, "utf8"))
       const before = `${JSON.stringify(older, null, 2)}\n`
       fs.writeFileSync(file, before)
-      expect(yield* run(repo)("install", "claude")).toEqual({
+      expect(yield* run(repo)("install", "claude", "--local")).toEqual({
         out: [
           `Cello's Claude Code hooks are already in ${file}.`,
           `Cello's Claude Code plugin is already enabled in ${file}, and its files in ${pluginAt(home)} are current.`,
@@ -474,7 +475,7 @@ describe("cello install claude", () => {
       fs.mkdirSync(path.dirname(file))
       const broken = `${JSON.stringify({ permissions: { allow: "Bash(cello:*)" } }, null, 2)}\n`
       fs.writeFileSync(file, broken)
-      expect(yield* run(repo)("install", "claude")).toEqual({
+      expect(yield* run(repo)("install", "claude", "--local")).toEqual({
         out: "",
         failure: `Can't update ${file}: "permissions.allow" isn't a list. Fix it first; Cello won't overwrite it.`,
       })
@@ -485,7 +486,7 @@ describe("cello install claude", () => {
     Effect.gen(function* () {
       const { repo, home, run } = yield* installSetup
       const file = path.join(repo, ".claude", "settings.local.json")
-      yield* run(repo)("install", "claude")
+      yield* run(repo)("install", "claude", "--local")
       // Someone (not Cello) later breaks the permissions block.
       const settings = JSON.parse(fs.readFileSync(file, "utf8"))
       fs.writeFileSync(file, `${JSON.stringify({ ...settings, permissions: null }, null, 2)}\n`)
@@ -503,7 +504,7 @@ describe("cello install claude", () => {
     Effect.gen(function* () {
       const { repo, run } = yield* installSetup
       fs.writeFileSync(path.join(repo, ".gitignore"), "node_modules/\n.claude/*.local.json")
-      const installed = yield* run(repo)("install", "claude")
+      const installed = yield* run(repo)("install", "claude", "--local")
       expect(installed.out).not.toContain("Added")
       expect(fs.readFileSync(path.join(repo, ".gitignore"), "utf8")).toBe("node_modules/\n.claude/*.local.json")
     }).pipe(Effect.scoped))
@@ -568,7 +569,7 @@ describe("cello install claude", () => {
       git("commit", "-q", "--allow-empty", "-m", "init")
       const worktree = path.join(dir, "app-wt")
       git("worktree", "add", "-q", worktree)
-      const installed = yield* run(worktree)("install", "claude")
+      const installed = yield* run(worktree)("install", "claude", "--local")
       expect(installed.failure).toBeNull()
       expect(fs.existsSync(path.join(repo, ".claude", "settings.local.json"))).toBe(true)
       expect(fs.existsSync(path.join(worktree, ".claude"))).toBe(false)
@@ -597,19 +598,20 @@ describe("cello install claude", () => {
       expect(fs.readFileSync(file, "utf8")).toBe("{ broken")
       expect(yield* run(dir)("install", "claude", "--user", "--shared")).toEqual({
         out: "",
-        failure: "Pick one: --user (every project) or --shared (this project, committed). Without either it's this project on this machine.",
+        failure: "Pick one: --user (every project, the default), --local (this project on this machine) or --shared (this project, committed).",
       })
     }).pipe(Effect.scoped))
 
   it.live("uninstall looks in all three places and takes Cello's hooks and plugin out of each, leaving the plugin's files", () =>
     Effect.gen(function* () {
       const { repo, home, run } = yield* installSetup
-      yield* run(repo)("install", "claude")
-      yield* run(repo)("install", "claude", "--shared")
-      yield* run(repo)("install", "claude", "--user")
       const local = path.join(repo, ".claude", "settings.local.json")
       const shared = path.join(repo, ".claude", "settings.json")
       const user = path.join(home, ".claude", "settings.json")
+      yield* run(repo)("install", "claude", "--shared")
+      yield* run(repo)("install", "claude", "--user")
+      // --user takes Cello out of this repo's local file; an older install's copy is put back by hand.
+      fs.copyFileSync(user, local)
       expect(yield* run(repo)("uninstall", "claude")).toEqual({
         out: [
           `Removed Cello's Claude Code hooks, plugin and Bash(cello:*) rule from ${local}.`,

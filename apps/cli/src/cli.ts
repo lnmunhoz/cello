@@ -100,11 +100,15 @@ import {
 } from "./claudeHook.ts"
 import { CLAUDE_PLUGIN_FILES, pluginFolder, writePluginFolder } from "./claudePlugin.ts"
 import {
+  addCelloHooks,
+  allowsCello,
+  type CelloMerged,
   CELLO_PERMISSION,
   CELLO_HOOKS,
   ensureGitIgnored,
   formatSettings,
   installCello,
+  leaveToUser,
   type Merged,
   readSettingsFile,
   settingsPaths,
@@ -2271,6 +2275,67 @@ const updateSettings = <M extends Merged>(file: string, change: (settings: unkno
 const gitEnv = (env: Env) =>
   Object.fromEntries(Object.entries({ PATH: process.env.PATH, HOME: env.HOME, XDG_CONFIG_HOME: env.XDG_CONFIG_HOME }).filter(([, v]) => v !== undefined))
 
+/** What a sweep of one project's settings.local.json found: a plan, or why the file was left alone. */
+type Cleanup = { readonly plan: Effect.Success<ReturnType<typeof planSettings<CelloMerged>>> } | { readonly skipped: string }
+
+/**
+ * The files `cello install claude` tidies once the user's file covers every project (CEL-214): this repo's
+ * settings.local.json and every project's on the board (archived ones too), each only when it exists,
+ * each repo once. Reads and works out each change without writing. A file that can't be read is skipped
+ * with the reason, never a failure. With no server, only this repo's is looked at, and `down` says so.
+ */
+const planCleanups = (options: { readonly projectRoot: string | null; readonly folder: string; readonly userAllows: boolean }) =>
+  Effect.gen(function* () {
+    const board = yield* withClient((client) => client["snapshot.get"]({})).pipe(Effect.catch(() => Effect.succeed(null)))
+    const roots = [options.projectRoot, ...(board?.projects.map((project) => project.repoPath) ?? [])].flatMap((root) => {
+      if (root === null) return []
+      try {
+        return [fs.realpathSync(root)]
+      } catch {
+        return []
+      }
+    })
+    const cleanups: Cleanup[] = []
+    for (const root of new Set(roots)) {
+      const file = path.join(root, ".claude", "settings.local.json")
+      if (!fs.existsSync(file)) continue
+      try {
+        const current = readSettingsFile(file)
+        const merged = leaveToUser(current.settings, { folder: options.folder, userAllows: options.userAllows })
+        if (merged.changed) cleanups.push({ plan: { file, merged, format: current.format } })
+      } catch (e) {
+        cleanups.push({ skipped: `Left ${file} alone: ${(e as Error).message}. Fix it, then run \`cello install claude\` again.` })
+      }
+    }
+    return { cleanups, down: board === null }
+  })
+
+/** Writes the cleanups, one by one: a file that can't be written is left as it is, with a line, and the rest go on. Returns the lines. */
+const writeCleanups = (cleanups: ReadonlyArray<Cleanup>, userFile: string) =>
+  Effect.gen(function* () {
+    const lines: string[] = []
+    const files: string[] = []
+    for (const cleanup of cleanups) {
+      if ("skipped" in cleanup) {
+        lines.push(cleanup.skipped)
+        continue
+      }
+      const { file, merged } = cleanup.plan
+      const written = yield* writeSettings(cleanup.plan).pipe(Effect.catch((e) => Effect.succeed(e)))
+      if (written instanceof CliFailure) {
+        lines.push(`Couldn't update ${file}: ${written.message.replace(`Can't write ${file}: `, "")} Left as it is.`)
+        continue
+      }
+      files.push(file)
+      const removed = [...(merged.hooks ? ["hooks"] : []), ...(merged.plugin ? ["plugin"] : []), ...(merged.permission ? [`${CELLO_PERMISSION} rule`] : [])]
+      lines.push(
+        `Removed Cello's Claude Code ${andList(removed)} from ${file}; ${userFile} covers every project now.` +
+          (written.backup ? ` Kept the old file as ${written.backup}.` : ""),
+      )
+    }
+    return { lines, files }
+  })
+
 /** What the plugin gives a session, said after installing or updating it. */
 const PLUGIN_GIVES =
   "The plugin gives new sessions /cello:orchestrate (run tasks the way the project's LIFECYCLE.md says, through builder and reviewer agents) and the cello skill."
@@ -2292,6 +2357,16 @@ const installHooks = (scope: keyof typeof SCOPES) =>
     if (insideAny(folder, [dataDirOf(env)])) {
       return yield* new CliFailure({ message: `The plugin's folder ${folder} is inside Cello's data folder; set XDG_DATA_HOME to somewhere else.` })
     }
+    // A project copy next to the user's is pointless: they'd be the same hooks twice.
+    if (scope === "local" && paths.user !== null) {
+      const covered = Effect.try({ try: () => !addCelloHooks(readSettingsFile(paths.user!).settings).changed, catch: () => false }).pipe(Effect.catch(() => Effect.succeed(false)))
+      if (yield* covered) {
+        return yield* new CliFailure({
+          message: `Cello is already installed for every project in ${paths.user}, so a copy in this project would only run twice. ` +
+            "To use Cello in this project only, run `cello uninstall claude` first.",
+        })
+      }
+    }
     // Every file gets every hook: each one checks for a Cello project itself (CEL-214).
     const wanted = CELLO_HOOKS
     // Both settings files are read and checked before anything is written: with --shared, a refusal on
@@ -2302,14 +2377,20 @@ const installHooks = (scope: keyof typeof SCOPES) =>
       ? yield* planSettings(paths.local, (settings) =>
         installCello(settings, { hooks: [], plugin: { folder, declare: true, enable: false }, permission: false }))
       : null
+    // For every project, the project files an older install wrote are worked out now too (still reading only):
+    // Cello leaves them once the user's file has it.
+    const sweep = scope === "user"
+      ? yield* planCleanups({ projectRoot, folder, userAllows: allowsCello(mainPlan.merged.settings) })
+      : null
     // Then the plugin's files, so the settings never point at a folder that isn't there; then the
-    // marketplace before the file that enables it.
+    // marketplace before the file that enables it; the project files last, so Cello is never off everywhere.
     const files = yield* Effect.try({
       try: () => writePluginFolder(folder, CLAUDE_PLUGIN_FILES),
       catch: (e) => new CliFailure({ message: `Can't write Cello's Claude Code plugin to ${folder}: ${(e as Error).message}.` }),
     })
     const local = localPlan === null ? null : yield* writeSettings(localPlan)
     const main = yield* writeSettings(mainPlan)
+    const cleaned = sweep === null ? { lines: [], files: [] } : yield* writeCleanups(sweep.cleanups, file)
     const { hooks: hooksChanged, plugin: enabled, permission: allowed, off } = main.merged
     const pluginChanged = !off && (enabled || files.changed || (local?.merged.changed ?? false))
     const ignored = (scope === "local" || local !== null) && projectRoot !== null
@@ -2338,6 +2419,13 @@ const installHooks = (scope: keyof typeof SCOPES) =>
         ]
         : []),
       ...(ignored ? [`Added .claude/settings.local.json to ${ignored}, so it stays on this machine.`] : []),
+      ...cleaned.lines,
+      ...(sweep?.down
+        ? [
+          "The Cello server didn't answer, so only this repo's file was checked. " +
+          "Start it (`cello start`) and run `cello install claude` again to tidy the other projects'.",
+        ]
+        : []),
       ...[main.backup, local?.backup].flatMap((backup) => (backup ? [`Kept the old file as ${backup}.`] : [])),
       ...(hooksChanged
         ? [
@@ -2361,13 +2449,23 @@ const installHooks = (scope: keyof typeof SCOPES) =>
         "`cello` isn't on your PATH, so Claude Code can't run the hooks. Put the cello binary on the PATH Claude Code starts with (e.g. ~/.local/bin).",
       )
     }
-    return { file, changed: main.merged.changed || pluginChanged, pluginFolder: folder, lines }
+    return { file, changed: main.merged.changed || pluginChanged || cleaned.files.length > 0, pluginFolder: folder, lines }
   })
 
 const installClaude = Command.make("claude", {
   user: Flag.Boolean("user").pipe(
     Flag.withDefault(false),
-    Flag.withDescription("Write ~/.claude/settings.json instead: every project on this machine gets the comment hooks (not the guards) and the plugin."),
+    Flag.withDescription(
+      "Write ~/.claude/settings.json: every project on this machine gets Cello's hooks and plugin once, and the project files an older install " +
+        "wrote (this repo's and every board project's .claude/settings.local.json) lose Cello's entries. The default; the flag only says it.",
+    ),
+  ),
+  local: Flag.Boolean("local").pipe(
+    Flag.withDefault(false),
+    Flag.withDescription(
+      "Write this project's .claude/settings.local.json instead (this machine, git-ignored): Cello in this project only. " +
+        "Refused once ~/.claude/settings.json already has Cello's hooks.",
+    ),
   ),
   shared: Flag.Boolean("shared").pipe(
     Flag.withDefault(false),
@@ -2378,24 +2476,30 @@ const installClaude = Command.make("claude", {
   ),
 }, (input) =>
   Effect.gen(function* () {
-    if (input.user && input.shared) {
+    if ([input.user, input.local, input.shared].filter(Boolean).length > 1) {
       return yield* new CliFailure({
-        message: "Pick one: --user (every project) or --shared (this project, committed). Without either it's this project on this machine.",
+        message: "Pick one: --user (every project, the default), --local (this project on this machine) or --shared (this project, committed).",
       })
     }
-    const { lines } = yield* installHooks(input.user ? "user" : input.shared ? "shared" : "local")
+    const { lines } = yield* installHooks(input.shared ? "shared" : input.local ? "local" : "user")
     yield* print(lines.join("\n"))
   })).pipe(Command.withDescription(
-    "Connect Claude Code to Cello. Adds hooks that deliver new comments into the agent session holding the task (Stop and PostToolUse), " +
-      "and one that turns Claude artifact publishes away in favour of Cello pages, AskUserQuestion away in favour of `cello task ask` on the card " +
-      "where nobody watches the window (orchestrating sessions, subagents, woken runs), " +
-      "and edits away until the session has claimed a task " +
-      "(PreToolUse on Artifact, AskUserQuestion, Edit, Write and NotebookEdit; not with --user), all running `cello hook claude`. Installs Cello's " +
-      "Claude Code plugin too (/cello:orchestrate, the cello skill, and builder and reviewer agents): writes its files to " +
-      "$XDG_DATA_HOME/cello/claude-plugin (default ~/.local/share/cello/claude-plugin), rewritten on every run so a new Cello " +
-      `updates it, and enables it. Adds ${CELLO_PERMISSION} to permissions.allow, so \`cello\` commands run without Claude Code's ` +
-      "permission check and a check that fails can't cut agents off the board. Writes this project's .claude/settings.local.json (this machine, git-ignored; from a worktree, " +
-      "the main checkout's), merged with what's already there; running it again changes nothing. The old file is kept as .bak.",
+    "Connect Claude Code to Cello, once for every project: writes ~/.claude/settings.json (the default, --user), merged with what's already " +
+      "there; running it again changes nothing. Adds hooks that deliver new comments into the agent session holding the task (Stop and PostToolUse), " +
+      "tell the board when a subagent starts and stops, turn Claude artifact publishes away in favour of Cello pages, AskUserQuestion away in favour of " +
+      "`cello task ask` on the card where nobody watches the window (orchestrating sessions, subagents, woken runs), and edits away until the session " +
+      "has claimed a task (PreToolUse on Artifact, AskUserQuestion, Edit, Write and NotebookEdit; also Bash, to follow test runs), all running " +
+      "`cello hook claude`, which does nothing outside a Cello project (`cello init` makes one). Installs Cello's Claude Code plugin too " +
+      "(/cello:orchestrate, the cello skill, and builder and reviewer agents): writes its files to $XDG_DATA_HOME/cello/claude-plugin (default " +
+      "~/.local/share/cello/claude-plugin) and enables it, and rewrites it on every run so a new Cello updates it. " +
+      `Adds ${CELLO_PERMISSION} to permissions.allow, so ` +
+      "`cello` commands run without Claude Code's permission check and a check that fails can't cut agents off the board. Then takes Cello's entries out of " +
+      "the project files an older install wrote, so nothing is there twice: this repo's .claude/settings.local.json and every project's on the board " +
+      "(only Cello's own hooks, its marketplace, `cello@cello` when it's true, and its rule; a `cello@cello: false`, hooks you wrote and the committed " +
+      ".claude/settings.json stay; the old file is kept as .bak). With the server down, only this repo's file is tidied. Every file is replaced " +
+      "atomically, the plugin's first, then the user's file, then the project files. --local writes this project's .claude/settings.local.json instead " +
+      "(this machine, git-ignored; from a worktree, the main checkout's) for Cello in this project only, and is refused once the user's file has Cello; " +
+      "--shared writes the committed .claude/settings.json.",
   ))
 
 const uninstallClaude = Command.make("claude", {}, () =>
@@ -2659,7 +2763,7 @@ const init = Command.make("init", {
         done.profile = result.profile
         if (!input.json) yield* print([...readinessLines(detection), ...wroteLines({ ...result, found: Object.keys(detection.fields).length, profile: result.profile.fields.length })].join("\n"))
       }
-      if (input.hooks) done.hooks = yield* installHooks("local")
+      if (input.hooks) done.hooks = yield* installHooks("user")
       if (input.agentsMd) {
         done.agentsMd = yield* Effect.try({
           try: () => addAgentsSection(checkout, GUIDE, project.key, { replace: input.replace }),
