@@ -6,6 +6,8 @@ import { BaseWindow, nativeTheme, screen, shell, webContents, WebContentsView, t
 import type { DesktopBoardState } from "@cello/domain/desktopBoard"
 import type { UpdateState } from "@cello/release/updates"
 import { APP_NOTICE, APP_RESTART, BOARD_COMMAND, BOARD_OPEN, BOARD_OPEN_TASK, BOARD_STATE, PANEL_CLOSE, PANEL_OPEN, UPDATE_COMMAND, UPDATE_STATE } from "../ipc.ts"
+import { FindBar } from "../find/FindBar.ts"
+import { findShortcut, type FindKey } from "../find/find.ts"
 import { Panel } from "../panel/Panel.ts"
 import { boardNavigationAction, boardWindowOpenAction } from "../panel/urls.ts"
 import type { BoardNotice } from "../update/appUpdate.ts"
@@ -27,6 +29,8 @@ export interface MainWindowOptions {
   readonly preload: string
   readonly chromePreload: string
   readonly chromeHtml: string
+  readonly findPreload: string
+  readonly findHtml: string
   readonly platform: NodeJS.Platform
   /** The board's Restart button on the app's restart notice (CEL-75). */
   readonly restartApp: () => void
@@ -63,6 +67,7 @@ export class MainWindow {
   readonly window: BaseWindow
   readonly board: WebContentsView
   readonly panel: Panel
+  readonly findBar: FindBar
   #state: WindowState
   #origin: string | null = null
   #notice: BoardNotice | null = null
@@ -108,10 +113,21 @@ export class MainWindow {
     this.window.contentView.addChildView(this.board)
     this.window.contentView.addChildView(this.panel.chrome)
     this.window.contentView.addChildView(this.panel.page)
+    // The find bar floats over whichever view it searches (CEL-203).
+    this.findBar = new FindBar({ findPreload: options.findPreload, findHtml: options.findHtml })
+    this.window.contentView.addChildView(this.findBar.view)
 
     this.#wireBoard(this.board.webContents)
-    for (const contents of [this.board.webContents, this.panel.chrome.webContents, this.panel.page.webContents]) {
+    const views = [this.board.webContents, this.panel.chrome.webContents, this.panel.page.webContents, this.findBar.view.webContents]
+    for (const contents of views) {
       contents.on("before-input-event", (event, input) => {
+        // ⌘F, ⌘G and ⇧⌘G find text in the board, or in the panel's page when it has focus (CEL-203).
+        const find = findShortcut(input, options.platform)
+        if (find) {
+          event.preventDefault()
+          this.find(find, contents)
+          return
+        }
         if (isTogglePanelShortcut(input, options.platform)) {
           event.preventDefault()
           this.panel.toggle()
@@ -150,6 +166,7 @@ export class MainWindow {
       clearTimeout(this.#saveTimer)
       if (!this.board.webContents.isDestroyed()) this.board.webContents.close()
       this.panel.destroy()
+      this.findBar.destroy()
     })
 
     this.relayout()
@@ -162,6 +179,9 @@ export class MainWindow {
     this.board.setBounds(views.board)
     if (views.chrome) this.panel.chrome.setBounds(views.chrome)
     if (views.page) this.panel.page.setBounds(views.page)
+    // The panel closed under the bar searching its page: the bar goes with it.
+    if (this.findBar.target === this.panel.page.webContents && !this.panel.isOpen) this.findBar.close()
+    this.findBar.relayout()
   }
 
   /** Shows a message where the board goes (starting up, or why it couldn't). */
@@ -196,6 +216,29 @@ export class MainWindow {
   go(direction: HistoryDirection, focused: WebContents | null): void {
     const target = this.focusedContents(focused)
     if (!target.isDestroyed()) goInHistory(target.navigationHistory, direction)
+  }
+
+  /**
+   * ⌘F opens the find bar over the view with focus (the panel's page, else the board); ⌘G and ⇧⌘G
+   * also step to the next or previous match. From the bar itself, they act on the view it searches.
+   */
+  find(key: FindKey, focused: WebContents | null): void {
+    const fromBar = focused === this.findBar.view.webContents && this.findBar.target !== null
+    const contents = fromBar ? this.findBar.target! : this.focusedContents(focused)
+    const view = contents === this.panel.page.webContents ? this.panel.page : this.board
+    void this.#boardIsDark().then((dark) => {
+      // The panel may have closed while the theme was read: nothing to search there now.
+      if (contents.isDestroyed() || (contents === this.panel.page.webContents && !this.panel.isOpen)) return
+      this.findBar.open({ contents, bounds: () => view.getBounds() }, key === "open" ? null : key, dark)
+    })
+  }
+
+  /** The board's own theme (its sidebar switch, apps/web/src/lib/theme.ts), else the system's. */
+  async #boardIsDark(): Promise<boolean> {
+    const board = this.board.webContents
+    if (board.isDestroyed()) return nativeTheme.shouldUseDarkColors
+    const dark: unknown = await board.executeJavaScript('document.documentElement.classList.contains("dark")').catch(() => null)
+    return typeof dark === "boolean" ? dark : nativeTheme.shouldUseDarkColors
   }
 
   #wireBoard(board: WebContents): void {

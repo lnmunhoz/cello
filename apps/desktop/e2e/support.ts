@@ -412,15 +412,16 @@ export const launchApp = async (env: AppEnv): Promise<ElectronApplication> => {
 }
 
 /** The app's three views as Playwright pages, once the board has loaded from `boardUrl`. */
-export const appPages = async (app: ElectronApplication, boardUrl: string): Promise<{ board: Page; chrome: Page; panel: Page }> => {
-  while (app.windows().length < 3) await app.waitForEvent("window")
+export const appPages = async (app: ElectronApplication, boardUrl: string): Promise<{ board: Page; chrome: Page; panel: Page; find: Page }> => {
+  while (app.windows().length < 4) await app.waitForEvent("window")
   const pages = app.windows()
   const withUrl = (test: (url: URL) => boolean) =>
     Promise.any(pages.map((page) => page.waitForURL(test, { waitUntil: "commit" }).then(() => page)))
   const board = await withUrl((url) => url.href.startsWith(boardUrl))
   const chrome = await withUrl((url) => url.href.endsWith("chrome.html"))
-  const panel = pages.find((page) => page !== board && page !== chrome)!
-  return { board, chrome, panel }
+  const find = await withUrl((url) => url.href.endsWith("find.html"))
+  const panel = pages.find((page) => page !== board && page !== chrome && page !== find)!
+  return { board, chrome, panel, find }
 }
 
 export interface ViewInfo {
@@ -430,18 +431,18 @@ export interface ViewInfo {
 }
 
 /** What the main window shows, from the main process: the board, the panel's chrome and its page. */
-export const views = async (app: ElectronApplication): Promise<{ board: ViewInfo; chrome: ViewInfo; page: ViewInfo }> => {
-  const [board, chrome, page] = await app.evaluate(({ BaseWindow }) =>
+export const views = async (app: ElectronApplication): Promise<{ board: ViewInfo; chrome: ViewInfo; page: ViewInfo; find: ViewInfo }> => {
+  const [board, chrome, page, find] = await app.evaluate(({ BaseWindow }) =>
     BaseWindow.getAllWindows()[0]!.contentView.children.map((view) => ({
       bounds: view.getBounds(),
       visible: view.getVisible(),
       url: (view as Electron.WebContentsView).webContents.getURL(),
     })))
-  return { board: board!, chrome: chrome!, page: page! }
+  return { board: board!, chrome: chrome!, page: page!, find: find! }
 }
 
-/** The window's views, bottom to top. */
-export const VIEW = { board: 0, chrome: 1, page: 2 } as const
+/** The window's views, bottom to top; the find bar (CEL-203) floats over the rest. */
+export const VIEW = { board: 0, chrome: 1, page: 2, find: 3 } as const
 
 /**
  * Presses a key in one of the window's views through Electron's own input path

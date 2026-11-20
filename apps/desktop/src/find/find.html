@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'" />
+    <title>Find</title>
+    <style>
+      /* The board's tokens (apps/web/src/index.css), as in the panel's toolbar. */
+      :root {
+        --surface: #ffffff;
+        --sunken: #f7f7f8;
+        --hover: #f0f0f2;
+        --line: #e4e4e7;
+        --ink: #1b1b1f;
+        --muted: #6b6f76;
+        --faint: #9a9ea6;
+        --accent: #5e6ad2;
+        --danger: #c4463a;
+        color-scheme: light;
+      }
+      /* The board's theme, which main sends with each open: it has its own switch, apart from the system's. */
+      :root.dark {
+        --surface: #1b1b1e;
+        --sunken: #151517;
+        --hover: #2a2a2f;
+        --line: #303036;
+        --ink: #e6e6e9;
+        --muted: #8b8f98;
+        --faint: #62666e;
+        --accent: #7c85e8;
+        --danger: #e5776c;
+        color-scheme: dark;
+      }
+      html, body { margin: 0; height: 100%; overflow: hidden; background: var(--surface); }
+      body {
+        font: 13px/1.2 "Inter Variable", Inter, ui-sans-serif, system-ui, -apple-system, sans-serif;
+        color: var(--ink);
+        -webkit-user-select: none;
+        user-select: none;
+      }
+      #bar {
+        position: absolute; inset: 0; box-sizing: border-box;
+        display: flex; align-items: center; gap: 2px; padding: 0 6px 0 4px;
+        border: 1px solid var(--line); border-radius: 10px;
+      }
+      #text {
+        flex: 1; min-width: 0; height: 30px; box-sizing: border-box; padding: 0 8px;
+        border: 0; border-radius: 6px; background: transparent; color: var(--ink); font: inherit; outline: none;
+      }
+      #text::placeholder { color: var(--muted); }
+      #count { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; padding: 0 6px; white-space: nowrap; }
+      #count.none { color: var(--danger); }
+      #count:empty { display: none; }
+      .sep { flex: none; width: 1px; height: 18px; background: var(--line); margin: 0 2px; }
+      button {
+        flex: none; width: 26px; height: 26px; display: grid; place-items: center; padding: 0;
+        border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: default;
+      }
+      button:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+      button:disabled { color: var(--faint); opacity: 0.5; }
+      button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+      svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    </style>
+  </head>
+  <body>
+    <div id="bar" role="search">
+      <input id="text" type="text" spellcheck="false" autocomplete="off" aria-label="Find in page" placeholder="Find in page" />
+      <span id="count" role="status" aria-live="polite"></span>
+      <span class="sep"></span>
+      <button id="previous" type="button" aria-label="Previous match" title="Previous match (⇧⌘G)" disabled>
+        <svg viewBox="0 0 24 24"><path d="m18 15-6-6-6 6" /></svg>
+      </button>
+      <button id="next" type="button" aria-label="Next match" title="Next match (⌘G)" disabled>
+        <svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg>
+      </button>
+      <button id="close" type="button" aria-label="Close find" title="Close (Esc)">
+        <svg viewBox="0 0 24 24"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg>
+      </button>
+    </div>
+    <script src="find.js"></script>
+  </body>
+</html>
