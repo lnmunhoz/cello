@@ -10,6 +10,7 @@ import * as EventLog from "./events/EventLog.ts"
 import * as EventStore from "./events/EventStore.ts"
 import * as InboxService from "./inbox/InboxService.ts"
 import * as LabelService from "./label/LabelService.ts"
+import * as LinkService from "./links/LinkService.ts"
 import * as MilestoneService from "./milestone/MilestoneService.ts"
 import * as ProfileService from "./profile/ProfileService.ts"
 import * as ProjectService from "./project/ProjectService.ts"
@@ -55,6 +56,6 @@ const reviews = Layer.mergeAll(ReviewService.layer, AskService.layer, DocumentSe
 
 /** The CLI's read models and search sit on top of the domain services. Tests can swap how project folders are normalized. */
 export const layerWith = (repoPaths: Layer.Layer<RepoPaths.RepoPaths>) =>
-  Layer.mergeAll(ContextService.layer, SearchService.layer).pipe(Layer.provideMerge(reviews), Layer.provideMerge(repoPaths))
+  Layer.mergeAll(ContextService.layer, SearchService.layer, LinkService.layer).pipe(Layer.provideMerge(reviews), Layer.provideMerge(repoPaths))
 
 export const layer = layerWith(RepoPaths.layer)

@@ -14,7 +14,7 @@ You plan one Cello task before a builder starts it. The orchestrator's brief nam
 
 ## How to plan
 
-1. **Read the task in full:** `cello task get CEL-n`, its comments, the tasks it names, and its parent or sub-tasks. The human's own words decide what "done" means.
+1. **Read the task in full:** `cello task get CEL-n`, its comments, the tasks it names, and its parent or sub-tasks, and `cello related CEL-n` for the pages, questions and packets around it. The human's own words decide what "done" means.
 2. **Read the rules:** AGENTS.md, and the docs it points to that apply (docs/testing.md for tests, docs/cli.md for anything agents do with `cello`, docs/evidence-videos.md for UI evidence).
 3. **Find what exists:** the files, services, components and tests the change touches, and the helpers it should reuse ("write it once"). Use `git log --grep CEL-` to see how related tasks were built. Name everything with `file:line`.
 4. **Decide the approach.** When there are real alternatives, pick one and say why in a line. If the choice is the human's (design, wording, scope, anything the task doesn't settle), don't pick: put it under Open questions.

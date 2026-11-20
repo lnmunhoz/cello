@@ -134,6 +134,7 @@ import { pageFiles } from "./pageFiles.ts"
 import { reconnecting, reconnectGrace } from "./reconnect.ts"
 import { contextProfileLines, profileLines, readinessLines, wroteLines } from "./profile.ts"
 import { machineFacts, readRepoFacts } from "./repoFacts.ts"
+import { relatedText } from "./related.ts"
 import { kindsOf, searchText } from "./search.ts"
 import { checkoutRootFor, repoRootFor } from "./repo.ts"
 import { installService, restartService, serviceStatus, uninstallService } from "./launchd.ts"
@@ -1685,6 +1686,34 @@ const searchCommand = Command.make("search", {
     { command: "cello search stage --json | jq -r '.groups[] | select(.kind == \"task\") | .hits[].taskKey'", description: "The keys of matching tasks" },
   ]))
 
+// ── related (CEL-215) ───────────────────────────────────────────────────────────────────────────
+
+const relatedCommand = Command.make("related", {
+  key: Argument.String("key").pipe(Argument.withDescription("The task key, e.g. CEL-215.")),
+  depth: Flag.Int("depth").pipe(
+    Flag.withDefault(1),
+    Flag.withDescription("How many steps out to look: 1 (default) is what links to the task directly; 2 adds what those tasks and pages link to."),
+  ),
+  json: Flag.Boolean("json").pipe(
+    Flag.withDefault(false),
+    Flag.withDescription("Print the graph as JSON for scripts: root, depth, nodes (tasks, pages, questions, packets, URLs) and edges between them."),
+  ),
+}, (input) =>
+  Effect.gen(function* () {
+    const graph = yield* withClient((client) => client["task.related"]({ key: input.key, depth: input.depth }))
+    if (input.json) return yield* printJson(graph)
+    yield* print(relatedText(graph, { now: (yield* CliEnv).now() }))
+  })).pipe(Command.withDescription(
+    "Show what is linked to a task: its parent and subtasks, the tasks that name it (in a description, comment, review packet or question) " +
+      "and the ones it names, the pages linked to it, its questions and review packets with their PR links. " +
+      "Run it before you plan or build, to find the decisions, answers and packets around a task. " +
+      "--depth 2 adds what those tasks and pages are linked to. Archived tasks are left out.",
+  ), Command.withShortDescription("Show what is linked to a task: tasks, pages, questions, packets."), Command.withExamples([
+    { command: "cello related CEL-215", description: "Subtasks, tasks that name it, pages, questions and packets" },
+    { command: "cello related CEL-215 --depth 2", description: "Also what those tasks and pages are linked to" },
+    { command: "cello related CEL-215 --json | jq -r '.nodes[] | select(.type == \"document\") | .slug'", description: "The slugs of the pages linked to it" },
+  ]))
+
 // ── backups ─────────────────────────────────────────────────────────────────────────────────────
 
 const backupLines = (backup: Backup) => [
@@ -3019,7 +3048,7 @@ const service = Command.make("service").pipe(
 
 export const cello = Command.make("cello").pipe(
   Command.withDescription("A local task board for you and your coding agents."),
-  Command.withSubcommands([context, init, profile, task, label, milestone, waitCommand, inbox, sessions, agents, doc, openCommand, searchCommand, whoami, guide, install, uninstall, hook, test, startCommand, service, backup, restoreCommand, buildsCommand]),
+  Command.withSubcommands([context, init, profile, task, label, milestone, waitCommand, inbox, sessions, agents, doc, openCommand, searchCommand, relatedCommand, whoami, guide, install, uninstall, hook, test, startCommand, service, backup, restoreCommand, buildsCommand]),
   Command.withGlobalFlags([AgentFlag]),
 )
 

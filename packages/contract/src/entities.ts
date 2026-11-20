@@ -10,7 +10,7 @@ import { TaskStage } from "./stages.ts"
  * value, and an older board shouldn't lose a whole snapshot over it. The board shows `other` generically.
  * What a server sends is unchanged: a known value encodes as itself.
  */
-const orOther = <const L extends string>(literals: ReadonlyArray<L>) =>
+export const orOther = <const L extends string>(literals: ReadonlyArray<L>) =>
   Schema.String.pipe(
     Schema.decodeTo(
       Schema.Literals([...literals, "other" as const]),

@@ -89,6 +89,7 @@ describe("Migrations", () => {
         { migration_id: 28, name: "agent_verdict" },
         { migration_id: 29, name: "review_relayed" },
         { migration_id: 30, name: "agent_cwd" },
+        { migration_id: 31, name: "links" },
       ])
     }).pipe(Effect.provide(db)))
 })

@@ -384,12 +384,15 @@ const throughReviewWithdrawn = SqliteMigrator.run({
   table: "migrations",
 }).pipe(Effect.orDie)
 
-/** Every table, all rows and columns, without the migrations bookkeeping. */
+/**
+ * Every table, all rows and columns, without the migrations bookkeeping and the link tables 0031 adds (CEL-215:
+ * `links_pending` has no rowid, and its own test, 0031_links.test.ts, checks what it holds).
+ */
 const allRows = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient
   const tables = yield* sql<{ name: string }>`
     SELECT name FROM sqlite_master WHERE type = 'table' AND name != 'migrations' AND name NOT LIKE 'sqlite_%'
-      AND name NOT LIKE 'search_words%' AND name NOT LIKE 'search_stems%' ORDER BY name`
+      AND name NOT LIKE 'search_words%' AND name NOT LIKE 'search_stems%' AND name NOT LIKE 'links%' ORDER BY name`
   const rows: Record<string, unknown> = {}
   for (const { name } of tables) rows[name] = yield* sql.unsafe(`SELECT * FROM "${name}" ORDER BY rowid`)
   return rows
@@ -696,5 +699,50 @@ describe("a database a newer Cello migrated", () => {
       const sql = yield* SqlClient.SqlClient
       const known = yield* Migrations.migrations
       expect((yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM migrations`)[0]!.n).toBe(known.length)
+    }).pipe(Effect.provide(Sqlite.layer(":memory:"))))
+})
+
+// CEL-215: migration 0031 only queues what needs links (a trigger does the same for every later change); the
+// start that runs it, and every start after one that was cut short, derives them.
+describe("links queued before a start", () => {
+  /** A migrated board with two tasks, the first naming the second, whose links have not been derived yet. */
+  const queuedBoard = Effect.gen(function* () {
+    yield* Migrations.run
+    const sql = yield* SqlClient.SqlClient
+    yield* sql`INSERT INTO actors (id, kind, name, color, created_at) VALUES ('human', 'human', 'Lucas', '#3B82F6', 1)`
+    yield* sql`INSERT INTO workspaces (id, name, slug, position, created_at, updated_at) VALUES ('w', 'Personal', 'personal', 'a0', 1, 1)`
+    yield* sql`INSERT INTO statuses (id, workspace_id, name, category, position, color, created_at, updated_at) VALUES ('s', 'w', 'Todo', 'unstarted', 'a1', '#999999', 1, 1)`
+    yield* sql`INSERT INTO projects (id, workspace_id, name, key, color, created_at, updated_at) VALUES ('p', 'w', 'Cello', 'CEL', '#5E6AD2', 1, 1)`
+    yield* sql`INSERT INTO tasks (id, project_id, number, title, description, status_id, position, created_by_actor_id, created_at, updated_at)
+      VALUES ('t1', 'p', 1, 'One', 'After CEL-2', 's', 'a0', 'human', 1, 1), ('t2', 'p', 2, 'Two', '', 's', 'a1', 'human', 1, 1)`
+    return sql
+  })
+
+  it.effect("the next start builds them and empties the queue, and a start with nothing queued changes nothing", () =>
+    Effect.gen(function* () {
+      const sql = yield* queuedBoard
+      expect(yield* sql`SELECT type, id FROM links_pending ORDER BY id`).toEqual([{ type: "task", id: "t1" }, { type: "task", id: "t2" }])
+      expect(yield* sql`SELECT id FROM links`).toEqual([])
+
+      yield* Migrations.run
+      expect(yield* sql`SELECT kind, from_type, from_id, to_type, to_id FROM links`).toEqual([
+        { kind: "mention", from_type: "task", from_id: "t1", to_type: "task", to_id: "t2" },
+      ])
+      expect(yield* sql`SELECT id FROM links_pending`).toEqual([])
+
+      const before = yield* sql`SELECT * FROM links`
+      yield* Migrations.run
+      expect(yield* sql`SELECT * FROM links`).toEqual(before)
+    }).pipe(Effect.provide(Sqlite.layer(":memory:"))))
+
+  it.effect("a database a newer Cello migrated is refused before anything is derived", () =>
+    Effect.gen(function* () {
+      const sql = yield* queuedBoard
+      const known = yield* Migrations.migrations
+      yield* sql`INSERT INTO migrations (migration_id, name) VALUES (${known.at(-1)![0] + 1}, 'from_a_newer_cello')`
+
+      expect(yield* Effect.flip(Migrations.run)).toMatchObject({ _tag: "BoardTooNew" })
+      expect(yield* sql`SELECT id FROM links`).toEqual([])
+      expect(yield* sql`SELECT id FROM links_pending ORDER BY id`).toEqual([{ id: "t1" }, { id: "t2" }])
     }).pipe(Effect.provide(Sqlite.layer(":memory:"))))
 })

@@ -11,6 +11,7 @@ import * as SqlClient from "effect/sql/SqlClient"
 import type { SqlError } from "effect/sql/SqlError"
 import * as EventLog from "../events/EventLog.ts"
 import * as EventStore from "../events/EventStore.ts"
+import * as LinkIndex from "../links/LinkIndex.ts"
 
 /** What every write RPC returns: the result and the highest event it committed (null: no change). */
 export interface Written<A> {
@@ -92,6 +93,9 @@ const make = Effect.gen(function* () {
             projectId: where.projectId,
           }).pipe(Effect.tap((event) => Effect.sync(() => events.push(event))))
         const result = yield* change({ now, caller, emit })
+        // Links (CEL-215): triggers queued every row the change touched that links read; derive them here, so
+        // they commit or roll back with it. Derived data, so no event: the source's own event tells boards.
+        yield* LinkIndex.flushPending(sql, now)
         const seq = events.at(-1)?.seq ?? null
         if (keep) {
           yield* sql`INSERT INTO command_receipts (command_id, rpc, result, last_seq, created_at)
