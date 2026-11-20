@@ -1716,7 +1716,7 @@ const relatedCommand = Command.make("related", {
 
 // ── backups ─────────────────────────────────────────────────────────────────────────────────────
 
-const backupLines =(backup: Backup) => [
+const backupLines = (backup: Backup) => [
   `Backed up to ${backup.path}`,
   `  database  ${formatBytes(backup.dbBytes)}`,
   backup.assets.files === 0

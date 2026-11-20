@@ -155,11 +155,41 @@ const derive = (sql: Sql, resolve: Resolve, type: SourceType, id: string): Effec
   })
 
 const SOURCE_TYPES: ReadonlySet<string> = new Set<SourceType>(["task", "comment", "packet", "ask", "document"])
+const SOURCE_TYPE_LIST = [...SOURCE_TYPES]
+
+/** Replaces one source's derived links with what it implies now. */
+const flushOne = (sql: Sql, resolve: Resolve, now: number, type: SourceType, id: string): Effect.Effect<void, SqlError> =>
+  Effect.gen(function* () {
+    const derived = yield* derive(sql, resolve, type, id)
+    const kinds = DERIVED_KINDS.map(() => "?").join(", ")
+    const existing = yield* sql.unsafe<{ id: number; kind: string; to_type: string; to_id: string }>(
+      `SELECT id, kind, to_type, to_id FROM links WHERE from_type = ? AND from_id = ? AND kind IN (${kinds})`,
+      [type, id, ...DERIVED_KINDS],
+    )
+    const wanted = new Map((derived?.links ?? []).map((l) => [`${l.kind}\u0000${l.toType}\u0000${l.toId}`, l]))
+    const kept = new Set<string>()
+    for (const row of existing) {
+      const key = `${row.kind}\u0000${row.to_type}\u0000${row.to_id}`
+      if (wanted.has(key)) kept.add(key)
+      else yield* sql`DELETE FROM links WHERE id = ${row.id}`
+    }
+    if (derived === null) return
+    for (const [key, link] of wanted) {
+      if (kept.has(key)) continue
+      yield* sql`INSERT INTO links (kind, from_type, from_id, from_task_id, to_type, to_id, project_id, created_at)
+        VALUES (${link.kind}, ${type}, ${id}, ${derived.fromTaskId}, ${link.toType}, ${link.toId}, ${derived.projectId}, ${now})`
+    }
+  })
+
+/** A failure on one source, as the defect it is, naming the source: the flush rolls back with its transaction. */
+const dieOn = (type: string, id: string, failure: unknown) =>
+  Effect.die(new Error(`links: flushing ${type}:${id} failed: ${failure instanceof Error ? failure.message : String(failure)}`, { cause: failure }))
 
 /**
  * Derives the links of every source queued in `links_pending` and replaces its rows: links it no longer has
  * go, new ones are added with `now`, the rest keep their row. Only `DERIVED_KINDS` are ever removed. Then
- * the queue is empty. Call inside the transaction of the write that queued the rows.
+ * the queue is empty. Call inside the transaction of the write that queued the rows. A source that fails
+ * (a SQL error or a bug in deriving it) is a defect that names it as `type:id`; nothing is swallowed.
  */
 export const flushPending = (sql: Sql, now: number): Effect.Effect<void, SqlError> =>
   Effect.gen(function* () {
@@ -169,25 +199,10 @@ export const flushPending = (sql: Sql, now: number): Effect.Effect<void, SqlErro
     for (const { type, id } of queued) {
       // A queue row of a type this build doesn't derive (a newer build's) is left for it to read.
       if (!SOURCE_TYPES.has(type)) continue
-      const derived = yield* derive(sql, resolve, type as SourceType, id)
-      const kinds = DERIVED_KINDS.map(() => "?").join(", ")
-      const existing = yield* sql.unsafe<{ id: number; kind: string; to_type: string; to_id: string }>(
-        `SELECT id, kind, to_type, to_id FROM links WHERE from_type = ? AND from_id = ? AND kind IN (${kinds})`,
-        [type, id, ...DERIVED_KINDS],
+      yield* flushOne(sql, resolve, now, type as SourceType, id).pipe(
+        Effect.catchTag("SqlError", (error) => dieOn(type, id, error)),
+        Effect.catchDefect((defect) => dieOn(type, id, defect)),
       )
-      const wanted = new Map((derived?.links ?? []).map((l) => [`${l.kind}\u0000${l.toType}\u0000${l.toId}`, l]))
-      const kept = new Set<string>()
-      for (const row of existing) {
-        const key = `${row.kind}\u0000${row.to_type}\u0000${row.to_id}`
-        if (wanted.has(key)) kept.add(key)
-        else yield* sql`DELETE FROM links WHERE id = ${row.id}`
-      }
-      if (derived === null) continue
-      for (const [key, link] of wanted) {
-        if (kept.has(key)) continue
-        yield* sql`INSERT INTO links (kind, from_type, from_id, from_task_id, to_type, to_id, project_id, created_at)
-          VALUES (${link.kind}, ${type}, ${id}, ${derived.fromTaskId}, ${link.toType}, ${link.toId}, ${derived.projectId}, ${now})`
-      }
     }
-    yield* sql`DELETE FROM links_pending WHERE type IN ('task', 'comment', 'packet', 'ask', 'document')`
+    yield* sql.unsafe(`DELETE FROM links_pending WHERE type IN (${SOURCE_TYPE_LIST.map(() => "?").join(", ")})`, SOURCE_TYPE_LIST)
   })

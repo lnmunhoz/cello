@@ -291,6 +291,28 @@ describe("LinkIndex never fails on odd data", () => {
       expect(yield* lines).toEqual(["mention packet@CEL-1 > CEL-2 [CEL]", "packet packet@CEL-1 > CEL-1 [CEL]"])
     })))
 
+  it.effect("a flush that dies on a source says which one, as a defect, and rolls the whole flush back", () =>
+    run(Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const { cel2 } = yield* setup
+      yield* (yield* CommentService.CommentService).add({ commandId: cmd(), taskId: cel2.id, body: "See CEL-1" })
+      const { result: page } = yield* agent((yield* DocumentService.DocumentService).publish({
+        commandId: cmd(), project: { key: "CEL" }, slug: "plan", body: "# Plan", taskKeys: ["CEL-1"],
+      }))
+      // A page whose links can't be read: its table is gone. The comment queued with it is flushed first.
+      yield* sql`DELETE FROM links`
+      yield* sql`DROP TABLE document_tasks`
+      yield* sql`INSERT OR IGNORE INTO links_pending (type, id) SELECT 'comment', id FROM comments`
+      yield* sql`INSERT OR IGNORE INTO links_pending (type, id) VALUES ('document', ${page.id})`
+
+      const defect = yield* sql.withTransaction(LinkIndex.flushPending(sql, 1)).pipe(
+        Effect.catchDefect((d) => Effect.succeed(d)),
+      )
+      expect(String(defect)).toContain(`document:${page.id}`)
+      // The comment's links were written before it died, and went with the transaction.
+      expect(yield* sql`SELECT id FROM links`).toEqual([])
+    })))
+
   it("jsonStrings collects every string in a JSON text, at any depth, and nothing from text that isn't JSON", () => {
     expect(LinkIndex.jsonStrings('[{"prompt":"Which?","options":[{"label":"A","because":"x\\nCEL-3"}],"n":1,"ok":true,"none":null}]'))
       .toEqual(["Which?", "A", "x\nCEL-3"])
