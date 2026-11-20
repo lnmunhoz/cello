@@ -34,6 +34,9 @@ await bundle("preload.ts", "preload.cjs", "node")
 await bundle("panel/chrome-preload.ts", "chrome-preload.cjs", "node")
 await bundle("panel/chrome.ts", "chrome.js", "browser")
 fs.copyFileSync(path.join(src, "panel/chrome.html"), path.join(out, "chrome.html"))
+await bundle("find/find-preload.ts", "find-preload.cjs", "node")
+await bundle("find/find-bar.ts", "find.js", "browser")
+fs.copyFileSync(path.join(src, "find/find.html"), path.join(out, "find.html"))
 // Tells this build from the next: a running app compares it with the one on disk and offers a restart
 // when they differ (src/update/appUpdate.ts). electron-builder also copies it beside app.asar.
 const commit = Bun.spawnSync(["git", "rev-parse", "--short", "HEAD"], { cwd: desktopDir, stderr: "ignore" }).stdout.toString().trim()

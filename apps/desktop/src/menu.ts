@@ -1,7 +1,8 @@
 // The macOS menu: the app menu (with the server's status), standard Edit, View with Reload and the panel toggle, History with
 // Back and Forward, and Window. View and History commands act on what has focus (the panel page or the board), so they take a target getter
 // instead of Electron's roles, which only know a BrowserWindow's own web contents.
-import { Menu, type MenuItemConstructorOptions, type WebContents } from "electron"
+import { Menu, MenuItem, type MenuItemConstructorOptions, type WebContents } from "electron"
+import type { FindKey } from "./find/find.ts"
 import type { HistoryDirection } from "./window/history.ts"
 
 export interface MenuActions {
@@ -12,6 +13,8 @@ export interface MenuActions {
   readonly toggleFullScreen: () => void
   /** Back or forward in the board, or in the panel page when it has focus. */
   readonly go: (direction: HistoryDirection) => void
+  /** Find in the board, or in the panel page when it has focus (CEL-203). */
+  readonly find: (key: FindKey) => void
 }
 
 const ZOOM_STEP = 0.5
@@ -50,6 +53,7 @@ export const buildMenu = (appName: string, actions: MenuActions, serverStatus: s
         { role: "quit" },
       ],
     },
+    // macOS's own Edit menu (with Start Dictation, Emoji & Symbols and Writing Tools); Find is added to it below.
     { role: "editMenu" },
     {
       label: "View",
@@ -79,5 +83,19 @@ export const buildMenu = (appName: string, actions: MenuActions, serverStatus: s
     },
     { role: "windowMenu" },
   ]
-  return Menu.buildFromTemplate(template)
+  const menu = Menu.buildFromTemplate(template)
+  // ⌘F, ⌘G and ⇧⌘G also work while a page has focus: MainWindow catches them first (CEL-203).
+  const edit = menu.items.find((item) => item.role?.toLowerCase() === "editmenu")?.submenu
+  edit?.append(new MenuItem({ type: "separator" }))
+  edit?.append(
+    new MenuItem({
+      label: "Find",
+      submenu: [
+        { id: "find", label: "Find…", accelerator: "CmdOrCtrl+F", click: () => actions.find("open") },
+        { id: "find-next", label: "Find Next", accelerator: "CmdOrCtrl+G", click: () => actions.find("next") },
+        { id: "find-previous", label: "Find Previous", accelerator: "Shift+CmdOrCtrl+G", click: () => actions.find("previous") },
+      ],
+    }),
+  )
+  return menu
 }
