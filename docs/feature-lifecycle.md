@@ -53,7 +53,7 @@ flowchart TD
 | **The human** | Asks for features, approves UI scopes, approves or sends back on the Review page | |
 | **The orchestrator** (the main Claude session) | Turns requests into tasks, writes briefs, starts agents, merges, submits packets, and releases when the human says | Opus 5.5 |
 | **Planner** (`cello-planner`) | Reads the task and the code, writes the step-by-step plan, test first; never writes code | Opus 5.5, high |
-| **Builder** (`cello-builder`) | Follows the plan: writes the code and tests in its own git worktree, records the evidence | Sonnet 5.5, high |
+| **Builder** (`cello-builder`) | Follows the plan: writes the code and tests in its own git worktree, records the evidence | Opus 5.5, high |
 | **Code reviewer** (`cello-code-reviewer`) | Reads the diff against the task and AGENTS.md, and for UI work every video and screenshot | Sonnet 5.5, medium |
 | **Data reviewer** (`cello-data-reviewer`) | Only the data paths (migrations, deletes, settings writes), reproducing failure cases | Sonnet 5.5, high |
 

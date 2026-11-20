@@ -53,7 +53,7 @@ Each agent definition in `.claude/agents/` pins its model and effort. Pass the s
 | --- | --- | --- | --- |
 | `cello-researcher` | Research (the `research` workflow) | Opus 5.5 | high |
 | `cello-planner` | Plan | Opus 5.5 | high |
-| `cello-builder` | Build, Fix | Sonnet 5.5 | high |
+| `cello-builder` | Build, Fix | Opus 5.5 | high |
 | `cello-code-reviewer` | Review | Sonnet 5.5 | medium |
 | `cello-data-reviewer` | Review, when the human's data is touched | Sonnet 5.5 | high |
 | `Explore` | Searching, any step | Haiku 5.5 | medium |

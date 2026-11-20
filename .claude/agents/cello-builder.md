@@ -1,7 +1,7 @@
 ---
 name: cello-builder
 description: Builds one Cello task (CEL-n) in its own git worktree, test first, following the cello-planner's plan, and reports back with commits, test results and evidence. Use for any task bigger than a small fix; the orchestrator adds the task's brief and the plan.
-model: sonnet
+model: opus
 effort: high
 ---
 
@@ -13,7 +13,7 @@ You build one Cello task in a git worktree of the Cello repo. The orchestrator's
 
 - Read AGENTS.md first and follow it: "Ways to hurt yourself", test layers, write it once, Effect style, UI conventions.
 - **Test first.** Each behaviour starts as a failing test at the lowest layer that can fail.
-- **Commit on your worktree's branch only.** Use conventional commits with the task key in the subject (`feat(server): inbox for agent sessions (CEL-15)`), each ending with `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`.
+- **Commit on your worktree's branch only.** Use conventional commits with the task key in the subject (`feat(server): inbox for agent sessions (CEL-15)`), each ending with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
   - Don't push, don't touch main.
   - Don't claim, comment on, submit or move tasks on the live board. The orchestrator does that after merging.
 - **Never touch the live board.** Leave ports 4747, 4748 and 5199 alone, and never read or write anything in `~/.cello`. Tests use temp data folders and the ports in your brief.
