@@ -1,9 +1,10 @@
 // CEL-214: `cello install claude` installs Cello once, for every project, in ~/.claude/settings.json, and
 // takes Cello's entries out of the project files an older install wrote: this repo's and every project's on
 // the board. It removes only what Cello wrote (the user's own hooks, a `cello@cello: false`, the committed
-// settings.json and a repo that isn't a project stay), keeps a .bak, writes the plugin folder first, the user
-// file next and the cleanups last, and one odd repo never fails the install. Against a real server and temp
-// repos, with a temp HOME: nothing touches the real ~/.claude or ~/.local/share.
+// settings.json and a repo that isn't a project stay), keeps a copy of each file it changes OUTSIDE the repos
+// (a local file may hold tokens, and `git add -A` must not commit the copy), writes the plugin folder first,
+// the user file next and the cleanups last, and one odd repo never fails the install. Against a real server
+// and temp repos, with a temp HOME: nothing touches the real ~/.claude or ~/.local/share.
 import * as fs from "node:fs"
 import * as path from "node:path"
 import { newCommandId } from "@cello/client/client"
@@ -61,13 +62,25 @@ const world = Effect.gen(function* () {
   return { dir, port, home, run, app, other, plain, local, user, plugin, before, human }
 })
 
+/** The copies the sweep kept of a repo's settings.local.json: <share>/cello/settings-backups/<repo name>-<hash>/. */
+const sweepBackups = (home: string, repo: string): ReadonlyArray<string> => {
+  const root = path.join(home, ".local", "share", "cello", "settings-backups")
+  if (!fs.existsSync(root)) return []
+  return fs.readdirSync(root).filter((d) => d.startsWith(`${path.basename(repo)}-`))
+    .flatMap((d) => fs.readdirSync(path.join(root, d)).map((f) => path.join(root, d, f))).sort()
+}
+
+/** `git status --porcelain --untracked-files=all` of a repo, as a list of lines. */
+const gitStatus = (repo: string) => Bun.spawnSync(["git", "status", "--porcelain", "--untracked-files=all"], { cwd: repo }).stdout.toString().split("\n").filter(Boolean)
+
 /** What a project's file holds once Cello's entries are gone: the repo's own hook and model. */
 const LEFT = { model: "opus", hooks: { PreToolUse: [NEBULA] } }
 
 describe("cello install claude (every project)", () => {
   it.live("writes the user's file with everything, and takes Cello's entries out of this repo's and every board project's file, leaving what a repo wrote itself", () =>
     Effect.gen(function* () {
-      const { run, app, other, plain, local, user, plugin, before } = yield* world
+      const { run, app, other, plain, home, local, user, plugin, before } = yield* world
+      const gitBefore = { [app]: gitStatus(app), [other]: gitStatus(other) }
       const installed = yield* run(path.join(app, "src"))("install", "claude")
       expect(installed.failure).toBeNull()
 
@@ -80,24 +93,84 @@ describe("cello install claude (every project)", () => {
 
       for (const repo of [app, other]) {
         expect(JSON.parse(fs.readFileSync(local(repo), "utf8"))).toEqual(LEFT)
-        expect(fs.readFileSync(`${local(repo)}.bak`, "utf8")).toBe(before[repo])
-        expect(installed.out).toContain(`Removed Cello's Claude Code hooks, plugin and Bash(cello:*) rule from ${local(repo)}; ${user} covers every project now. Kept the old file as ${local(repo)}.bak.`)
+        // The copy is outside the repo, with the old bytes, private, and named in the line that names the file.
+        const [copy, ...more] = sweepBackups(home, repo)
+        expect(more).toEqual([])
+        expect(fs.readFileSync(copy!, "utf8")).toBe(before[repo])
+        expect(fs.statSync(copy!).mode & 0o777).toBe(0o600)
+        expect(installed.out).toContain(`Removed Cello's Claude Code hooks, plugin and Bash(cello:*) rule from ${local(repo)}; ${user} covers every project now. Kept the old file as ${copy}, outside the repo.`)
+        // Nothing new for git to commit in the repo: no .bak next to the file.
+        expect(fs.existsSync(`${local(repo)}.bak`)).toBe(false)
+        expect(gitStatus(repo)).toEqual(gitBefore[repo])
       }
       // A repo that isn't a project on the board isn't Cello's to clean.
       expect(fs.readFileSync(local(plain), "utf8")).toBe(before[plain])
-      expect(fs.existsSync(`${local(plain)}.bak`)).toBe(false)
+      expect(sweepBackups(home, plain)).toEqual([])
       expect(installed.out).not.toContain(local(plain))
     }).pipe(Effect.scoped))
 
-  it.live("a .bak a project file already has (an earlier install's) is never overwritten: the new copy goes to .bak.1", () =>
+  it.live("the user's file keeps its first pristine copy: a later change never overwrites the .bak, the copy goes to .bak.1", () =>
     Effect.gen(function* () {
-      const { run, app, local, before } = yield* world
-      fs.writeFileSync(`${local(app)}.bak`, "an older backup\n")
+      const { run, app, user } = yield* world
+      fs.mkdirSync(path.dirname(user), { recursive: true })
+      const original = `${JSON.stringify({ model: "opus", env: { TOKEN: "secret" } }, null, 2)}\n`
+      fs.writeFileSync(user, original)
+      expect((yield* run(app)("install", "claude")).out).toContain(`Kept the old file as ${user}.bak.`)
+      expect(fs.readFileSync(`${user}.bak`, "utf8")).toBe(original)
+
+      // Cello's hooks change in the user's file later (an older install's, or edited by hand), and install fixes them.
+      const installed = fs.readFileSync(user, "utf8")
+      const edited = JSON.parse(installed)
+      delete edited.hooks.Stop
+      const editedText = `${JSON.stringify(edited, null, 2)}\n`
+      fs.writeFileSync(user, editedText)
+      const again = yield* run(app)("install", "claude")
+      expect(again.out).toContain(`Kept the old file as ${user}.bak.1.`)
+      expect(fs.readFileSync(`${user}.bak`, "utf8")).toBe(original)
+      expect(fs.readFileSync(`${user}.bak.1`, "utf8")).toBe(editedText)
+    }).pipe(Effect.scoped))
+
+  it.live("projects in every workspace are swept, not only the first one's", () =>
+    Effect.gen(function* () {
+      const { dir, run, app, home, local, human } = yield* world
+      const second = (yield* human["workspace.create"]({ commandId: newCommandId(), name: "Client work" })).result
+      const third = (yield* human["workspace.create"]({ commandId: newCommandId(), name: "Side projects" })).result
+      const repos = [gitRepo(dir, "client"), gitRepo(dir, "side")]
+      yield* human["project.create"]({ commandId: newCommandId(), workspaceId: second.id, name: "Client", key: "CLI", repoPath: repos[0]! })
+      yield* human["project.create"]({ commandId: newCommandId(), workspaceId: third.id, name: "Side", key: "SID", repoPath: repos[1]! })
+      for (const repo of repos) {
+        expect((yield* run(repo)("install", "claude", "--local")).failure).toBeNull()
+        const settings = JSON.parse(fs.readFileSync(local(repo), "utf8"))
+        settings.model = "opus"
+        fs.writeFileSync(local(repo), `${JSON.stringify(settings, null, 2)}\n`)
+      }
+      // The first workspace's project too, installed `--local` before the user's file has Cello.
       const installed = yield* run(app)("install", "claude")
       expect(installed.failure).toBeNull()
-      expect(fs.readFileSync(`${local(app)}.bak`, "utf8")).toBe("an older backup\n")
-      expect(fs.readFileSync(`${local(app)}.bak.1`, "utf8")).toBe(before[app])
-      expect(installed.out).toContain(`Kept the old file as ${local(app)}.bak.1.`)
+      for (const repo of repos) {
+        expect(JSON.parse(fs.readFileSync(local(repo), "utf8"))).toEqual({ model: "opus" })
+        expect(installed.out).toContain(`from ${local(repo)};`)
+        expect(sweepBackups(home, repo)).toHaveLength(1)
+      }
+      expect(JSON.parse(fs.readFileSync(local(app), "utf8"))).toEqual(LEFT)
+    }).pipe(Effect.scoped))
+
+  it.live("a user file with cello@cello: false doesn't turn the plugin off where a project had it on: only the hooks and the rule leave", () =>
+    Effect.gen(function* () {
+      const { run, app, other, local, user, plugin } = yield* world
+      fs.mkdirSync(path.dirname(user), { recursive: true })
+      fs.writeFileSync(user, `${JSON.stringify({ enabledPlugins: { "cello@cello": false } }, null, 2)}\n`)
+      const installed = yield* run(app)("install", "claude")
+      expect(installed.failure).toBeNull()
+      expect(installed.out).toContain(`Cello's Claude Code plugin is turned off in ${user}`)
+      for (const repo of [app, other]) {
+        const settings = JSON.parse(fs.readFileSync(local(repo), "utf8"))
+        expect(settings.enabledPlugins).toEqual({ "cello@cello": true })
+        expect(settings.extraKnownMarketplaces).toEqual({ cello: { source: { source: "directory", path: plugin } } })
+        expect(settings.hooks).toEqual({ PreToolUse: [NEBULA] })
+        expect(settings).not.toHaveProperty("permissions")
+        expect(settings.model).toBe("opus")
+      }
     }).pipe(Effect.scoped))
 
   it.live("again changes nothing, and says so; --user is the same as no flag", () =>
@@ -142,14 +215,15 @@ describe("cello install claude (every project)", () => {
 
   it.live("a project file that is a symlink stays one: the file it points at is the one cleaned", () =>
     Effect.gen(function* () {
-      const { dir, run, app, other, local } = yield* world
+      const { dir, run, app, other, home, local, before } = yield* world
       const target = path.join(dir, "dotfiles-settings.local.json")
       fs.renameSync(local(other), target)
       fs.symlinkSync(target, local(other))
       expect((yield* run(app)("install", "claude")).failure).toBeNull()
       expect(fs.lstatSync(local(other)).isSymbolicLink()).toBe(true)
       expect(JSON.parse(fs.readFileSync(target, "utf8"))).toEqual(LEFT)
-      expect(fs.existsSync(`${target}.bak`)).toBe(true)
+      expect(fs.existsSync(`${target}.bak`)).toBe(false)
+      expect(fs.readFileSync(sweepBackups(home, other)[0]!, "utf8")).toBe(before[other])
     }).pipe(Effect.scoped))
 
   it.live("a project file that isn't valid JSON is skipped with a line, and the others are still cleaned", () =>
@@ -166,7 +240,7 @@ describe("cello install claude (every project)", () => {
 
   it.live("a file it can't write is left with a line and the install still succeeds; the user's file is already written by then", () =>
     Effect.gen(function* () {
-      const { run, app, other, local, user, before } = yield* world
+      const { run, app, other, home, local, user, before } = yield* world
       const folder = path.dirname(local(other))
       fs.chmodSync(folder, 0o555)
       try {
@@ -174,6 +248,8 @@ describe("cello install claude (every project)", () => {
         expect(installed.failure).toBeNull()
         expect(installed.out).toContain(`Couldn't update ${local(other)}:`)
         expect(fs.readFileSync(local(other), "utf8")).toBe(before[other])
+        // The copy made for the write that failed is taken away again: nothing changed, nothing is kept.
+        expect(sweepBackups(home, other)).toEqual([])
         expect(JSON.parse(fs.readFileSync(user, "utf8")).hooks.Stop).toBeDefined()
         expect(JSON.parse(fs.readFileSync(local(app), "utf8"))).toEqual(LEFT)
       } finally {

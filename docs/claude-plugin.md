@@ -76,7 +76,7 @@ flowchart TD
     A["cello install claude<br/>(or cello init --hooks)"] --> B["① Check the user's settings file<br/>bad JSON, or another marketplace called cello: refuse, write nothing"]
     B --> C["② Write the plugin's files<br/>~/.local/share/cello/claude-plugin<br/>only what changed"]
     C --> D["③ Add two entries to ~/.claude/settings.json<br/>the folder as a marketplace · cello@cello turned on<br/>with the hooks, formatting kept, old file as .bak"]
-    D --> F["④ Take Cello's own entries out of the older<br/>per-project copies: this repo's and every board project's<br/>.claude/settings.local.json, each with a .bak"]
+    D --> F["④ Take Cello's own entries out of the older<br/>per-project copies: this repo's and every board project's<br/>.claude/settings.local.json, a copy kept outside the repo"]
     F --> E["⑤ A new Claude Code session<br/>loads the plugin from the folder, no prompt"]
 ```
 
@@ -90,7 +90,7 @@ flowchart TD
 
 ## Updating it
 
-**A new `cello` carries a new plugin, and brings it up to date itself.** The plugin's files are built into the binary, and every command of a compiled `cello` (the hooks too) checks the plugin folder first and rewrites what's older than that build, silently. A release's deploy ends with `cello service restart`, run by the new binary, so the folder is current the moment the release goes live, before any new session reads it. Nothing is run by hand, and every project gets the update at once. It only ever updates a folder `cello install claude` wrote, never downgrades one that's a newer version, never writes a settings file, and never runs from source (tests, worktree dev runs). See [the decision](internals/claude-plugin-scope.md).
+**A new `cello` carries a new plugin, and brings it up to date itself.** The plugin's files are built into the binary, and every command of a compiled `cello` (the hooks too) checks the plugin folder first and rewrites what's older than that build (an older version, or a missing file), silently; a folder of the same version with other text is left alone, so a dev build and the release don't undo each other. A release's deploy ends with `cello service restart`, run by the new binary, so the folder is current the moment the release goes live, before any new session reads it. Nothing is run by hand, and every project gets the update at once. It only ever updates a folder `cello install claude` wrote, never downgrades one that's a newer version, never writes a settings file, and never runs from source (tests, worktree dev runs). See [the decision](internals/claude-plugin-scope.md).
 
 Don't edit the files in that folder: the next install puts Cello's text back. For commands or skills of your own, use the project's `.claude/commands/` or `.claude/skills/`.
 

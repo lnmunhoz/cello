@@ -66,6 +66,19 @@ describe("a compiled cello keeps the plugin folder current", () => {
       expect(settingsBytes(dir)).toEqual(before)
     }).pipe(Effect.scoped))
 
+  it.live("a same-version folder with other text is left alone (builds of one version don't undo each other); a missing file is healed", () =>
+    Effect.gen(function* () {
+      const { repo, home, folder, read } = yield* installedOld
+      // Same version as this build, other text: a dev build in a worktree, say.
+      writePluginFolder(folder, CLAUDE_PLUGIN_FILES.map((file) => (file.path === ORCHESTRATE ? { path: file.path, text: "Same version, other text.\n" } : file)))
+      const run = cello({ port: 1, env: { HOME: home }, cwd: repo, build: COMPILED })
+      expect((yield* run("--version")).failure).toBeNull()
+      expect(read(ORCHESTRATE)).toBe("Same version, other text.\n")
+      fs.rmSync(path.join(folder, "cello/commands/orchestrate.md"))
+      expect((yield* run("--version")).failure).toBeNull()
+      expect(read(ORCHESTRATE)).toBe(CLAUDE_PLUGIN_FILES.find((f) => f.path === ORCHESTRATE)!.text)
+    }).pipe(Effect.scoped))
+
   it.live("from source (a build that isn't compiled, or none) the folder is never written", () =>
     Effect.gen(function* () {
       const { repo, home, folder, read } = yield* installedOld

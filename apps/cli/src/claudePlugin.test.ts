@@ -335,10 +335,23 @@ describe("refreshPluginFolder", () => {
     expect(fs.existsSync(path.join(folder, "cello/commands/gone.md"))).toBe(false)
   })
 
-  it("the same version with different content is rewritten too (another build of the same release)", () => {
+  // A dev build in a worktree and the release carry one version with different text: they must not take turns
+  // rewriting the folder. `cello install claude` is what puts a same-version build's text in.
+  it("the same version with different content is left alone, not rewritten (builds of one version don't undo each other)", () => {
     writePluginFolder(folder, plugin("0.8.0", "Before.\n"))
-    expect(refreshPluginFolder(folder, plugin("0.8.0", "After.\n"))).toBe("updated")
-    expect(read("cello/commands/work.md")).toBe("After.\n")
+    const before = snapshot()
+    expect(refreshPluginFolder(folder, plugin("0.8.0", "After.\n"))).toBe("current")
+    expect(snapshot()).toEqual(before)
+    expect(read("cello/commands/work.md")).toBe("Before.\n")
+  })
+
+  it("the same version with a file of the manifest missing is healed", () => {
+    writePluginFolder(folder, plugin("0.8.0", "Mine.\n"))
+    fs.rmSync(path.join(folder, "cello/commands/work.md"))
+    expect(refreshPluginFolder(folder, plugin("0.8.0", "Mine.\n"))).toBe("updated")
+    expect(read("cello/commands/work.md")).toBe("Mine.\n")
+    // Once it's whole, a refresh writes nothing again.
+    expect(refreshPluginFolder(folder, plugin("0.8.0", "Mine.\n"))).toBe("current")
   })
 
   it("an up-to-date folder is current, and nothing on disk is written", () => {

@@ -143,6 +143,9 @@ const versionIn = (text: string): string | null => {
   }
 }
 
+/** Whether `file` is a regular file there (a link, a folder or nothing isn't). */
+const isFile = (file: string) => fs.lstatSync(file, { throwIfNoEntry: false })?.isFile() === true
+
 export type PluginRefresh = "not-installed" | "newer" | "current" | "updated" | "failed"
 
 /**
@@ -153,8 +156,11 @@ export type PluginRefresh = "not-installed" | "newer" | "current" | "updated" | 
  *   there (or `cello uninstall claude` was followed by deleting it): nothing is created.
  * - "newer": the folder's plugin is a later version than this Cello's, so an older `cello` (an old binary
  *   still on the PATH) never downgrades it; untouched.
- * - "current": it already holds exactly these files; nothing is written.
- * - "updated": it was older (or its version unreadable) or the same version with other content, and was rewritten.
+ * - "current": the same version, with every file of this build's manifest there; nothing is written, even when
+ *   a file's text differs (a dev build in a worktree and the release share a version, and must not undo each
+ *   other: `cello install claude` is what puts a same-version build's text in).
+ * - "updated": it was older than this build (or its version unreadable), or a file of the manifest is missing
+ *   from it, and was rewritten.
  * - "failed": it's inside a folder in `keepOut` (Cello's data folder), through a symlinked subfolder, or
  *   can't be written (two commands racing on the stale-file cleanup, a read-only folder): left as it was.
  *   `install` reports what a failure means; here it stays silent.
@@ -178,6 +184,9 @@ export const refreshPluginFolder = (
       // No readable version: it counts as older.
     }
     if (installed !== null && wanted !== null && compareVersions(installed, wanted) > 0) return "newer"
+    if (installed !== null && wanted !== null && compareVersions(installed, wanted) === 0 && files.every((file) => isFile(path.join(folder, file.path)))) {
+      return "current"
+    }
     return writePluginFolder(folder, files).changed ? "updated" : "current"
   } catch {
     return "failed"

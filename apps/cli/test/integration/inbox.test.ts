@@ -394,7 +394,8 @@ const allowedIn = (file: string) =>
   "agents reach the board only through `cello`, and a check that fails can't cut them off it."
 const alreadyAllowedIn = (file: string) => `\`cello\` commands are already allowed in ${file}.`
 /** Uninstall can't tell Cello's Bash(cello:*) from one someone added by hand, so it says so once. */
-const PUT_IT_BACK = "If you added the Bash(cello:*) rule yourself, put it back."
+const PUT_IT_BACK =
+  "If you added the Bash(cello:*) rule yourself, put it back. `cello install claude` also moved that rule out of the projects' local files, so a copy you added by hand in one of them is gone too."
 
 // The default is every project (installUser.test.ts); these are --local, the project's own file, and --shared.
 describe("cello install claude --local and --shared", () => {

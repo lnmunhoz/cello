@@ -106,6 +106,7 @@ import {
   type CelloMerged,
   CELLO_PERMISSION,
   CELLO_HOOKS,
+  copyBackup,
   ensureGitIgnored,
   formatSettings,
   installCello,
@@ -113,6 +114,7 @@ import {
   type Merged,
   readSettingsFile,
   settingsPaths,
+  sweepBackupFile,
   uninstallCello,
   writeFileAtomically,
 } from "./claudeSettings.ts"
@@ -2295,13 +2297,29 @@ type Cleanup = { readonly plan: Effect.Success<ReturnType<typeof planSettings<Ce
 
 /**
  * The files `cello install claude` tidies once the user's file covers every project (CEL-214): this repo's
- * settings.local.json and every project's on the board (archived ones too), each only when it exists,
- * each repo once. Reads and works out each change without writing. A file that can't be read is skipped
- * with the reason, never a failure. With no server, only this repo's is looked at, and `down` says so.
+ * settings.local.json and every project's on the board, in every workspace (archived workspaces aren't listed, so not those), each only
+ * when it exists, each repo once. Reads and works out each change without writing. A file that can't be read
+ * is skipped with the reason, never a failure. With no server, only this repo's is looked at, and `down` says
+ * so; when it answers for some workspaces and not others, `incomplete` says so.
  */
-const planCleanups = (options: { readonly projectRoot: string | null; readonly folder: string; readonly userAllows: boolean }) =>
+const planCleanups = (options: {
+  readonly projectRoot: string | null
+  readonly folder: string
+  readonly userAllows: boolean
+  readonly userEnables: boolean
+}) =>
   Effect.gen(function* () {
-    const board = yield* withClient((client) => client["snapshot.get"]({})).pipe(Effect.catch(() => Effect.succeed(null)))
+    // One snapshot is one workspace's (the first, unless scoped), so each other workspace is asked for its own.
+    const first = yield* withClient((client) => client["snapshot.get"]({})).pipe(Effect.catch(() => Effect.succeed(null)))
+    let incomplete = false
+    const projects = [...(first?.projects ?? [])]
+    // (The first snapshot is the first workspace's; archived workspaces aren't listed.)
+    for (const workspace of first?.workspaces.slice(1) ?? []) {
+      const more = yield* withClient((client) => client["snapshot.get"]({ scope: { workspaceId: workspace.id } })).pipe(Effect.catch(() => Effect.succeed(null)))
+      if (more === null) incomplete = true
+      else projects.push(...more.projects)
+    }
+    const board = first === null ? null : { projects }
     const roots = [options.projectRoot, ...(board?.projects.map((project) => project.repoPath) ?? [])].flatMap((root) => {
       if (root === null) return []
       try {
@@ -2316,17 +2334,22 @@ const planCleanups = (options: { readonly projectRoot: string | null; readonly f
       if (!fs.existsSync(file)) continue
       try {
         const current = readSettingsFile(file)
-        const merged = leaveToUser(current.settings, { folder: options.folder, userAllows: options.userAllows })
+        const merged = leaveToUser(current.settings, { folder: options.folder, userAllows: options.userAllows, userEnables: options.userEnables })
         if (merged.changed) cleanups.push({ plan: { file, merged, format: current.format } })
       } catch (e) {
         cleanups.push({ skipped: `Left ${file} alone: ${(e as Error).message}. Fix it, then run \`cello install claude\` again.` })
       }
     }
-    return { cleanups, down: board === null }
+    return { cleanups, down: board === null, incomplete }
   })
 
-/** Writes the cleanups, one by one: a file that can't be written is left as it is, with a line, and the rest go on. Returns the lines. */
-const writeCleanups = (cleanups: ReadonlyArray<Cleanup>, userFile: string) =>
+/**
+ * Writes the cleanups, one by one: a file that can't be written is left as it is, with a line, and the rest go
+ * on. The old bytes are first copied outside the repo (sweepBackupFile: a local file may hold tokens, and a
+ * copy beside it could be committed), never over an earlier copy; the copy's path is in the file's line. A
+ * file that can't be copied isn't changed. Returns the lines.
+ */
+const writeCleanups = (cleanups: ReadonlyArray<Cleanup>, userFile: string, options: { readonly folder: string; readonly now: number }) =>
   Effect.gen(function* () {
     const lines: string[] = []
     const files: string[] = []
@@ -2336,9 +2359,19 @@ const writeCleanups = (cleanups: ReadonlyArray<Cleanup>, userFile: string) =>
         continue
       }
       const { file, merged } = cleanup.plan
-      // Other projects' files: a .bak that is already there (an earlier install's) is never overwritten.
-      const written = yield* writeSettings(cleanup.plan, { backup: "new" }).pipe(Effect.catch((e) => Effect.succeed(e)))
+      const repoRoot = path.dirname(path.dirname(file))
+      const copy = yield* Effect.try({
+        try: () => copyBackup(file, sweepBackupFile(options.folder, repoRoot, options.now)),
+        catch: (e) => new CliFailure({ message: `Couldn't keep a copy of ${file} outside the repo: ${(e as Error).message}. Left as it is.` }),
+      }).pipe(Effect.catch((e) => Effect.succeed(e)))
+      if (copy instanceof CliFailure) {
+        lines.push(copy.message)
+        continue
+      }
+      const written = yield* writeSettings(cleanup.plan, { backup: false }).pipe(Effect.catch((e) => Effect.succeed(e)))
       if (written instanceof CliFailure) {
+        // Nothing changed, so nothing is kept.
+        fs.rmSync(copy, { force: true })
         lines.push(`Couldn't update ${file}: ${written.message.replace(`Can't write ${file}: `, "")} Left as it is.`)
         continue
       }
@@ -2346,7 +2379,7 @@ const writeCleanups = (cleanups: ReadonlyArray<Cleanup>, userFile: string) =>
       const removed = [...(merged.hooks ? ["hooks"] : []), ...(merged.plugin ? ["plugin"] : []), ...(merged.permission ? [`${CELLO_PERMISSION} rule`] : [])]
       lines.push(
         `Removed Cello's Claude Code ${andList(removed)} from ${file}; ${userFile} covers every project now.` +
-          (written.backup ? ` Kept the old file as ${written.backup}.` : ""),
+          ` Kept the old file as ${copy}, outside the repo.`,
       )
     }
     return { lines, files }
@@ -2365,7 +2398,7 @@ const PLUGIN_GIVES =
  */
 const installHooks = (scope: keyof typeof SCOPES) =>
   Effect.gen(function* () {
-    const { env } = yield* CliEnv
+    const { env, now } = yield* CliEnv
     const { projectRoot, paths } = yield* claudeSettings
     const file = paths[scope]
     const folder = pluginFolder(env)
@@ -2396,7 +2429,7 @@ const installHooks = (scope: keyof typeof SCOPES) =>
     // For every project, the project files an older install wrote are worked out now too (still reading only):
     // Cello leaves them once the user's file has it.
     const sweep = scope === "user"
-      ? yield* planCleanups({ projectRoot, folder, userAllows: allowsCello(mainPlan.merged.settings) })
+      ? yield* planCleanups({ projectRoot, folder, userAllows: allowsCello(mainPlan.merged.settings), userEnables: !mainPlan.merged.off })
       : null
     // Then the plugin's files, so the settings never point at a folder that isn't there; then the
     // marketplace before the file that enables it; the project files last, so Cello is never off everywhere.
@@ -2405,8 +2438,9 @@ const installHooks = (scope: keyof typeof SCOPES) =>
       catch: (e) => new CliFailure({ message: `Can't write Cello's Claude Code plugin to ${folder}: ${(e as Error).message}.` }),
     })
     const local = localPlan === null ? null : yield* writeSettings(localPlan)
-    const main = yield* writeSettings(mainPlan)
-    const cleaned = sweep === null ? { lines: [], files: [] } : yield* writeCleanups(sweep.cleanups, file)
+    // The user's own file (chezmoi, dotfiles): the first pristine copy is kept, a later one goes to .bak.1.
+    const main = yield* writeSettings(mainPlan, { backup: "new" })
+    const cleaned = sweep === null ? { lines: [], files: [] } : yield* writeCleanups(sweep.cleanups, file, { folder, now: now() })
     const { hooks: hooksChanged, plugin: enabled, permission: allowed, off } = main.merged
     const pluginChanged = !off && (enabled || files.changed || (local?.merged.changed ?? false))
     const ignored = (scope === "local" || local !== null) && projectRoot !== null
@@ -2436,6 +2470,9 @@ const installHooks = (scope: keyof typeof SCOPES) =>
         : []),
       ...(ignored ? [`Added .claude/settings.local.json to ${ignored}, so it stays on this machine.`] : []),
       ...cleaned.lines,
+      ...(sweep?.incomplete
+        ? ["The Cello server didn't answer for every workspace, so some projects' files weren't checked. Run `cello install claude` again to tidy them."]
+        : []),
       ...(sweep?.down
         ? [
           "The Cello server didn't answer, so only this repo's file was checked. " +
@@ -2514,7 +2551,9 @@ const installClaude = Command.make("claude", {
       "`cello` commands run without Claude Code's permission check and a check that fails can't cut agents off the board. Then takes Cello's entries out of " +
       "the project files an older install wrote, so nothing is there twice: this repo's .claude/settings.local.json and every project's on the board " +
       "(only Cello's own hooks, its marketplace, `cello@cello` when it's true, and its rule; a `cello@cello: false`, hooks you wrote and the committed " +
-      ".claude/settings.json stay; the old file is kept as .bak). With the server down, only this repo's file is tidied. Every file is replaced " +
+      ".claude/settings.json stay; each one's old bytes are copied outside the repo, to $XDG_DATA_HOME/cello/settings-backups/<repo>-<hash>/, never over an earlier copy: " +
+      "a .bak beside the file could be committed with a token in it). The user's own file keeps its first pristine .bak (a later change goes to .bak.1). " +
+      "With the server down, only this repo's file is tidied. Every file is replaced " +
       "atomically, the plugin's first, then the user's file, then the project files. --local writes this project's .claude/settings.local.json instead " +
       "(this machine, git-ignored; from a worktree, the main checkout's) for Cello in this project only, and is refused once the user's file has Cello; " +
       "--shared writes the committed .claude/settings.json.",
@@ -2538,7 +2577,13 @@ const uninstallClaude = Command.make("claude", {}, () =>
       lines.push(`Removed Cello's Claude Code ${andList(removed)} from ${file}.`)
     }
     // Cello can't tell its rule from the same text added by hand (as Lucas did before CEL-90).
-    if (permission) lines.push(`If you added the ${CELLO_PERMISSION} rule yourself, put it back.`)
+    // `cello install claude` also moved Cello's copies of the rule out of the projects' local files, so a hand-added one there went too.
+    if (permission) {
+      lines.push(
+        `If you added the ${CELLO_PERMISSION} rule yourself, put it back. \`cello install claude\` also moved that rule out of the projects' local files, ` +
+          "so a copy you added by hand in one of them is gone too.",
+      )
+    }
     // Other projects' settings may still enable the plugin from this folder, so it stays.
     if (plugin && folder !== null && fs.existsSync(folder)) {
       lines.push(`The plugin's files stay in ${folder}, for other projects that still enable it; delete that folder when none do.`)
