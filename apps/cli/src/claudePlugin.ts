@@ -7,9 +7,13 @@
 // Install writes them to a folder of Cello's own outside the repo and outside the data folder
 // ($XDG_DATA_HOME/cello/claude-plugin, else ~/.local/share/cello/claude-plugin), rewritten on every
 // install so a new Cello updates the plugin. Claude Code reads the plugin in place from there. Cello
-// records the files it wrote in `.cello-files.json` and only ever removes files on that list.
+// records the files it wrote in `.cello-files.json` and only ever removes files on that list. A compiled
+// `cello` also brings an installed folder up to date on its own, on every command (refreshPluginFolder,
+// CEL-214), so a new release never leaves the plugin behind.
 import * as fs from "node:fs"
 import * as path from "node:path"
+import { compareVersions } from "@cello/release/updates"
+import { insideAny } from "./claudeHook.ts"
 import { CLAUDE_PLUGIN_FILES } from "./claudePluginFiles.ts"
 import type { PluginFile } from "./claudePluginSource.ts"
 import type { Env } from "./identity.ts"
@@ -124,3 +128,58 @@ export const writePluginFolder = (folder: string, files: ReadonlyArray<PluginFil
   return { changed }
 }
 
+// ── kept current by every command (CEL-214) ─────────────────────────────────────────────────────
+
+/** Where the plugin's own version is written, in the folder and in the embedded files. */
+const PLUGIN_JSON = "cello/.claude-plugin/plugin.json"
+
+/** The version in a plugin.json's text, or null when it isn't JSON or has none. */
+const versionIn = (text: string): string | null => {
+  try {
+    const version: unknown = (JSON.parse(text) as { version?: unknown }).version
+    return typeof version === "string" ? version : null
+  } catch {
+    return null
+  }
+}
+
+export type PluginRefresh = "not-installed" | "newer" | "current" | "updated" | "failed"
+
+/**
+ * Brings an installed plugin folder up to date with `files` (this Cello's), for a compiled `cello` to run
+ * before every command. It only ever writes inside `folder` and never throws:
+ *
+ * - "not-installed": the folder has no list of files Cello wrote (OWN_FILES), so Cello never installed
+ *   there (or `cello uninstall claude` was followed by deleting it): nothing is created.
+ * - "newer": the folder's plugin is a later version than this Cello's, so an older `cello` (an old binary
+ *   still on the PATH) never downgrades it; untouched.
+ * - "current": it already holds exactly these files; nothing is written.
+ * - "updated": it was older (or its version unreadable) or the same version with other content, and was rewritten.
+ * - "failed": it's inside a folder in `keepOut` (Cello's data folder), through a symlinked subfolder, or
+ *   can't be written (two commands racing on the stale-file cleanup, a read-only folder): left as it was.
+ *   `install` reports what a failure means; here it stays silent.
+ *
+ * Settings files are never read or written: the settings already point at the folder.
+ */
+export const refreshPluginFolder = (
+  folder: string,
+  files: ReadonlyArray<PluginFile>,
+  options: { readonly keepOut?: ReadonlyArray<string | null> } = {},
+): PluginRefresh => {
+  try {
+    const own = fs.lstatSync(path.join(folder, OWN_FILES), { throwIfNoEntry: false })
+    if (own === undefined || !own.isFile()) return "not-installed"
+    if (insideAny(folder, options.keepOut ?? [])) return "failed"
+    const wanted = versionIn(files.find((file) => file.path === PLUGIN_JSON)?.text ?? "")
+    let installed: string | null = null
+    try {
+      installed = versionIn(fs.readFileSync(path.join(folder, PLUGIN_JSON), "utf8"))
+    } catch {
+      // No readable version: it counts as older.
+    }
+    if (installed !== null && wanted !== null && compareVersions(installed, wanted) > 0) return "newer"
+    return writePluginFolder(folder, files).changed ? "updated" : "current"
+  } catch {
+    return "failed"
+  }
+}

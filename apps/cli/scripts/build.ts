@@ -2,7 +2,8 @@
 // apps/web/dist embedded (Bun's `with { type: "file" }` imports), so `cello start` serves the board
 // with nothing next to the binary, and the commit it's built from (CELLO_BUILD_COMMIT, else HEAD)
 // embedded as its build (CEL-37), with the checkout it was built in, for the build history to read the
-// commits between builds from (CEL-50). Output: apps/cli/dist/cello, or `--outfile <path>`; `--target` below.
+// commits between builds from (CEL-50), and `compiled: true`, which lets the binary keep the Claude Code plugin
+// folder current on every command (CEL-214). Output: apps/cli/dist/cello, or `--outfile <path>`; `--target` below.
 // `--flavor release|dev` (CEL-149, default dev): a dev `cello` (this Mac's, the one `bun run release` deploys and
 // Cello Dev.app bundles) makes `cello-dev://` links; the release (the download GitHub Actions builds) `cello://`.
 import * as fs from "node:fs"
@@ -41,7 +42,7 @@ const entry = [
   "const files = new Map<string, string>([",
   ...files.map((file, i) => `  [${JSON.stringify(`/${file}`)}, f${i}],`),
   "])",
-  `main(() => files, { commit: ${JSON.stringify(buildCommit(process.env, cli))}, checkout: ${JSON.stringify(cli)}, flavor: ${JSON.stringify(flavor)} })`,
+  `main(() => files, { commit: ${JSON.stringify(buildCommit(process.env, cli))}, checkout: ${JSON.stringify(cli)}, flavor: ${JSON.stringify(flavor)}, compiled: true })`,
   "",
 ].join("\n")
 fs.writeFileSync(path.join(buildDir, "entry.ts"), entry)

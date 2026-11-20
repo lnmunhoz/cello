@@ -98,7 +98,7 @@ import {
   waitHint,
   WOKEN_VARIABLE,
 } from "./claudeHook.ts"
-import { CLAUDE_PLUGIN_FILES, pluginFolder, writePluginFolder } from "./claudePlugin.ts"
+import { CLAUDE_PLUGIN_FILES, pluginFolder, refreshPluginFolder, writePluginFolder } from "./claudePlugin.ts"
 import {
   addCelloHooks,
   allowsCello,
@@ -2491,7 +2491,9 @@ const installClaude = Command.make("claude", {
       "has claimed a task (PreToolUse on Artifact, AskUserQuestion, Edit, Write and NotebookEdit; also Bash, to follow test runs), all running " +
       "`cello hook claude`, which does nothing outside a Cello project (`cello init` makes one). Installs Cello's Claude Code plugin too " +
       "(/cello:orchestrate, the cello skill, and builder and reviewer agents): writes its files to $XDG_DATA_HOME/cello/claude-plugin (default " +
-      "~/.local/share/cello/claude-plugin) and enables it, and rewrites it on every run so a new Cello updates it. " +
+      "~/.local/share/cello/claude-plugin) and enables it, and rewrites it on every run. After that a compiled `cello` keeps those files current by itself: every `cello` command (hooks " +
+      "included) rewrites an installed folder that is older than this build, silently, never from source, never to downgrade a newer one, and never touching " +
+      "a settings file. " +
       `Adds ${CELLO_PERMISSION} to permissions.allow, so ` +
       "`cello` commands run without Claude Code's permission check and a check that fails can't cut agents off the board. Then takes Cello's entries out of " +
       "the project files an older install wrote, so nothing is there twice: this repo's .claude/settings.local.json and every project's on the board " +
@@ -3159,9 +3161,23 @@ export const cello = Command.make("cello").pipe(
  * Runs `cello` with these arguments (without the program name). A defect (a failing disk, a bug)
  * still ends in one printed sentence instead of a silent exit.
  */
+/**
+ * Before every command of a compiled `cello` (CEL-214): brings an installed Claude Code plugin folder up to
+ * date with this build's files, so a release never leaves the plugin behind. Silent and never failing, it
+ * never reads or writes a settings file, and from source (tests, worktree dev runs) it does nothing. A
+ * release's deploy ends with `cello service restart`, run by the new binary, so the folder is current the
+ * moment a release goes live; a binary replaced any other way heals on its first command or hook.
+ */
+const keepPluginCurrent = Effect.gen(function* () {
+  const { env, build } = yield* CliEnv
+  if (build?.compiled !== true) return
+  const folder = pluginFolder(env)
+  if (folder !== null) refreshPluginFolder(folder, CLAUDE_PLUGIN_FILES, { keepOut: [dataDirOf(env)] })
+})
+
 export const run = (raw: ReadonlyArray<string>) => {
   const args = labelArgs(raw)
-  return Effect.flatMap(Effect.service(CliEnv), ({ build }) => Command.runWith(cello, { version: versionText(build) })(args)).pipe(
+  return Effect.flatMap(Effect.andThen(keepPluginCurrent, Effect.service(CliEnv)), ({ build }) => Command.runWith(cello, { version: versionText(build) })(args)).pipe(
     Effect.provideService(CliArgs, args),
     Effect.catchDefect((defect) => Effect.fail(new CliFailure({ message: `Something went wrong: ${reasonOf(defect)}` }))),
   )
