@@ -27,6 +27,7 @@ import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
 import type { ActivityReport } from "@cello/contract/rpcs"
+import { isValidProjectKey } from "@cello/domain/taskKey"
 import { commandWords, isTestCommand } from "@cello/domain/testRun"
 import { stepLine } from "@cello/text/toolSummary"
 import { andList } from "./format.ts"
@@ -300,8 +301,9 @@ export const turnEndedReport = (input: HookInput): ActivityReport | null =>
 
 // ── the artifact guard (CEL-57) ─────────────────────────────────────────────────────────────────
 // In a Cello project, what an agent shows Lucas goes into Cello as a page, never a claude.ai artifact.
-// `cello install claude` puts a PreToolUse hook on the `Artifact` tool into the project's settings; it
-// turns publishes away and lets everything else (read, list, open, delete, pin, quickstart) through.
+// `cello install claude` puts a PreToolUse hook on the `Artifact` tool into Claude Code's settings (for
+// every project, CEL-214; the hook itself checks the repo is a Cello project first); it turns publishes
+// away and lets everything else (read, list, open, delete, pin, quickstart) through.
 
 /** The env var that lets artifact publishes through, for when Lucas asks for a Claude artifact by name. */
 export const ALLOW_ARTIFACTS_VARIABLE = "CELLO_ALLOW_ARTIFACTS"
@@ -458,28 +460,26 @@ export const claimAnswer = (result: { readonly projectKey: string; readonly clai
 export const CLAIM_CACHE_MS = 60_000
 
 /**
- * A remembered "this session holds a claim here", one small file per server, repo and session in
- * `dir` holding when it was seen. Only claims are remembered: after a deny, the next edit asks again,
- * so claiming takes effect at once. Reading or writing it never throws; trouble just means no cache.
+ * One small private file per key in `dir`, for the hook's caches: it holds text this process wrote, and
+ * reading or writing it never throws, since trouble just means no cache. The folder is 0o700 and the
+ * file 0o600 (an answer about someone's repos and sessions isn't for other users).
  */
-export const claimCache = (dir: string, key: { readonly port: string; readonly repoPath: string; readonly session: string }) => {
-  const name = new Bun.CryptoHasher("sha256").update(`${key.port}\0${key.repoPath}\0${key.session}`).digest("hex").slice(0, 32)
+const cacheFile = (dir: string, key: ReadonlyArray<string>) => {
+  const name = new Bun.CryptoHasher("sha256").update(key.join("\0")).digest("hex").slice(0, 32)
   const file = path.join(dir, name)
   return {
     file,
-    fresh: (now: number): boolean => {
+    read: (): string | null => {
       try {
-        const seen = Number(fs.readFileSync(file, "utf8"))
-        // A time after now (a clock set back) isn't trusted.
-        return Number.isFinite(seen) && seen > 0 && seen <= now && now - seen < CLAIM_CACHE_MS
+        return fs.readFileSync(file, "utf8")
       } catch {
-        return false
+        return null
       }
     },
-    remember: (now: number): void => {
+    write: (text: string): void => {
       try {
         fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
-        fs.writeFileSync(file, String(now), { mode: 0o600 })
+        fs.writeFileSync(file, text, { mode: 0o600 })
         fs.chmodSync(file, 0o600)
       } catch {
         // No cache, then.
@@ -488,8 +488,61 @@ export const claimCache = (dir: string, key: { readonly port: string; readonly r
   }
 }
 
+/** Whether a time stamped `seen` is still good at `now`: after `now` (a clock set back) isn't trusted. */
+const stampFresh = (seen: number, now: number, ttl: number): boolean => Number.isFinite(seen) && seen > 0 && seen <= now && now - seen < ttl
+
+/**
+ * A remembered "this session holds a claim here", one small file per server, repo and session in
+ * `dir` holding when it was seen. Only claims are remembered: after a deny, the next edit asks again,
+ * so claiming takes effect at once. Reading or writing it never throws; trouble just means no cache.
+ */
+export const claimCache = (dir: string, key: { readonly port: string; readonly repoPath: string; readonly session: string }) => {
+  const cache = cacheFile(dir, [key.port, key.repoPath, key.session])
+  return {
+    file: cache.file,
+    fresh: (now: number): boolean => {
+      const raw = cache.read()
+      return raw !== null && stampFresh(Number(raw), now, CLAIM_CACHE_MS)
+    },
+    remember: (now: number): void => cache.write(String(now)),
+  }
+}
+
 /** Where the claim cache lives: a folder under the system's temp folder (TMPDIR when set). */
 export const claimCacheDir = (env: Env) => path.join(env.TMPDIR || os.tmpdir(), "cello-claims")
+
+/** How long a repo's "this is a Cello project" is remembered; and "it isn't", which `cello init` can change any minute. */
+export const PROJECT_CACHE_YES_MS = 3_600_000
+export const PROJECT_CACHE_NO_MS = 60_000
+
+/** What the board said about a repo: its project's key, or `null` for "not a Cello project". */
+export interface ProjectAnswer {
+  readonly project: string | null
+}
+
+/**
+ * A remembered answer to "is this repo a Cello project?" (CEL-214), one small file per server and repo in
+ * `dir`: `<time>\n<KEY>` or `<time>\nnone`. The hooks run in every repo, so the answer is asked of the
+ * board once an hour for a project and once a minute for a repo that isn't one, not on every tool call.
+ * It never holds a failed call (a server that's down isn't an answer).
+ */
+export const projectCache = (dir: string, key: { readonly port: string; readonly repoPath: string }) => {
+  const cache = cacheFile(dir, ["project", key.port, key.repoPath])
+  return {
+    file: cache.file,
+    read: (now: number): ProjectAnswer | null => {
+      const [stamp, value, ...rest] = (cache.read() ?? "").split("\n")
+      if (value === undefined || value === "" || rest.some((line) => line !== "")) return null
+      if (value !== "none" && !isValidProjectKey(value)) return null
+      const project = value === "none" ? null : value
+      return stampFresh(Number(stamp), now, project === null ? PROJECT_CACHE_NO_MS : PROJECT_CACHE_YES_MS) ? { project } : null
+    },
+    remember: (now: number, project: string | null): void => cache.write(`${now}\n${project ?? "none"}\n`),
+  }
+}
+
+/** Where the project cache lives: a folder under the system's temp folder (TMPDIR when set). */
+export const projectCacheDir = (env: Env) => path.join(env.TMPDIR || os.tmpdir(), "cello-projects")
 
 // ── waiting while idle (CEL-74) ─────────────────────────────────────────────────────────────────
 // The hooks only fire while the session works, so a session that ended its turn never hears its human.

@@ -7,7 +7,7 @@ import * as os from "node:os"
 import * as path from "node:path"
 import { APP_VERSION } from "@cello/release/version"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import { CLAUDE_PLUGIN_FILES, OWN_FILES, pluginFolder, writePluginFolder } from "./claudePlugin.ts"
+import { CLAUDE_PLUGIN_FILES, OWN_FILES, pluginFolder, refreshPluginFolder, writePluginFolder } from "./claudePlugin.ts"
 import { PLUGIN_FILES_MODULE, PLUGIN_SOURCE_DIR, pluginFilesModule, readPluginSource } from "./claudePluginSource.ts"
 
 describe("the embedded plugin", () => {
@@ -282,5 +282,153 @@ describe("writePluginFolder", () => {
   it("refuses a file path that would leave the folder", () => {
     expect(() => writePluginFolder(folder, [{ path: "../escape.md", text: "x" }])).toThrow("outside")
     expect(fs.existsSync(path.join(folder, "..", "escape.md"))).toBe(false)
+  })
+})
+
+// ── kept current by every command (CEL-214) ─────────────────────────────────────────────────────
+
+describe("refreshPluginFolder", () => {
+  let dir = ""
+  let folder = ""
+  beforeEach(() => {
+    dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "cello-plugin-refresh-")))
+    folder = path.join(dir, "share", "cello", "claude-plugin")
+  })
+  afterEach(() => fs.rmSync(dir, { recursive: true, force: true }))
+
+  const PLUGIN_JSON = "cello/.claude-plugin/plugin.json"
+  /** A plugin of version `version`; `body` is the one file that changes between builds of it. */
+  const plugin = (version: string, body = "Work.\n") => [
+    { path: PLUGIN_JSON, text: `${JSON.stringify({ name: "cello", version })}\n` },
+    { path: "cello/commands/work.md", text: body },
+  ]
+  const read = (p: string) => fs.readFileSync(path.join(folder, p), "utf8")
+  /** Every file under the temp folder with its modification time: a refresh that wrote anything shows. */
+  const snapshot = () => {
+    const out: Record<string, number> = {}
+    const walk = (d: string) => {
+      for (const entry of fs.readdirSync(d, { withFileTypes: true })) {
+        const full = path.join(d, entry.name)
+        if (entry.isDirectory()) walk(full)
+        else out[path.relative(dir, full)] = fs.statSync(full).mtimeMs
+      }
+    }
+    walk(dir)
+    return out
+  }
+
+  it("a folder Cello never installed is left alone: nothing is created", () => {
+    expect(refreshPluginFolder(folder, plugin("0.8.0"))).toBe("not-installed")
+    expect(fs.existsSync(folder)).toBe(false)
+    // A folder that is somebody else's (no list of what Cello wrote) isn't Cello's to rewrite either.
+    fs.mkdirSync(folder, { recursive: true })
+    fs.writeFileSync(path.join(folder, "mine.md"), "mine\n")
+    expect(refreshPluginFolder(folder, plugin("0.8.0"))).toBe("not-installed")
+    expect(fs.readdirSync(folder)).toEqual(["mine.md"])
+  })
+
+  it("an older install is brought up to date: new files written, files it wrote that are gone removed", () => {
+    writePluginFolder(folder, [...plugin("0.4.17", "Old.\n"), { path: "cello/commands/gone.md", text: "Gone.\n" }])
+    expect(refreshPluginFolder(folder, plugin("0.8.0"))).toBe("updated")
+    expect(read("cello/commands/work.md")).toBe("Work.\n")
+    expect(JSON.parse(read(PLUGIN_JSON)).version).toBe("0.8.0")
+    expect(fs.existsSync(path.join(folder, "cello/commands/gone.md"))).toBe(false)
+  })
+
+  // A dev build in a worktree and the release carry one version with different text: they must not take turns
+  // rewriting the folder. `cello install claude` is what puts a same-version build's text in.
+  it("the same version with different content is left alone, not rewritten (builds of one version don't undo each other)", () => {
+    writePluginFolder(folder, plugin("0.8.0", "Before.\n"))
+    const before = snapshot()
+    expect(refreshPluginFolder(folder, plugin("0.8.0", "After.\n"))).toBe("current")
+    expect(snapshot()).toEqual(before)
+    expect(read("cello/commands/work.md")).toBe("Before.\n")
+  })
+
+  it("the same version with a file of the manifest missing is healed", () => {
+    writePluginFolder(folder, plugin("0.8.0", "Mine.\n"))
+    fs.rmSync(path.join(folder, "cello/commands/work.md"))
+    expect(refreshPluginFolder(folder, plugin("0.8.0", "Mine.\n"))).toBe("updated")
+    expect(read("cello/commands/work.md")).toBe("Mine.\n")
+    // Once it's whole, a refresh writes nothing again.
+    expect(refreshPluginFolder(folder, plugin("0.8.0", "Mine.\n"))).toBe("current")
+  })
+
+  it("an up-to-date folder is current, and nothing on disk is written", () => {
+    writePluginFolder(folder, plugin("0.8.0"))
+    for (const p of Object.keys(snapshot())) fs.utimesSync(path.join(dir, p), new Date(0), new Date(0))
+    expect(refreshPluginFolder(folder, plugin("0.8.0"))).toBe("current")
+    expect(Object.values(snapshot()).every((mtime) => mtime === 0)).toBe(true)
+  })
+
+  it("a folder of a newer version is never downgraded by an older Cello", () => {
+    writePluginFolder(folder, plugin("0.9.0", "Newer.\n"))
+    const before = snapshot()
+    expect(refreshPluginFolder(folder, plugin("0.8.0", "Older.\n"))).toBe("newer")
+    expect(snapshot()).toEqual(before)
+    expect(read("cello/commands/work.md")).toBe("Newer.\n")
+    // A prerelease of that version is older than the release, so it doesn't downgrade it either.
+    expect(refreshPluginFolder(folder, plugin("0.9.0-beta.1", "Beta.\n"))).toBe("newer")
+  })
+
+  // plugin.json carries the version, and a folder that says the new version is "current" to the next refresh: so
+  // it's written after every other file (and the list of files after it), and a refresh that dies half way
+  // leaves the old version behind, which heals.
+  it("a refresh that fails half way never leaves the new version stamped: the next one heals the folder", () => {
+    const withAgent = (version: string, body: string) => [
+      { path: PLUGIN_JSON, text: `${JSON.stringify({ name: "cello", version })}\n` },
+      { path: "cello/agents/builder.md", text: `Builder ${body}.\n` },
+      { path: "cello/commands/work.md", text: `Work ${body}.\n` },
+    ]
+    writePluginFolder(folder, withAgent("0.4.17", "old"))
+    const agents = path.join(folder, "cello", "agents")
+    fs.chmodSync(agents, 0o555)
+    try {
+      expect(refreshPluginFolder(folder, withAgent("0.8.0", "new"))).toBe("failed")
+      expect(JSON.parse(read(PLUGIN_JSON)).version).toBe("0.4.17")
+    } finally {
+      fs.chmodSync(agents, 0o755)
+    }
+    expect(refreshPluginFolder(folder, withAgent("0.8.0", "new"))).toBe("updated")
+    expect(read("cello/agents/builder.md")).toBe("Builder new.\n")
+    expect(read("cello/commands/work.md")).toBe("Work new.\n")
+    expect(JSON.parse(read(PLUGIN_JSON)).version).toBe("0.8.0")
+    expect(refreshPluginFolder(folder, withAgent("0.8.0", "new"))).toBe("current")
+  })
+
+  it("an install whose version can't be read counts as older and is rewritten", () => {
+    writePluginFolder(folder, [{ path: PLUGIN_JSON, text: "not json" }, { path: "cello/commands/work.md", text: "Old.\n" }])
+    expect(refreshPluginFolder(folder, plugin("0.8.0"))).toBe("updated")
+    expect(read("cello/commands/work.md")).toBe("Work.\n")
+  })
+
+  it("inside a folder it must stay out of (Cello's data folder) it fails quietly and touches nothing", () => {
+    writePluginFolder(folder, plugin("0.4.17", "Old.\n"))
+    const before = snapshot()
+    expect(refreshPluginFolder(folder, plugin("0.8.0"), { keepOut: [path.join(dir, "share")] })).toBe("failed")
+    expect(snapshot()).toEqual(before)
+  })
+
+  it("through a symlinked subfolder it fails quietly, and what the link points at is left alone", () => {
+    writePluginFolder(folder, plugin("0.4.17", "Old.\n"))
+    const elsewhere = path.join(dir, "elsewhere")
+    fs.mkdirSync(path.join(elsewhere, "commands"), { recursive: true })
+    fs.writeFileSync(path.join(elsewhere, "commands", "work.md"), "not Cello's\n")
+    fs.rmSync(path.join(folder, "cello"), { recursive: true })
+    fs.symlinkSync(elsewhere, path.join(folder, "cello"))
+    expect(refreshPluginFolder(folder, plugin("0.8.0"))).toBe("failed")
+    expect(fs.readFileSync(path.join(elsewhere, "commands", "work.md"), "utf8")).toBe("not Cello's\n")
+  })
+
+  it("never throws: a folder it can't write is a failure", () => {
+    writePluginFolder(folder, plugin("0.4.17", "Old.\n"))
+    const commands = path.join(folder, "cello", "commands")
+    fs.chmodSync(commands, 0o555)
+    try {
+      expect(refreshPluginFolder(folder, plugin("0.8.0"))).toBe("failed")
+      expect(read("cello/commands/work.md")).toBe("Old.\n")
+    } finally {
+      fs.chmodSync(commands, 0o755)
+    }
   })
 })

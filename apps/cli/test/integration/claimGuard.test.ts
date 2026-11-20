@@ -18,7 +18,7 @@ import { beforeAll, describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import { connect } from "../../../server/test/integration/harness.ts"
 import { claimDenyReason } from "../../src/claudeHook.ts"
-import { cello, gitRepo, hookInProcess, hookProcess, installSetup, TEST_HOME, UNDER_LOAD } from "./cli.ts"
+import { cello, gitRepo, hookInProcess, hookProcess, installSetup, rememberProject, TEST_HOME, UNDER_LOAD } from "./cli.ts"
 
 const claude = (session: string) => ({ CLAUDE_CODE_SESSION_ID: session, CLAUDE_PID: String(process.pid) })
 
@@ -195,9 +195,11 @@ describe("cello hook claude pre-tool-use: the claim guard", () => {
 
   it.live("Artifact calls still go to the artifact guard, which needs no claim and no server", () =>
     Effect.gen(function* () {
-      const { repo, hook, call } = yield* setup
+      const { repo, hook, call, tmp } = yield* setup
       const publish = call({ cwd: repo, tool: "Artifact", toolInput: { file_path: path.join(repo, "r.html") } })
-      expect(JSON.parse((yield* hook(publish, { CELLO_PORT: deadPort() })).stdout).hookSpecificOutput.permissionDecisionReason)
+      const down = { CELLO_PORT: deadPort() }
+      rememberProject(tmp, down.CELLO_PORT, repo, "APP")
+      expect(JSON.parse((yield* hook(publish, down)).stdout).hookSpecificOutput.permissionDecisionReason)
         .toContain("This project uses Cello.")
     }).pipe(Effect.scoped))
 
@@ -225,14 +227,14 @@ describe("cello install claude: the claim guard", () => {
         },
       }, null, 2)}\n`)
 
-      const installed = yield* run(repo)("install", "claude")
+      const installed = yield* run(repo)("install", "claude", "--local")
       expect(installed.failure).toBeNull()
-      expect(installed.out).toContain("Agents here can't edit files in the repo until their session has claimed a Cello task")
+      expect(installed.out).toContain("agents can't edit files in the repo until their session has claimed a Cello task")
       expect(JSON.parse(fs.readFileSync(file, "utf8")).hooks.PreToolUse).toEqual([GUARD])
 
       const after = fs.readFileSync(file, "utf8")
       // The second line is the plugin's (CEL-64).
-      expect((yield* run(repo)("install", "claude")).out.split("\n")[0]).toBe(`Cello's Claude Code hooks are already in ${file}.`)
+      expect((yield* run(repo)("install", "claude", "--local")).out.split("\n")[0]).toBe(`Cello's Claude Code hooks are already in ${file}.`)
       expect(fs.readFileSync(file, "utf8")).toBe(after)
 
       expect((yield* run(repo)("uninstall", "claude")).failure).toBeNull()

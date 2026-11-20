@@ -18,7 +18,7 @@ import { beforeAll, describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import { connect } from "../../../server/test/integration/harness.ts"
 import { ASK_USER_DENY_REASON } from "../../src/claudeHook.ts"
-import { cello, gitRepo, hookInProcess, hookProcess, installSetup, TEST_HOME, UNDER_LOAD } from "./cli.ts"
+import { cello, gitRepo, hookInProcess, hookProcess, installSetup, rememberProject, TEST_HOME, UNDER_LOAD } from "./cli.ts"
 
 const GUARD = { matcher: "Artifact|AskUserQuestion|Edit|Write|NotebookEdit|Bash", hooks: [{ type: "command", command: "cello hook claude pre-tool-use", timeout: 10 }] }
 
@@ -70,13 +70,15 @@ const setup = Effect.sync(() => {
   const { port, dataDir, repo, elsewhere } = world
   const session = randomUUID()
   // The deadline far past Vitest's, so a slow machine fails loudly instead of answering with the deadline's silence.
-  const env = { CELLO_PORT: String(port), HOME: TEST_HOME, CELLO_HOOK_DEADLINE_MS: "60000" }
+  const tmp = fs.mkdtempSync(path.join(dataDir, "tmp-"))
+  const env = { CELLO_PORT: String(port), HOME: TEST_HOME, TMPDIR: tmp, CELLO_HOOK_DEADLINE_MS: "60000" }
   const agent = cello({ port, env: { CLAUDE_CODE_SESSION_ID: session, CLAUDE_PID: String(process.pid) }, cwd: repo })
   return {
     port,
     repo,
     elsewhere,
     env,
+    tmp,
     session,
     agent,
     call: (input: { cwd?: string; agentId?: string; session?: string } = {}) => askCall({ session, cwd: repo, ...input }),
@@ -107,8 +109,10 @@ describe("cello hook claude pre-tool-use: AskUserQuestion", () => {
 
   it.live("a subagent or a run Cello woke: denied without a server; a chat with the server down still keeps the dialog", () =>
     Effect.gen(function* () {
-      const { hook, call } = yield* setup
+      const { hook, call, tmp, repo } = yield* setup
+      // The repo is a project the hooks already know (CEL-214: they check, and remember, before doing anything).
       const down = { CELLO_PORT: deadPort() }
+      rememberProject(tmp, down.CELLO_PORT, repo, "APP")
       expect(yield* hook(call({ agentId: "a13bfb89" }), down)).toEqual(DENIED)
       expect(yield* hook(call(), { ...down, CELLO_WOKEN: "1" })).toEqual(DENIED)
       expect(yield* hook(call(), down)).toEqual(SILENT)
@@ -153,14 +157,14 @@ describe("cello install claude: the AskUserQuestion guard", () => {
         },
       }, null, 2)}\n`)
 
-      const installed = yield* run(repo)("install", "claude")
+      const installed = yield* run(repo)("install", "claude", "--local")
       expect(installed.failure).toBeNull()
-      expect(installed.out).toContain("Orchestrating sessions, subagents and runs Cello woke can't ask you questions in Claude's own window")
+      expect(installed.out).toContain("orchestrating sessions, subagents and runs Cello woke can't ask you questions in Claude's own window")
       expect(JSON.parse(fs.readFileSync(file, "utf8")).hooks.PreToolUse).toEqual([GUARD])
 
       const after = fs.readFileSync(file, "utf8")
       // The second line is the plugin's (CEL-64).
-      expect((yield* run(repo)("install", "claude")).out.split("\n")[0]).toBe(`Cello's Claude Code hooks are already in ${file}.`)
+      expect((yield* run(repo)("install", "claude", "--local")).out.split("\n")[0]).toBe(`Cello's Claude Code hooks are already in ${file}.`)
       expect(fs.readFileSync(file, "utf8")).toBe(after)
 
       expect((yield* run(repo)("uninstall", "claude")).failure).toBeNull()

@@ -11,6 +11,7 @@
 // that ends without a newline keeps doing so. It's replaced atomically: a temp file in the same
 // folder, fsynced, then renamed over it, with the old bytes kept in `<file>.bak`. A settings file that
 // is a symlink (dotfiles, chezmoi) stays one; the file it points at is the one replaced.
+import { createHash } from "node:crypto"
 import * as fs from "node:fs"
 import * as path from "node:path"
 import { isRecord } from "@cello/domain/record"
@@ -21,28 +22,25 @@ export const HOOK_TIMEOUT = 10
 /**
  * Cello's hooks: the comment hooks (CEL-15) and the PreToolUse guards, one command that routes by tool:
  * the artifact guard (CEL-57), the AskUserQuestion guard (CEL-124) and the claim guard on the edit
- * tools (CEL-61). The guards are
- * `projectOnly`: they're for Cello projects, so user settings (every project, Cello or not) don't get
- * them. The matcher has only letters and `|`, so Claude Code reads it as a list of exact tool names.
+ * tools (CEL-61). The matcher has only letters and `|`, so Claude Code reads it as a list of exact tool names.
  * The subagent hooks (CEL-55) tell the board when a subagent starts and finishes; SubagentStart also
- * hands it the --agent its `cello` commands need, which is Cello-project talk, so it's project-only.
- * Test runs (CEL-134) follow Bash too: PreToolUse says a test command starts (it does nothing else for
- * Bash, and asks the server only for a test command), PostToolUseFailure that one failed; project-only.
+ * hands it the --agent its `cello` commands need. Test runs (CEL-134) follow Bash too: PreToolUse says a
+ * test command starts (it does nothing else for Bash, and asks the server only for a test command),
+ * PostToolUseFailure that one failed.
+ *
+ * Every settings file gets all of them, the user's (every project) included (CEL-214): `cello hook claude`
+ * checks its repo is a Cello project before it does anything, and outside one prints nothing.
  */
 export const CELLO_HOOKS = [
-  { event: "Stop", matcher: undefined, command: "cello hook claude stop", projectOnly: false },
-  { event: "PostToolUse", matcher: "*", command: "cello hook claude post-tool-use", projectOnly: false },
-  { event: "PreToolUse", matcher: "Artifact|AskUserQuestion|Edit|Write|NotebookEdit|Bash", command: "cello hook claude pre-tool-use", projectOnly: true },
-  { event: "PostToolUseFailure", matcher: "Bash", command: "cello hook claude post-tool-use-failure", projectOnly: true },
-  { event: "SubagentStart", matcher: undefined, command: "cello hook claude subagent-start", projectOnly: true },
-  { event: "SubagentStop", matcher: undefined, command: "cello hook claude subagent-stop", projectOnly: false },
+  { event: "Stop", matcher: undefined, command: "cello hook claude stop" },
+  { event: "PostToolUse", matcher: "*", command: "cello hook claude post-tool-use" },
+  { event: "PreToolUse", matcher: "Artifact|AskUserQuestion|Edit|Write|NotebookEdit|Bash", command: "cello hook claude pre-tool-use" },
+  { event: "PostToolUseFailure", matcher: "Bash", command: "cello hook claude post-tool-use-failure" },
+  { event: "SubagentStart", matcher: undefined, command: "cello hook claude subagent-start" },
+  { event: "SubagentStop", matcher: undefined, command: "cello hook claude subagent-stop" },
 ] as const
 
 export type CelloHook = (typeof CELLO_HOOKS)[number]
-
-/** The hooks a settings file gets: a project's (local or shared) all of them, the user's all but the project-only ones. */
-export const celloHooksFor = (scope: "project" | "user"): ReadonlyArray<CelloHook> =>
-  CELLO_HOOKS.filter((hook) => scope === "project" || !hook.projectOnly)
 
 type Json = Record<string, unknown>
 
@@ -295,6 +293,89 @@ export const uninstallCello = (settings: unknown, folder: string | null): CelloM
     plugin: plugin.changed,
     permission: permission.changed,
     off: false,
+  }
+}
+
+// ── moving out of a project's settings (CEL-214) ────────────────────────────────────────────────
+//
+// Cello used to go into each project's .claude/settings.local.json. It now goes into the user's file once,
+// for every project, so `cello install claude` takes Cello's entries out of the project files it finds
+// (this repo's and every project's on the board). Only what Cello wrote and the user's file now covers.
+
+/** Whether a settings file already lets `cello` commands run without a permission check (either spelling of the rule). */
+export const allowsCello = (settings: unknown): boolean => {
+  if (!isRecord(settings) || !isRecord(settings.permissions) || !Array.isArray(settings.permissions.allow)) return false
+  return settings.permissions.allow.some((rule) => typeof rule === "string" && SAME_RULES.includes(rule))
+}
+
+/**
+ * A project's settings without what the user's file now says for every project: Cello's hooks; its
+ * `cello` marketplace when it's exactly Cello's `folder`; `cello@cello` only when it is `true` (a `false`
+ * is the user turning Cello off in this repo, which stays), and not when the file declares someone else's
+ * `cello` marketplace; and `Bash(cello:*)` only when the user's file allows it (`userAllows`). When the
+ * user's file doesn't enable the plugin (`userEnables` false: it says `cello@cello: false`), the project's
+ * plugin entries stay too, since taking them out would turn the plugin off where a project had it on; only
+ * the hooks and the rule go. Every other hook, plugin, rule and setting stays, in order; keys left empty
+ * go. An unreadable shape is an error sentence. Doesn't change its input.
+ */
+export const leaveToUser = (
+  settings: unknown,
+  options: { readonly folder: string | null; readonly userAllows: boolean; readonly userEnables: boolean },
+): CelloMerged => {
+  const hooks = removeCelloHooks(settings)
+  const marketplaces = objectAt(hooks.settings, "extraKnownMarketplaces")
+  const plugins = objectAt(hooks.settings, "enabledPlugins")
+  const current = marketplaces[CELLO_MARKETPLACE]
+  const ours = options.folder !== null && isCelloMarketplace(current, options.folder)
+  let next = hooks.settings
+  const without = (object: Json, key: string) => {
+    const { [key]: _, ...rest } = object
+    return Object.keys(rest).length === 0 ? undefined : rest
+  }
+  if (options.userEnables) {
+    if (ours) next = withKey(next, "extraKnownMarketplaces", without(marketplaces, CELLO_MARKETPLACE))
+    if ((ours || current === undefined) && plugins[CELLO_PLUGIN_ID] === true) next = withKey(next, "enabledPlugins", without(plugins, CELLO_PLUGIN_ID))
+  }
+  const plugin = next !== hooks.settings
+  const permission = options.userAllows ? removeCelloPermission(next) : { settings: next, changed: false }
+  return {
+    settings: permission.settings,
+    changed: hooks.changed || plugin || permission.changed,
+    hooks: hooks.changed,
+    plugin,
+    permission: permission.changed,
+    off: false,
+  }
+}
+
+/**
+ * Where the copy of a project's settings.local.json goes before the sweep changes it (CEL-214): outside the
+ * repo, since the file may hold env values or tokens and a `.bak` beside it is one `git add -A` from a commit.
+ * `<share>/cello/settings-backups/<repo name>-<8 hex of the repo path>/settings.local.json.<UTC time>`, a sibling
+ * of the plugin folder (`pluginFolder`: `<share>/cello/claude-plugin`), never inside Cello's data folder.
+ */
+export const sweepBackupFile = (pluginFolder: string, repoRoot: string, now: number): string => {
+  const hash = createHash("sha256").update(repoRoot).digest("hex").slice(0, 8)
+  const stamp = new Date(now).toISOString().replace(/\.\d+Z$/, "Z").replace(/[-:]/g, "")
+  return path.join(path.dirname(pluginFolder), "settings-backups", `${path.basename(repoRoot)}-${hash}`, `settings.local.json.${stamp}`)
+}
+
+/**
+ * Copies `source` (a symlink followed) to `destination`, or to the first free `destination.1`, `.2`… when
+ * something is there: a backup is never overwritten. The folder is 0o700 and the copy 0o600, whatever the
+ * source's mode. Returns the file written; throws when it can't copy.
+ */
+export const copyBackup = (source: string, destination: string): string => {
+  const bytes = fs.readFileSync(source)
+  fs.mkdirSync(path.dirname(destination), { recursive: true, mode: 0o700 })
+  for (let n = 0; ; n++) {
+    const target = n === 0 ? destination : `${destination}.${n}`
+    try {
+      fs.writeFileSync(target, bytes, { flag: "wx", mode: 0o600 })
+      return target
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error
+    }
   }
 }
 

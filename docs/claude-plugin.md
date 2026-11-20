@@ -5,7 +5,7 @@ summary: How Cello teaches Claude Code to work with the board. `cello install cl
 
 ## The short version
 
-**`cello install claude` turns on a Claude Code plugin called `cello` in the project.** A new Claude Code session there knows how to work with the board without being told: it has commands you type, a skill it loads by itself, and two agents the orchestrator can start.
+**`cello install claude` turns on a Claude Code plugin called `cello`, once, for every project on the machine.** A new Claude Code session in a Cello project knows how to work with the board without being told: it has commands you type, a skill it loads by itself, and two agents the orchestrator can start.
 
 | Piece | Who uses it | What it does |
 | --- | --- | --- |
@@ -15,7 +15,7 @@ summary: How Cello teaches Claude Code to work with the board. `cello install cl
 | **`cello:builder`** | The orchestrator, when `LIFECYCLE.md` names it | Builds one task test first, where the brief says (its own worktree, or the main checkout), never pushes |
 | **`cello:reviewer`** | The orchestrator, when `LIFECYCLE.md` names it | Reads the change (a branch's diff, or the working-tree diff of the task's files) and the task text, never the builder's report, and gives a verdict |
 
-It's on **per project** by default, since not every project uses Cello. `cello install claude --user` turns it on everywhere.
+It's installed **once for every project** (in `~/.claude/settings.json`), and what is per project is only whether a repo is a Cello project (`cello init`), its own `LIFECYCLE.md` and its own agents. In a repo that isn't a Cello project the skill and `/cello:orchestrate` say to stay out (the cost there is their descriptions, about 300 tokens, and the hooks do nothing). `cello install claude --local` turns it on for one project only (see [the decision](internals/claude-plugin-scope.md)).
 
 ## Each project has its own lifecycle: LIFECYCLE.md
 
@@ -73,22 +73,24 @@ It did one task in the thread, with the steps written into the command: a second
 
 ```mermaid
 flowchart TD
-    A["cello install claude<br/>(or cello init --hooks)"] --> B["① Check every settings file it will change<br/>bad JSON, or another marketplace called cello: refuse, write nothing"]
+    A["cello install claude<br/>(or cello init --hooks)"] --> B["① Check the user's settings file<br/>bad JSON, or another marketplace called cello: refuse, write nothing"]
     B --> C["② Write the plugin's files<br/>~/.local/share/cello/claude-plugin<br/>only what changed"]
-    C --> D["③ Add two entries to the settings file<br/>the folder as a marketplace · cello@cello turned on<br/>with the hooks, formatting kept, old file as .bak"]
-    D --> E["④ A new Claude Code session<br/>loads the plugin from the folder, no prompt"]
+    C --> D["③ Add two entries to ~/.claude/settings.json<br/>the folder as a marketplace · cello@cello turned on<br/>with the hooks, formatting kept, old file as .bak"]
+    D --> F["④ Take Cello's own entries out of the older<br/>per-project copies: this repo's and every board project's<br/>.claude/settings.local.json, a copy kept outside the repo"]
+    F --> E["⑤ A new Claude Code session<br/>loads the plugin from the folder, no prompt"]
 ```
 
 - **The files live in a folder of Cello's own:** `$XDG_DATA_HOME/cello/claude-plugin`, by default `~/.local/share/cello/claude-plugin`. Never in the repo, never in `~/.cello`.
-- **Turning it on is two entries in the settings file** the hooks already use (`.claude/settings.local.json` for this project on this machine): `extraKnownMarketplaces.cello` points at that folder, and `enabledPlugins["cello@cello"]` is `true`.
+- **Turning it on is two entries in the settings file** the hooks use (`~/.claude/settings.json`, which every project reads): `extraKnownMarketplaces.cello` points at that folder, and `enabledPlugins["cello@cello"]` is `true`. Before CEL-214 they went into each project's `.claude/settings.local.json`; installing again takes them out of there (a `"cello@cello": false` stays, since that's you turning it off in that repo).
 - **Cello writes those entries itself instead of running `claude plugin install`.** The `claude` command works too, but it rewrites the whole settings file every time, losing its formatting and keeping no backup. The catch: `claude plugin list` doesn't show the plugin. `claude plugin details cello@cello` does.
 - **Safe to run again:** nothing changes when it's already there. A plugin you turned off (`"cello@cello": false`) stays off.
+- **`--local`** puts both entries in this project's `.claude/settings.local.json` instead, for Cello in one project only; it's refused once the user's file has Cello's hooks.
 - **`--shared`** puts only the on-switch in the committed `.claude/settings.json`. The folder path stays in your git-ignored local file, since it only exists on your machine.
 - **`cello uninstall claude`** removes both entries with the hooks. The folder stays, because other projects may still use it.
 
 ## Updating it
 
-**A new `cello` carries a new plugin.** The plugin's files are built into the binary, so after rebuilding `cello`, run `cello install claude` in a project once: it rewrites the changed files in the folder, and the next session loads them. Every project that uses the folder gets the update at the same time.
+**A new `cello` carries a new plugin, and brings it up to date itself.** The plugin's files are built into the binary, and every command of a compiled `cello` (the hooks too) checks the plugin folder first and rewrites what's older than that build (an older version, or a missing file), silently; a folder of the same version with other text is left alone, so a dev build and the release don't undo each other. A release's deploy ends with `cello service restart`, run by the new binary, so the folder is current the moment the release goes live, before any new session reads it. Nothing is run by hand, and every project gets the update at once. It only ever updates a folder `cello install claude` wrote, never downgrades one that's a newer version, never writes a settings file, and never runs from source (tests, worktree dev runs). See [the decision](internals/claude-plugin-scope.md).
 
 Don't edit the files in that folder: the next install puts Cello's text back. For commands or skills of your own, use the project's `.claude/commands/` or `.claude/skills/`.
 
@@ -99,7 +101,7 @@ flowchart TD
     A["Edit the source<br/>apps/cli/claude-plugin/cello/…"] --> B["bun run docs:cli<br/>regenerates apps/cli/src/claudePluginFiles.ts"]
     B --> C["Tests<br/>claudePlugin.test.ts fails if the generated file<br/>and the folder differ"]
     C --> D["claude plugin validate --strict apps/cli/claude-plugin"]
-    D --> E["Rebuild cello, then cello install claude<br/>in a project to try it"]
+    D --> E["Rebuild cello (bun run build): its next command<br/>updates the installed plugin folder"]
 ```
 
 - **Source:** `apps/cli/claude-plugin/` is a local marketplace with one plugin, `cello/`:

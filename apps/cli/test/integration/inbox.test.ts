@@ -273,9 +273,9 @@ describe("screenshots in comments", () => {
 describe("receipts: Lucas sees how his comment was taken (CEL-76)", () => {
   it.live("the hook takes it as the hook, `cello inbox` as cello inbox; the comment carries which session took it", () =>
     Effect.gen(function* () {
-      const { hook, me, x, human } = yield* setup
+      const { hook, me, x, human, repo } = yield* setup
       yield* me("task", "comment", "CEL-1", "Taken by the hook")
-      yield* hook("post-tool-use", { session_id: X, cwd: "/tmp", hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: {} })
+      yield* hook("post-tool-use", { session_id: X, cwd: repo, hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: {} })
       yield* me("task", "comment", "CEL-1", "Taken by cello inbox")
       yield* x("inbox", "--new")
       const taskId = (yield* human["task.get"]({ key: "CEL-1" })).task.id
@@ -291,8 +291,8 @@ describe("receipts: Lucas sees how his comment was taken (CEL-76)", () => {
 describe("cello hook claude", () => {
   it.live("Stop: hands the comments back as hook feedback when something is new; otherwise it only asks for a waiter (CEL-74)", () =>
     Effect.gen(function* () {
-      const { hook, me } = yield* setup
-      const stop = { session_id: X, cwd: "/tmp", hook_event_name: "Stop", stop_hook_active: false, last_assistant_message: "Done." }
+      const { hook, me, repo } = yield* setup
+      const stop = { session_id: X, cwd: repo, hook_event_name: "Stop", stop_hook_active: false, last_assistant_message: "Done." }
       // Nothing new: X holds CEL-1 and nothing waits for it, so it's asked to start `cello inbox --wait` (inboxWait.test.ts).
       expect(JSON.parse((yield* hook("stop", stop)).out)).toEqual({ hookSpecificOutput: { hookEventName: "Stop", additionalContext: WAIT_NUDGE(["CEL-1"], "Lucas") } })
 
@@ -326,9 +326,9 @@ describe("cello hook claude", () => {
 
   it.live("three hooks at once (parallel tool calls): exactly one hands the comment over", () =>
     Effect.gen(function* () {
-      const { port, me } = yield* setup
+      const { port, me, repo } = yield* setup
       yield* me("task", "comment", "CEL-1", "Only once, please")
-      const stdin = JSON.stringify({ session_id: X, hook_event_name: "PostToolUse", tool_name: "Bash" })
+      const stdin = JSON.stringify({ session_id: X, cwd: repo, hook_event_name: "PostToolUse", tool_name: "Bash" })
       const env = { CELLO_PORT: String(port) }
       const runs = yield* Effect.all([1, 2, 3].map(() => hookProcess("post-tool-use", env, stdin)), { concurrency: "unbounded" })
       expect(runs.map((r) => r.exitCode)).toEqual([0, 0, 0])
@@ -375,18 +375,13 @@ const HOOK_LINES = [
   "  SubagentStart       cello hook claude subagent-start",
   "  SubagentStop        cello hook claude subagent-stop",
 ]
-/** --user: every project gets the comment hooks and SubagentStop, not the project-only ones. */
-const USER_HOOK_LINES = [
-  "  Stop          cello hook claude stop",
-  "  PostToolUse   cello hook claude post-tool-use",
-  "  SubagentStop  cello hook claude subagent-stop",
-]
 const AFTER = [
   "Your comments and Send back notes on a task an agent session claimed now reach that session: when it stops, and after each tool call.",
   "The board names each subagent working under a session (a builder, a reviewer) and the task it was launched on: it hears them start, work and finish.",
-  "Agents here can't publish Claude artifacts: they're told to publish a Cello page instead. Start Claude Code with CELLO_ALLOW_ARTIFACTS=1 when you want one.",
-  "Orchestrating sessions, subagents and runs Cello woke can't ask you questions in Claude's own window, where nobody watches: they're told to ask on the card, where the task waits in Needs input. A session you chat with keeps the dialog. \"/cello:orchestrate off\" gives an orchestrating session it back; CELLO_ALLOW_ASK_USER=1 lets every session use it.",
-  "Agents here can't edit files in the repo until their session has claimed a Cello task: they're told to create or claim one first. Start Claude Code with CELLO_ALLOW_UNTRACKED=1 to turn that off.",
+  "In a Cello project, agents can't publish Claude artifacts: they're told to publish a Cello page instead. Start Claude Code with CELLO_ALLOW_ARTIFACTS=1 when you want one.",
+  "In a Cello project, orchestrating sessions, subagents and runs Cello woke can't ask you questions in Claude's own window, where nobody watches: they're told to ask on the card, where the task waits in Needs input. A session you chat with keeps the dialog. \"/cello:orchestrate off\" gives an orchestrating session it back; CELLO_ALLOW_ASK_USER=1 lets every session use it.",
+  "In a Cello project, agents can't edit files in the repo until their session has claimed a Cello task: they're told to create or claim one first. Start Claude Code with CELLO_ALLOW_UNTRACKED=1 to turn that off.",
+  "Outside Cello projects the hooks do nothing: they print nothing and leave nothing on the board.",
   "The plugin gives new sessions /cello:orchestrate (run tasks the way the project's LIFECYCLE.md says, through builder and reviewer agents), /cello:brainstorm (file ideas on the board, linked to related tasks, with no code) and the cello skill.",
   "New Claude Code sessions pick them up.",
 ]
@@ -399,14 +394,16 @@ const allowedIn = (file: string) =>
   "agents reach the board only through `cello`, and a check that fails can't cut them off it."
 const alreadyAllowedIn = (file: string) => `\`cello\` commands are already allowed in ${file}.`
 /** Uninstall can't tell Cello's Bash(cello:*) from one someone added by hand, so it says so once. */
-const PUT_IT_BACK = "If you added the Bash(cello:*) rule yourself, put it back."
+const PUT_IT_BACK =
+  "If you added the Bash(cello:*) rule yourself, put it back. `cello install claude` also moved that rule out of the projects' local files, so a copy you added by hand in one of them is gone too."
 
-describe("cello install claude", () => {
-  it.live("writes the project's .claude/settings.local.json by default, git-ignores it, and does nothing the second time", () =>
+// The default is every project (installUser.test.ts); these are --local, the project's own file, and --shared.
+describe("cello install claude --local and --shared", () => {
+  it.live("--local writes the project's .claude/settings.local.json, git-ignores it, and does nothing the second time", () =>
     Effect.gen(function* () {
       const { repo, home, run } = yield* installSetup
       const file = path.join(repo, ".claude", "settings.local.json")
-      expect(yield* run(path.join(repo, "src"))("install", "claude")).toEqual({
+      expect(yield* run(path.join(repo, "src"))("install", "claude", "--local")).toEqual({
         out: [
           `Installed Cello's Claude Code hooks in ${file} (this machine only):`,
           ...HOOK_LINES,
@@ -434,7 +431,7 @@ describe("cello install claude", () => {
       expect(Bun.spawnSync(["git", "status", "--porcelain", "--untracked-files=all"], { cwd: repo }).stdout.toString()).toBe("?? .gitignore\n")
 
       const before = fs.readFileSync(file, "utf8")
-      expect(yield* run(repo)("install", "claude")).toEqual({
+      expect(yield* run(repo)("install", "claude", "--local")).toEqual({
         out: [
           `Cello's Claude Code hooks are already in ${file}.`,
           `Cello's Claude Code plugin is already enabled in ${file}, and its files in ${pluginAt(home)} are current.`,
@@ -450,11 +447,11 @@ describe("cello install claude", () => {
     Effect.gen(function* () {
       const { repo, home, run } = yield* installSetup
       const file = path.join(repo, ".claude", "settings.local.json")
-      yield* run(repo)("install", "claude")
+      yield* run(repo)("install", "claude", "--local")
       const { permissions: _, ...older } = JSON.parse(fs.readFileSync(file, "utf8"))
       const before = `${JSON.stringify(older, null, 2)}\n`
       fs.writeFileSync(file, before)
-      expect(yield* run(repo)("install", "claude")).toEqual({
+      expect(yield* run(repo)("install", "claude", "--local")).toEqual({
         out: [
           `Cello's Claude Code hooks are already in ${file}.`,
           `Cello's Claude Code plugin is already enabled in ${file}, and its files in ${pluginAt(home)} are current.`,
@@ -479,7 +476,7 @@ describe("cello install claude", () => {
       fs.mkdirSync(path.dirname(file))
       const broken = `${JSON.stringify({ permissions: { allow: "Bash(cello:*)" } }, null, 2)}\n`
       fs.writeFileSync(file, broken)
-      expect(yield* run(repo)("install", "claude")).toEqual({
+      expect(yield* run(repo)("install", "claude", "--local")).toEqual({
         out: "",
         failure: `Can't update ${file}: "permissions.allow" isn't a list. Fix it first; Cello won't overwrite it.`,
       })
@@ -490,7 +487,7 @@ describe("cello install claude", () => {
     Effect.gen(function* () {
       const { repo, home, run } = yield* installSetup
       const file = path.join(repo, ".claude", "settings.local.json")
-      yield* run(repo)("install", "claude")
+      yield* run(repo)("install", "claude", "--local")
       // Someone (not Cello) later breaks the permissions block.
       const settings = JSON.parse(fs.readFileSync(file, "utf8"))
       fs.writeFileSync(file, `${JSON.stringify({ ...settings, permissions: null }, null, 2)}\n`)
@@ -508,7 +505,7 @@ describe("cello install claude", () => {
     Effect.gen(function* () {
       const { repo, run } = yield* installSetup
       fs.writeFileSync(path.join(repo, ".gitignore"), "node_modules/\n.claude/*.local.json")
-      const installed = yield* run(repo)("install", "claude")
+      const installed = yield* run(repo)("install", "claude", "--local")
       expect(installed.out).not.toContain("Added")
       expect(fs.readFileSync(path.join(repo, ".gitignore"), "utf8")).toBe("node_modules/\n.claude/*.local.json")
     }).pipe(Effect.scoped))
@@ -573,23 +570,23 @@ describe("cello install claude", () => {
       git("commit", "-q", "--allow-empty", "-m", "init")
       const worktree = path.join(dir, "app-wt")
       git("worktree", "add", "-q", worktree)
-      const installed = yield* run(worktree)("install", "claude")
+      const installed = yield* run(worktree)("install", "claude", "--local")
       expect(installed.failure).toBeNull()
       expect(fs.existsSync(path.join(repo, ".claude", "settings.local.json"))).toBe(true)
       expect(fs.existsSync(path.join(worktree, ".claude"))).toBe(false)
     }).pipe(Effect.scoped))
 
-  it.live("--user writes ~/.claude/settings.json under HOME, without the artifact guard; it warns when cello isn't on PATH and refuses a broken file", () =>
+  it.live("--user writes ~/.claude/settings.json under HOME, with every hook; it warns when cello isn't on PATH and refuses a broken file", () =>
     Effect.gen(function* () {
       const { dir, home, run } = yield* installSetup
       const file = path.join(home, ".claude", "settings.json")
       const installed = yield* run(dir, "")("install", "claude", "--user")
       expect(installed.failure).toBeNull()
-      expect(installed.out.split("\n").slice(0, 4)).toEqual([`Installed Cello's Claude Code hooks in ${file} (every project):`, ...USER_HOOK_LINES])
-      expect(installed.out).not.toContain("artifacts")
+      expect(installed.out.split("\n").slice(0, 7)).toEqual([`Installed Cello's Claude Code hooks in ${file} (every project):`, ...HOOK_LINES])
+      expect(installed.out).toContain("Outside Cello projects the hooks do nothing")
       expect(installed.out).toContain("`cello` isn't on your PATH, so Claude Code can't run the hooks. Put the cello binary on the PATH Claude Code starts with (e.g. ~/.local/bin).")
-      // The guard is for Cello projects; every project on the machine isn't one.
-      expect(Object.keys(JSON.parse(fs.readFileSync(file, "utf8")).hooks)).toEqual(["Stop", "PostToolUse", "SubagentStop"])
+      // Every hook checks for a Cello project itself (CEL-214), so the file for every project gets all of them.
+      expect(Object.keys(JSON.parse(fs.readFileSync(file, "utf8")).hooks)).toEqual(["Stop", "PostToolUse", "PreToolUse", "PostToolUseFailure", "SubagentStart", "SubagentStop"])
       // `cello` runs without a permission check in every project too: that's where agents reach the board from.
       expect(installed.out).toContain(allowedIn(file))
       expect(JSON.parse(fs.readFileSync(file, "utf8")).permissions).toEqual({ allow: ["Bash(cello:*)"] })
@@ -602,19 +599,20 @@ describe("cello install claude", () => {
       expect(fs.readFileSync(file, "utf8")).toBe("{ broken")
       expect(yield* run(dir)("install", "claude", "--user", "--shared")).toEqual({
         out: "",
-        failure: "Pick one: --user (every project) or --shared (this project, committed). Without either it's this project on this machine.",
+        failure: "Pick one: --user (every project, the default), --local (this project on this machine) or --shared (this project, committed).",
       })
     }).pipe(Effect.scoped))
 
   it.live("uninstall looks in all three places and takes Cello's hooks and plugin out of each, leaving the plugin's files", () =>
     Effect.gen(function* () {
       const { repo, home, run } = yield* installSetup
-      yield* run(repo)("install", "claude")
-      yield* run(repo)("install", "claude", "--shared")
-      yield* run(repo)("install", "claude", "--user")
       const local = path.join(repo, ".claude", "settings.local.json")
       const shared = path.join(repo, ".claude", "settings.json")
       const user = path.join(home, ".claude", "settings.json")
+      yield* run(repo)("install", "claude", "--shared")
+      yield* run(repo)("install", "claude", "--user")
+      // --user takes Cello out of this repo's local file; an older install's copy is put back by hand.
+      fs.copyFileSync(user, local)
       expect(yield* run(repo)("uninstall", "claude")).toEqual({
         out: [
           `Removed Cello's Claude Code hooks, plugin and Bash(cello:*) rule from ${local}.`,

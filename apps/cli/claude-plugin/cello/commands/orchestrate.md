@@ -15,8 +15,8 @@ You run the work through agents and keep the Cello board true. You don't write t
 
 ## Start
 
-0. Run `cello sessions orchestrate on`. Nobody watches an orchestrator's window, so from now on the hook turns Claude's question dialog (AskUserQuestion) away here: every question goes on a card (below). `/cello:orchestrate off` ends it.
-1. Run `cello context`. If you haven't read `cello guide` in this session, read it once: it's the full reference for every command below. Don't guess flags. Note its **Merge after approval** line (on or off) and its testing profile.
+0. Run `cello context` first. **If it says this folder isn't in a Cello project** (the plugin is installed for every project, so this repo may not be one), stop: tell the person so, that `cello init` makes it one, and do nothing else on this page. Otherwise run `cello sessions orchestrate on`. Nobody watches an orchestrator's window, so from now on the hook turns Claude's question dialog (AskUserQuestion) away here: every question goes on a card (below). `/cello:orchestrate off` ends it.
+1. If you haven't read `cello guide` in this session, read it once: it's the full reference for every command below. Don't guess flags. Note `cello context`'s **Merge after approval** line (on or off) and its testing profile.
 2. **Read `LIFECYCLE.md`** at the repo root (`git rev-parse --show-toplevel`), and the project's AGENTS.md or CLAUDE.md. **No `LIFECYCLE.md`?** Do "No LIFECYCLE.md yet" (below) first, then come back here.
 3. Turn $ARGUMENTS into tasks:
    - **Keys:** `cello task get <KEY>` for each, to read what's asked.

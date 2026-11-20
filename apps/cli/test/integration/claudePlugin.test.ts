@@ -17,7 +17,7 @@ describe("cello install claude: the plugin", () => {
   it.live("writes every file of the plugin to ~/.local/share/cello/claude-plugin, the folder the settings point at", () =>
     Effect.gen(function* () {
       const { repo, home, run } = yield* installSetup
-      expect((yield* run(repo)("install", "claude")).failure).toBeNull()
+      expect((yield* run(repo)("install", "claude", "--local")).failure).toBeNull()
       const folder = pluginAt(home)
       for (const file of CLAUDE_PLUGIN_FILES) expect(fs.readFileSync(path.join(folder, file.path), "utf8")).toBe(file.text)
       const settings = JSON.parse(fs.readFileSync(path.join(repo, ".claude", "settings.local.json"), "utf8"))
@@ -29,7 +29,7 @@ describe("cello install claude: the plugin", () => {
     Effect.gen(function* () {
       const { dir, repo, home, run } = yield* installSetup
       const data = path.join(dir, "xdg-data")
-      const installed = yield* run(repo, undefined, { XDG_DATA_HOME: data })("install", "claude")
+      const installed = yield* run(repo, undefined, { XDG_DATA_HOME: data })("install", "claude", "--local")
       expect(installed.failure).toBeNull()
       expect(fs.existsSync(path.join(data, "cello", "claude-plugin", "cello", "commands", "orchestrate.md"))).toBe(true)
       expect(fs.existsSync(pluginAt(home))).toBe(false)
@@ -53,7 +53,7 @@ describe("cello install claude: the plugin", () => {
       // With the rule that lets `cello` skip Claude Code's permission check (CEL-90), so only the plugin is new.
       fs.writeFileSync(file, `${JSON.stringify({ ...hooksOnly, permissions: { allow: ["Bash(cello:*)"] } }, null, 2)}\n`)
       fs.writeFileSync(path.join(repo, ".gitignore"), ".claude/settings.local.json\n")
-      expect(yield* run(repo)("install", "claude")).toEqual({
+      expect(yield* run(repo)("install", "claude", "--local")).toEqual({
         out: [
           `Cello's Claude Code hooks are already in ${file}.`,
           `Enabled Cello's Claude Code plugin in ${file}; its files are in ${pluginAt(home)}.`,
@@ -70,13 +70,13 @@ describe("cello install claude: the plugin", () => {
   it.live("a newer Cello rewrites the plugin's files on install, without touching the settings", () =>
     Effect.gen(function* () {
       const { repo, home, run } = yield* installSetup
-      yield* run(repo)("install", "claude")
+      yield* run(repo)("install", "claude", "--local")
       const file = path.join(repo, ".claude", "settings.local.json")
       const settings = fs.readFileSync(file, "utf8")
       // What an older Cello wrote.
       const orchestrate = path.join(pluginAt(home), "cello", "commands", "orchestrate.md")
       fs.writeFileSync(orchestrate, "An older orchestrator.\n")
-      expect(yield* run(repo)("install", "claude")).toEqual({
+      expect(yield* run(repo)("install", "claude", "--local")).toEqual({
         out: [
           `Cello's Claude Code hooks are already in ${file}.`,
           `Updated Cello's Claude Code plugin in ${pluginAt(home)}; it's already enabled in ${file}.`,
@@ -97,7 +97,7 @@ describe("cello install claude: the plugin", () => {
       fs.mkdirSync(path.dirname(file))
       const theirs = `${JSON.stringify({ extraKnownMarketplaces: { cello: { source: { source: "github", repo: "someone/cello" } } } }, null, 2)}\n`
       fs.writeFileSync(file, theirs)
-      expect(yield* run(repo)("install", "claude")).toEqual({
+      expect(yield* run(repo)("install", "claude", "--local")).toEqual({
         out: "",
         failure: `Can't update ${file}: "extraKnownMarketplaces.cello" is another marketplace, not Cello's folder. Fix it first; Cello won't overwrite it.`,
       })
@@ -140,13 +140,13 @@ describe("cello install claude: the plugin", () => {
   it.live("leaves a plugin turned off in the settings (false) off, and says how to turn it on", () =>
     Effect.gen(function* () {
       const { repo, home, run } = yield* installSetup
-      yield* run(repo)("install", "claude")
+      yield* run(repo)("install", "claude", "--local")
       const file = path.join(repo, ".claude", "settings.local.json")
       const settings = JSON.parse(fs.readFileSync(file, "utf8"))
       settings.enabledPlugins["cello@cello"] = false
       fs.writeFileSync(file, `${JSON.stringify(settings, null, 2)}\n`)
       const before = fs.readFileSync(file, "utf8")
-      expect(yield* run(repo)("install", "claude")).toEqual({
+      expect(yield* run(repo)("install", "claude", "--local")).toEqual({
         out: [
           `Cello's Claude Code hooks are already in ${file}.`,
           `Cello's Claude Code plugin is turned off in ${file} ("cello@cello": false), so Cello left it off; its files in ${pluginAt(home)} are current. ` +
@@ -162,7 +162,7 @@ describe("cello install claude: the plugin", () => {
     Effect.gen(function* () {
       const { dir, repo, run } = yield* installSetup
       const dataDir = path.join(dir, "data")
-      const installed = yield* run(repo, undefined, { CELLO_DATA_DIR: dataDir, XDG_DATA_HOME: dataDir })("install", "claude")
+      const installed = yield* run(repo, undefined, { CELLO_DATA_DIR: dataDir, XDG_DATA_HOME: dataDir })("install", "claude", "--local")
       expect(installed).toEqual({
         out: "",
         failure: `The plugin's folder ${path.join(dataDir, "cello", "claude-plugin")} is inside Cello's data folder; set XDG_DATA_HOME to somewhere else.`,

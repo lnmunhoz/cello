@@ -1,13 +1,13 @@
 ---
 name: cello
-description: How to track work on a Cello board with the cello CLI. Use in a repository tracked in Cello (its AGENTS.md or CLAUDE.md has a "Tracking work in Cello" section, or `cello context` shows a project) before starting work someone asked for, and whenever you create, claim, comment on, ask about or submit a task, or publish a page for the person who owns the board.
+description: How to track work on a Cello board with the cello CLI. Use in a repository tracked in Cello (its AGENTS.md or CLAUDE.md has a "Tracking work in Cello" section, or `cello context` shows a project) before starting work someone asked for, and whenever you create, claim, comment on, ask about or submit a task, or publish a page for the person who owns the board. Not in other repositories: the plugin is installed for every project, so where `cello context` says this isn't a Cello project, don't use Cello.
 ---
 
 # Working with Cello
 
 Cello is a task board shared by a person and their coding agents. Agents use it only through the `cello` CLI.
 
-- Run `cello context` at the start of a session. Read `cello guide` once before your first other `cello` command: it's the full reference. Don't guess flags.
+- Run `cello context` at the start of a session. If it says this folder isn't in a Cello project, stop: don't run other `cello` commands or create tasks here. (Only `cello init` makes a repo a project, and only when the person asks.) Read `cello guide` once before your first other `cello` command: it's the full reference. Don't guess flags.
 - **Work starts as a task.** Questions and brainstorming need none. A request to build, fix, change or write does: check the board (`cello task list`), else `cello task create` with the person's words, before you read code or plan.
 - Todo is ready to build; Backlog is ideas still being discussed. Nobody builds from Backlog.
 - `cello task claim <KEY>` before you work on it. Put the key in every commit message.

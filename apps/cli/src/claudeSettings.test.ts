@@ -8,20 +8,23 @@ import * as path from "node:path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import {
   addCelloHooks,
+  allowsCello,
   addCelloPermission,
   addCelloPlugin,
+  copyBackup,
   CELLO_HOOKS,
   CELLO_PERMISSION,
-  celloHooksFor,
   detectFormat,
   formatSettings,
   installCello,
+  leaveToUser,
   readSettingsFile,
   removeCelloHooks,
   removeCelloPermission,
   removeCelloPlugin,
   uninstallCello,
   settingsPaths,
+  sweepBackupFile,
   writeFileAtomically,
 } from "./claudeSettings.ts"
 
@@ -30,9 +33,9 @@ const postToolUse = { type: "command", command: "cello hook claude post-tool-use
 const preToolUse = { type: "command", command: "cello hook claude pre-tool-use", timeout: 10 }
 const subagentStart = { type: "command", command: "cello hook claude subagent-start", timeout: 10 }
 const subagentStop = { type: "command", command: "cello hook claude subagent-stop", timeout: 10 }
-/** The subagent hooks (CEL-55): SubagentStart only in a project's settings, SubagentStop everywhere. */
+/** The subagent hooks (CEL-55). */
 const subagents = { SubagentStart: [{ hooks: [subagentStart] }], SubagentStop: [{ hooks: [subagentStop] }] }
-/** A Bash call that failed ends a foreground test run (CEL-134); project settings only. */
+/** A Bash call that failed ends a foreground test run (CEL-134). */
 const toolFailure = { PostToolUseFailure: [{ matcher: "Bash", hooks: [{ type: "command", command: "cello hook claude post-tool-use-failure", timeout: 10 }] }] }
 
 describe("addCelloHooks", () => {
@@ -51,11 +54,10 @@ describe("addCelloHooks", () => {
     expect(CELLO_HOOKS.map((h) => h.event)).toEqual(["Stop", "PostToolUse", "PreToolUse", "PostToolUseFailure", "SubagentStart", "SubagentStop"])
   })
 
-  it("the artifact guard is for Cello projects only: user settings (every project) get just the comment hooks", () => {
-    expect(celloHooksFor("project")).toEqual(CELLO_HOOKS)
-    expect(addCelloHooks({}, celloHooksFor("user")).settings).toEqual({
-      hooks: { Stop: [{ hooks: [stop] }], PostToolUse: [{ matcher: "*", hooks: [postToolUse] }], SubagentStop: subagents.SubagentStop },
-    })
+  it("every settings file gets all six hooks, the user's too (CEL-214): each hook checks for a Cello project itself, so there is no project-only list", () => {
+    const events = Object.keys((addCelloHooks({}).settings as { hooks: object }).hooks)
+    expect(events).toEqual(["Stop", "PostToolUse", "PreToolUse", "PostToolUseFailure", "SubagentStart", "SubagentStop"])
+    expect(CELLO_HOOKS.every((hook) => !("projectOnly" in hook))).toBe(true)
   })
 
   it("adds the guard to settings installed before it existed (CEL-15's two hooks), and nothing else", () => {
@@ -540,5 +542,138 @@ describe("settingsPaths", () => {
       user: "/home/me/.claude/settings.json",
     })
     expect(settingsPaths({ projectRoot: "/repo", home: undefined }).user).toBeNull()
+  })
+})
+
+// ── moving out of a project's settings once the user's file has Cello (CEL-214) ────────────────────
+
+describe("leaveToUser", () => {
+  const folder = "/home/me/.local/share/cello/claude-plugin"
+  const nebula = { matcher: "Bash", hooks: [{ type: "command", command: "nebula hook pre-tool-use" }] }
+  /** A project's file as an old `cello install claude` left it, with another tool's PreToolUse hook added before Cello's. */
+  const installed = (extra: Record<string, unknown> = {}) => ({
+    model: "opus",
+    hooks: addCelloHooks({ hooks: { PreToolUse: [nebula] } }).settings.hooks,
+    enabledPlugins: { "cello@cello": true, "formatter@team": true },
+    extraKnownMarketplaces: { cello: { source: { source: "directory", path: folder } } },
+    permissions: { allow: ["Bash(git status)", "Bash(cello:*)"], deny: ["Bash(rm:*)"] },
+    ...extra,
+  })
+
+  it("takes out Cello's hooks, its marketplace, cello@cello and its rule, and nothing else, in the same order", () => {
+    const merged = leaveToUser(installed(), { folder, userAllows: true, userEnables: true })
+    expect(merged.changed).toBe(true)
+    expect(merged).toMatchObject({ hooks: true, plugin: true, permission: true })
+    expect(merged.settings).toEqual({
+      model: "opus",
+      hooks: { PreToolUse: [nebula] },
+      enabledPlugins: { "formatter@team": true },
+      permissions: { allow: ["Bash(git status)"], deny: ["Bash(rm:*)"] },
+    })
+    expect(Object.keys(merged.settings)).toEqual(["model", "hooks", "enabledPlugins", "permissions"])
+  })
+
+  it("a cello@cello of false is the user turning Cello off in this repo: it stays, and so does the rest of what that file says", () => {
+    const off = installed({ enabledPlugins: { "cello@cello": false } })
+    const merged = leaveToUser(off, { folder, userAllows: true, userEnables: true })
+    expect((merged.settings as { enabledPlugins: unknown }).enabledPlugins).toEqual({ "cello@cello": false })
+    expect(merged.settings).not.toHaveProperty("extraKnownMarketplaces")
+  })
+
+  it("takes Bash(cello:*) out only when the user's file allows it, and never Bash(cello *), which isn't Cello's", () => {
+    expect((leaveToUser(installed(), { folder, userAllows: false, userEnables: true }).settings as { permissions: unknown }).permissions)
+      .toEqual({ allow: ["Bash(git status)", "Bash(cello:*)"], deny: ["Bash(rm:*)"] })
+    const spaced = installed({ permissions: { allow: ["Bash(cello *)"] } })
+    expect(leaveToUser(spaced, { folder, userAllows: true, userEnables: true }).settings).toHaveProperty("permissions", { allow: ["Bash(cello *)"] })
+  })
+
+  it("keeps a cello marketplace that isn't Cello's folder, and the cello@cello that enables it", () => {
+    const theirs = {
+      extraKnownMarketplaces: { cello: { source: { source: "github", repo: "someone/cello" } } },
+      enabledPlugins: { "cello@cello": true },
+    }
+    expect(leaveToUser(theirs, { folder, userAllows: true, userEnables: true })).toMatchObject({ changed: false, settings: theirs })
+  })
+
+  it("drops the keys it leaves empty, and a file with nothing of Cello's comes back as it was, unchanged", () => {
+    const only = installCello({}, { hooks: CELLO_HOOKS, plugin: { folder, declare: true, enable: true }, permission: true }).settings
+    expect(leaveToUser(only, { folder, userAllows: true, userEnables: true }).settings).toEqual({})
+    const plain = { model: "opus", hooks: { PreToolUse: [nebula] } }
+    const merged = leaveToUser(plain, { folder, userAllows: true, userEnables: true })
+    expect(merged.changed).toBe(false)
+    expect(merged.settings).toBe(plain)
+  })
+
+  it("when the user's file doesn't enable the plugin (cello@cello: false there), a project's cello@cello: true and its marketplace stay; only the hooks and the rule go", () => {
+    const merged = leaveToUser(installed(), { folder, userAllows: true, userEnables: false })
+    expect(merged).toMatchObject({ changed: true, hooks: true, plugin: false, permission: true })
+    expect(merged.settings).toEqual({
+      model: "opus",
+      hooks: { PreToolUse: [nebula] },
+      enabledPlugins: { "cello@cello": true, "formatter@team": true },
+      extraKnownMarketplaces: { cello: { source: { source: "directory", path: folder } } },
+      permissions: { allow: ["Bash(git status)"], deny: ["Bash(rm:*)"] },
+    })
+  })
+
+  it("does not change its input", () => {
+    const before = installed()
+    const copy = structuredClone(before)
+    leaveToUser(before, { folder, userAllows: true, userEnables: true })
+    expect(before).toEqual(copy)
+  })
+
+  it("a shape it can't work in is an error sentence, never an overwrite", () => {
+    expect(() => leaveToUser([], { folder, userAllows: true, userEnables: true })).toThrow("it isn't a JSON object")
+    expect(() => leaveToUser({ hooks: { Stop: "x" } }, { folder, userAllows: true, userEnables: true })).toThrow("\"hooks.Stop\" isn't a list")
+    expect(() => leaveToUser({ enabledPlugins: [] }, { folder, userAllows: true, userEnables: true })).toThrow("\"enabledPlugins\" isn't an object")
+  })
+
+  it("allowsCello says whether a file already lets `cello` commands run", () => {
+    expect(allowsCello({ permissions: { allow: ["Bash(cello:*)"] } })).toBe(true)
+    expect(allowsCello({ permissions: { allow: ["Bash(cello *)"] } })).toBe(true)
+    expect(allowsCello({ permissions: { allow: ["Bash(git status)"] } })).toBe(false)
+    expect(allowsCello({})).toBe(false)
+    expect(allowsCello(null)).toBe(false)
+  })
+})
+
+describe("the sweep's backups live outside the repos (CEL-214)", () => {
+  let dir = ""
+  beforeEach(() => {
+    dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "cello-sweep-bak-")))
+  })
+  afterEach(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const folder = "/home/me/.local/share/cello/claude-plugin"
+
+  it("sweepBackupFile is a sibling of the plugin folder: settings-backups/<repo name>-<hash>/settings.local.json.<time>", () => {
+    const file = sweepBackupFile(folder, "/work/app", Date.UTC(2026, 10, 20, 15, 40, 12, 345))
+    expect(file).toMatch(/^\/home\/me\/\.local\/share\/cello\/settings-backups\/app-[0-9a-f]{8}\/settings\.local\.json\.20261120T154012Z$/)
+    // Two repos with one name get two folders.
+    expect(path.dirname(sweepBackupFile(folder, "/other/app", 0))).not.toBe(path.dirname(sweepBackupFile(folder, "/work/app", 0)))
+    expect(sweepBackupFile(folder, "/work/app", 5)).toBe(sweepBackupFile(folder, "/work/app", 5))
+  })
+
+  it("copyBackup keeps the bytes, private to the owner, and never overwrites a copy that is there", () => {
+    const source = path.join(dir, "settings.local.json")
+    fs.writeFileSync(source, "first\n")
+    const destination = path.join(dir, "backups", "app-1234", "settings.local.json.T")
+    expect(copyBackup(source, destination)).toBe(destination)
+    fs.writeFileSync(source, "second\n")
+    expect(copyBackup(source, destination)).toBe(`${destination}.1`)
+    expect(copyBackup(source, destination)).toBe(`${destination}.2`)
+    expect(fs.readFileSync(destination, "utf8")).toBe("first\n")
+    expect(fs.readFileSync(`${destination}.1`, "utf8")).toBe("second\n")
+    expect(fs.statSync(destination).mode & 0o777).toBe(0o600)
+    expect(fs.statSync(path.dirname(destination)).mode & 0o777).toBe(0o700)
+  })
+
+  it("copyBackup follows a symlinked settings file, and throws when it can't copy", () => {
+    const target = path.join(dir, "dotfiles.json")
+    fs.writeFileSync(target, "linked\n")
+    const link = path.join(dir, "link.json")
+    fs.symlinkSync(target, link)
+    expect(fs.readFileSync(copyBackup(link, path.join(dir, "b", "x")), "utf8")).toBe("linked\n")
+    expect(() => copyBackup(path.join(dir, "missing.json"), path.join(dir, "b", "y"))).toThrow()
   })
 })

@@ -9,7 +9,7 @@ This thread is now a **brainstorm**: the person gets ideas out of their head, an
 
 ## Start
 
-1. Run `cello context`. If you haven't read `cello guide` in this session, read its sections on creating, editing, searching and milestones once. Don't guess flags.
+1. Run `cello context`. **If it says this folder isn't in a Cello project** (the plugin is installed for every project, so this repo may not be one), stop: tell the person so and that `cello init` sets one up, and create nothing. Otherwise, if you haven't read `cello guide` in this session, read its sections on creating, editing, searching and milestones once. Don't guess flags.
 2. Get the lay of the board, quietly: `cello task list` (Todo and In Progress), `cello task list --status Backlog`, and `cello milestone list` with each open milestone's goal.
 3. Tell the person in two lines that you're ready and what you'll do with each idea. If they gave a first idea ($ARGUMENTS), start on it.
 
