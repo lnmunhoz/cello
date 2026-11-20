@@ -126,11 +126,25 @@ describe("the plugin follows the project's LIFECYCLE.md (CEL-168)", () => {
     const lifecycle = fs.readFileSync(path.join(REPO_ROOT, "LIFECYCLE.md"), "utf8")
     for (const heading of templateHeadings()) expect(lifecycle, heading).toContain(`\n${heading}\n`)
     // Today's flow is `feature`; AGENTS.md's "small changes skip steps 1-4" is a workflow of its own.
-    expect(workflows(lifecycle).map((w) => w.name)).toEqual(["feature", "small"])
+    // `research` (CEL-212): a question decided before anything is planned; nothing is built.
+    expect(workflows(lifecycle).map((w) => w.name)).toEqual(["feature", "small", "research"])
     for (const workflow of workflows(lifecycle)) expect(workflow.body, workflow.name).toMatch(/^Use it when: /m)
     const agents = fs.readFileSync(path.join(REPO_ROOT, "AGENTS.md"), "utf8")
     expect(agents).toContain("LIFECYCLE.md")
     expect(agents).not.toContain("## How a task flows")
+  })
+
+  // Lucas: "a specific research agent ... comes back with the plan for me to review or give input" (CEL-212).
+  it("Cello's research workflow runs a read-only cello-researcher that checks repos, publishes a report and asks on the card", () => {
+    const lifecycle = fs.readFileSync(path.join(REPO_ROOT, "LIFECYCLE.md"), "utf8")
+    const research = workflows(lifecycle).find((w) => w.name === "research")?.body ?? ""
+    for (const part of ["cello-researcher", "cello doc publish", "cello task ask", "cello task done"]) expect(research, part).toContain(part)
+    const researcher = fs.readFileSync(path.join(REPO_ROOT, ".claude/agents/cello-researcher.md"), "utf8")
+    const tools = /^tools: (.*)$/m.exec(researcher)?.[1] ?? ""
+    expect(tools).toContain("WebSearch")
+    for (const writer of ["Edit", "Write", "NotebookEdit"]) expect(tools.split(/,\s*/)).not.toContain(writer)
+    expect(researcher).toMatch(/^model: opus$/m)
+    expect(researcher).toContain("gh api repos/")
   })
 
   it("the builder and reviewer agents assume no worktree or branch: the brief and LIFECYCLE.md say where they work", () => {

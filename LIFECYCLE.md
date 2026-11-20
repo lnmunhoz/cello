@@ -34,12 +34,23 @@ Use it when: docs only, or a one-line fix. The `feature` workflow without its st
 3. **Merge only after the human approves** (below), then `cello task done CEL-n`.
 4. **No release** (below).
 
+### research
+
+Use it when: a question to decide before anything is planned (which approach, which library, how other projects do it). Nothing is built in this workflow; it ends with the human's pick and the follow-up tasks.
+
+1. **Research** (stage `planning`). A `cello-researcher` agent reads the task, the code, the docs, related tasks and the web, and returns a report: the options, one recommendation, the questions to ask and the follow-up tasks it proposes. It never writes code, and it checks every GitHub project it names is alive.
+2. **Publish and ask.** Publish the report on the task (`cello doc publish report.md --task CEL-n --kind page`), then ask its questions on the card (`cello task ask`), linking the page, the recommended option first with its `because`. The task waits in Needs input.
+   - Notes or a "dig deeper" go back to the same researcher (SendMessage), then a new version of the report and a new ask.
+3. **Create what they picked.** The follow-up tasks they approved, in Todo or Backlog as they said, each quoting their pick and linking the report. Each one later runs `feature` or `small`.
+4. **Done.** Comment what they picked and which tasks it created, then `cello task done CEL-n`. No branch, no merge and no review packet, unless they ask for one.
+
 ## Agents
 
 Each agent definition in `.claude/agents/` pins its model and effort. Pass the same values when starting one another way. Effort is never below medium. Why, and when to change: [docs/models.md](docs/models.md). Change the table and that page together.
 
 | Agent | Step | Model | Effort |
 | --- | --- | --- | --- |
+| `cello-researcher` | Research (the `research` workflow) | Opus 5.5 | high |
 | `cello-planner` | Plan | Opus 5.5 | high |
 | `cello-builder` | Build, Fix | Sonnet 5.5 | high |
 | `cello-code-reviewer` | Review | Sonnet 5.5 | medium |
