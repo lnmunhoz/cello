@@ -2673,7 +2673,7 @@ const init = Command.make("init", {
   hooks: Flag.Boolean("hooks").pipe(
     Flag.withDefault(false),
     Flag.withDescription(
-      `Also install the Claude Code hooks and plugin for this machine, and allow \`cello\` commands (${CELLO_PERMISSION}), as \`cello install claude\` does.`,
+      `Also install the Claude Code hooks and plugin once for every project (~/.claude/settings.json), and allow \`cello\` commands (${CELLO_PERMISSION}), as \`cello install claude\` does, tidying the old per-project copies too.`,
     ),
   ),
   agentsMd: Flag.Boolean("agents-md").pipe(
