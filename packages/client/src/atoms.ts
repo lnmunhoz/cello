@@ -1,6 +1,6 @@
 // The thin atom layer over the pure sync and command code: one synced atom fed by `follow`,
 // a list of optimistic patches, the view the screens read, and command atoms for writes.
-import type { Comment, Document, DocumentVersion, LabelGroup, Priority, Scope } from "@cello/contract/entities"
+import type { Comment, Document, DocumentVersion, KnownStatusCategory, LabelGroup, Priority, Scope } from "@cello/contract/entities"
 import type { CelloEvent } from "@cello/contract/events"
 import type { SearchResults } from "@cello/contract/search"
 import type { TaskTimeline } from "@cello/contract/views"
@@ -310,11 +310,47 @@ export const makeCelloAtoms = (runtime: Atom.AtomRuntime<CelloClient, any>, opti
       call: (c, a, commandId) => c["task.archive"]({ commandId, ...a }),
       subject: taskKey,
     }),
+    // Columns (CEL-234). `position` is shown meanwhile; `before`/`after` are what the server places by
+    // (selectors' `placement`/`placementAtEnd`). The server's refusals come back as Invalid with a field.
+    createStatus: command({
+      patch: (
+        a: { workspaceId: string; name: string; color: string; category?: KnownStatusCategory; hidden?: boolean; position: string; before?: string | null; after?: string | null },
+        { commandId },
+      ) => {
+        const now = Date.now()
+        return patches.addStatus({
+          id: `optimistic:${commandId}`,
+          workspaceId: a.workspaceId,
+          name: a.name.trim(),
+          color: a.color,
+          category: a.category ?? "started",
+          hidden: a.hidden ?? false,
+          position: a.position,
+          createdAt: now,
+          updatedAt: now,
+          deletedAt: null,
+        })
+      },
+      call: (c, a, commandId) => {
+        const { position: _, ...rest } = a
+        return c["status.create"]({ commandId, ...rest })
+      },
+    }),
     updateStatus: command({
-      patch: (a: { id: string; name?: string; color?: string; hidden?: boolean; position?: string; before?: string | null; after?: string | null }) =>
+      patch: (a: {
+        id: string
+        name?: string
+        color?: string
+        category?: KnownStatusCategory
+        hidden?: boolean
+        position?: string
+        before?: string | null
+        after?: string | null
+      }) =>
         patches.updateStatus(a.id, {
           ...(a.name === undefined ? {} : { name: a.name }),
           ...(a.color === undefined ? {} : { color: a.color }),
+          ...(a.category === undefined ? {} : { category: a.category }),
           ...(a.hidden === undefined ? {} : { hidden: a.hidden }),
           ...(a.position === undefined ? {} : { position: a.position }),
         }),
@@ -322,6 +358,10 @@ export const makeCelloAtoms = (runtime: Atom.AtomRuntime<CelloClient, any>, opti
         const { position: _, ...rest } = a
         return c["status.update"]({ commandId, ...rest })
       },
+    }),
+    // No optimistic patch: its tasks' moves and the delete arrive as events, all from one command.
+    deleteStatus: command({
+      call: (c, a: { id: string; moveTo?: string }, commandId) => c["status.delete"]({ commandId, ...a }),
     }),
     createLabel: command({
       patch: (a: { projectId: string; name: string; color: string; group?: LabelGroup }, { commandId }) => {

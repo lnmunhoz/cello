@@ -26,9 +26,9 @@ const showsBeside = (pathname: string, key: string) => (url: URL) => {
 
 /** Three tasks, and a doc that names KEY-2. Returns the folder to remove and the doc's path. */
 function seed(key: string): { dir: string; docPath: string } {
-  cello("task", "create", "Saved library: the design", "--project", key)
-  cello("task", "create", "Import the bookmarks", "--project", key)
-  cello("task", "create", "Export the library", "--project", key)
+  cello("task", "create", "Saved library: the design", "--project", key, "--status", "Todo")
+  cello("task", "create", "Import the bookmarks", "--project", key, "--status", "Todo")
+  cello("task", "create", "Export the library", "--project", key, "--status", "Todo")
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cello-e2e-tasklinks-"))
   fs.writeFileSync(path.join(dir, "library-plan.md"), ["# Library plan", "", `The import comes first: ${key}-2.`].join("\n"))
   cello("doc", "publish", path.join(dir, "library-plan.md"), "--project", key)

@@ -119,7 +119,7 @@ Actor (human | agent) ── Agent session ── Event (everything above, over 
 | `workspaces` | id, name, slug | e.g. "Personal", "Rentabus" |
 | `projects` | id, workspace_id, name, key, color, archived_at | `key` is the task prefix, e.g. `THAI` |
 | `project_repos` | project_id, path, git_remote | Several paths per project (clones, worktrees) |
-| `statuses` | id, workspace_id, name, category, position, hidden | category: backlog, unstarted, started, completed, canceled. Defaults: Backlog, Todo, In Progress, In Review, Done, Canceled |
+| `statuses` | id, workspace_id, name, category, position, hidden, deleted_at | Board columns, custom per workspace (CEL-234): added, renamed, hidden and soft-deleted on the board. category is the kind: backlog, unstarted (Not started), started (Active), completed (Done), canceled. Defaults: Backlog, Todo, In Progress, Done, Canceled |
 | `tasks` | id, project_id, number, title, description, status_id, priority 0–4, position, due_date, parent_id, assignee_actor_id, assignee_session_id, created_by (actor, session), version, timestamps, archived_at | Shown as `THAI-12`. `position` is a fractional index string, so moving a card never renumbers the others |
 | `labels`, `task_labels` | id, workspace_id, project_id, name, color, label_group, archived_at | A label belongs to one project; names are unique per project, ignoring case, archived ones included |
 | `comments` | id, task_id, body, actor_id, session_id, timestamps | Markdown |

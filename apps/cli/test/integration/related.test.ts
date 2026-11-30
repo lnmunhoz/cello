@@ -48,21 +48,21 @@ describe("cello related", () => {
       expect(one.out.split("\n")).toEqual([
         "CEL-1  In Progress  Root",
         "Subtasks (1)",
-        "  CEL-2  Todo  Child",
+        "  CEL-2  Backlog  Child",
         "Mentioned by (1)",
-        "  CEL-3  Todo  Names the root  in the description and a comment",
+        "  CEL-3  Backlog  Names the root  in the description and a comment",
         "Pages (1)",
         "  plan  page  Plan  linked",
       ])
 
       const two = yield* agent("related", "CEL-1", "--depth", "2")
-      expect(two.out.split("\n").slice(-2)).toEqual(["Two steps away (1)", "  CEL-4  Todo  Four  through plan"])
+      expect(two.out.split("\n").slice(-2)).toEqual(["Two steps away (1)", "  CEL-4  Backlog  Four  through plan"])
       expect(two.out.split("\n").slice(0, -2)).toEqual(one.out.split("\n"))
 
       // From the other end: CEL-2 sees its parent; a task nothing links to says so.
-      expect((yield* agent("related", "CEL-2")).out.split("\n")).toEqual(["CEL-2  Todo  Child", "Parent", "  CEL-1  In Progress  Root"])
+      expect((yield* agent("related", "CEL-2")).out.split("\n")).toEqual(["CEL-2  Backlog  Child", "Parent", "  CEL-1  In Progress  Root"])
       yield* agent("task", "create", "Alone")
-      expect((yield* agent("related", "CEL-5")).out).toBe("CEL-5  Todo  Alone\n\nNothing links to CEL-5 yet.")
+      expect((yield* agent("related", "CEL-5")).out).toBe("CEL-5  Backlog  Alone\n\nNothing links to CEL-5 yet.")
     }).pipe(Effect.scoped))
 
   it.live("--json is the graph the board draws: nodes and edges that decode as a TaskGraph", () =>
@@ -81,12 +81,12 @@ describe("cello related", () => {
   it.live("links follow an edit: take the key out of a description and the task is no longer mentioned by it", () =>
     Effect.gen(function* () {
       const { agent } = yield* board
-      expect((yield* agent("related", "CEL-1")).out).toContain("CEL-3  Todo  Names the root  in the description and a comment")
+      expect((yield* agent("related", "CEL-1")).out).toContain("CEL-3  Backlog  Names the root  in the description and a comment")
       yield* agent("task", "edit", "CEL-3", "--description", "No longer about it.")
-      expect((yield* agent("related", "CEL-1")).out).toContain("CEL-3  Todo  Names the root  in a comment")
+      expect((yield* agent("related", "CEL-1")).out).toContain("CEL-3  Backlog  Names the root  in a comment")
       yield* agent("task", "comment", "CEL-3", "Never mind.")
       yield* agent("task", "edit", "CEL-3", "--title", "Renamed")
-      expect((yield* agent("related", "CEL-1")).out).toContain("  CEL-3  Todo  Renamed  in a comment")
+      expect((yield* agent("related", "CEL-1")).out).toContain("  CEL-3  Backlog  Renamed  in a comment")
     }).pipe(Effect.scoped))
 
   it.live("a task that isn't there and a depth that isn't 1 or 2 say what to do", () =>

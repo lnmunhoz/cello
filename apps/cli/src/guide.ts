@@ -29,17 +29,17 @@ The server runs on your Mac (\`cello start\`, http://127.0.0.1:4747, data in \`~
 - **Workspace:** a group of projects that share columns and views.
 - **Project:** one product, usually one git repository, with its own key (\`CEL\`). The CLI finds the project from the repository you're in; \`--project KEY\` picks another.
 - **Task:** a card, keyed \`<PROJECT>-<number>\` (\`CEL-12\`). It has a title, a markdown description, a column, a priority, labels, an optional milestone, an optional parent task, comments and a history.
-- **Columns:** a task's column is its only state. Nobody claims or holds a task. The columns belong to the workspace, and names match in any case. A new workspace starts with these:
+- **Columns:** a task's column is its only state. Nobody claims or holds a task. The columns belong to the workspace, and names match in any case. The human adds, renames, hides and deletes columns on the board, so read the real names from \`cello context\`. Each column has a kind: Backlog, Not started, Active, Done or Canceled. A new workspace starts with these:
 
-  | Column | What it means |
-  | --- | --- |
-  | Backlog (hidden) | An idea that still needs discussing. Nobody builds from here. |
-  | Todo | Agreed and ready to build. New tasks land here. |
-  | In Progress | Someone is working on it now. |
-  | Done | Finished. |
-  | Canceled (hidden) | It won't be done. |
+  | Column | Kind | What it means |
+  | --- | --- | --- |
+  | Backlog (hidden) | Backlog | An idea that still needs discussing. Nobody builds from here. New tasks land here. |
+  | Todo | Not started | Agreed and ready to build. |
+  | In Progress | Active | Someone is working on it now. |
+  | Done | Done | Finished. |
+  | Canceled (hidden) | Canceled | It won't be done. |
 
-  The board folds hidden columns, and \`cello task list\` leaves them out unless you ask. Older workspaces may also have In Review or Needs input; they're plain columns like the others.
+  \`cello task list\` shows the columns of kind Not started and Active unless you ask for another; hidden or not doesn't matter. The board folds hidden columns. When the human deletes a column, its tasks move to a column they pick, and the task's history says so.
 - **Backlog and Todo:** "add to the backlog" means \`--status Backlog\`. Todo means ready to build.
 - **Label:** a name and a colour on a task. Each project has its own labels.
 - **Milestone:** a goal for a project, with an optional target date. A task is in at most one. Its progress is counted from its tasks' columns.
@@ -83,7 +83,7 @@ A place for promo videos and icons per project.
 EOF
 cello task create "Restore refuses while a server runs" --parent CEL-23 --label server,feature --milestone M3
 
-cello task list                          # Todo and In Progress
+cello task list                          # columns of kind Not started and Active
 cello task list --status Backlog         # any column by name, hidden ones too
 cello task list --milestone M3           # --milestone none for tasks without one
 cello task get CEL-12                    # everything about one task, with comments and history
@@ -280,7 +280,7 @@ Every error is one sentence that says what to do next. The usual ones:
 | Cello isn't running on 127.0.0.1:4747 | The server is down. | \`cello service status\` says why. Start the app or \`cello start\`. |
 | This board (…) was opened by a newer Cello | The data folder was migrated by a newer Cello. Nothing was changed. | Update Cello, or point it at another board. Never edit the database. |
 | Cello on 127.0.0.1:4747 closed the connection before answering | The server restarted while your command ran. The change may have landed. | Check with \`cello task get\` before you run it again. |
-| No task CEL-99 · No status named … · No label named … | A typo, or it doesn't exist. | The message lists the real names. |
+| No task CEL-99 · No status named … · No label named … | A typo, it doesn't exist, or the human deleted that column. | The message lists the real names. |
 | There's already a label named "board" | Label names are unique in a project, ignoring case. | Use that label; \`cello label list\` shows them all. |
 | It was changed by … in the meantime | Someone changed the task while you acted. | Read it again, then rerun. |
 | A reaction must be one emoji, like 👍 | \`cello task react\` got text or several emoji. | Pass one emoji. |
@@ -332,7 +332,7 @@ cello init [flags]
 
 ### cello task list
 
-Tasks in the current project: Todo and In Progress unless --status picks another.
+Tasks in the current project: the columns of kind Not started and Active, unless --status picks another.
 
 \`\`\`
 cello task list [flags]
@@ -342,7 +342,7 @@ cello task list [flags]
 | --- | --- |
 | \`--project string\` | Project key, instead of the working folder's. |
 | \`--json\` | Print JSON for scripts. |
-| \`--status string\` | Only this status, by name (e.g. Backlog, Done). Without it: Todo and In Progress. |
+| \`--status string\` | Only this status, by name (e.g. Backlog, Done). Without it: the columns of kind Not started and Active. |
 | \`--label string\` | Only tasks with this label. |
 | \`--milestone string\` | Only tasks in this milestone, by name; none for tasks without one. |
 
@@ -361,7 +361,7 @@ cello task get [flags] <key>
 
 ### cello task create
 
-Create a task in the current project (Todo unless --status says otherwise).
+Create a task in the current project (in Backlog unless --status says otherwise).
 
 \`\`\`
 cello task create [flags] <title>
@@ -374,7 +374,7 @@ cello task create [flags] <title>
 | \`--json\` | Print JSON for scripts. |
 | \`--description string\` | The description, in markdown. |
 | \`--body-file string\` | Read the description from a file; - is stdin. |
-| \`--status string\` | Status by name. Default: the first visible one (Todo). Backlog for ideas that still need discussing. |
+| \`--status string\` | Status by name, e.g. Todo. Default: the first Backlog column (ideas that still need discussing), else the first Not started one. |
 | \`--priority string\` | urgent, high, medium, low or none. |
 | \`--label string\` | A label name; repeat it, or separate names with commas. |
 | \`--milestone string\` | An open milestone of the project, by name (\`cello milestone list\`); none for no milestone. |

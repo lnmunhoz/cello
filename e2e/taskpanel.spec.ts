@@ -4,7 +4,7 @@
 import * as fs from "node:fs"
 import * as path from "node:path"
 import type { Browser, Locator, Page } from "@playwright/test"
-import { caption, card, createProject, expect, newCommandId, seedProject, taskPanel, test, uniqueKey } from "./fixtures.ts"
+import { caption, card, createProject, defaultWorkspace, expect, newCommandId, seedProject, taskPanel, test, uniqueKey } from "./fixtures.ts"
 import { cello, SHOTS, taskWithScreenshot, WEB_URL } from "./cli.ts"
 import { isReview } from "./recording.ts"
 
@@ -182,8 +182,9 @@ test("CEL-49: on the board the task panel docks full height on the right; drag i
 test("CEL-49: in the list the task panel docks full height too, shares the width, and ↑↓, Enter and Esc still work", async ({ page, cello: rpc }) => {
   const key = uniqueKey("DOCKL")
   const project = await seedProject(rpc, "Docked list test", key)
+  const { statuses } = await defaultWorkspace(rpc)
   for (const title of ["Sketch the docked panel", "Drag its edge"]) {
-    await rpc.run((c) => c["task.create"]({ commandId: newCommandId(), projectId: project.id, title }))
+    await rpc.run((c) => c["task.create"]({ commandId: newCommandId(), projectId: project.id, title, statusId: statuses["Todo"]!.id }))
   }
 
   await page.goto(`/${key}/issues?layout=list`)
@@ -232,8 +233,8 @@ test("CEL-49: stills of the board and the list with the task panel open, light a
   const key = uniqueKey("DOCKS")
   await createProject(page, "Docked panel stills", key)
   const dir = await taskWithScreenshot(page, key)
-  cello("task", "create", "Drag the panel's edge to resize it", "--project", key)
-  cello("task", "create", "Open the viewer beside the board", "--project", key)
+  cello("task", "create", "Drag the panel's edge to resize it", "--project", key, "--status", "Todo")
+  cello("task", "create", "Open the viewer beside the board", "--project", key, "--status", "Todo")
   await screenshots(browser, `${key}-1`)
   fs.rmSync(dir, { recursive: true, force: true })
 })

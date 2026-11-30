@@ -1,7 +1,7 @@
 import type { Project, Status, Task } from "@cello/contract/entities"
 import { describe, expect, it } from "vitest"
 import type { BoardState } from "./applyEvents.ts"
-import { boardColumns, byPosition, placement, placementAtEnd, projectKeysOf, projectsOf, taskByKey, taskOfKey, tasksByKey } from "./selectors.ts"
+import { boardColumns, byPosition, columnTaskCounts, placement, placementAtEnd, projectKeysOf, projectsOf, statusesOf, taskByKey, taskOfKey, tasksByKey } from "./selectors.ts"
 
 const status = (id: string, position: string, hidden = false): Status => ({
   id, workspaceId: "w1", name: id, category: "unstarted", position, color: "#999", hidden, createdAt: 1, updatedAt: 1, deletedAt: null,
@@ -94,5 +94,23 @@ describe("selectors", () => {
   it("lists the project keys task keys can name, as one string that only changes when they do", () => {
     expect(projectKeysOf(state)).toBe("CEL OLD ZED")
     expect(projectKeysOf({ ...state, tasks: {} })).toBe("CEL OLD ZED")
+  })
+})
+
+describe("custom columns (CEL-234)", () => {
+  const withDeleted: BoardState = { ...state, statuses: { ...state.statuses, old: { ...status("old", "b0"), deletedAt: 7 } } }
+
+  it("statusesOf and boardColumns leave deleted columns out; the row stays for history", () => {
+    expect(statusesOf(withDeleted, "w1").map((s) => s.id)).toEqual(["back", "todo", "done"])
+    expect(boardColumns(withDeleted, "w1", "p1").visible.map((s) => s.id)).toEqual(["todo", "done"])
+    expect(withDeleted.statuses["old"]).toBeDefined()
+  })
+
+  it("counts a column's tasks per project, archived tasks and projects included, the archived apart", () => {
+    expect(columnTaskCounts(state, "todo")).toEqual([
+      { project: state.projects["p1"], count: 3, archived: 1 },
+      { project: state.projects["p2"], count: 1, archived: 0 },
+    ])
+    expect(columnTaskCounts(state, "back")).toEqual([])
   })
 })

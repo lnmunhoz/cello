@@ -47,6 +47,8 @@ export const entityOf = (body: EventBody): { readonly type: string; readonly id:
       return { type, id: body.workspace.id }
     case "project.created":
       return { type, id: body.project.id }
+    case "status.created":
+      return { type, id: body.status.id }
     case "label.created":
       return { type, id: body.label.id }
     case "milestone.created":

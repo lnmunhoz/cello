@@ -32,6 +32,7 @@ import { cleanReaction, groupReactions } from "@cello/domain/reaction"
 import { colorFromSeed } from "@cello/domain/color"
 import { cleanSource, sourceOf } from "@cello/domain/origin"
 import { findMilestone, progressText } from "@cello/domain/milestone"
+import { isLiveStatus } from "@cello/domain/status"
 import { shortCommit } from "@cello/release/build"
 import { APP_VERSION } from "@cello/release/version"
 import * as Console from "effect/Console"
@@ -149,8 +150,9 @@ const context = Command.make("context", { project, json }, (input) =>
     const ctx = yield* withClient((client) => client["context"]({ project: ref }))
     if (input.json) return yield* printJson(ctx)
     const now = (yield* CliEnv).now()
-    const visible = ctx.statuses.filter((s) => !s.hidden).map((s) => s.name)
-    const hidden = ctx.statuses.filter((s) => s.hidden).map((s) => s.name)
+    const live = ctx.statuses.filter(isLiveStatus)
+    const visible = live.filter((s) => !s.hidden).map((s) => s.name)
+    const hidden = live.filter((s) => s.hidden).map((s) => s.name)
     const lines = [
       `Project   ${ctx.project.key} · ${ctx.project.name}${ctx.project.repoPath ? ` · ${ctx.project.repoPath}` : ""}`,
       `You       ${ctx.actor.kind === "human" ? `${ctx.actor.name} (human)` : ctx.actor.name}`,
@@ -186,7 +188,7 @@ const historyNamesOf = (names: {
 const list = Command.make("list", {
   project,
   json,
-  status: Flag.String("status").pipe(Flag.optional, Flag.withDescription("Only this status, by name (e.g. Backlog, Done). Without it: Todo and In Progress.")),
+  status: Flag.String("status").pipe(Flag.optional, Flag.withDescription("Only this status, by name (e.g. Backlog, Done). Without it: the columns of kind Not started and Active.")),
   label: Flag.String("label").pipe(Flag.optional, Flag.withDescription("Only tasks with this label.")),
   milestone: Flag.String("milestone").pipe(Flag.optional, Flag.withDescription("Only tasks in this milestone, by name; none for tasks without one.")),
 }, (input) =>
@@ -210,7 +212,7 @@ const list = Command.make("list", {
       return yield* print(`No ${which}${inMilestone} in ${result.project.key}.`)
     }
     yield* print(taskRows(result, result.tasks).join("\n"))
-  })).pipe(Command.withDescription("Tasks in the current project: Todo and In Progress unless --status picks another."))
+  })).pipe(Command.withDescription("Tasks in the current project: the columns of kind Not started and Active, unless --status picks another."))
 
 const get = Command.make("get", { key, json }, (input) =>
   Effect.gen(function* () {
@@ -265,7 +267,7 @@ const create = Command.make("create", {
   bodyFile: Flag.String("body-file").pipe(Flag.optional, Flag.withDescription("Read the description from a file; - is stdin.")),
   status: Flag.String("status").pipe(
     Flag.optional,
-    Flag.withDescription("Status by name. Default: the first visible one (Todo). Backlog for ideas that still need discussing."),
+    Flag.withDescription("Status by name, e.g. Todo. Default: the first Backlog column (ideas that still need discussing), else the first Not started one."),
   ),
   priority: Flag.String("priority").pipe(Flag.optional, Flag.withDescription("urgent, high, medium, low or none.")),
   label: Flag.String("label").pipe(Flag.atLeast(0), Flag.withDescription("A label name; repeat it, or separate names with commas.")),
@@ -280,7 +282,7 @@ const create = Command.make("create", {
     const written = yield* withClient((client) =>
       Effect.gen(function* () {
         const ctx = yield* client["context"]({ project: ref })
-        const status = Option.isSome(input.status) ? yield* byName("status", ctx.statuses, input.status.value) : undefined
+        const status = Option.isSome(input.status) ? yield* byName("status", ctx.statuses.filter(isLiveStatus), input.status.value) : undefined
         const names = input.label.flatMap((value) => value.split(",")).filter((l) => l.trim())
         const labels = yield* Effect.forEach(names, (name) => byName("label", ctx.labels, name))
         const milestone = Option.isSome(input.milestone) ? yield* milestoneOrFail(ctx.milestones, input.milestone.value, ctx.project.key, true) : null
@@ -302,7 +304,7 @@ const create = Command.make("create", {
     const { names, milestone, ...response } = written
     if (input.json) return yield* printJson(response)
     yield* print(`Created ${taskLine(names, response.result)}${milestone ? `  · ${milestone.name}` : ""}`)
-  })).pipe(Command.withDescription("Create a task in the current project (Todo unless --status says otherwise)."))
+  })).pipe(Command.withDescription("Create a task in the current project (in Backlog unless --status says otherwise)."))
 
 const move = Command.make("move", {
   key,
@@ -313,7 +315,7 @@ const move = Command.make("move", {
     const written = yield* withClient((client) =>
       Effect.gen(function* () {
         const detail = yield* client["task.get"]({ key: input.key })
-        const status = yield* byName("status", detail.statuses, input.status)
+        const status = yield* byName("status", detail.statuses.filter(isLiveStatus), input.status)
         const response = yield* client["task.move"]({
           commandId: newCommandId(),
           id: detail.task.id,

@@ -1,5 +1,5 @@
 import { type CelloEvent, type EventBody, LEGACY_EVENT_TYPES } from "@cello/contract/events"
-import type { DocumentSummary, Snapshot, Task } from "@cello/contract/entities"
+import type { DocumentSummary, Snapshot, Status, Task } from "@cello/contract/entities"
 import { describe, expect, it } from "vitest"
 import { applyEvents, fromSnapshot } from "./applyEvents.ts"
 
@@ -48,6 +48,24 @@ const ev = (seq: number, body: EventBody): CelloEvent =>
     schemaVersion: 1,
     ...body,
   }) as CelloEvent
+
+describe("applyEvents: custom columns (CEL-234)", () => {
+  const column = (id: string, overrides: Partial<Status> = {}): Status => ({
+    id, workspaceId: "w1", name: id, category: "started", position: "a0", color: "#000000", hidden: false, createdAt: 1, updatedAt: 1, deletedAt: null, ...overrides,
+  })
+
+  it("adds a created column, changes a kind, and keeps a deleted column's row with deletedAt set", () => {
+    const state = fromSnapshot({ ...snapshot([]), statuses: [column("todo", { category: "unstarted" })] })
+    const review = column("review", { position: "a1" })
+    const next = applyEvents(state, [
+      ev(11, { type: "status.created", status: review }),
+      ev(12, { type: "status.updated", id: "todo", before: { category: "unstarted" }, after: { category: "backlog" } }),
+      ev(13, { type: "status.deleted", id: "review", movedTo: null }),
+    ])
+    expect(next.statuses["todo"]).toMatchObject({ category: "backlog", updatedAt: 12 })
+    expect(next.statuses["review"]).toEqual({ ...review, deletedAt: 13, updatedAt: 13 })
+  })
+})
 
 describe("applyEvents", () => {
   it("keeps milestones (CEL-113): created, edited, closed and reopened; a task's milestone changes with its version", () => {

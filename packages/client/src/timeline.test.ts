@@ -68,6 +68,11 @@ describe("timelineOf", () => {
     expect(words(timelineOf(input({ history: [moved(1, 10, "doing", "review")] })))).toEqual(["In Progress → In Review"])
     expect(words(timelineOf(input({ releases: [build()] })))).toEqual(["Released in v0.4.9 · build #53"])
   })
+
+  it("a move made by deleting its column (CEL-234) says so", () => {
+    const deleted = ev(1, 10, { type: "task.moved", id: "t", from: { statusId: "review", position: "a" }, to: { statusId: "doing", position: "b" }, version: 2, task: {} as never, because: "status.deleted" })
+    expect(words(timelineOf(input({ history: [deleted] })))).toEqual(["In Review → In Progress · In Review was deleted"])
+  })
 })
 
 const stages = (n: number, from = 10) =>

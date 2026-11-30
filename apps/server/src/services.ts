@@ -21,7 +21,8 @@ import * as WorkspaceService from "./workspace/WorkspaceService.ts"
 const domain = Layer.mergeAll(
   WorkspaceService.layer,
   ProjectService.layer,
-  StatusService.layer,
+  // A column's delete moves its tasks (TaskService.moveWithin).
+  StatusService.layer.pipe(Layer.provide(TaskService.layer)),
   LabelService.layer,
   MilestoneService.layer,
   TaskService.layer,

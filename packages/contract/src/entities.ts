@@ -105,6 +105,25 @@ export type LabelGroup = typeof LabelGroup.Type
 /** What every screen calls each group: the filter panel's headings, `cello label list`, Settings. */
 export const LABEL_GROUP_NAMES: Record<LabelGroup, string> = { kind: "Kind", area: "Area", milestone: "Milestone", none: "Other" }
 
+/** A column's kinds in the order a picker lists them (CEL-234). A new column is Active (`started`). */
+export const STATUS_KINDS = ["backlog", "unstarted", "started", "completed", "canceled"] as const satisfies ReadonlyArray<KnownStatusCategory>
+
+/** What every screen calls each kind, and a one-line hint for a picker. */
+export const STATUS_KIND_NAMES: Record<KnownStatusCategory, string> = {
+  backlog: "Backlog",
+  unstarted: "Not started",
+  started: "Active",
+  completed: "Done",
+  canceled: "Canceled",
+}
+export const STATUS_KIND_HINTS: Record<KnownStatusCategory, string> = {
+  backlog: "Ideas; out of the daily list",
+  unstarted: "Ready to pick up",
+  started: "Being worked on",
+  completed: "Finished; counts as progress",
+  canceled: "Closed; not counted",
+}
+
 /**
  * A label belongs to one project (CEL-80): each project has its own kinds, areas and milestones, and a
  * name is unique within the project. Projects that use the same name ("bug") each have their own label.

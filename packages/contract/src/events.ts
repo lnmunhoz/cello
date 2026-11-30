@@ -101,7 +101,10 @@ export const CelloEvent = Schema.Union([
   event("project.created", { project: Project }),
   event("project.updated", { id: Id, before: ProjectPatch, after: ProjectPatch }),
   event("project.archived", { id: Id }),
+  // Custom columns (CEL-234). A delete's tasks move first, each its own task.moved, in the same command.
+  event("status.created", { status: Status }),
   event("status.updated", { id: Id, before: StatusPatch, after: StatusPatch }),
+  event("status.deleted", { id: Id, movedTo: Schema.NullOr(Id) }),
   event("label.created", { label: Label }),
   event("label.updated", { id: Id, before: LabelPatch, after: LabelPatch }),
   event("label.archived", { id: Id }),
@@ -112,7 +115,15 @@ export const CelloEvent = Schema.Union([
   event("milestone.reopened", { id: Id }),
   event("task.created", { task: Task }),
   event("task.updated", { id: Id, before: TaskPatch, after: TaskPatch, version: Schema.Number }),
-  event("task.moved", { id: Id, from: Place, to: Place, version: Schema.Number, task: Task }),
+  // `because` says a move wasn't anyone's drag: its column was deleted (CEL-234).
+  event("task.moved", {
+    id: Id,
+    from: Place,
+    to: Place,
+    version: Schema.Number,
+    task: Task,
+    because: Schema.optionalKey(Schema.Literal("status.deleted")),
+  }),
   event("task.labels_changed", { id: Id, added: Schema.Array(Id), removed: Schema.Array(Id), version: Schema.Number }),
   // A task's milestone changed (CEL-113): at most one, null for none. `fromLabels` is set only by the
   // migration that turned the Milestone labels into milestones: the labels the task carried, the one it

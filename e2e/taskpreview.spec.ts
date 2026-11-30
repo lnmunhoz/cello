@@ -31,7 +31,7 @@ const showsBeside = (pathname: string, key: string) => (url: URL) => {
  * milestone. Returns the folder to remove.
  */
 function seed(key: string): string {
-  cello("task", "create", "Saved library: the design", "--project", key)
+  cello("task", "create", "Saved library: the design", "--project", key, "--status", "Todo")
   cello("label", "create", "Import", "--color", "#3B82F6", "--project", key)
   cello("milestone", "create", "Launch", "--project", key)
   cello(
@@ -43,7 +43,7 @@ function seed(key: string): string {
       "A fourth paragraph the card leaves out.",
     ].join("\n\n"),
   )
-  cello("task", "create", "Export the library", "--project", key)
+  cello("task", "create", "Export the library", "--project", key, "--status", "Todo")
   cello("task", "move", `${key}-2`, "In Progress")
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cello-e2e-taskpreview-"))
   fs.writeFileSync(path.join(dir, "import-plan.md"), ["# Import plan", "", `The import is ${key}-2.`].join("\n"))
@@ -159,7 +159,7 @@ test("CEL-142: a link to a task of another workspace shows its card too, read fr
   await createProject(page, "Preview home", key)
   const workspace = (await client.run((c) => c["workspace.create"]({ commandId: newCommandId(), name: `Elsewhere ${other}` }))).result
   await client.run((c) => c["project.create"]({ commandId: newCommandId(), workspaceId: workspace.id, name: "Elsewhere", key: other }))
-  cello("task", "create", "Sync the reading list", "--project", other, "--description", "Pulls the **reading list** every hour.")
+  cello("task", "create", "Sync the reading list", "--project", other, "--status", "Todo", "--description", "Pulls the **reading list** every hour.")
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cello-e2e-taskpreview-"))
   fs.writeFileSync(path.join(dir, "plan.md"), ["# Plan", "", `The sync lives elsewhere: [the reading list](/${other}/1).`].join("\n"))
   cello("doc", "publish", path.join(dir, "plan.md"), "--project", key)

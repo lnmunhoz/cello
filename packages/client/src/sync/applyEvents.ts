@@ -97,8 +97,13 @@ const apply = (d: Draft, e: CelloEvent) => {
       return d.update("projects", e.id, (p) => ({ ...p, ...e.after, updatedAt: e.ts }))
     case "project.archived":
       return d.update("projects", e.id, (p) => ({ ...p, archivedAt: e.ts }))
+    case "status.created":
+      return d.set("statuses", e.status.id, e.status)
     case "status.updated":
       return d.update("statuses", e.id, (s) => ({ ...s, ...e.after, updatedAt: e.ts }))
+    // The row stays (CEL-234): history names the column. Its tasks moved in the same command, each its own event.
+    case "status.deleted":
+      return d.update("statuses", e.id, (s) => ({ ...s, deletedAt: e.ts, updatedAt: e.ts }))
     case "label.created":
       return d.set("labels", e.label.id, e.label)
     case "label.updated":

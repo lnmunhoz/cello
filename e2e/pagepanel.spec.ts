@@ -79,7 +79,7 @@ test("CEL-60: a Cello page opens in the side panel from the task's Pages list an
   await createProject(page, "Page panel", key)
 
   await caption(page, "An agent publishes a page linked to the task, with a link to a test log")
-  cello("task", "create", "Pages in the side panel", "--project", key)
+  cello("task", "create", "Pages in the side panel", "--project", key, "--status", "Todo")
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cello-e2e-pagepanel-"))
   fs.writeFileSync(path.join(dir, "run.log"), TRANSCRIPT)
   const file = path.join(dir, "panel-notes.md")
@@ -187,7 +187,7 @@ test("CEL-60: text files a page links (a terminal transcript, markdown) open in 
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"])
 
   await caption(page, "An agent publishes a page on the task that links a terminal transcript, a markdown file and a big log")
-  cello("task", "create", "Text evidence in the side panel", "--project", key)
+  cello("task", "create", "Text evidence in the side panel", "--project", key, "--status", "Todo")
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cello-e2e-textevidence-"))
   const transcript = path.join(dir, "transcript.txt")
   fs.writeFileSync(transcript, TRANSCRIPT)
@@ -364,7 +364,7 @@ const BIG_DIFF = [
 
 /** A task with a page that links `thai-138-diff.txt`. Returns the temp folder to remove. */
 function publishDiffPage(key: string) {
-  cello("task", "create", "Diff evidence in the side panel", "--project", key)
+  cello("task", "create", "Diff evidence in the side panel", "--project", key, "--status", "Todo")
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cello-e2e-diff-"))
   fs.writeFileSync(path.join(dir, "thai-138-diff.txt"), THAI_138_DIFF)
   const file = path.join(dir, "diff-evidence.md")
@@ -545,7 +545,7 @@ test("CEL-173: a page's .patch file opens as a diff (its email header and signat
   await createProject(page, "Patch files", key)
 
   await caption(page, "An agent publishes a page that links a git format-patch file and a 3,000-line diff")
-  cello("task", "create", "Patch files in the side panel", "--project", key)
+  cello("task", "create", "Patch files in the side panel", "--project", key, "--status", "Todo")
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cello-e2e-patch-"))
   fs.writeFileSync(path.join(dir, "fix.patch"), PATCH)
   fs.writeFileSync(path.join(dir, "big.diff"), BIG_DIFF)

@@ -123,7 +123,7 @@ describe("cello label", () => {
         ["server  #22C55E  no tasks", "", "Archived (hidden from cards and pickers; tasks keep the link): ui (1 task in CEL)"].join("\n"),
       )
       expect((yield* agent("context")).out).toContain("Labels    server\n")
-      expect((yield* agent("task", "get", "CEL-1")).out).toContain("Status: Todo · Priority: None\n")
+      expect((yield* agent("task", "get", "CEL-1")).out).toContain("Status: Backlog · Priority: None\n")
       expect((yield* agent("task", "label", "CEL-1", "+ui")).failure).toContain(`No label named "ui"`)
       expect((yield* agent("label", "create", "ui")).failure).toContain(`There's already an archived label named "ui"`)
       expect((yield* agent("label", "archive", "nope")).failure).toBe(`No label named "nope". Labels: server, ui. \`cello label list\` shows them all.`)
@@ -172,7 +172,7 @@ describe("cello task label", () => {
       const changes = detail.history.filter((e: { type: string }) => e.type === "task.labels_changed")
       expect(changes).toHaveLength(1)
       expect(changes[0]).toMatchObject({ added: [expect.any(String), expect.any(String)], removed: [expect.any(String)] })
-      expect((yield* agent("task", "get", "CEL-1")).out).toContain("Status: Todo · Priority: None · Labels: board, feature")
+      expect((yield* agent("task", "get", "CEL-1")).out).toContain("Status: Backlog · Priority: None · Labels: board, feature")
 
       expect(yield* agent("task", "label", "CEL-1", "+board", "-ui")).toEqual({ out: "CEL-1 already has these labels: board, feature", failure: null })
       expect(json(yield* agent("task", "label", "--json", "CEL-1", "-board", "-feature")).result.labelIds).toEqual([])

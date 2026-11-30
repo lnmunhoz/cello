@@ -1,6 +1,7 @@
 // Runs the actions in actions.ts (CEL-43): the ⌘K bar today, key chords later, by the same ids.
 import type { BoardState } from "@cello/client/sync/applyEvents"
 import { placementAtEnd, projectsOf, statusesOf } from "@cello/client/sync/selectors"
+import { defaultStatus } from "@cello/domain/status"
 import type { Project } from "@cello/contract/entities"
 import { useAtomSet } from "@effect/atom-react"
 import { useNavigate, useParams, useRouter } from "@tanstack/react-router"
@@ -40,11 +41,10 @@ export function useActions({ board, workspaceId, layout, typed, onToggleSidebar 
   const workspaces = board ? Object.values(board.workspaces).filter((w) => w.archivedAt === null).length : 0
   const specs: ActionSpec[] = actionSpecs({ project, workspaces, dark, layout, typed })
 
-  /** Creates a task titled `title` in the current project's first open status, and opens it where task links open (CEL-144). */
+  /** Creates a task titled `title` in the current project's default column (Backlog, CEL-234), and opens it where task links open (CEL-144). */
   const createTask = async (title: string) => {
     if (!board || !workspaceId || !project || title.trim() === "") return
-    const statuses = statusesOf(board, workspaceId)
-    const status = statuses.find((s) => s.category === "unstarted") ?? statuses.find((s) => !s.hidden)
+    const status = defaultStatus(statusesOf(board, workspaceId))
     if (!status) return
     const column = Object.values(board.tasks).filter((t) => t.projectId === project.id && t.statusId === status.id && t.archivedAt === null)
     const exit = await create({ projectId: project.id, title: title.trim(), statusId: status.id, ...placementAtEnd(column) })

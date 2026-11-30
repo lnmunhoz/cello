@@ -1,6 +1,6 @@
 // Optimistic patches: pure functions from state to state. Untouched rows keep their identity,
 // and a patch whose row is gone leaves the state alone.
-import type { Label, LabelGroup, Milestone, Priority, Project, Status, Task } from "@cello/contract/entities"
+import type { KnownStatusCategory, Label, LabelGroup, Milestone, Priority, Project, Status, Task } from "@cello/contract/entities"
 import type { BoardState } from "../sync/applyEvents.ts"
 import type { Patch } from "./optimistic.ts"
 
@@ -73,11 +73,15 @@ export const addTask = (task: Task): Patch => (state) => put(state, "tasks", tas
 export interface StatusFields {
   readonly name?: string
   readonly color?: string
+  readonly category?: KnownStatusCategory
   readonly hidden?: boolean
   readonly position?: string
 }
 
 export const updateStatus = (id: string, fields: StatusFields): Patch => change("statuses", id, (s: Status) => ({ ...s, ...fields }))
+
+/** A new column (CEL-234), under a temporary id until the server's event replaces it. */
+export const addStatus = (status: Status): Patch => (state) => put(state, "statuses", status)
 
 /** A new label in its project (CEL-80), in the project's workspace; nothing when the project isn't loaded. */
 export const addLabel = (label: Omit<Label, "workspaceId">): Patch => (state) => {

@@ -108,6 +108,7 @@ export const seed = async (port: number, title: string) => {
   const snapshot = await client.run((c) => c["snapshot.get"]({}))
   const { result: project } = await client.run((c) =>
     c["project.create"]({ commandId: newCommandId(), workspaceId: defaultWorkspaceId(snapshot), name: "Cello", key: "CEL" }))
-  await client.run((c) => c["task.create"]({ commandId: newCommandId(), projectId: project.id, title }))
+  const todo = snapshot.statuses.find((s) => s.name === "Todo")!
+  await client.run((c) => c["task.create"]({ commandId: newCommandId(), projectId: project.id, title, statusId: todo.id }))
   await client.close()
 }

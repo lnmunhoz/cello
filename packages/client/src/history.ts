@@ -32,7 +32,9 @@ export const describeEvent = (e: StreamedEvent, state: HistoryNames, name?: stri
     case "task.moved":
       return e.from.statusId === e.to.statusId
         ? `${who} reordered it in ${status(e.to.statusId)}`
-        : `${who} moved it from ${status(e.from.statusId)} to ${status(e.to.statusId)}`
+        : `${who} moved it from ${status(e.from.statusId)} to ${status(e.to.statusId)}${
+          e.because === "status.deleted" ? ` when ${status(e.from.statusId)} was deleted` : ""
+        }`
     case "task.labels_changed": {
       const parts = [
         ...(e.added.length ? [`added ${andList(e.added.map(label))}`] : []),

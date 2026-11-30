@@ -46,7 +46,7 @@ export const cello = celloAs("e2e0agent-thread")
 export async function taskWithScreenshot(page: Page, key: string, title = "Open the screenshot in the viewer") {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cello-e2e-shot-"))
   await page.screenshot({ path: path.join(dir, "board.png") })
-  cello("task", "create", title, "--project", key)
+  cello("task", "create", title, "--project", key, "--status", "Todo")
   cello("task", "comment", `${key}-1`, "The board as it was:", "--attach", path.join(dir, "board.png"))
   return dir
 }

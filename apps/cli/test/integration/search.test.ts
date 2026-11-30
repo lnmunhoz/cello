@@ -34,8 +34,8 @@ describe("cello search", () => {
       expect(found.failure).toBeNull()
       expect(found.out.split("\n")).toEqual([
         "Tasks (2)",
-        "  CEL-1  Todo  [Evidence] videos in review",
-        "  CEL-2  Todo  Record the flow",
+        "  CEL-1  Backlog  [Evidence] videos in review",
+        "  CEL-2  Backlog  Record the flow",
         "         The [evidence] goes in the packet. See CEL-1.",
         "Comments (1)",
         "  CEL-1  Claude Code, just now, on Evidence videos in review",
@@ -45,11 +45,11 @@ describe("cello search", () => {
       expect((yield* agent("search", "evid", "slow")).out.split("\n")[0]).toBe("Comments (1)")
 
       expect((yield* agent("search", "cel-1")).out.split("\n")).toEqual([
-        "CEL-1  Todo  Evidence videos in review",
+        "CEL-1  Backlog  Evidence videos in review",
         "",
         "Mentions CEL-1",
         "Tasks (1)",
-        "  CEL-2  Todo  Record the flow",
+        "  CEL-2  Backlog  Record the flow",
         "         The evidence goes in the packet. See [CEL-1].",
         "Comments (1)",
         "  CEL-1  Claude Code, just now, on Evidence videos in review",
@@ -65,7 +65,7 @@ describe("cello search", () => {
 
       const limited = (yield* agent("search", "stage", "--limit", "2")).out.split("\n")
       // Most recent activity first: the comment on CEL-1 counts (CEL-5), then the newest task.
-      expect(limited.slice(0, 3)).toEqual(["Tasks (2 of 7)", "  CEL-1  Todo  [Stage] 1", "  CEL-7  Todo  [Stage] 7"])
+      expect(limited.slice(0, 3)).toEqual(["Tasks (2 of 7)", "  CEL-1  Backlog  [Stage] 1", "  CEL-7  Backlog  [Stage] 7"])
       expect(limited.at(-1)).toBe("More: `--limit 20` shows more per kind; `--kind task` shows only one kind.")
       expect((yield* agent("search", "stage", "--kind", "comment")).out.split("\n")[0]).toBe("Comments (1)")
 

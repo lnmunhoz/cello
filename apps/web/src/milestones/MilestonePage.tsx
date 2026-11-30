@@ -4,6 +4,7 @@ import { milestoneGroups, milestoneTasks, progressOf } from "@cello/client/sync/
 import { boardColumns, placementAtEnd, projectByKey, statusesOf, taskByKey } from "@cello/client/sync/selectors"
 import type { Milestone, Project, Task } from "@cello/contract/entities"
 import { closeSuggested, mightHaveReopened, progressParts, reopenedAfterClose } from "@cello/domain/milestone"
+import { defaultStatus } from "@cello/domain/status"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import * as AsyncResult from "effect/reactivity/AsyncResult"
 import { useNavigate, useParams } from "@tanstack/react-router"
@@ -226,15 +227,14 @@ function ReopenedFromHistory({ task, board, milestone, category }: { task: Task;
 }
 
 /**
- * Add a task: its title, then Enter makes it in the first not-started status (Todo), at the bottom,
+ * Add a task: its title, then Enter makes it in the default column (Backlog, CEL-234), at the bottom,
  * already in this milestone, and opens it beside the page.
  */
 function AddTask({ board, workspaceId, project, milestone }: { board: BoardState; workspaceId: string; project: Project; milestone: Milestone | null }) {
   const [title, setTitle] = useState("")
   const create = useAtomSet(commands.createTask, { mode: "promiseExit" })
   const navigate = useNavigate()
-  const statuses = statusesOf(board, workspaceId)
-  const status = statuses.find((s) => s.category === "unstarted" && !s.hidden) ?? statuses.find((s) => !s.hidden)
+  const status = defaultStatus(statusesOf(board, workspaceId))
   if (!status) return null
   const submit = async () => {
     const text = title.trim()
