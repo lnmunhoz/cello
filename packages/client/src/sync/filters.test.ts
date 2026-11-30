@@ -22,8 +22,8 @@ import {
 
 const task = (id: string, extra: Partial<Task> = {}): Task => ({
   id, projectId: "p1", number: 1, key: `CEL-${id}`, title: id, description: "", statusId: "todo", priority: 0, position: "a0", commentCount: 0, lastCommentAt: null,
-  dueDate: null, parentId: null, labelIds: [], assigneeActorId: null, assigneeSessionId: null, createdByActorId: "me",
-  createdBySessionId: null, updatedByActorId: null, updatedBySessionId: null, stage: null, version: 1, createdAt: 1, updatedAt: 1,
+  dueDate: null, parentId: null, labelIds: [], createdByActorId: "me",
+  updatedByActorId: null, version: 1, createdAt: 1, updatedAt: 1,
   archivedAt: null, ...extra,
 })
 const label = (id: string, group: LabelGroup, projectId = "p1", workspaceId = "w1"): Label => ({
@@ -57,23 +57,20 @@ const board = {
     "w2-m3": milestone("w2-m3", "M3", "a0", { projectId: "p3" }),
   },
   actors: { me: actor("me", "human"), claude: actor("claude", "agent") },
-  // c's packet waits in In Review; d's was left open when d moved on (before CEL-71): it isn't waiting.
   statuses: { todo: { id: "todo", name: "Todo", category: "unstarted" }, review: { id: "review", name: "In Review", category: "started" } },
   tasks: { c: { id: "c", statusId: "review" }, d: { id: "d", statusId: "todo" } },
-  reviews: { r1: { id: "r1", taskId: "c" }, r2: { id: "r2", taskId: "d" } },
-  asks: { k1: { id: "k1", taskId: "a" } },
 } as unknown as BoardState
 const now = new Date(2026, 10, 15, 12).getTime()
 const c = matchContext(board, { projectId: "p1" }, now)
 
-// a: a bug in agents, urgent, overdue, waiting on Lucas's answers, in milestone M2.
+// a: a bug in agents, urgent, overdue, in milestone M2.
 const a = task("a", { labelIds: ["bug", "agents"], priority: 1, dueDate: "2026-11-10", milestoneId: "ms2" })
-// b: a feature in agents and board, held by agent session s1, made by it, in milestone M3.
-const b = task("b", { labelIds: ["feature", "agents", "board"], assigneeActorId: "claude", assigneeSessionId: "s1", createdByActorId: "claude", createdBySessionId: "s1", milestoneId: "ms3" })
-// c: a bug on the board, in M2, held by Lucas, due this week, with a review packet.
-const cc = task("c", { labelIds: ["bug", "board", "m2"], assigneeActorId: "me", dueDate: "2026-11-18", title: "Drag cards", statusId: "review" })
-// d: no labels, held by agent session S2.
-const d = task("d", { assigneeActorId: "claude", assigneeSessionId: "S2", updatedAt: now - 3_600_000 })
+// b: a feature in agents and board, made by an agent, in milestone M3.
+const b = task("b", { labelIds: ["feature", "agents", "board"], createdByActorId: "claude", milestoneId: "ms3" })
+// c: a bug on the board, in M2, due this week.
+const cc = task("c", { labelIds: ["bug", "board", "m2"], dueDate: "2026-11-18", title: "Drag cards", statusId: "review" })
+// d: no labels, updated an hour ago.
+const d = task("d", { updatedAt: now - 3_600_000 })
 const all = [a, b, cc, d]
 const shown = (f: Partial<TaskFilter>) => all.filter((t) => matches(t, { ...EMPTY_FILTER, ...f }, c)).map((t) => t.id)
 
@@ -141,10 +138,10 @@ describe("milestones: any picked one, or No milestone (CEL-113)", () => {
 
   it("combines with the other facets, and a count leaves its own picks out", () => {
     expect(shown({ milestones: ["m2", "m3"], labels: ["bug"] })).toEqual(["a"])
-    const f = { ...EMPTY_FILTER, milestones: ["m2"], holder: ["agent" as const] }
+    const f = { ...EMPTY_FILTER, milestones: ["m2"], maker: ["agent" as const] }
     expect(shown(f)).toEqual([])
     expect(countWith(all, f, c, "milestones", { milestones: ["m3"] })).toBe(1)
-    expect(countWith(all, f, c, "milestones", { milestones: ["none"] })).toBe(1)
+    expect(countWith(all, f, c, "milestones", { milestones: ["none"] })).toBe(0)
     expect(countWith(all, EMPTY_FILTER, c, "milestones", { milestones: ["none"] })).toBe(2)
     expect(activeFields({ ...EMPTY_FILTER, milestones: ["none"] })).toEqual(["milestones"])
     expect(clearField({ ...EMPTY_FILTER, milestones: ["m2"], labels: ["bug"] }, "milestones")).toEqual({ ...EMPTY_FILTER, labels: ["bug"] })
@@ -173,30 +170,10 @@ describe("milestones: any picked one, or No milestone (CEL-113)", () => {
   })
 })
 
-describe("who's working on it: an agent, Lucas, nobody, and single sessions", () => {
-  it("by kind", () => {
-    expect(shown({ holder: ["agent"] })).toEqual(["b", "d"])
-    expect(shown({ holder: ["human", "nobody"] })).toEqual(["a", "c"])
-  })
-
-  it("a session's claims, alone or beside a kind, ids in their own case", () => {
-    expect(shown({ sessions: ["S2"] })).toEqual(["d"])
-    expect(shown({ sessions: ["s2"] })).toEqual([])
-    expect(shown({ sessions: ["S2"], holder: ["nobody"] })).toEqual(["a", "d"])
-    expect(shown({ sessions: ["s1", "S2"] })).toEqual(["b", "d"])
-    expect(countWith(all, EMPTY_FILTER, c, "holder", { holder: [], sessions: ["s1"] })).toBe(1)
-    expect(clearField({ ...EMPTY_FILTER, holder: ["human"], sessions: ["S2"] }, "holder")).toEqual(EMPTY_FILTER)
-    expect(activeFields({ ...EMPTY_FILTER, sessions: ["S2"] })).toEqual(["holder"])
-  })
-})
-
 describe("the other facets", () => {
-  it("priority, who made it, waiting on Lucas, due date, updated and text", () => {
+  it("priority, who made it, due date, updated and text", () => {
     expect(shown({ priority: [1] })).toEqual(["a"])
     expect(shown({ maker: ["agent"] })).toEqual(["b"])
-    expect(shown({ waiting: ["review"] })).toEqual(["c"])
-    expect(shown({ waiting: ["input"] })).toEqual(["a"])
-    expect(shown({ waiting: ["review", "input"] })).toEqual(["a", "c"])
     expect(shown({ due: ["overdue"] })).toEqual(["a"])
     expect(shown({ due: ["week"] })).toEqual(["c"])
     expect(shown({ due: ["none"] })).toEqual(["b", "d"])
@@ -207,37 +184,34 @@ describe("the other facets", () => {
 
   it("a task still being created (number 0) always shows, whatever the filter: it's yours, and just made", () => {
     const creating = task("new", { number: 0, title: "Write the docs" })
-    const f = { ...EMPTY_FILTER, labels: ["bug"], holder: ["agent" as const], text: "nothing like it" }
+    const f = { ...EMPTY_FILTER, labels: ["bug"], maker: ["agent" as const], text: "nothing like it" }
     expect(applyFilter([a, creating, cc], f, c).map((t) => t.id)).toEqual(["new"])
     expect(applyFilter([a, creating, cc], { ...EMPTY_FILTER, labels: ["bug"] }, c).map((t) => t.id)).toEqual(["a", "new", "c"])
   })
 
   it("facets combine: every active one must match, and a count leaves its own facet out", () => {
-    expect(shown({ labels: ["agents"], holder: ["agent"] })).toEqual(["b"])
-    const f = { ...EMPTY_FILTER, labels: ["bug"], holder: ["agent" as const] }
+    expect(shown({ labels: ["agents"], maker: ["agent"] })).toEqual(["b"])
+    const f = { ...EMPTY_FILTER, labels: ["bug"], maker: ["agent" as const] }
     expect(shown(f)).toEqual([])
-    expect(countWith(all, f, c, "holder", { holder: ["human"] })).toBe(1)
-    expect(countWith(all, f, c, "holder", { holder: ["nobody"] })).toBe(1)
+    expect(countWith(all, f, c, "maker", { maker: ["human"] })).toBe(2)
   })
 })
 
 describe("the filter in the URL", () => {
   it("round-trips, and drops what it doesn't know", () => {
-    const f = filterFromSearch({ label: "Bug,agents", milestone: "M3,none", priority: "urgent,bogus", who: "agent,martian", session: "S2,s1", waiting: "review,later", due: "overdue", updated: "day", q: "drag" })
+    const f = filterFromSearch({ label: "Bug,agents", milestone: "M3,none", priority: "urgent,bogus", by: "agent,martian", due: "overdue", updated: "day", q: "drag" })
     expect(f).toEqual({
       ...EMPTY_FILTER,
       labels: ["bug", "agents"],
       milestones: ["m3", "none"],
       priority: [1],
-      holder: ["agent"],
-      sessions: ["S2", "s1"],
-      waiting: ["review"],
+      maker: ["agent"],
       due: ["overdue"],
       updated: "day",
       text: "drag",
     })
     expect(filterFromSearch(searchFromFilter(f) as Record<string, unknown>)).toEqual(f)
-    expect(parseFilterSearch({ label: "ui", who: "martian", layout: "list" })).toEqual({ label: "ui" })
+    expect(parseFilterSearch({ label: "ui", by: "martian", layout: "list" })).toEqual({ label: "ui" })
     expect(searchFromFilter({ ...EMPTY_FILTER, milestones: ["m2", "none"] }).milestone).toBe("m2,none")
     expect(searchFromFilter(EMPTY_FILTER)).toEqual(Object.fromEntries(Object.keys(searchFromFilter(f)).map((k) => [k, undefined])))
   })
@@ -252,7 +226,7 @@ describe("the filter in the URL", () => {
 
 describe("the filter kept on this device", () => {
   it("is stored as its search, read back the same, and empty or broken storage is no filter", () => {
-    const f = { ...EMPTY_FILTER, labels: ["bug"], milestones: ["m3", "none"], sessions: ["S2"], due: ["week" as const] }
+    const f = { ...EMPTY_FILTER, labels: ["bug"], milestones: ["m3", "none"], maker: ["human" as const], due: ["week" as const] }
     expect(parseStoredFilter(storedFilter(f))).toEqual(f)
     expect(storedFilter(EMPTY_FILTER)).toBe("")
     expect(parseStoredFilter(null)).toEqual(EMPTY_FILTER)

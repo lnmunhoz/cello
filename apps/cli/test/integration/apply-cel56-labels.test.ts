@@ -57,6 +57,8 @@ describe("planTask", () => {
 })
 
 const STATUSES = ["Backlog", "Todo", "In Progress", "Done"]
+/** A column deleted since (CEL-234): context still lists it, and `task list --status` refuses its name. */
+const DELETED = "Review"
 
 /**
  * A board in memory behind a fake \`cello\`: it answers the reads the script makes, applies its writes,
@@ -92,8 +94,11 @@ const fakeBoard = (
         labels: labels.map((label) => ({ label, tasks: tasks.filter((t) => t.labelIds.includes(label.id)).length })),
       })
     }
-    if (noun === "context") return ok({ statuses: STATUSES.map((name) => ({ name })) })
-    if (noun === "task" && verb === "list") return ok({ tasks: tasks.filter((t) => t.status === option("--status")) })
+    if (noun === "context") return ok({ statuses: [...STATUSES.map((name) => ({ name, deletedAt: null })), { name: DELETED, deletedAt: 1 }] })
+    if (noun === "task" && verb === "list") {
+      if (option("--status") === DELETED) return { out: "", failure: `no status named "${DELETED}"` }
+      return ok({ tasks: tasks.filter((t) => t.status === option("--status")) })
+    }
     const has = (flag: string) => args.includes(flag)
     if (noun === "label" && verb === "create") {
       labels.push({ id: `l${++next}`, name: args[2]!, color: option("--color"), group: has("--group") ? option("--group") : "none", archivedAt: null })
@@ -208,7 +213,7 @@ const setup = Effect.gen(function* () {
   yield* task("cello CLI basics", status["Todo"]!, [ui])
   yield* task("Agent sessions", status["Backlog"]!, [server])
   yield* task("Provenance on cards", status["In Progress"]!, [])
-  const env = { CLAUDE_CODE_SESSION_ID: SESSION, CLAUDE_PID: String(process.pid) }
+  const env = { CLAUDE_CODE_SESSION_ID: SESSION }
   const cli = cello({ port, env, cwd: repo })
   return {
     human,
@@ -258,11 +263,11 @@ describe("apply-cel56-labels against a real server", () => {
       expect(snapshot.labels.find((l) => l.name === "M2")!.color).toBe("#F59E0B")
       const groupOf = (name: string) => snapshot.labels.find((l) => l.name === name)!.group
       expect([groupOf("bug"), groupOf("server"), groupOf("cli"), groupOf("M2"), groupOf("ui")]).toEqual(["kind", "area", "area", "milestone", "none"])
-      // Credited to the agent session that ran it.
+      // Credited to the tool that ran it.
       const relabel = (yield* human["task.history"]({ id: snapshot.tasks.find((t) => t.key === "CEL-3")!.id })).at(-1)!
-      expect(relabel).toMatchObject({ type: "task.labels_changed", sessionId: expect.any(String) })
+      expect(relabel).toMatchObject({ type: "task.labels_changed", source: expect.stringMatching(/^Claude Code/) })
 
-      // Again, the way the orchestrator runs it: a process running `cello` from source.
+      // Again, as a process running `cello` from source.
       const proc = Bun.spawn(["bun", SCRIPT, "--project", "CEL"], {
         cwd: repo,
         env: { PATH: process.env.PATH, HOME: TEST_HOME, CELLO_PORT: String(port), CELLO_CLI: `bun ${BIN}`, ...env },

@@ -5,13 +5,12 @@ import type { SearchHit, SearchKind, SearchResults } from "@cello/contract/searc
 import type { BarLayout } from "./layout.ts"
 
 /** Peek's scope tabs. */
-export type Scope = "all" | "task" | "comment" | "packet" | "document" | "project"
+export type Scope = "all" | "task" | "comment" | "document" | "project"
 
 export const SCOPES: ReadonlyArray<{ readonly id: Scope; readonly label: string }> = [
   { id: "all", label: "All" },
   { id: "task", label: "Tasks" },
   { id: "comment", label: "Comments" },
-  { id: "packet", label: "Packets" },
   { id: "document", label: "Docs" },
   { id: "project", label: "Projects" },
 ]
@@ -30,17 +29,16 @@ export interface Section {
 const LABELS: Record<Exclude<Scope, "all">, string> = {
   task: "Tasks",
   comment: "Comments",
-  packet: "Review packets",
   document: "Pages and docs",
   project: "Projects and labels",
 }
 
 /** Palette's cap per section, so each kind fits on screen. */
-export const PALETTE_CAP: Record<Exclude<Scope, "all">, number> = { task: 4, comment: 2, packet: 2, document: 3, project: 3 }
+export const PALETTE_CAP: Record<Exclude<Scope, "all">, number> = { task: 4, comment: 2, document: 3, project: 3 }
 
 /** How many matched of each scope (and all), for the tabs' counts. */
 export const scopeCounts = (results: SearchResults | null): Record<Scope, number> => {
-  const counts: Record<Scope, number> = { all: 0, task: 0, comment: 0, packet: 0, document: 0, project: 0 }
+  const counts: Record<Scope, number> = { all: 0, task: 0, comment: 0, document: 0, project: 0 }
   for (const g of results?.groups ?? []) {
     counts[scopeOf(g.kind)] += g.total
     counts.all += g.total

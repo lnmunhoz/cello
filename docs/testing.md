@@ -23,12 +23,12 @@ Await the event, drain the worker, or advance the test clock.
 
 ## Pick the e2e specs
 
-Don't run the full e2e suite every time (the human, Nov 16: the full run adds up as the project grows). Unit, integration and typecheck are fast and always run in full. For e2e, builders, reviewers and the orchestrator at merge run only the specs that cover what changed:
+Don't run the full e2e suite every time (the human, Nov 16: the full run adds up as the project grows). Unit, integration and typecheck are fast and always run in full. For e2e, run only the specs that cover what changed:
 
 - **Name them:** `bun run test:e2e -- e2e/taskpanel.spec.ts e2e/pagepanel.spec.ts` for web, `bun run test:docker:desktop -- <spec>` for desktop (only when the desktop app changed).
 - **Pick them by what the change touches:** the spec for the screen or flow you changed, plus specs for screens that share the component (`grep -l` the component, route or test id in `e2e/`).
 - **No UI effect, no e2e:** a server-only, CLI-only or docs change runs none, unless an e2e spec exercises that path.
-- **Report them:** name the specs you ran, and why those, in the build report and the review packet.
+- **Report them:** name the specs you ran, and why those, in the task's comment or page.
 
 The **full e2e suite** (`bun run test:docker`, or `bun run test:e2e` with no spec) runs only in these cases:
 
@@ -49,7 +49,7 @@ The **full e2e suite** (`bun run test:docker`, or `bun run test:e2e` with no spe
 - **What they test:** the worktree they're run from. It's mounted read-only and copied into the container, which installs with a cached Bun store. The container has its own network, so the tests' default ports never meet the Mac's.
 - **Where results land:** each run gets `test-results/docker/<time>-<label>-<pid>/`, and `test-results/docker/latest` points at the newest. Videos, screenshots, logs and `summary.txt` are there (`web/videos`, `desktop/videos`, `desktop/screenshots`). Look at them, and attach them as evidence.
 - **Runs at once and cleanup:** two runs at once don't clash. The last five of each mode (or of each `CELLO_TEST_LABEL`) are kept.
-- **Environment passed in:** `CELLO_E2E_REVIEW=1` records review videos (slow motion, each step held; see [evidence-videos.md](evidence-videos.md)). `CELLO_E2E_SLOWMO` is passed in too.
+- **Environment passed in:** `CELLO_E2E_REVIEW=1` records slow videos (each step held; see [evidence-videos.md](evidence-videos.md)). `CELLO_E2E_SLOWMO` is passed in too.
 - **Coverage:** the `unit` step runs `bun run test:coverage` (Vitest with Istanbul, which works under `bun --bun`), so every full run leaves a coverage report of the unit and integration tests in `coverage/` of the run folder: open `coverage/index.html`, and `coverage/coverage-summary.json` has the totals. On the Mac, `bun run test:coverage` writes the same to `./coverage` (ignored by git). E2e tests aren't counted.
 - **Caps:** 4 CPUs and 6 GB by default. `TEST_CPUS` and `TEST_MEMORY` change them.
 - **The image** (`docker/test.Dockerfile`: Playwright's image for the pinned `@playwright/test`, plus Bun and ffmpeg) builds on the first run. It rebuilds only when the Dockerfile or those versions change.

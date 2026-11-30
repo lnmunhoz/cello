@@ -9,7 +9,6 @@ import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import { CliEnv, run } from "../../src/cli.ts"
 import type { CliBuild } from "../../src/env.ts"
-import { projectCache, projectCacheDir } from "../../src/claudeHook.ts"
 import type { Env } from "../../src/identity.ts"
 
 export interface Output {
@@ -27,20 +26,6 @@ export interface Output {
  * finds nothing there instead of reaching Lucas's real board.
  */
 export const TEST_HOME = path.join(os.tmpdir(), `cello-test-home-${process.pid}-never-created`)
-
-/**
- * TMPDIR for every command a test runs, unless the test sets its own (CEL-214): the hooks remember whether a
- * repo is a Cello project, and a claim, in small files under it, never the machine's own temp folder. One fixed
- * folder, so runs don't pile up new ones; the entries are named by server port and repo, which tests make new.
- */
-export const TEST_TMP = path.join(os.tmpdir(), "cello-test-tmp")
-
-/**
- * Tells the hooks, for a test whose server is down (or not the one a repo is linked on), that `repo` is Cello
- * project `key` on `port`: what the board's answer, remembered, would say (CEL-214). `tmp` is the TMPDIR the hook runs with.
- */
-export const rememberProject = (tmp: string, port: string | number, repo: string, key = "APP", at = Date.now()) =>
-  projectCache(projectCacheDir({ TMPDIR: tmp }), { port: String(port), repoPath: fs.realpathSync(repo) }).remember(at, key)
 
 export const cello = (options: {
   readonly port: number
@@ -77,7 +62,7 @@ export const cello = (options: {
       })
       const exit = yield* run(args).pipe(
         Effect.provideService(CliEnv, {
-          env: { CELLO_PORT: String(options.port), HOME: TEST_HOME, TMPDIR: TEST_TMP, CELLO_DATA_DIR: path.join(TEST_HOME, ".cello"), ...options.env },
+          env: { CELLO_PORT: String(options.port), HOME: TEST_HOME, CELLO_DATA_DIR: path.join(TEST_HOME, ".cello"), ...options.env },
           cwd: options.cwd,
           now: () => Date.now(),
           readStdin: () => Promise.resolve(options.stdin ?? ""),
@@ -107,46 +92,6 @@ export const gitRepo = (dir: string, name: string) => {
 }
 
 const BIN = path.resolve(import.meta.dirname, "../../src/bin.ts")
-
-/** `cello hook claude <event>` as a real process, as Claude Code runs it: its exit code, stdout and stderr. `stdin: null` leaves stdin open. */
-export const hookProcess = (event: string, env: Record<string, string>, stdin: string | null) =>
-  Effect.promise(async () => {
-    const proc = Bun.spawn(["bun", BIN, "hook", "claude", event], {
-      // Bun's own transpiler cache goes in the temp folder, never under the HOME a test hands the process
-      // (TEST_HOME must stay a path nothing ever creates: backup.test.ts checks it).
-      env: { PATH: process.env.PATH, TMPDIR: TEST_TMP, BUN_RUNTIME_TRANSPILER_CACHE_PATH: path.join(TEST_TMP, "bun-cache"), ...env },
-      stdin: stdin === null ? "pipe" : new Blob([stdin]),
-      stdout: "pipe",
-      stderr: "pipe",
-    })
-    const [exitCode, stdout, stderr] = await Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()])
-    return { exitCode, stdout, stderr }
-  })
-
-/**
- * `cello hook claude <event>` in this process, answering in `hookProcess`'s shape. For tests of what the
- * hook decides: a process loads the whole CLI each time (about 0.2 s of CPU idle, over a second on a
- * loaded machine), so a test that runs the hook a few times as processes outlasts Vitest's 5 s (CEL-121).
- * Keep `hookProcess` for what only a process shows: stdin, the exit code, the environment it's given.
- */
-export const hookInProcess = (event: string, options: { readonly port: number; readonly env: Env; readonly cwd: string }, stdin: string) =>
-  Effect.map(cello({ ...options, stdin })("hook", "claude", event), (output) => ({
-    exitCode: output.failure === null ? 0 : 1,
-    stdout: output.out === "" ? "" : `${output.out}\n`,
-    stderr: [output.err, output.failure].filter((text) => text != null).join("\n"),
-  }))
-
-/** For `cello install claude` tests: a temp HOME, a fake `cello` on PATH, and a git repo "app" inside a temp `dir`. */
-export const installSetup = Effect.gen(function* () {
-  const dir = yield* tempDataDir
-  const repo = gitRepo(dir, "app")
-  const home = path.join(dir, "home")
-  const bin = path.join(dir, "bin")
-  fs.mkdirSync(bin)
-  fs.writeFileSync(path.join(bin, "cello"), "#!/bin/sh\n", { mode: 0o755 })
-  const run = (cwd: string, PATH = bin, env: Env = {}) => cello({ port: 1, env: { HOME: home, PATH, ...env }, cwd })
-  return { dir, repo, home, run }
-})
 
 // ── `cello start` as its own process ───────────────────────────────────────────────────────────
 

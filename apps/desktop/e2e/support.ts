@@ -166,7 +166,7 @@ export const celloAsAgent = (port: number, ...args: string[]): string => {
   const result = spawnSync(CELLO_BIN, args, {
     cwd: os.tmpdir(),
     encoding: "utf8",
-    env: { ...baseEnv(), CELLO_PORT: String(port), CLAUDE_CODE_SESSION_ID: "desktop0e2e-agent-session", CLAUDE_PID: String(process.pid) },
+    env: { ...baseEnv(), CELLO_PORT: String(port), CLAUDE_CODE_SESSION_ID: "desktop0e2e-agent-session" },
   })
   if (result.status !== 0) throw new Error(`cello ${args.join(" ")} failed: ${result.stderr}`)
   return result.stdout.trim()

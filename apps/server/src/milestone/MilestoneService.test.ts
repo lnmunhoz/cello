@@ -1,5 +1,5 @@
 // Milestones (CEL-113): a project's goals, in the order the human sets. Names are unique in the project;
-// agents may create and edit them, but closing and reopening are the human's only, like deciding a review.
+// anyone may create, edit, close and reopen them.
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as EventStore from "../events/EventStore.ts"
@@ -11,7 +11,7 @@ import * as MilestoneService from "./MilestoneService.ts"
 
 const run = <A, E>(effect: Effect.Effect<A, E, any>) => asHuman(effect).pipe(Effect.provide(services())) as Effect.Effect<A, E>
 
-const agent = asAgent({ session: "session-milestones", client: "Claude Code", pid: process.pid })
+const agent = asAgent("Claude Code")
 
 describe("MilestoneService", () => {
   it.effect("create: a trimmed name, free in the project in any case; goal and date optional; each new one goes last", () =>
@@ -90,7 +90,7 @@ describe("MilestoneService", () => {
       expect(yield* Effect.flip(milestones.update({ commandId: cmd(), id: "nope", goal: "x" }))).toMatchObject({ _tag: "NotFound", entity: "milestone" })
     })))
 
-  it.effect("agents create and edit; only the human closes and reopens, and closing twice changes nothing", () =>
+  it.effect("an agent and the board both close and reopen; doing it twice changes nothing (CEL-232)", () =>
     run(Effect.gen(function* () {
       const milestones = yield* MilestoneService.MilestoneService
       const store = yield* EventStore.EventStore
@@ -98,21 +98,15 @@ describe("MilestoneService", () => {
       const { result: m3 } = yield* agent(milestones.create({ commandId: cmd(), projectId: project.id, name: "M3" }))
       yield* agent(milestones.update({ commandId: cmd(), id: m3.id, goal: "Watching agents" }))
 
-      expect(yield* Effect.flip(agent(milestones.close({ commandId: cmd(), id: m3.id })))).toMatchObject({
-        _tag: "HumanOnly",
-        action: "close a milestone",
-        human: TEST_HUMAN,
-      })
-
-      const { result: closed } = yield* milestones.close({ commandId: cmd(), id: m3.id })
+      const { result: closed } = yield* agent(milestones.close({ commandId: cmd(), id: m3.id }))
       expect(closed.state).toBe("closed")
       expect(closed.closedAt).not.toBeNull()
       expect((yield* milestones.close({ commandId: cmd(), id: m3.id })).seq).toBeNull()
 
-      expect(yield* Effect.flip(agent(milestones.reopen({ commandId: cmd(), id: m3.id })))).toMatchObject({ _tag: "HumanOnly", action: "reopen a milestone" })
+      // The board (the human) reopens it the same way.
       const { result: reopened } = yield* milestones.reopen({ commandId: cmd(), id: m3.id })
       expect(reopened).toMatchObject({ state: "open", closedAt: null })
-      expect((yield* milestones.reopen({ commandId: cmd(), id: m3.id })).seq).toBeNull()
+      expect((yield* agent(milestones.reopen({ commandId: cmd(), id: m3.id }))).seq).toBeNull()
 
       expect((yield* store.history(m3.id)).map((e) => e.type)).toEqual(["milestone.created", "milestone.updated", "milestone.closed", "milestone.reopened"])
     })))

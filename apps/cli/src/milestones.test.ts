@@ -19,7 +19,7 @@ const milestone = (name: string, overrides: Partial<Milestone> = {}): Milestone 
 })
 
 const progress = (overrides: Partial<MilestoneProgress> = {}): MilestoneProgress => ({
-  total: 0, done: 0, inReview: 0, inProgress: 0, todo: 0, backlog: 0, canceled: 0, percent: 0, ...overrides,
+  total: 0, done: 0, inProgress: 0, todo: 0, backlog: 0, canceled: 0, percent: 0, ...overrides,
 })
 
 const NOW = 1_800_000_000_000
@@ -54,8 +54,8 @@ describe("the text", () => {
   })
 
   it("the progress in words: what's left by kind, Backlog apart, Canceled not counted", () => {
-    expect(progressDetail(progress({ total: 11, done: 6, inReview: 1, inProgress: 2, todo: 1, backlog: 1, canceled: 2, percent: 55 }))).toBe(
-      "6 of 11 done · 55%: 1 in review, 2 in progress, 1 to do, 1 in Backlog (2 canceled, not counted)",
+    expect(progressDetail(progress({ total: 11, done: 6, inProgress: 3, todo: 1, backlog: 1, canceled: 2, percent: 55 }))).toBe(
+      "6 of 11 done · 55%: 3 in progress, 1 to do, 1 in Backlog (2 canceled, not counted)",
     )
     expect(progressDetail(progress({ total: 2, done: 2, percent: 100 }))).toBe("2 of 2 done · 100%")
     expect(progressDetail(progress())).toBe("0 of 0 done")

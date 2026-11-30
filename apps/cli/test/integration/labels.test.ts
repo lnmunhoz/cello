@@ -8,8 +8,7 @@ import * as Effect from "effect/Effect"
 import { connect } from "../../../server/test/integration/harness.ts"
 import { cello, gitRepo } from "./cli.ts"
 
-const claude = { CLAUDE_CODE_SESSION_ID: "2fd0505c-417a-4167-acfe-2d66080fcae0", CLAUDE_PID: String(process.pid) }
-const rival = { CLAUDE_CODE_SESSION_ID: "9f2c1a7b-rival", CLAUDE_PID: String(process.pid) }
+const claude = { CLAUDE_CODE_SESSION_ID: "2fd0505c-417a-4167-acfe-2d66080fcae0" }
 
 /** Project CEL linked to a git repo, labels ui and server, and CEL-1 carrying ui. */
 const setup = Effect.gen(function* () {
@@ -26,8 +25,6 @@ const setup = Effect.gen(function* () {
     human,
     workspaceId,
     agent: cello({ port, env: claude, cwd: path.join(repo, "src") }),
-    other: cello({ port, env: rival, cwd: repo }),
-    me: cello({ port, env: { CELLO_SESSION: "me" }, cwd: repo }),
   }
 })
 
@@ -126,7 +123,7 @@ describe("cello label", () => {
         ["server  #22C55E  no tasks", "", "Archived (hidden from cards and pickers; tasks keep the link): ui (1 task in CEL)"].join("\n"),
       )
       expect((yield* agent("context")).out).toContain("Labels    server\n")
-      expect((yield* agent("task", "get", "CEL-1")).out).toContain("Status: Todo · Priority: None\n")
+      expect((yield* agent("task", "get", "CEL-1")).out).toContain("Status: Backlog · Priority: None\n")
       expect((yield* agent("task", "label", "CEL-1", "+ui")).failure).toContain(`No label named "ui"`)
       expect((yield* agent("label", "create", "ui")).failure).toContain(`There's already an archived label named "ui"`)
       expect((yield* agent("label", "archive", "nope")).failure).toBe(`No label named "nope". Labels: server, ui. \`cello label list\` shows them all.`)
@@ -175,7 +172,7 @@ describe("cello task label", () => {
       const changes = detail.history.filter((e: { type: string }) => e.type === "task.labels_changed")
       expect(changes).toHaveLength(1)
       expect(changes[0]).toMatchObject({ added: [expect.any(String), expect.any(String)], removed: [expect.any(String)] })
-      expect((yield* agent("task", "get", "CEL-1")).out).toContain("Status: Todo · Priority: None · Labels: board, feature")
+      expect((yield* agent("task", "get", "CEL-1")).out).toContain("Status: Backlog · Priority: None · Labels: board, feature")
 
       expect(yield* agent("task", "label", "CEL-1", "+board", "-ui")).toEqual({ out: "CEL-1 already has these labels: board, feature", failure: null })
       expect(json(yield* agent("task", "label", "--json", "CEL-1", "-board", "-feature")).result.labelIds).toEqual([])
@@ -199,16 +196,5 @@ describe("cello task label", () => {
       expect((yield* agent("task", "label", "CEL-1", "+board", "-board")).failure).toBe("A label can't be added and removed at once.")
       expect((yield* agent("task", "label", "CEL-1")).failure).toBe("Say which labels to add and remove, e.g. `cello task label CEL-12 +board -ui`.")
       expect((yield* agent("task", "label", "CEL-9", "+board")).failure).toBe("No task CEL-9. Run `cello task list` to see open tasks.")
-    }).pipe(Effect.scoped))
-
-  it.live("anyone may relabel: an agent on a task another session holds keeps that claim; a human change ends it, as any of his changes does", () =>
-    Effect.gen(function* () {
-      const { agent, other, me } = yield* setup
-      yield* agent("label", "create", "board")
-      yield* other("task", "claim", "CEL-1")
-      expect((yield* agent("task", "label", "CEL-1", "+board")).out).toBe("CEL-1 labels: ui, board (added board)")
-      expect((yield* agent("task", "get", "CEL-1")).out).toContain("Claimed by: Claude Code session 9f2c1a7b")
-      expect((yield* me("task", "label", "CEL-1", "-board")).out).toBe("CEL-1 labels: ui (removed board)")
-      expect((yield* other("context")).out).toContain("Claims you lost\n  CEL-1  ended when Lucas changed it")
     }).pipe(Effect.scoped))
 })

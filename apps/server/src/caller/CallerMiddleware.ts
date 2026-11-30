@@ -1,51 +1,35 @@
-// Who is calling, from per-request RPC headers. Browser and headerless requests are the human; the
-// CLI's identity headers (x-cello-session and friends) resolve to an agent session, and `x-cello-agent`
-// to one of its subagents (CEL-55). After the request, succeeded or not, the session (and the agent)
-// has checked in: boards hear it if it holds a claim, or the agent is on a task (CEL-35). Before it runs,
-// the caller learns which model it's on from its transcript (CEL-119, ModelService).
-import { Caller, CallerMiddleware, IDENTITY_HEADERS } from "@cello/contract/rpcs"
-import * as Cause from "effect/Cause"
+// Who is calling, from the request's `x-cello-source` header (CEL-232). The board sends none: the human.
+// The CLI sends the tool that ran it ("Claude Code · T3 Code", "CLI"), and each source is one agent actor,
+// made the first time it calls, so its name is what comments, history lines and cursors show.
+import { cleanSource } from "@cello/domain/origin"
+import { colorFromSeed } from "@cello/domain/color"
+import { Caller, CallerMiddleware, SOURCE_HEADER } from "@cello/contract/rpcs"
+import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
-import type * as Headers from "effect/http/Headers"
 import * as Layer from "effect/Layer"
-import { AgentService } from "../session/AgentService.ts"
-import { ModelService } from "../session/ModelService.ts"
-import { type Identity, SessionService } from "../session/SessionService.ts"
+import * as SqlClient from "effect/sql/SqlClient"
+import { newId } from "../persistence/ids.ts"
+import * as Seed from "../persistence/Seed.ts"
 
-/** The identity a request's headers describe. Absent or malformed headers are left out. */
-export const identityFromHeaders = (headers: Headers.Headers): Identity => {
-  const text = (name: string) => {
-    const value = headers[name]?.trim()
-    return value ? value : undefined
-  }
-  const pid = Number(text(IDENTITY_HEADERS.pid))
-  const identity = {
-    session: text(IDENTITY_HEADERS.session),
-    client: text(IDENTITY_HEADERS.client),
-    pid: Number.isInteger(pid) && pid > 0 ? pid : undefined,
-    cwd: text(IDENTITY_HEADERS.cwd),
-    entrypoint: text(IDENTITY_HEADERS.entrypoint),
-    terminal: text(IDENTITY_HEADERS.terminal),
-    agent: text(IDENTITY_HEADERS.agent),
-    agentType: text(IDENTITY_HEADERS.agentType),
-    permissionMode: text(IDENTITY_HEADERS.permissionMode),
-    transcript: text(IDENTITY_HEADERS.transcript),
-    step: text(IDENTITY_HEADERS.step),
-  }
-  return Object.fromEntries(Object.entries(identity).filter(([, v]) => v !== undefined)) as Identity
-}
+/** The caller a source names: the human for none, else the source's agent actor, made with its own color on its first call. */
+export const callerOf = Effect.fn("CallerMiddleware.callerOf")(function* (source: string | null) {
+  if (source === null) return { actorId: (yield* Seed.HumanActor).id, source: null }
+  const sql = yield* SqlClient.SqlClient
+  const actorId = yield* sql.withTransaction(Effect.gen(function* () {
+    const found = yield* sql<{ id: string }>`SELECT id FROM actors WHERE kind = 'agent' AND client = ${source} ORDER BY created_at LIMIT 1`
+    if (found[0]) return found[0].id
+    const now = yield* Clock.currentTimeMillis
+    const id = newId(now)
+    yield* sql`INSERT INTO actors (id, kind, name, client, color, created_at)
+      VALUES (${id}, 'agent', ${source}, ${source}, ${colorFromSeed(source)}, ${now})`
+    return id
+  }))
+  return { actorId, source }
+}, Effect.orDie)
 
 export const layer = Layer.effect(CallerMiddleware, Effect.gen(function* () {
-  const sessions = yield* SessionService
-  const agents = yield* AgentService
-  const models = yield* ModelService
-  // After the request, which may have committed a write: a failed check-in must not turn its answer into
-  // an error (a rerun would do the change twice), so it's logged instead.
-  const checkIn = (caller: Caller["Service"]) =>
-    Effect.andThen(sessions.checkIn(caller), agents.checkIn(caller)).pipe(
-      Effect.catchCause((cause) => Effect.logWarning(`A session check-in failed; boards hear it on its next call.\n${Cause.pretty(cause)}`)),
-    )
+  const context = yield* Effect.context<SqlClient.SqlClient | Seed.HumanActor>()
   return CallerMiddleware.of((effect, { headers }) =>
-    Effect.flatMap(Effect.flatMap(sessions.resolve(identityFromHeaders(headers)), models.stamp), (caller) =>
-      Effect.provideService(effect, Caller, caller).pipe(Effect.ensuring(checkIn(caller)))))
+    Effect.flatMap(Effect.provideContext(callerOf(cleanSource(headers[SOURCE_HEADER])), context), (caller) =>
+      Effect.provideService(effect, Caller, caller)))
 }))

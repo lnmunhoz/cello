@@ -4,12 +4,12 @@ import type { BoardState } from "./applyEvents.ts"
 import { milestoneGroups, milestonesOf, milestoneTasks, progressOf } from "./milestones.ts"
 
 const status = (id: string, position: string, category: Status["category"], name = id): Status => ({
-  id, workspaceId: "w1", name, category, position, color: "#999", hidden: false, createdAt: 1, updatedAt: 1,
+  id, workspaceId: "w1", name, category, position, color: "#999", hidden: false, createdAt: 1, updatedAt: 1, deletedAt: null,
 })
 const task = (id: string, statusId: string, milestoneId: string | null, extra: Partial<Task> = {}): Task => ({
   id, projectId: "p1", number: 1, key: id, title: id, description: "", statusId, priority: 0, position: "a0",
-  dueDate: null, parentId: null, labelIds: [], milestoneId, assigneeActorId: null, assigneeSessionId: null, createdByActorId: "me",
-  createdBySessionId: null, updatedByActorId: null, updatedBySessionId: null, stage: null, commentCount: 0, lastCommentAt: null,
+  dueDate: null, parentId: null, labelIds: [], milestoneId, createdByActorId: "me",
+  updatedByActorId: null, commentCount: 0, lastCommentAt: null,
   version: 1, createdAt: 1, updatedAt: 1, archivedAt: null, ...extra,
 })
 const milestone = (id: string, position: string, extra: Partial<Milestone> = {}): Milestone => ({
@@ -17,8 +17,7 @@ const milestone = (id: string, position: string, extra: Partial<Milestone> = {})
 })
 
 const state: BoardState = {
-  seq: 1, actors: {}, workspaces: {}, projects: {}, labels: {}, sessions: {}, agents: {}, reviews: {}, asks: {}, documents: {}, wakes: {}, testOutcomes: {},
-  statuses: {
+  seq: 1, actors: {}, workspaces: {}, projects: {}, labels: {}, documents: {}, statuses: {
     todo: status("todo", "a0", "unstarted"),
     doing: status("doing", "a1", "started", "In Progress"),
     review: status("review", "a2", "started", "In Review"),
@@ -50,7 +49,7 @@ describe("milestone views (CEL-132)", () => {
   })
 
   it("counts a milestone's progress from its tasks on the board, archived ones left out", () => {
-    expect(progressOf(state, "w1", "p1", "m3")).toMatchObject({ total: 3, done: 1, inReview: 1, todo: 1, percent: 33 })
+    expect(progressOf(state, "w1", "p1", "m3")).toMatchObject({ total: 3, done: 1, todo: 1, percent: 33 })
   })
 
   it("with no milestone: the project's open tasks without one", () => {
@@ -63,7 +62,7 @@ describe("milestone views (CEL-132)", () => {
       statuses: { ...state.statuses, backlog: { ...status("backlog", "0a", "backlog"), hidden: true } },
       tasks: { ...state.tasks, later: task("later", "backlog", "m3") },
     }
-    expect(milestoneGroups(withBacklog, "w1", "p1", "m3", { needsInputColumn: false }).map((g) => [g.status.id, g.tasks.map((t) => t.id)])).toEqual([
+    expect(milestoneGroups(withBacklog, "w1", "p1", "m3").map((g) => [g.status.id, g.tasks.map((t) => t.id)])).toEqual([
       ["backlog", ["later"]],
       ["todo", ["c"]],
       ["review", ["b"]],

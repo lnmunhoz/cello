@@ -1,5 +1,5 @@
-// Agent cursors on the board: the DOM player behind the queue. When an agent session changes the
-// board, a cursor in that session's colour flies to the card and performs the change.
+// Agent cursors on the board: the DOM player behind the queue. When an agent changes the board, a
+// cursor in its source's colour, labelled with the source, flies to the card and performs the change.
 //
 // Rules (from the M0 spike, docs/internals/spike-board-ui.md):
 // - Record, then apply. The store applies every event at once; this layer only reads the DOM before
@@ -12,8 +12,6 @@
 //   and new steps only highlight, so nothing moves under his hand.
 // - Nothing runs on an idle board: every animation starts from an event and ends.
 import type { Synced } from "@cello/client/sync/follow"
-import type { BoardState } from "@cello/client/sync/applyEvents"
-import { type AgentSession, agentKey, type SessionAgent } from "@cello/contract/entities"
 import { AGENT_COLORS, colorFromSeed } from "@cello/domain/color"
 import { animate, type AnimationPlaybackControls } from "motion"
 import { useSyncExternalStore } from "react"
@@ -86,14 +84,10 @@ interface Cursor {
   labelWidth: number
 }
 
-/** Asks the server who a session or subagent is (task.get lists the sessions and agents a task names). */
-export type Lookup = (taskKey: string) => Promise<{ readonly sessions: ReadonlyArray<AgentSession>; readonly agents?: ReadonlyArray<SessionAgent> }>
-
 export interface Attachment {
   readonly projectId: string
   readonly enabled: boolean
   readonly reduced: boolean
-  readonly lookup: Lookup
 }
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t
@@ -126,12 +120,8 @@ export class Animator implements Player<CursorStep> {
   private readonly held = new Map<CursorStep, Held>()
   private readonly runs = new Map<CursorStep, Run>()
   private readonly cursors = new Map<string, Cursor>()
-  /** Session id → "Claude Code · 2fd0505c", once the server said who it is. */
-  private readonly labels = new Map<string, string>()
-  private readonly asked = new Set<string>()
   /** The step that holds each card's place (hidden at its new slot, maybe a hole in its old one). */
   private readonly owner = new Map<string, CursorStep>()
-  private readonly laneActors = new Map<string, string>()
   private readonly colors = new Map<string, string>()
   private nextId = 1
   private attachment: Attachment | null = null
@@ -209,8 +199,8 @@ export class Animator implements Player<CursorStep> {
     if (prev.epoch !== synced.epoch) return this.reset()
     for (const e of synced.batch) {
       try {
-        const c = changeOf(e, at.projectId, (id) => prev.state.tasks[id])
-        if (c) this.enqueue(c, synced.state)
+        const c = changeOf(e, at.projectId, (id) => synced.state.actors[id]?.kind === "agent")
+        if (c) this.enqueue(c)
       } catch (err) {
         console.error(err)
       }
@@ -258,9 +248,7 @@ export class Animator implements Player<CursorStep> {
     }
   }
 
-  private enqueue(c: Change, state: BoardState) {
-    this.laneActors.set(c.lane, c.actorId)
-    this.askWho(c.lane, state.tasks[c.card]?.key)
+  private enqueue(c: Change) {
     const full = !this.reduced && !this.dragging
     const merging = this.queue.holding(c.card)
     let holds = false
@@ -303,36 +291,16 @@ export class Animator implements Player<CursorStep> {
     }
   }
 
-  // ---- Who: "Claude Code · 2fd0505c" -------------------------------------
+  // ---- Who: "Claude Code · T3 Code" ------------------------------------
 
-  private nameOf(lane: string, actorId: string): string {
-    return this.labels.get(lane) ?? this.last?.state.actors[actorId]?.name ?? "Agent"
-  }
-
-  private askWho(lane: string, taskKey: string | undefined) {
-    if (this.asked.has(lane) || !taskKey || !this.attachment) return
-    this.asked.add(lane)
-    this.attachment
-      .lookup(taskKey)
-      .then((detail) => {
-        // A subagent's lane is `<session>/<agent>` (CEL-55): "cello-builder · a13bfb89".
-        const agent = detail.agents?.find((a) => agentKey(a.sessionId, a.agentId) === lane)
-        const session = detail.sessions.find((s) => s.id === (agent?.sessionId ?? lane))
-        if (!session) return void this.asked.delete(lane)
-        const actor = this.last?.state.actors[session.actorId]?.name ?? session.clientName
-        const short = (session.externalId ?? session.id).slice(0, 8)
-        this.labels.set(lane, agent ? `${agent.agentType ?? "agent"} · ${agent.agentId.slice(0, 8)}` : `${actor} · ${short}`)
-        const label = this.cursors.get(lane)?.el.querySelector("span")
-        if (label) label.textContent = this.labels.get(lane)!
-        const cursor = this.cursors.get(lane)
-        if (cursor) cursor.labelWidth = 0
-      })
-      .catch(() => this.asked.delete(lane))
+  /** The source's name, as its agent actor stores it (CEL-232). */
+  private nameOf(actorId: string): string {
+    return this.last?.state.actors[actorId]?.name ?? "Agent"
   }
 
   /**
-   * A session's colour: picked from the palette by its id, so it's the same after a reload, unless a
-   * session on screen already has it, then the next free one, so two cursors never look alike.
+   * A source's colour: picked from the palette by its actor id, so it's the same after a reload, unless a
+   * source on screen already has it, then the next free one, so two cursors never look alike.
    */
   private colorOf(lane: string): string {
     const known = this.colors.get(lane)
@@ -411,12 +379,11 @@ export class Animator implements Player<CursorStep> {
     if (cursor) stopBlink(cursor)
     cursor?.el.remove()
     this.cursors.delete(lane)
-    const name = this.nameOf(lane, this.laneActors.get(lane) ?? "").split(" · ")[0]
-    this.notice(lane, `${name} made ${count} changes`)
+    this.notice(lane, `${this.nameOf(lane)} made ${count} changes`)
   }
 
   /**
-   * "Claude Code made 23 changes", at the foot of the board in the session's colour, updated in place
+   * "Claude Code made 23 changes", at the foot of the board in the source's colour, updated in place
    * while the burst lasts, then gone. Its own small notice rather than the app's toast: a toast showing
    * while the desktop app enters full screen left the board view at its old size under Xvfb.
    */
@@ -456,7 +423,6 @@ export class Animator implements Player<CursorStep> {
     if (played) {
       const el = cardEl(step.card)
       if (el) trail(el, this.colorOf(step.lane))
-      if (step.kind === "move" && step.note && el) this.trailBubble(step, el)
     }
   }
 
@@ -516,7 +482,7 @@ export class Animator implements Player<CursorStep> {
     el.dataset.agentCursor = step.lane
     el.style.setProperty("--agent", this.colorOf(step.lane))
     el.innerHTML = `${cursorMark()}<span></span>`
-    el.querySelector("span")!.textContent = this.nameOf(step.lane, step.actorId)
+    el.querySelector("span")!.textContent = this.nameOf(step.actorId)
     el.style.opacity = "0"
     this.layer().append(el)
     const cursor: Cursor = { el, x: 0, y: 0, fade: null, blink: null, labelWidth: 0 }
@@ -541,7 +507,7 @@ export class Animator implements Player<CursorStep> {
     cursor.el.querySelector("[data-agent-mark]")?.animate(SQUASH, { duration: SQUASH_MS * run.scale, easing: "ease-out" })
   }
 
-  /** A step ended: if the session has nothing next, its cursor blinks once while it lingers. Not under reduced motion. */
+  /** A step ended: if the source has nothing next, its cursor blinks once while it lingers. Not under reduced motion. */
   private blinkLater(lane: string) {
     const cursor = this.cursors.get(lane)
     const eyes = cursor?.el.querySelector("[data-agent-eyes]")
@@ -856,16 +822,6 @@ export class Animator implements Player<CursorStep> {
     return el
   }
 
-  /** A claim that moved the card: "Claimed" pops beside it once it lands, then fades on its own. */
-  private trailBubble(step: CursorStep, card: HTMLElement) {
-    const el = this.bubble(step, this.colorOf(step.lane))
-    const r = card.getBoundingClientRect()
-    const p = clampToBoard(r.right - 12, r.top - 6)
-    el.style.transform = `translate(${p.x}px, ${p.y}px) translate(-100%, -100%)`
-    el.style.opacity = ""
-    el.animate([{ opacity: 0 }, { opacity: 1, offset: 0.15 }, { opacity: 1, offset: 0.8 }, { opacity: 0 }], { duration: PACING.trail + 300 }).onfinish = () =>
-      el.remove()
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -914,7 +870,7 @@ function drawGhost(held: Held) {
   ghost.style.boxShadow = lift > 0.01 ? `0 ${4 + 10 * lift}px ${8 + 18 * lift}px rgb(15 23 42 / ${0.08 + 0.18 * lift})` : ""
 }
 
-/** The ring a change leaves on its card, in the session's colour; it fades by itself. */
+/** The ring a change leaves on its card, in the source's colour; it fades by itself. */
 function trail(el: HTMLElement, color: string) {
   el.animate(
     [

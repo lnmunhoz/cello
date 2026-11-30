@@ -1,20 +1,20 @@
 ---
 title: How evidence videos and screenshots are made
-summary: Every video in a review packet comes from a real test run against a real Cello server, recorded by Playwright and converted with ffmpeg, then attached with cello task submit.
+summary: The videos and screenshots attached to Cello pages come from real test runs against a real Cello server, recorded by Playwright and converted with ffmpeg, then published with cello doc publish.
 ---
 
 ## The short version
 
-The videos and screenshots in review packets aren't screen recordings of someone's desktop. They come from **automated end-to-end tests**: a headless browser (or the desktop app) drives the real Cello against a real server with a throwaway data folder, and records what it sees. The tests run in a **throwaway Linux container** (Docker, through OrbStack), so nothing opens a window on the human's Mac. ffmpeg turns the recording into an MP4 that plays everywhere, and the agent attaches it to the task with `cello task submit`.
+The videos and screenshots attached to Cello's pages aren't screen recordings of someone's desktop. They come from **automated end-to-end tests**: a headless browser (or the desktop app) drives the real Cello against a real server with a throwaway data folder, and records what it sees. The tests run in a **throwaway Linux container** (Docker, through OrbStack), so nothing opens a window on the human's Mac. ffmpeg turns the recording into an MP4 that plays everywhere. A page that links it goes up with `cello doc publish`, and a screenshot can go on a comment with `cello task comment --attach`.
 
 ```mermaid
 flowchart TD
     A["① A test drives Cello in a Docker container<br/>Playwright: browser or desktop app (Xvfb)<br/>real server, temp data folder, its own ports"] --> B["② The page draws a cursor, click ripples and captions<br/>so the video shows what happens"]
     B --> C["③ Playwright records the run<br/>WebM, 1440×900"]
     C --> D["④ ffmpeg converts it to MP4<br/>H.264, plays on phones"]
-    D --> E["⑤ The agent attaches it<br/>cello task submit --attach video.mp4 --caption …"]
+    D --> E["⑤ A page links it<br/>cello doc publish evidence.md --task CEL-12"]
     E --> F["⑥ The server copies it into ~/.cello/assets<br/>and grabs a poster frame with ffmpeg"]
-    F --> G(["⑦ It plays on the Review page<br/>and in the viewer side panel"])
+    F --> G(["⑦ It plays in the page<br/>in the side panel next to the board"])
 ```
 
 ## Tools
@@ -28,7 +28,7 @@ flowchart TD
 | Bun | 1.4.4 | Runs the test servers, the build and the `cello` CLI |
 | Docker (OrbStack) | `docker/test.Dockerfile` | The container the tests run in: Playwright's Ubuntu image for 1.65.1, plus Bun, ffmpeg, Xvfb and the Inter font |
 | Xvfb | from Ubuntu | A virtual screen for the desktop app inside the container |
-| `cello` CLI | this repo | `cello task submit` attaches the files to a task as a review packet |
+| `cello` CLI | this repo | `cello doc publish` uploads the files a page links; `cello task comment --attach` adds screenshots to a comment |
 
 Every run (`bun run test:docker`, `test:docker:e2e`, `test:docker:desktop`) writes to its own folder, `test-results/docker/<time>-<label>-<pid>/`, and `test-results/docker/latest` points at the newest:
 
@@ -42,7 +42,7 @@ test-results/docker/latest/
   desktop/screenshots/   desktop app screenshots
 ```
 
-## 1. Web end-to-end videos (most review evidence)
+## 1. Web end-to-end videos
 
 - **Where:** `e2e/*.spec.ts`, settings in `playwright.config.ts`.
 - **Setup per run:** Playwright starts a real Cello server (`apps/server`) with a temporary data folder, plus `vite preview` serving the built web app. Each run uses its own ports (`CELLO_E2E_SERVER_PORT`, `CELLO_WEB_PORT`), so it never touches your board on 4747.
@@ -52,13 +52,13 @@ test-results/docker/latest/
   - a ripple on every click, inside iframes too
   - a caption box at the bottom; tests call `caption(page, "Open it")` before each step. It stays through a reload.
   - `captionWithUrl(page, "Reload: the panel stays open")` adds the page's URL under the caption, kept up to date as the app navigates
-  - footage that gets a narration instead (the onboarding video, `e2e/onboarding-video.spec.ts`) turns the caption box off with `test.use({ captions: false })`; the cursor and ripples stay, and `caption()` and `hold()` still hold each beat in review mode
-- **Size:** a test that shrinks the viewport (a phone width, a short window) gets its MP4 cropped to the page in teardown, so there's no grey padding around it. A test that changes size midway keeps the largest size it used. A spec can also record at another size, as the onboarding footage does at 1920×1080 (`test.use({ viewport, video: { mode: "on", size } })`); the crop then compares against that size, not the default 1440×900.
+  - footage that gets a narration instead turns the caption box off with `test.use({ captions: false })`; the cursor and ripples stay, and `caption()` and `hold()` still hold each beat with `CELLO_E2E_REVIEW=1`
+- **Size:** a test that shrinks the viewport (a phone width, a short window) gets its MP4 cropped to the page in teardown, so there's no grey padding around it. A test that changes size midway keeps the largest size it used. A spec can also record at another size, 1920×1080 say (`test.use({ viewport, video: { mode: "on", size } })`); the crop then compares against that size, not the default 1440×900.
 - **After the run:** `e2e/teardown.ts` converts each WebM to MP4 with ffmpeg (`-c:v libx264 -pix_fmt yuv420p -movflags +faststart -an`) into `e2e/videos/`, and deletes the temporary data folder.
 
-### Review videos: `CELLO_E2E_REVIEW=1`
+### Slow videos: `CELLO_E2E_REVIEW=1`
 
-At normal speed each state is on screen for a fraction of a second, too fast to follow. Record the videos you attach in review mode:
+At normal speed each state is on screen for a fraction of a second, too fast to follow. Record the videos you attach with `CELLO_E2E_REVIEW=1`:
 
 ```bash
 CELLO_E2E_REVIEW=1 bun run test:docker:e2e -- e2e/board.spec.ts
@@ -69,7 +69,7 @@ CELLO_E2E_REVIEW=1 bun run test:docker:e2e -- e2e/board.spec.ts
 - It's a recording aid. Without it nothing waits, and the tests never rely on the holds, so the no-sleeps rule still holds for them.
 - What each step needs to read well in the video:
   - **a caption** before it, saying what happens and what to look for ("Drag the card to Done: it moves in tab 2 too")
-  - **a hold**, which review mode adds after each caption; split a long step into captioned steps so each result gets its own
+  - **a hold**, which `CELLO_E2E_REVIEW=1` adds after each caption; split a long step into captioned steps so each result gets its own
   - **the URL** when the step is about it (`?open=` surviving a reload, a redirect): use `captionWithUrl`
   - **a reload caption** of its own before `page.reload()` ("Reload: the width stays"), so the reloaded state is labelled
 
@@ -98,19 +98,26 @@ bun run test:docker:desktop
 - **Screenshots** come from Playwright's `page.screenshot`, usually at 2× scale, in both themes (`colorScheme: "dark" | "light"`). Before-and-after pairs are taken against your real board on 4747, **view only**: the script opens pages and clicks nothing that changes data.
 - **Demo walkthroughs** (like "setting up the Cello project") are one-off Playwright scripts with the same cursor, ripple and caption overlay, recorded the same way and converted with the same ffmpeg command.
 
-## 4. From a file to evidence on the task
+## 4. From a file to a page or comment
 
-```bash
-cello task submit CEL-12 \
-  --summary "What changed, in a sentence or two" \
-  --step "How to check it, step 1" \
-  --attach test-results/docker/latest/web/videos/<test>.mp4 --caption "What the video shows" \
-  --attach shots/after.png --caption "After"
+Link the files from a markdown page and publish it against the task:
+
+```markdown
+# Sidebar resize
+
+![Dragging the edge](test-results/docker/latest/web/videos/sidebar.mp4)
+
+![After, dark](shots/after-dark.png)
 ```
 
-- The CLI passes the local file paths; the server **copies** each file into `~/.cello/assets/<task>/` (up to 50 MB each; images, videos and text files only).
+```bash
+cello doc publish evidence.md --task CEL-12
+cello task comment CEL-12 "The empty state" --attach shots/empty.png   # a screenshot on a comment
+```
+
+- `cello doc publish` uploads every file the page links; the server **copies** each one into `~/.cello/assets/` (up to 50 MB each; images, videos and text files only).
 - For each video the server grabs a **poster frame** with ffmpeg, if ffmpeg is installed.
-- Files are served at `/attachments/<id>` with seeking support, and play on the Review page, in the task panel and in the viewer side panel.
+- A linked video plays inline in the page, in the side panel next to the board.
 - The copy in `~/.cello/assets` is the one that's kept. The raw recordings in `test-results/docker/` (the last five runs of each mode) and in agents' worktrees are temporary.
 
 ## Rendered in Linux
@@ -131,4 +138,4 @@ Checks that only macOS can do (the Dock icon, `cello://` through LaunchServices,
 - **Short videos:** at full speed a test finishes in seconds; record the videos you attach with `CELLO_E2E_REVIEW=1`.
 - **First frame:** some posters show a white frame because recording starts while the page is still loading.
 - **Codecs:** Playwright's Chromium can't play H.264, so the one test that plays a video in the browser attaches a VP9 file; everything else is H.264.
-- **Backups:** evidence lives only in `~/.cello` on this Mac (CEL-23 adds automatic local backups).
+- **Backups:** evidence lives in `~/.cello` on this Mac, and the daily backups copy it.

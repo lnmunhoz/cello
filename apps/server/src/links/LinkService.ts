@@ -2,19 +2,18 @@
 // every write keeps current (LinkIndex), read as the neighbourhood of one task.
 //
 // - The nodes are the task, then everything linked to it directly (step 1), then what those tasks and pages are
-//   linked to (step 2, when asked). Only tasks and pages are walked through: a review packet, a question and a
-//   packet's URL are where a walk ends (a URL comes one step after its packet, so it's included with it).
+//   linked to (step 2, when asked). The links table still holds the review packets and questions of boards
+//   from before CEL-233, and their URLs: they aren't shown.
 // - The edges are every link between the nodes found, each kind once per pair. A mention is an edge from the
 //   task (or page) that names the other, with where it was written in `via`; a page that is linked to a task
 //   and names it too is one `page` edge.
 // - An archived task is hidden as a neighbour (its node and its links), unless it's the one asked about.
-//   Deleted comments, replaced or withdrawn packets and questions and archived pages have no links to show.
+//   Deleted comments and archived pages have no links to show.
 // - At most 200 nodes: past that the walk stops adding and `truncated` says so.
-// - Fixed order: nodes by step, kind (task, page, question, packet, URL) and key or title; edges by kind and ids.
+// - Fixed order: nodes by step, kind (task, page) and key or title; edges by kind and ids.
 import type { StatusCategory } from "@cello/contract/entities"
 import { Invalid, NotFound } from "@cello/contract/errors"
 import { LINK_KINDS, type GraphEdge, type GraphNode, type GraphNodeType, type MentionVia, type TaskGraph } from "@cello/contract/links"
-import { clipAround, oneLine } from "@cello/text/search"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
@@ -34,9 +33,6 @@ export class LinkService extends Context.Service<LinkService, {
 export const DEFAULT_DEPTH = 1
 export const MAX_DEPTH = 2
 export const MAX_NODES = 200
-/** How long a packet's title (the first line of its summary) gets. */
-const TITLE_MAX = 120
-
 type NodeType = Exclude<GraphNodeType, "other">
 type EdgeKind = (typeof LINK_KINDS)[number]
 interface Ref {
@@ -59,8 +55,8 @@ interface LinkRow {
   readonly to_id: string
 }
 
-const TYPE_ORDER: Record<NodeType, number> = { task: 0, document: 1, ask: 2, packet: 3, url: 4 }
-const VIA_ORDER: Record<MentionVia["type"], number> = { description: 0, comment: 1, packet: 2, ask: 3 }
+const TYPE_ORDER: Record<NodeType, number> = { task: 0, document: 1 }
+const VIA_ORDER: Record<MentionVia["type"], number> = { description: 0, comment: 1 }
 const KNOWN_KINDS: ReadonlySet<string> = new Set(LINK_KINDS)
 
 const keyOf = (ref: Ref) => `${ref.type}\u0000${ref.id}`
@@ -76,18 +72,12 @@ const toEdge = (row: LinkRow): Edge | null => {
       return { kind, from: task(row.from_id), to: task(row.to_id), via: [] }
     case "page":
       return { kind, from: { type: "document", id: row.from_id }, to: task(row.to_id), via: [] }
-    case "ask":
-      return { kind, from: { type: "ask", id: row.from_id }, to: task(row.to_id), via: [] }
-    case "packet":
-      return { kind, from: { type: "packet", id: row.from_id }, to: task(row.to_id), via: [] }
-    case "link":
-      return { kind, from: { type: "packet", id: row.from_id }, to: { type: "url", id: row.to_id }, via: [] }
     case "mention": {
       if (row.to_type !== "task") return null
       if (row.from_type === "document") return { kind, from: { type: "document", id: row.from_id }, to: task(row.to_id), via: [] }
       if (row.from_type === "task") return { kind, from: task(row.from_id), to: task(row.to_id), via: [{ type: "description", id: row.from_id }] }
-      // A comment, packet or question names a task on behalf of the task it is on.
-      if (row.from_task_id === null || (row.from_type !== "comment" && row.from_type !== "packet" && row.from_type !== "ask")) return null
+      // A comment names a task on behalf of the task it is on. (An old packet's or question's mention isn't shown.)
+      if (row.from_task_id === null || row.from_type !== "comment") return null
       return { kind, from: task(row.from_task_id), to: task(row.to_id), via: [{ type: row.from_type, id: row.from_id }] }
     }
   }
@@ -140,16 +130,11 @@ const make = Effect.gen(function* () {
           frontier.filter((r) => r.type === "task").map((r) => r.id),
           frontier.filter((r) => r.type === "document").map((r) => r.id),
         )
-        // What this step reaches: every end of a link that isn't in the graph yet. A URL is reached through its packet.
+        // What this step reaches: every end of a link that isn't in the graph yet.
         const reached = new Map<string, Ref>()
-        const urls = new Map<string, { readonly ref: Ref; readonly packet: Ref }>()
         for (const edge of rows.map(toEdge)) {
           if (edge === null) continue
-          for (const end of [edge.from, edge.to]) {
-            if (found.has(keyOf(end))) continue
-            if (end.type === "url") urls.set(keyOf(end), { ref: end, packet: edge.from })
-            else reached.set(keyOf(end), end)
-          }
+          for (const end of [edge.from, edge.to]) if (!found.has(keyOf(end))) reached.set(keyOf(end), end)
         }
         const liveTasks = yield* live([...reached.values()].filter((r) => r.type === "task").map((r) => r.id))
         const candidates = [...reached.values()]
@@ -164,16 +149,7 @@ const make = Effect.gen(function* () {
           found.set(keyOf(ref), { ref, depth: step })
           added.push(ref)
         }
-        for (const { ref, packet } of [...urls.values()].sort((a, b) => compare(a.ref.id, b.ref.id))) {
-          const through = found.get(keyOf(packet))
-          if (through === undefined) continue
-          if (found.size >= MAX_NODES) {
-            truncated = true
-            break
-          }
-          found.set(keyOf(ref), { ref, depth: through.depth + 1 })
-        }
-        frontier = added.filter((r) => r.type === "task" || r.type === "document")
+        frontier = added
       }
       return { found, truncated }
     })
@@ -204,7 +180,7 @@ const make = Effect.gen(function* () {
         .sort((a, b) => compare(a.kind, b.kind) || compare(a.from, b.from) || compare(a.to, b.to))
     })
 
-  /** What each node shows: titles, keys, statuses and states, read in one query per kind. */
+  /** What each node shows: titles, keys and statuses, read in one query per kind. */
   const describe = (found: ReadonlyMap<string, { readonly ref: Ref; readonly depth: number }>) =>
     Effect.gen(function* () {
       const nodes = [...found.values()]
@@ -224,20 +200,10 @@ const make = Effect.gen(function* () {
         idsOf("document"),
         `SELECT x.id, x.title, x.kind, x.slug, p.key AS project_key, x.updated_at FROM documents x JOIN projects p ON p.id = x.project_id`,
       )
-      const packetRows = yield* read<{ id: string; summary: string; decision: "approved" | "sent_back" | "superseded" | "withdrawn" | null; task_id: string; created_at: number }>(
-        idsOf("packet"),
-        `SELECT x.id, x.summary, x.decision, x.task_id, x.created_at FROM reviews x`,
-      )
-      const askRows = yield* read<{ id: string; title: string; state: "open" | "answered" | "withdrawn" | "superseded"; task_id: string; created_at: number }>(
-        idsOf("ask"),
-        `SELECT x.id, x.title, x.state, x.task_id, x.created_at FROM asks x`,
-      )
       const taskById = new Map(taskRows.map((t) => [t.id, t]))
       const documentById = new Map(documentRows.map((d) => [d.id, d]))
-      const packetById = new Map(packetRows.map((r) => [r.id, r]))
-      const askById = new Map(askRows.map((a) => [a.id, a]))
 
-      const blank = { key: null, projectKey: null, status: null, statusCategory: null, taskId: null, docKind: null, slug: null, decision: null, askState: null, url: null } as const
+      const blank = { key: null, projectKey: null, status: null, statusCategory: null, docKind: null, slug: null } as const
       const out: GraphNode[] = []
       for (const { ref, depth } of nodes) {
         switch (ref.type) {
@@ -251,24 +217,6 @@ const make = Effect.gen(function* () {
             if (d) out.push({ ...blank, id: ref.id, type: "document", depth, title: d.title, projectKey: d.project_key, docKind: d.kind, slug: d.slug, at: d.updated_at })
             break
           }
-          case "packet": {
-            const r = packetById.get(ref.id)
-            const t = r ? taskById.get(r.task_id) : undefined
-            if (r) {
-              const firstLine = r.summary.split("\n").find((line) => line.trim() !== "") ?? ""
-              out.push({ ...blank, id: ref.id, type: "packet", depth, title: clipAround(oneLine({ text: firstLine, ranges: [] }), TITLE_MAX).text, taskId: r.task_id, status: t?.status ?? null, statusCategory: t?.category ?? null, decision: r.decision, at: r.created_at })
-            }
-            break
-          }
-          case "ask": {
-            const a = askById.get(ref.id)
-            const t = a ? taskById.get(a.task_id) : undefined
-            if (a) out.push({ ...blank, id: ref.id, type: "ask", depth, title: a.title, taskId: a.task_id, status: t?.status ?? null, statusCategory: t?.category ?? null, askState: a.state, at: a.created_at })
-            break
-          }
-          case "url":
-            out.push({ ...blank, id: ref.id, type: "url", depth, title: ref.id, url: ref.id, at: 0 })
-            break
         }
       }
       return out.sort((a, b) => a.depth - b.depth || TYPE_ORDER[a.type as NodeType] - TYPE_ORDER[b.type as NodeType] || order(a, b))

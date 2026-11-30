@@ -1,6 +1,6 @@
 ---
 title: Set up Cello for someone, from scratch (for agents)
-summary: The first-time install, written for a coding agent. Someone pointed you at the Cello repository and asked you to set it up for their project: check what's there, install and build Cello, start it on their machine, connect their project to a board, and help them fill it. Safe to run again.
+summary: The first-time install, written for a coding agent. Someone pointed you at the Cello repository and asked you to set it up for their project: check what's there, install and build Cello, start it on their machine, make their project a board project, and help them fill it. Safe to run again.
 ---
 
 # Set up Cello for someone, from scratch
@@ -11,13 +11,13 @@ If Cello is already installed and running on this machine, most steps say so and
 
 ```mermaid
 flowchart TD
-    A["① What's there already?<br/>cello --version · cello whoami"] -->|"cello found and running"| E
+    A["① What's there already?<br/>cello --version · cello builds"] -->|"cello found and running"| E
     A -->|"not installed"| B["② Prerequisites<br/>git, Bun 1.4.4"]
     B --> C["③ Get and build Cello<br/>clone · bun install · build · link"]
     C --> D["④ Start Cello<br/>in the background, then check it answers"]
-    D --> E["⑤ Connect their project<br/>cello init --hooks --agents-md"]
+    D --> E["⑤ Connect their project<br/>cello init"]
     E --> F["⑥ Open the board, help them fill it"]
-    F --> G(["⑦ Tell them what's next<br/>new session, /cello:orchestrate"])
+    F --> G(["⑦ Tell them what's next"])
 ```
 
 ## ① What's there already?
@@ -26,7 +26,7 @@ Run these in the person's project folder:
 
 ```bash
 cello --version        # is the CLI on the PATH?
-cello whoami           # is a Cello server answering? (prints JSON with a "server" entry)
+cello builds           # is a Cello server answering? (lists its builds)
 ```
 
 - **Both work:** Cello is installed and running. Go to ⑤.
@@ -78,7 +78,7 @@ mkdir -p "${XDG_STATE_HOME:-$HOME/.local/state}/cello"
 nohup cello start >> "${XDG_STATE_HOME:-$HOME/.local/state}/cello/server.log" 2>&1 &
 ```
 
-Then check that it answers (give it a few seconds the first time): `cello whoami` prints JSON with a `server` entry. If it doesn't, read the log and tell the person what it says.
+Then check that it answers (give it a few seconds the first time): `cello builds` lists the server's builds. If it doesn't, read the log and tell the person what it says.
 
 - The board is at `http://127.0.0.1:4747` (or the port in `CELLO_PORT`). Data lives in `~/.cello`, with automatic daily backups.
 - The server stops when the machine restarts. On macOS, `cello service install` runs it as a background service instead: from every login, restarted when it stops, logging to `~/.cello/logs/server.log`. Offer it to the person; install it only with their OK, after stopping the `nohup` server above (or use `cello service install --replace`, which stops it). Elsewhere, start it again with the same `nohup cello start …` line.
@@ -88,16 +88,18 @@ Then check that it answers (give it a few seconds the first time): `cello whoami
 Back in **the person's project folder** (a git repository):
 
 ```bash
-cello init --hooks --agents-md
+cello init
 ```
 
-One command, three things. Tell the person each one:
+It creates a Cello project named after the folder, with its own task key (like `SHOP`, so tasks are `SHOP-1`, `SHOP-2`…), and prints the board's URL. If the folder is already a project, it says which one and changes nothing. The person's name or key preference wins: `--name "Acme Shop"`, `--key SHOP`.
 
-1. **The project.** It creates a Cello project named after the folder, with its own task key (like `SHOP`, so tasks are `SHOP-1`, `SHOP-2`…), and prints the board's URL. If the folder is already a project, it says which one and changes nothing.
-2. **Claude Code hooks and plugin**, once for every project on this machine (in `~/.claude/settings.json`; a repo that isn't a Cello project is untouched, since the hooks do nothing there, and the plugin's files keep themselves current). The person's comments on a task reach the session working on it; new sessions get `/cello:orchestrate`, which runs tasks the way the repo's `LIFECYCLE.md` says; `cello` commands run without permission prompts. It also adds two guards: an agent can't edit files here before it has claimed a task, and pages are published to Cello rather than elsewhere.
-3. **A short "Tracking work in Cello" section** at the end of `AGENTS.md` (or `CLAUDE.md` when there's no AGENTS.md), so every future agent session knows the workflow. It's between markers; the rest of the file is untouched.
+Cello writes nothing into the repo. If the person wants their agents to track work in Cello, offer to add one line to the repo's `AGENTS.md` (or `CLAUDE.md`) in their words, such as:
 
-The person's name or key preference wins: `--name "Acme Shop"`, `--key SHOP`. These changes are uncommitted; mention it, and leave committing to them.
+```markdown
+Track work in Cello, project SHOP: run `cello guide` once for the commands, then `cello context`.
+```
+
+Add it only with their OK, and leave committing to them.
 
 ## ⑥ Open the board, and help them fill it
 
@@ -119,17 +121,14 @@ cello task create "Dark mode for the account pages" --status Backlog
 
 Finish with a short summary: what you installed and where, the board's URL, the project key, the tasks you created. Then the next step, in these words or close to them:
 
-- **Start a new agent session in this project.** The hooks and the plugin load when a session starts, so this one doesn't have them yet.
-- **For real work, use an orchestrator:** a strong model (for example Claude Opus at high or extra-high effort), then `/cello:orchestrate` with task keys or a goal. That session plans, hands each task to a builder agent in its own copy of the code, has a fresh reviewer check it, and sends finished work to the board's **Review** page.
-- **They can talk to the agents from Cello:** comments on a card or a review reach the session working on it.
-- **The full guide** agents follow from here on: `cello guide`.
+- **Start a new agent session in this project** if you added the AGENTS.md line: a session reads it when it starts.
+- **The CLI reference:** `cello guide`.
 
 ## If something goes wrong
 
 | What you see | What to do |
 | --- | --- |
 | `bun install` fails on Electron | The desktop app is optional. Retry with `bun install --filter '!@cello/desktop'`, then build the CLI as above. |
-| `cello whoami` says Cello isn't running after ④ | Read `server.log`. A port in use means another Cello (or something else) is on 4747: if `cello whoami` against it works, use it; otherwise pick a free port with `CELLO_PORT` and tell the person. |
+| `cello builds` says Cello isn't running after ④ | Read `server.log`. A port in use means another Cello (or something else) is on 4747: if `cello builds` against it works, use it; otherwise pick a free port with `CELLO_PORT` and tell the person. |
 | `cello init` refuses: an archived project holds this repo | Tell the person; they can unarchive it on the board. Don't work around it. |
-| `cello init` says the AGENTS.md section is customised | Leave it, tell the person, and show what `--replace` would change. |
 | The person already has a `~/.cello` folder | That's their board: keep it. Starting the server uses it as it is. |

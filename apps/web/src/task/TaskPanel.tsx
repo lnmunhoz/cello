@@ -2,14 +2,13 @@ import type { BoardState } from "@cello/client/sync/applyEvents"
 import { boardColumns, placement, projectByKey, statusesOf, taskByKey } from "@cello/client/sync/selectors"
 import type { Priority, Project, Task } from "@cello/contract/entities"
 import { useAtomSet } from "@effect/atom-react"
-import { openAskOf } from "@cello/client/sync/asks"
-import { openReviewOf } from "@cello/client/sync/reviews"
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router"
 import { useShortcut, useShortcutHint } from "@ui-sdk/react/shortcuts"
 import { ChevronRightIcon, Maximize2Icon, Minimize2Icon, MoreHorizontalIcon, XIcon } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { NotFound } from "../app/NotFound.tsx"
 import { NARROW_WIDTH } from "../app/sidebarState.ts"
+import { isOptimisticStatus } from "../board/columns.ts"
 import { Button } from "../components/ui/Button.tsx"
 import { Input, Textarea } from "../components/ui/Input.tsx"
 import { Markdown } from "../components/ui/Markdown.tsx"
@@ -24,14 +23,10 @@ import { copyText } from "../lib/clipboard.ts"
 import { SAVES_ON_BLUR } from "../lib/editing.ts"
 import { useBoard, useMediaQuery } from "../lib/hooks.ts"
 import { exitMotion } from "../lib/motion.ts"
-import { EarlierReviews, PinnedReview } from "../review/TaskReviews.tsx"
-import { AskThread, PinnedAsk } from "../ask/TaskAsks.tsx"
 import { useRestoredSideScroll } from "../viewer/panelBack.ts"
 import { withoutViewer } from "../viewer/search.ts"
 import { useViewerItem } from "../viewer/store.ts"
 import { PanelBack } from "../viewer/ViewerPanel.tsx"
-import { PanelWork, ProvenanceRows } from "../presence/Presence.tsx"
-import { WakeRow } from "./WakeRow.tsx"
 import { TaskLink } from "./TaskKey.tsx"
 import { Comments } from "./Comments.tsx"
 import { COPY_KEY_SHORTCUT, taskForAgent } from "./copy.ts"
@@ -55,8 +50,7 @@ let loadedAt: string | null = typeof location === "undefined" ? null : location.
 
 /**
  * The open task: a side panel docked on the right of the main area at full height, `width` wide and
- * resized by its left edge, or, expanded, a full page under the tabs, where the open packet has room
- * for its two columns. While the viewer is open (a page opened from the task) it's a full page too,
+ * resized by its left edge, or, expanded, a full page under the tabs. While the viewer is open (a page opened from the task) it's a full page too,
  * the viewer beside it (CEL-117). project/ProjectLayout.tsx places it in its grid. Expand and collapse
  * sit left of the ••• menu; F toggles, and Esc on the full page goes back to the panel. Docked, its
  * header has Back when it was opened from the side panel (a task from a page or a comment). A click on the key in
@@ -182,7 +176,6 @@ export function TaskPanel({
             <span className="shrink-0">{`${project.key}-${number}`}</span>
           )}
         </span>
-        {task ? <PanelWork task={task} board={board} /> : null}
         <span className="ml-auto flex items-center gap-1">
           {task ? (
             <Button
@@ -208,8 +201,8 @@ export function TaskPanel({
 }
 
 /**
- * A task in the side panel of a page that isn't its board (the Review page, a doc…; CEL-141): its
- * fields, packet, pages, comments and history, as docked; the viewer's header (viewer/ViewerPanel.tsx)
+ * A task in the side panel of a page that isn't its board (a doc…; CEL-141): its
+ * fields, pages, comments and history, as docked; the viewer's header (viewer/ViewerPanel.tsx)
  * has its key, Back, Open in board and close. `comment`: opened at that comment from ⌘K (CEL-144).
  */
 export function TaskInViewer({ projectKey, number, comment }: { projectKey: string; number: number; comment?: string | undefined }) {
@@ -273,14 +266,10 @@ function TaskMenu({ task, onArchived }: { task: Task; onArchived: () => void }) 
 }
 
 /**
- * The task's fields, packet, pages, comments and history. As a full page the scroll area is a packet
- * container (index.css): the column is aligned left (`packet-column`), and widens for an open packet so it can split in two,
- * while the rest keeps a readable width, aligned with the packet's left edge. `comment`: the comment
- * it was opened at, scrolled to and flashed once.
+ * The task's fields, pages, comments and history. As a full page the column keeps a readable width,
+ * aligned left. `comment`: the comment it was opened at, scrolled to and flashed once.
  */
 function TaskDetails({ board, project, task, full, comment }: { board: BoardState; project: Project; task: Task; full: boolean; comment: string | undefined }) {
-  // An open packet or ask splits in two on a wide page, so the column widens for it.
-  const reviewing = openReviewOf(board, task.id) !== undefined || openAskOf(board, task.id) !== undefined
   const update = useAtomSet(commands.updateTask)
   const [title, setTitle] = useState<string | null>(null)
   const [description, setDescription] = useState<string | null>(null)
@@ -304,12 +293,9 @@ function TaskDetails({ board, project, task, full, comment }: { board: BoardStat
 
   return (
     // A full page is a block, so the left-aligned column below fills it up to its max width.
-    <div ref={scroller} data-side-scroll="" className={`min-h-0 flex-1 overflow-y-auto ${full ? "@container/packet block" : "flex flex-col"}`}>
-      {/* Without a packet the column stays 3xl: `packet-column` widens to 1536 px on a wide page, which would stretch the fields. */}
-      <div className={full ? (reviewing ? "packet-column" : "box-content max-w-3xl px-8") : "contents"}>
+    <div ref={scroller} data-side-scroll="" className={`min-h-0 flex-1 overflow-y-auto ${full ? "block" : "flex flex-col"}`}>
+      <div className={full ? "box-content max-w-3xl px-8" : "contents"}>
       <div className={`flex flex-col gap-4 pt-5 pb-6 ${full ? "" : "px-6"}`}>
-        <PinnedAsk board={board} task={task} />
-        <PinnedReview board={board} task={task} />
         <div className={full ? "flex max-w-3xl flex-col gap-4" : "contents"}>
         <Input
           variant="title"
@@ -359,8 +345,6 @@ function TaskDetails({ board, project, task, full, comment }: { board: BoardStat
       </div>
       <div className={`flex flex-col gap-6 border-t border-line py-5 ${full ? "max-w-3xl" : "px-6"}`}>
         <TaskPages board={board} task={task} />
-        <AskThread task={task} />
-        <EarlierReviews task={task} />
         <Comments board={board} task={task} target={comment} />
         <History board={board} task={task} />
       </div>
@@ -375,7 +359,8 @@ function Properties({ board, project, task }: { board: BoardState; project: Proj
   const update = useAtomSet(commands.updateTask)
   const move = useAtomSet(commands.moveTask)
   const setLabels = useAtomSet(commands.setTaskLabels)
-  const statuses = statusesOf(board, project.workspaceId)
+  // A column still waiting for the server can't take a task yet.
+  const statuses = statusesOf(board, project.workspaceId).filter((s) => !isOptimisticStatus(s.id))
   // The task's project's labels only (CEL-80), and any archived one it still carries.
   const labels = Object.values(board.labels).filter((l) => l.projectId === task.projectId && (l.archivedAt === null || task.labelIds.includes(l.id)))
   const parents = Object.values(board.tasks)
@@ -475,8 +460,6 @@ function Properties({ board, project, task }: { board: BoardState; project: Proj
           }}
         />
       </dd>
-      <ProvenanceRows task={task} board={board} />
-      <WakeRow task={task} board={board} />
     </dl>
   )
 }

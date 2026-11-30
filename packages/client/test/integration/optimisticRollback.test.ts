@@ -10,7 +10,7 @@ import * as Atom from "effect/reactivity/Atom"
 import * as AsyncResult from "effect/reactivity/AsyncResult"
 import * as AtomRegistry from "effect/reactivity/AtomRegistry"
 import * as Socket from "effect/socket/Socket"
-import { AGENT_IDENTITY, connect, startServer, tempDataDir } from "../../../../apps/server/test/integration/harness.ts"
+import { AGENT_SOURCE, connect, startServer, tempDataDir } from "../../../../apps/server/test/integration/harness.ts"
 import { makeCelloAtoms } from "../../src/atoms.ts"
 import { makeClientLayer, newCommandId } from "../../src/client.ts"
 
@@ -30,7 +30,7 @@ describe("optimistic commands against the real server", () => {
   it.live("a move the server refuses with VersionConflict rolls back", () =>
     Effect.gen(function* () {
       const { port } = yield* startServer(yield* tempDataDir)
-      const other = yield* connect(port, AGENT_IDENTITY)
+      const other = yield* connect(port, AGENT_SOURCE)
 
       const errors: string[] = []
       const runtime = Atom.runtime(makeClientLayer(

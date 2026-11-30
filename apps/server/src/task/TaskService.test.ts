@@ -5,6 +5,7 @@ import * as SqlClient from "effect/sql/SqlClient"
 import { Caller } from "@cello/contract/rpcs"
 import * as LabelService from "../label/LabelService.ts"
 import * as ProjectService from "../project/ProjectService.ts"
+import * as StatusService from "../status/StatusService.ts"
 import { cmd, setupProject } from "../testing/fixtures.ts"
 import { asHuman, services, TEST_HUMAN } from "../testing/TestLayers.ts"
 import * as TaskService from "./TaskService.ts"
@@ -75,7 +76,7 @@ describe("TaskService.create", () => {
       expect(next).toBe(1)
     })))
 
-  it.effect("puts a new task in the first visible column, at the bottom, with its labels", () =>
+  it.effect("puts a new task in the Backlog column (CEL-234), at the bottom, with its labels", () =>
     run(Effect.gen(function* () {
       const tasks = yield* TaskService.TaskService
       const labels = yield* LabelService.LabelService
@@ -89,7 +90,7 @@ describe("TaskService.create", () => {
         title: "B",
         labelIds: [bug.id],
       })
-      expect(first.statusId).toBe(status["Todo"]!.id)
+      expect(first.statusId).toBe(status["Backlog"]!.id)
       expect(second.position > first.position).toBe(true)
       expect(second.labelIds).toEqual([bug.id])
     })))
@@ -184,7 +185,7 @@ describe("TaskService.move", () => {
       yield* sql`INSERT INTO actors (id, kind, name, client, color, created_at)
         VALUES ('claude', 'agent', 'Claude', 'Claude Code', '#D97706', 0)`.pipe(Effect.orDie)
       yield* tasks.update({ commandId: cmd(), id: a.id, expectedVersion: 1, title: "A2" }).pipe(
-        Effect.provideService(Caller, { actorId: "claude", sessionId: null }),
+        Effect.provideService(Caller, { actorId: "claude", source: null }),
       )
       const error = yield* Effect.flip(
         tasks.move({ commandId: cmd(), id: a.id, expectedVersion: 1, statusId: todo, before: b.id }),
@@ -213,7 +214,7 @@ describe("TaskService.update", () => {
       yield* sql`INSERT INTO actors (id, kind, name, client, color, created_at)
         VALUES ('claude', 'agent', 'Claude', 'Claude Code', '#D97706', 0)`.pipe(Effect.orDie)
       yield* tasks.update({ commandId: cmd(), id: task.id, expectedVersion: 1, title: "By Claude" }).pipe(
-        Effect.provideService(Caller, { actorId: "claude", sessionId: null }),
+        Effect.provideService(Caller, { actorId: "claude", source: null }),
       )
 
       const error = yield* Effect.flip(tasks.update({ commandId: cmd(), id: task.id, expectedVersion: 1, title: "Mine" }))
@@ -224,6 +225,23 @@ describe("TaskService.update", () => {
         currentVersion: 2,
         changedBy: "Claude",
       })
+    })))
+
+  it.effect("two edits from the same source with the same expectedVersion: the second is a conflict (CEL-235)", () =>
+    run(Effect.gen(function* () {
+      const tasks = yield* TaskService.TaskService
+      const sql = yield* SqlClient.SqlClient
+      const { project } = yield* setupProject
+      const { result: task } = yield* tasks.create({ commandId: cmd(), projectId: project.id, title: "Old" })
+      // Two Claude Code threads share one source, so one actor: neither may overwrite the other unseen.
+      yield* sql`INSERT INTO actors (id, kind, name, client, color, created_at)
+        VALUES ('claude', 'agent', 'Claude Code', 'Claude Code', '#D97706', 0)`.pipe(Effect.orDie)
+      const asClaude = Effect.provideService(Caller, { actorId: "claude", source: "Claude Code" })
+      yield* asClaude(tasks.update({ commandId: cmd(), id: task.id, expectedVersion: 1, title: "First thread" }))
+      const error = yield* Effect.flip(asClaude(tasks.update({ commandId: cmd(), id: task.id, expectedVersion: 1, title: "Second thread" })))
+      expect(error).toMatchObject({ _tag: "VersionConflict", currentVersion: 2, changedBy: "Claude Code" })
+      const moved = yield* Effect.flip(asClaude(tasks.move({ commandId: cmd(), id: task.id, expectedVersion: 1, statusId: task.statusId })))
+      expect(moved).toMatchObject({ _tag: "VersionConflict" })
     })))
 
   it.effect("writes only the changed fields, bumps the version, and skips a no-op", () =>
@@ -341,5 +359,32 @@ describe("TaskService labels and archiving", () => {
     run(Effect.gen(function* () {
       const tasks = yield* TaskService.TaskService
       expect(yield* Effect.flip(tasks.history("nope"))).toMatchObject({ _tag: "NotFound", entity: "task" })
+    })))
+})
+
+describe("TaskService and deleted columns (CEL-234)", () => {
+  it.effect("creating or moving a task into a deleted column is Invalid, naming the live columns", () =>
+    run(Effect.gen(function* () {
+      const tasks = yield* TaskService.TaskService
+      const { status, project } = yield* setupProject
+      yield* (yield* StatusService.StatusService).delete({ commandId: cmd(), id: status["Canceled"]!.id })
+      const { result: task } = yield* tasks.create({ commandId: cmd(), projectId: project.id, title: "A", statusId: status["Todo"]!.id })
+      const reason = "Canceled was deleted. Columns: Backlog, Todo, In Progress, Done"
+      expect(yield* Effect.flip(tasks.create({ commandId: cmd(), projectId: project.id, title: "B", statusId: status["Canceled"]!.id })))
+        .toMatchObject({ _tag: "Invalid", field: "statusId", reason })
+      expect(yield* Effect.flip(tasks.move({ commandId: cmd(), id: task.id, statusId: status["Canceled"]!.id })))
+        .toMatchObject({ _tag: "Invalid", field: "statusId", reason })
+    })))
+
+  it.effect("without Backlog a new task goes to the first visible Not started column, then the first visible one", () =>
+    run(Effect.gen(function* () {
+      const tasks = yield* TaskService.TaskService
+      const statuses = yield* StatusService.StatusService
+      const { status, project } = yield* setupProject
+      const make = () => tasks.create({ commandId: cmd(), projectId: project.id, title: "T" }).pipe(Effect.map((w) => w.result.statusId))
+      yield* statuses.delete({ commandId: cmd(), id: status["Backlog"]!.id })
+      expect(yield* make()).toBe(status["Todo"]!.id)
+      yield* statuses.update({ commandId: cmd(), id: status["Todo"]!.id, hidden: true })
+      expect(yield* make()).toBe(status["In Progress"]!.id)
     })))
 })

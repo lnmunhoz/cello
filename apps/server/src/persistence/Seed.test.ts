@@ -90,6 +90,8 @@ describe("Migrations", () => {
         { migration_id: 29, name: "review_relayed" },
         { migration_id: 30, name: "agent_cwd" },
         { migration_id: 31, name: "links" },
+        { migration_id: 32, name: "event_source" },
+        { migration_id: 33, name: "custom_columns" },
       ])
     }).pipe(Effect.provide(db)))
 })

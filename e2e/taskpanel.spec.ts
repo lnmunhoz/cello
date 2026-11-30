@@ -4,8 +4,8 @@
 import * as fs from "node:fs"
 import * as path from "node:path"
 import type { Browser, Locator, Page } from "@playwright/test"
-import { caption, card, createProject, expect, newCommandId, seedProject, taskPanel, test, uniqueKey } from "./fixtures.ts"
-import { cello, SHOTS, submitPacket, WEB_URL } from "./packets.ts"
+import { caption, card, createProject, defaultWorkspace, expect, newCommandId, seedProject, taskPanel, test, uniqueKey } from "./fixtures.ts"
+import { cello, SHOTS, taskWithScreenshot, WEB_URL } from "./cli.ts"
 import { isReview } from "./recording.ts"
 
 const viewerOf = (page: Page) => page.getByRole("complementary", { name: "Viewer" })
@@ -66,7 +66,7 @@ test("CEL-49: on the board the task panel docks full height on the right; drag i
   if (isReview(process.env)) test.setTimeout(240_000)
   const key = uniqueKey("DOCK")
   await createProject(page, "Docked panel test", key)
-  const { dir } = await submitPacket(page, key)
+  const dir = await taskWithScreenshot(page, key, "Dock the task panel")
   const panel = taskPanel(page, `${key}-1`)
   const main = page.getByRole("main")
 
@@ -117,11 +117,10 @@ test("CEL-49: on the board the task panel docks full height on the right; drag i
   expect(await widthOf(panel)).toBe(488)
 
   await caption(page, "Open the screenshot in the viewer: the task moves to the main area, the viewer beside it (CEL-117)")
-  const pinned = panel.getByRole("region", { name: "Review packet" })
-  await pinned.getByRole("button", { name: "Open The board", exact: true }).click()
-  await page.getByRole("dialog", { name: "The board" }).getByRole("button", { name: "Open The board in the viewer" }).click()
+  await panel.getByRole("button", { name: "Open board.png", exact: true }).click()
+  await page.getByRole("dialog", { name: "board.png" }).getByRole("button", { name: "Open board.png in the viewer" }).click()
   const viewer = viewerOf(page)
-  await expect(viewer.getByRole("img", { name: "The board" })).toBeVisible()
+  await expect(viewer.getByRole("img", { name: "board.png" })).toBeVisible()
   await expect(panel).toHaveAttribute("data-placement", "page")
   const mainBox = await boxOf(main)
   const viewerBox = await boxOf(viewer)
@@ -149,9 +148,9 @@ test("CEL-49: on the board the task panel docks full height on the right; drag i
   await expect(panel.getByRole("separator", { name: "Resize task panel" })).toHaveCount(0)
 
   await caption(page, "The viewer opens beside the full page, as before")
-  await pinned.getByRole("button", { name: "Open The board", exact: true }).click()
-  await page.getByRole("dialog", { name: "The board" }).getByRole("button", { name: "Open The board in the viewer" }).click()
-  await expect(viewer.getByRole("img", { name: "The board" })).toBeVisible()
+  await panel.getByRole("button", { name: "Open board.png", exact: true }).click()
+  await page.getByRole("dialog", { name: "board.png" }).getByRole("button", { name: "Open board.png in the viewer" }).click()
+  await expect(viewer.getByRole("img", { name: "board.png" })).toBeVisible()
   await expect(panel).toBeVisible()
   expect((await boxOf(panel)).x + (await boxOf(panel)).width).toBeLessThanOrEqual((await boxOf(viewer)).x + 1)
   await page.keyboard.press("Escape")
@@ -183,8 +182,9 @@ test("CEL-49: on the board the task panel docks full height on the right; drag i
 test("CEL-49: in the list the task panel docks full height too, shares the width, and ↑↓, Enter and Esc still work", async ({ page, cello: rpc }) => {
   const key = uniqueKey("DOCKL")
   const project = await seedProject(rpc, "Docked list test", key)
+  const { statuses } = await defaultWorkspace(rpc)
   for (const title of ["Sketch the docked panel", "Drag its edge"]) {
-    await rpc.run((c) => c["task.create"]({ commandId: newCommandId(), projectId: project.id, title }))
+    await rpc.run((c) => c["task.create"]({ commandId: newCommandId(), projectId: project.id, title, statusId: statuses["Todo"]!.id }))
   }
 
   await page.goto(`/${key}/issues?layout=list`)
@@ -232,9 +232,9 @@ test("CEL-49: in the list the task panel docks full height too, shares the width
 test("CEL-49: stills of the board and the list with the task panel open, light and dark", async ({ page, browser }) => {
   const key = uniqueKey("DOCKS")
   await createProject(page, "Docked panel stills", key)
-  const { dir } = await submitPacket(page, key)
-  cello("task", "create", "Drag the panel's edge to resize it", "--project", key)
-  cello("task", "create", "Open the viewer beside the board", "--project", key)
+  const dir = await taskWithScreenshot(page, key)
+  cello("task", "create", "Drag the panel's edge to resize it", "--project", key, "--status", "Todo")
+  cello("task", "create", "Open the viewer beside the board", "--project", key, "--status", "Todo")
   await screenshots(browser, `${key}-1`)
   fs.rmSync(dir, { recursive: true, force: true })
 })

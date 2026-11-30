@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest"
 import { DueWords, ProgressBar } from "./parts.tsx"
 
 const status = (id: string, name: string, category: Status["category"], color: string, position: string): Status => ({
-  id, workspaceId: "w1", name, category, position, color, hidden: false, createdAt: 1, updatedAt: 1,
+  id, workspaceId: "w1", name, category, position, color, hidden: false, createdAt: 1, updatedAt: 1, deletedAt: null,
 })
 const statuses = [
   status("backlog", "Backlog", "backlog", "#9CA3AF", "a0"),
@@ -20,13 +20,13 @@ const board = { statuses: Object.fromEntries(statuses.map((s) => [s.id, s])) } a
 const tasks = (...ids: string[]) => ids.map((statusId) => ({ statusId, archivedAt: null }))
 
 describe("ProgressBar (CEL-132)", () => {
-  it("draws Done, In Review, In Progress and Todo in their statuses' colours, then Backlog as the tail, each as wide as its share", () => {
+  it("draws Done, In Progress (In Review with it, a plain started column) and Todo in their statuses' colours, then Backlog as the tail, each as wide as its share", () => {
     const progress = milestoneProgress(tasks("done", "done", "review", "doing", "todo", "backlog", "backlog", "backlog"), statuses)
     const html = renderToStaticMarkup(createElement(ProgressBar, { progress, board, workspaceId: "w1" }))
-    expect([...html.matchAll(/data-segment="([^"]+)"/g)].map((m) => m[1])).toEqual(["done", "in-review", "in-progress", "todo", "backlog"])
+    expect([...html.matchAll(/data-segment="([^"]+)"/g)].map((m) => m[1])).toEqual(["done", "in-progress", "todo", "backlog"])
     expect(html).toContain('data-segment="done" style="width:25%;background:#123456"')
     expect(html).toContain('data-segment="backlog" style="width:37.5%')
-    expect(html).toContain('aria-label="2 of 8 done · 25%, 1 in review, 1 in progress, 1 to do, 3 in Backlog"')
+    expect(html).toContain('aria-label="2 of 8 done · 25%, 2 in progress, 1 to do, 3 in Backlog"')
   })
 
   it("an empty milestone is an empty track", () => {

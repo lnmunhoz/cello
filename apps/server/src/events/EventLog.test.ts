@@ -12,14 +12,11 @@ import * as SnapshotService from "../snapshot/SnapshotService.ts"
 import * as LabelService from "../label/LabelService.ts"
 import * as ProjectService from "../project/ProjectService.ts"
 import * as RepoPaths from "../project/repoPath.ts"
-import * as SessionService from "../session/SessionService.ts"
-import * as AgentService from "../session/AgentService.ts"
 import * as TaskService from "../task/TaskService.ts"
 import { cmd, setupProject } from "../testing/fixtures.ts"
 import { asHuman, database, services } from "../testing/TestLayers.ts"
 import * as EventLog from "./EventLog.ts"
 import * as EventStore from "./EventStore.ts"
-import * as InboxService from "../inbox/InboxService.ts"
 
 const run = <A, E>(effect: Effect.Effect<A, E, any>) => asHuman(effect).pipe(Effect.provide(services())) as Effect.Effect<A, E>
 
@@ -96,9 +93,6 @@ const racingStore = Layer.effect(EventStore.EventStore, Effect.gen(function* () 
 
 const racingServices = () =>
   Layer.mergeAll(TaskService.layer, ProjectService.layer, SnapshotService.layer).pipe(
-    Layer.provideMerge(InboxService.layer),
-    Layer.provideMerge(SessionService.layer),
-    Layer.provideMerge(AgentService.layer),
     Layer.provideMerge(RepoPaths.layer),
     Layer.provideMerge(Commands.layer),
     Layer.provideMerge(EventLog.layer),
@@ -116,7 +110,7 @@ describe("EventLog.subscribe racing commits", () => {
         const { workspace, project } = yield* setupProject
         const create = (title: string) =>
           tasks.create({ commandId: cmd(), projectId: project.id, title }).pipe(
-            Effect.provideService(Caller, { actorId: human.id, sessionId: null }),
+            Effect.provideService(Caller, { actorId: human.id, source: null }),
             Effect.orDie,
           )
         yield* create("Stored")

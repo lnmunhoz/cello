@@ -36,3 +36,12 @@ export const closeMatches = (name: string, names: ReadonlyArray<string>): Readon
     .slice(0, 3)
     .map((m) => m.candidate)
 }
+
+/** "40 s", "1 min", "12 min", "2 h": how long a run took. */
+export const runLength = (ms: number): string => {
+  const seconds = Math.max(0, Math.round(ms / 1000))
+  if (seconds < 60) return `${seconds} s`
+  const minutes = Math.round(seconds / 60)
+  if (minutes < 120) return `${minutes} min`
+  return `${Math.round(minutes / 60)} h`
+}

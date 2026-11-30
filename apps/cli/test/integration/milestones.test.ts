@@ -1,6 +1,6 @@
 // CEL-113: `cello milestone list|show|create|edit|close`, `--milestone` on `task create|edit|list`, and
-// milestones in `cello task get` and `cello context`, against a real server. Agents create, edit and
-// assign; only the human closes.
+// milestones in `cello task get` and `cello context`, against a real server. The CLI creates, edits,
+// assigns, closes and reopens.
 import * as path from "node:path"
 import { newCommandId } from "@cello/client/client"
 import { startServer, tempDataDir } from "@cello/server/testing/servers"
@@ -9,7 +9,8 @@ import * as Effect from "effect/Effect"
 import { connect } from "../../../server/test/integration/harness.ts"
 import { cello, gitRepo } from "./cli.ts"
 
-const claude = { CLAUDE_CODE_SESSION_ID: "2fd0505c-417a-4167-acfe-2d66080fcae0", CLAUDE_PID: String(process.pid) }
+// Runs as Claude Code would: its changes are credited to "Claude Code".
+const claude = { CLAUDECODE: "1" }
 
 /** Project CEL linked to a git repo, with CEL-1 "Sidebar" (Todo) and CEL-2 "Search" (Done). */
 const setup = Effect.gen(function* () {
@@ -20,13 +21,13 @@ const setup = Effect.gen(function* () {
   const snapshot = yield* human["snapshot.get"]({})
   const workspaceId = snapshot.workspaces[0]!.id
   const done = snapshot.statuses.find((s) => s.name === "Done")!
+  const todo = snapshot.statuses.find((s) => s.name === "Todo")!
   const { result: project } = yield* human["project.create"]({ commandId: newCommandId(), workspaceId, name: "Cello", key: "CEL", repoPath: repo })
-  yield* human["task.create"]({ commandId: newCommandId(), projectId: project.id, title: "Sidebar" })
+  yield* human["task.create"]({ commandId: newCommandId(), projectId: project.id, title: "Sidebar", statusId: todo.id })
   yield* human["task.create"]({ commandId: newCommandId(), projectId: project.id, title: "Search", statusId: done.id })
   return {
     human,
     agent: cello({ port, env: claude, cwd: path.join(repo, "src") }),
-    me: cello({ port, env: { CELLO_SESSION: "me" }, cwd: repo }),
   }
 })
 
@@ -46,7 +47,7 @@ describe("cello milestone", () => {
 
       expect(yield* agent("task", "edit", "CEL-1", "--milestone", "m3")).toEqual({ out: "CEL-1 is in M3  Sidebar", failure: null })
       expect(yield* agent("task", "edit", "CEL-2", "--milestone", "M3")).toEqual({ out: "CEL-2 is in M3  Search", failure: null })
-      expect(yield* agent("task", "create", "Filters", "--milestone", "M3")).toEqual({ out: "Created CEL-3  Todo  Filters  · M3", failure: null })
+      expect(yield* agent("task", "create", "Filters", "--milestone", "M3", "--status", "Todo")).toEqual({ out: "Created CEL-3  Todo  Filters  · M3", failure: null })
       expect((yield* agent("task", "edit", "CEL-1", "--milestone", "M9")).failure).toBe(
         `No milestone named "M9" in CEL (did you mean M2 or M3?). Milestones: M2, M3 (or none). Nothing was changed; \`cello milestone create M9\` makes it.`,
       )
@@ -106,13 +107,13 @@ describe("cello milestone", () => {
       expect(alone).toMatchObject({ update: null, moved: { result: { key: "CEL-1", milestoneId: null } } })
 
       // `task create --milestone none` is a task without one, as docs/cli.md's `<name|none>` says.
-      expect(yield* agent("task", "create", "Loose", "--milestone", "none")).toEqual({ out: "Created CEL-4  Todo  Loose", failure: null })
+      expect(yield* agent("task", "create", "Loose", "--milestone", "none", "--status", "Todo")).toEqual({ out: "Created CEL-4  Todo  Loose", failure: null })
       expect(JSON.parse((yield* agent("task", "get", "CEL-4", "--json")).out).task.milestoneId).toBeNull()
     }).pipe(Effect.scoped))
 
-  it.live("context lists the open milestones with done/total; only the human closes one", () =>
+  it.live("context lists the open milestones with done/total; the CLI closes and reopens one (CEL-232)", () =>
     Effect.gen(function* () {
-      const { agent, me } = yield* setup
+      const { agent } = yield* setup
       yield* agent("milestone", "create", "M2")
       yield* agent("milestone", "create", "M3", "--due", "2026-12-01")
       yield* agent("task", "edit", "CEL-1", "--milestone", "M3")
@@ -120,22 +121,16 @@ describe("cello milestone", () => {
       const context = (yield* agent("context")).out.split("\n")
       expect(context.find((l) => l.startsWith("Milestones"))).toBe("Milestones  M2 0/0 done · M3 1/2 done (due 2026-12-01)")
 
-      expect(yield* agent("milestone", "close", "M3")).toEqual({
-        out: "",
-        failure: "Only Lucas can close a milestone. When its work looks done, say so on your task's card; Lucas closes it.",
-      })
-      expect(yield* me("milestone", "close", "M3")).toEqual({ out: "Closed milestone M3 (1 of 2 done · 50%).", failure: null })
-      expect(yield* me("milestone", "close", "M3")).toEqual({ out: "Milestone M3 is already closed.", failure: null })
+      expect(yield* agent("milestone", "close", "M3")).toEqual({ out: "Closed milestone M3 (1 of 2 done · 50%).", failure: null })
+      expect(yield* agent("milestone", "close", "M3")).toEqual({ out: "Milestone M3 is already closed.", failure: null })
       expect((yield* agent("context")).out.split("\n").find((l) => l.startsWith("Milestones"))).toBe("Milestones  M2 0/0 done")
       expect((yield* agent("milestone", "list")).out.split("\n")[1]).toMatch(/^M3 {2}closed {2}1 of 2 done · 50% {2}closed just now$/)
-      // A closed milestone takes no new tasks; the human reopens it.
-      expect((yield* agent("milestone", "reopen", "M3")).failure).toBe(
-        "Only Lucas can reopen a milestone. When its work looks done, say so on your task's card; Lucas closes it.",
-      )
-      expect((yield* agent("task", "create", "Late", "--milestone", "M3")).failure).toBe(
+      // A closed milestone takes no new tasks until it's reopened.
+      expect((yield* agent("task", "create", "Late", "--milestone", "M3", "--status", "Todo")).failure).toBe(
         "M3 is closed: put tasks in an open milestone, or reopen M3 first.",
       )
-      expect(yield* me("milestone", "reopen", "M3")).toEqual({ out: "Reopened milestone M3.", failure: null })
-      expect((yield* agent("task", "create", "Late", "--milestone", "M3")).out).toBe("Created CEL-3  Todo  Late  · M3")
+      expect(yield* agent("milestone", "reopen", "M3")).toEqual({ out: "Reopened milestone M3.", failure: null })
+      expect(yield* agent("milestone", "reopen", "M3")).toEqual({ out: "Milestone M3 is already open.", failure: null })
+      expect((yield* agent("task", "create", "Late", "--milestone", "M3", "--status", "Todo")).out).toBe("Created CEL-3  Todo  Late  · M3")
     }).pipe(Effect.scoped))
 })

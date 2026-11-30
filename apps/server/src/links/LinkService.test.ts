@@ -3,25 +3,24 @@
 import type { TaskGraph } from "@cello/contract/links"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
-import * as AskService from "../ask/AskService.ts"
+import * as SqlClient from "effect/sql/SqlClient"
+import * as LinkIndex from "./LinkIndex.ts"
 import * as CommentService from "../comment/CommentService.ts"
 import * as DocumentService from "../document/DocumentService.ts"
-import * as ReviewService from "../review/ReviewService.ts"
 import * as TaskService from "../task/TaskService.ts"
 import { cmd, setupProject } from "../testing/fixtures.ts"
-import { writePng } from "../testing/media.ts"
-import { tempDataDir } from "../testing/tempDir.ts"
 import { asAgent, asHuman, services } from "../testing/TestLayers.ts"
 import * as LinkService from "./LinkService.ts"
 
 const run = <A, E>(effect: Effect.Effect<A, E, any>) =>
-  asHuman(effect).pipe(Effect.provide(services({ ffmpeg: null })), Effect.scoped) as Effect.Effect<A, E>
+  asHuman(effect).pipe(Effect.provide(services()), Effect.scoped) as Effect.Effect<A, E>
 
-const agent = asAgent({ session: "session-related", client: "Claude Code", pid: process.pid })
+const agent = asAgent("Claude Code")
 
 /**
  * CEL-1 is the parent of CEL-2. CEL-3's description and one comment name CEL-1. A page is linked to CEL-1 and CEL-4
- * and names CEL-1 too. CEL-1 has an answered question and an approved-or-open packet with a PR link. CEL-4 names CEL-5.
+ * and names CEL-1 too. CEL-1 has an answered question and an open packet with a PR link that names CEL-4, as builds
+ * before CEL-233 stored them: the graph leaves them out. CEL-4 names CEL-5.
  * CEL-6 is archived and names CEL-1.
  */
 const board = Effect.gen(function* () {
@@ -44,23 +43,26 @@ const board = Effect.gen(function* () {
     commandId: cmd(), project: { key: "CEL" }, slug: "plan", body: "# Plan\n\nStart with CEL-1.", taskKeys: ["CEL-1", "CEL-4"],
   }))
 
-  yield* agent(tasks.claim({ commandId: cmd(), key: cel1.key }))
-  const asks = yield* AskService.AskService
-  const { result: asked } = yield* agent(asks.create({
-    commandId: cmd(), key: cel1.key, title: "Approve the plan", intro: "", questions: [{ prompt: "Go?" }], files: [], links: [],
-  }))
-  yield* asks.answer({ commandId: cmd(), askId: asked.ask.id, answers: [{ questionId: "q1", optionIds: [], comment: "Go" }], note: "" })
-  const files = yield* tempDataDir
-  const { result: packet } = yield* agent((yield* ReviewService.ReviewService).submit({
-    commandId: cmd(), key: cel1.key, summary: "Links done\n\nSecond line", steps: ["Run it"], files: [{ path: writePng(files, "a.png") }],
-    links: [{ url: "https://github.com/lnmunhoz/cello/pull/9" }],
-  }))
-  return { tasks, make, project, cel1, cel2, cel3, comment, ask: asked.ask, packet: packet.review }
+  const sql = yield* SqlClient.SqlClient
+  const [actor] = yield* sql<{ id: string }>`SELECT id FROM actors ORDER BY created_at LIMIT 1`
+  yield* sql.withTransaction(Effect.gen(function* () {
+    yield* sql`INSERT INTO asks (id, task_id, actor_id, title, intro, questions, state, created_at, answers, note)
+      VALUES ('q1', ${cel1.id}, ${actor!.id}, 'Approve the plan', '', '[{"prompt": "Go?"}]', 'answered', 1, '[{"comment": "Go"}]', '')`
+    yield* sql`INSERT INTO reviews (id, task_id, summary, steps, actor_id, created_at)
+      VALUES ('r1', ${cel1.id}, ${"Links done\n\nSee CEL-4"}, '["Run it"]', ${actor!.id}, 1)`
+    yield* sql`INSERT INTO attachments (id, task_id, review_id, kind, name, url, actor_id, created_at)
+      VALUES ('l1', ${cel1.id}, 'r1', 'link', 'PR', 'https://github.com/lnmunhoz/cello/pull/9', ${actor!.id}, 1)`
+    yield* LinkIndex.flushPending(sql, 1)
+  })).pipe(Effect.orDie)
+  // The old rows are in the links table, as a board from before CEL-233 has them.
+  const old = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM links WHERE from_type IN ('packet', 'ask')`.pipe(Effect.orDie)
+  expect(old[0]!.n).toBeGreaterThan(0)
+  return { tasks, make, project, cel1, cel2, cel3, comment }
 })
 
 /** The graph as readable lines: nodes as `depth label`, edges as `kind from > to`, in the order returned. */
 const show = (graph: TaskGraph) => {
-  const label = new Map(graph.nodes.map((n) => [n.id, n.type === "task" ? n.key! : n.type === "document" ? n.slug! : n.type === "url" ? n.id : n.type]))
+  const label = new Map(graph.nodes.map((n) => [n.id, n.type === "task" ? n.key! : n.type === "document" ? n.slug! : n.type]))
   return {
     nodes: graph.nodes.map((n) => `${n.depth} ${label.get(n.id)}`),
     edges: graph.edges.map((e) => `${e.kind} ${label.get(e.from)} > ${label.get(e.to)}${e.via.length > 0 ? ` via ${e.via.map((v) => v.type).join("+")}` : ""}`),
@@ -68,19 +70,16 @@ const show = (graph: TaskGraph) => {
 }
 
 describe("LinkService.related", () => {
-  it.effect("one step: what links to the task, with each link once, and nothing from an archived task", () =>
+  it.effect("one step: what links to the task, with each link once, and nothing from an archived task, an old packet or question", () =>
     run(Effect.gen(function* () {
       const { cel1 } = yield* board
       const graph = yield* (yield* LinkService.LinkService).related({ key: "CEL-1" })
       expect(graph).toMatchObject({ root: cel1.id, depth: 1, truncated: false })
       expect(show(graph)).toEqual({
-        nodes: ["0 CEL-1", "1 CEL-2", "1 CEL-3", "1 plan", "1 ask", "1 packet", "2 https://github.com/lnmunhoz/cello/pull/9"],
+        nodes: ["0 CEL-1", "1 CEL-2", "1 CEL-3", "1 plan"],
         edges: [
-          "ask ask > CEL-1",
-          "link packet > https://github.com/lnmunhoz/cello/pull/9",
           // The task's description and a comment on it, in one edge.
           "mention CEL-3 > CEL-1 via description+comment",
-          "packet packet > CEL-1",
           // The page's own mention of CEL-1 is left out: its page link says it already. Its link to CEL-4 is too: CEL-4 is two steps away.
           "page plan > CEL-1",
           "subtask CEL-2 > CEL-1",
@@ -90,17 +89,13 @@ describe("LinkService.related", () => {
 
   it.effect("each node says what the graph view and the CLI show: key, status, title, and what the node is", () =>
     run(Effect.gen(function* () {
-      const { cel1, cel3, comment, ask, packet } = yield* board
+      const { cel1, cel3, comment } = yield* board
       const graph = yield* (yield* LinkService.LinkService).related({ key: "CEL-1" })
       const node = (type: string) => graph.nodes.find((n) => n.type === type)!
       expect(graph.nodes[0]).toMatchObject({
-        id: cel1.id, type: "task", depth: 0, title: "Root", key: "CEL-1", projectKey: "CEL", status: "In Review", statusCategory: "started", taskId: null, url: null,
+        id: cel1.id, type: "task", depth: 0, title: "Root", key: "CEL-1", projectKey: "CEL", status: "Todo", statusCategory: "unstarted",
       })
       expect(node("document")).toMatchObject({ title: "Plan", slug: "plan", docKind: "page", key: null, projectKey: "CEL", status: null })
-      expect(node("ask")).toMatchObject({ id: ask.id, title: "Approve the plan", askState: "answered", taskId: cel1.id, key: null, status: "In Review" })
-      // A packet is its summary's first line, with its decision (none yet).
-      expect(node("packet")).toMatchObject({ id: packet.id, title: "Links done", decision: null, taskId: cel1.id, key: null })
-      expect(node("url")).toMatchObject({ id: "https://github.com/lnmunhoz/cello/pull/9", url: "https://github.com/lnmunhoz/cello/pull/9", title: "https://github.com/lnmunhoz/cello/pull/9" })
       // Where a mention was written: the task's own text, then the comment.
       expect(graph.edges.find((e) => e.kind === "mention")!.via).toEqual([{ type: "description", id: cel3.id }, { type: "comment", id: comment.id }])
       // Every edge joins two nodes in the graph.
@@ -113,8 +108,8 @@ describe("LinkService.related", () => {
       yield* board
       const graph = yield* (yield* LinkService.LinkService).related({ key: "CEL-1", depth: 2 })
       expect(graph.depth).toBe(2)
-      // CEL-4 through the page. CEL-5 is three steps away; the packet, question and URL lead nowhere.
-      expect(show(graph).nodes).toEqual(["0 CEL-1", "1 CEL-2", "1 CEL-3", "1 plan", "1 ask", "1 packet", "2 CEL-4", "2 https://github.com/lnmunhoz/cello/pull/9"])
+      // CEL-4 through the page (not through the old packet). CEL-5 is three steps away.
+      expect(show(graph).nodes).toEqual(["0 CEL-1", "1 CEL-2", "1 CEL-3", "1 plan", "2 CEL-4"])
       expect(show(graph).edges).toContain("page plan > CEL-4")
       expect(show(graph).edges.some((e) => e.includes("CEL-5"))).toBe(false)
     })))
@@ -177,9 +172,9 @@ describe("LinkService.related", () => {
       const links = yield* LinkService.LinkService
       const graph = yield* links.related({ key: "CEL-1" })
       expect(show(graph).nodes).toEqual([
-        "0 CEL-1", "1 CEL-2", "1 CEL-3", "1 CEL-7", "1 CEL-8", "1 plan", "1 ask", "1 packet", "2 https://github.com/lnmunhoz/cello/pull/9",
+        "0 CEL-1", "1 CEL-2", "1 CEL-3", "1 CEL-7", "1 CEL-8", "1 plan",
       ])
-      expect(graph.edges.map((e) => e.kind)).toEqual(["ask", "link", "mention", "mention", "mention", "packet", "page", "subtask"])
+      expect(graph.edges.map((e) => e.kind)).toEqual(["mention", "mention", "mention", "page", "subtask"])
       expect(yield* links.related({ key: "CEL-1" })).toEqual(graph)
     })))
 })

@@ -4,8 +4,25 @@
 // side panel of the page you're on (`?viewer=/THAI/96`), which stays where it was. `comment`: opened
 // scrolled to that comment, which flashes once, wherever the task opens.
 import type { RegisteredRouter } from "@tanstack/react-router"
+import { toast } from "../components/ui/Toast.tsx"
 import { openInPanel } from "../lib/desktop.ts"
 import { taskOpenFrom, taskViewerPath } from "../viewer/viewer.ts"
+
+/**
+ * When a task created from ⌘K or a milestone's Add a task lands in a hidden column (Backlog, CEL-234),
+ * show a quiet toast with an action that opens it.
+ */
+export const notifyHiddenTaskCreated = (
+  task: { readonly key: string },
+  status: { readonly name: string; readonly hidden: boolean },
+  onOpen: () => void,
+): void => {
+  if (!status.hidden) return
+  toast({
+    title: `Created ${task.key} in ${status.name}`,
+    action: { label: "Open", onAction: onOpen },
+  })
+}
 
 export const openTaskHere = (
   router: RegisteredRouter,

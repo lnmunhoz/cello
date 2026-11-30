@@ -7,7 +7,7 @@ import type { Flavor } from "@cello/release/flavor"
 import * as Context from "effect/Context"
 import type { Env } from "./identity.ts"
 
-/** The build this `cello` is (CEL-37): `--version`, `cello whoami`, and the commit `cello start` reports. */
+/** The build this `cello` is (CEL-37): `--version`, `cello builds`, and the commit `cello start` reports. */
 export interface CliBuild {
   /** The git commit it was built from; null when unknown. */
   readonly commit: string | null
@@ -22,12 +22,6 @@ export interface CliBuild {
    * embeds it; left out (from source, in tests) it's `release`.
    */
   readonly flavor?: Flavor | undefined
-  /**
-   * Whether this is the compiled binary (CEL-214): scripts/build.ts sets it, so only a real build keeps the
-   * Claude Code plugin folder current on every command (claudePlugin.ts's refreshPluginFolder). Left out
-   * from source (bin.ts, tests, worktree dev runs), which never write the plugin folder on their own.
-   */
-  readonly compiled?: boolean | undefined
 }
 
 /** The flavor of this build: `release` unless the binary was built as `dev`. */

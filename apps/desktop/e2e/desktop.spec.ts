@@ -435,13 +435,13 @@ test("CEL-203: ⌘F (Ctrl+F on Linux) finds text in the board and in the panel's
   await expect.poll(async () => (await views(app)).find.visible).toBe(false)
 })
 
-test("CEL-12, CEL-44, CEL-60: a screenshot clicked on the board opens in the image modal, and its Open in viewer in the board's side panel; a packet link to another site opens in the native panel beside the task", async ({}, testInfo) => {
+test("CEL-12, CEL-44, CEL-60: a comment's screenshot opens in the image modal, and its Open in viewer in the board's side panel; a comment link to another site opens in the native panel beside the task", async ({}, testInfo) => {
   const site = await testSite()
   const dataDir = tempDir("cello-desktop-e2e-")
   const server = await startCello(dataDir)
   const app = await launchApp({ CELLO_PORT: String(server.port), CELLO_DATA_DIR: dataDir, CELLO_DESKTOP_USER_DATA: tempDir("cello-desktop-user-") })
   const video = record(app, testInfo.title)
-  const { board, chrome, panel } = await appPages(app, server.url)
+  const { board, panel } = await appPages(app, server.url)
   const webViewer = board.getByRole("complementary", { name: "Viewer" })
 
   await video.caption("Create a project on the board")
@@ -451,57 +451,47 @@ test("CEL-12, CEL-44, CEL-60: a screenshot clicked on the board opens in the ima
   await board.getByRole("button", { name: "Create project" }).click()
   await board.waitForURL(`${server.url}/DSK/issues`)
 
-  await video.caption("An agent runs cello task submit with a screenshot and a link")
+  await video.caption("An agent comments with a screenshot and a link")
   const evidence = tempDir("cello-desktop-evidence-")
   const shot = path.join(evidence, "board.png")
   await screenshotWindow(app, shot)
   celloAsAgent(server.port, "task", "create", "Evidence in the native panel", "--project", "DSK")
-  celloAsAgent(server.port, "task", "claim", "DSK-1")
-  celloAsAgent(
-    server.port, "task", "submit", "DSK-1",
-    "--summary", "Evidence opens in the **native panel** in the desktop app.",
-    "--step", "Click the evidence badge on the card",
-    "--attach", shot, "--caption", "The board",
-    "--link", site.url, "--caption", "The local page",
-  )
-  const taskCard = board.locator('[data-task-key="DSK-1"]')
-  const badge = taskCard.locator("[data-evidence-badge]")
-  await expect(badge).toContainText("2")
+  celloAsAgent(server.port, "task", "comment", "DSK-1", `Opens in the **native panel**: [The local page](${site.url})`, "--attach", shot)
 
-  await video.caption("Click the card's evidence badge: the screenshot opens in the image modal, over the board")
-  await badge.click()
-  const modal = board.getByRole("dialog", { name: "The board" })
+  await video.caption("Open the card, then click the screenshot: it opens in the image modal, over the board")
+  await board.locator('[data-task-key="DSK-1"]').click()
+  const task = board.getByRole("complementary", { name: "DSK-1 details" })
+  const thumb = task.getByRole("button", { name: "Open board.png", exact: true })
+  await thumb.click()
+  const modal = board.getByRole("dialog", { name: "board.png" })
   await expect(modal.locator("img[data-modal-image]")).toBeVisible()
   expect((await views(app)).page.visible).toBe(false)
   // The still shows it after its fade-in has finished.
   await modal.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
-  await screenshotWindow(app, path.join(SCREENSHOTS_DIR, "image-modal-badge.png"))
+  await screenshotWindow(app, path.join(SCREENSHOTS_DIR, "image-modal-comment.png"))
 
   await video.caption("Esc closes it; Open in viewer in the modal shows the screenshot in the board's own side panel (CEL-60)")
   await board.keyboard.press("Escape")
   await expect(modal).toHaveCount(0)
-  await badge.click()
-  await modal.getByRole("button", { name: "Open The board in the viewer" }).click()
+  await thumb.click()
+  await modal.getByRole("button", { name: "Open board.png in the viewer" }).click()
   await expect(modal).toHaveCount(0)
   await expect(webViewer.locator("img[data-viewer-image]")).toBeVisible()
   expect((await views(app)).page.visible).toBe(false)
-  // The board stays where it was; the side panel's item is in its address (CEL-117).
-  expect(new URL(board.url()).pathname).toBe("/DSK/issues")
+  // The side panel's item is in the address (CEL-117).
+  expect(new URL(board.url()).pathname).toBe("/DSK/1")
   expect(new URL(board.url()).searchParams.get("viewer")).toMatch(/^\/attachments\//)
-  await screenshotWindow(app, path.join(SCREENSHOTS_DIR, "viewer-evidence-badge.png"))
+  await screenshotWindow(app, path.join(SCREENSHOTS_DIR, "viewer-comment-screenshot.png"))
   await board.keyboard.press("Escape")
   await expect(webViewer).toHaveCount(0)
 
-  await video.caption("Open the card: the packet's link opens in the native panel, beside the task")
-  await taskCard.click()
-  const task = board.getByRole("complementary", { name: "DSK-1 details" })
-  await task.getByRole("region", { name: "Review packet" }).getByRole("link", { name: "The local page" }).click()
+  await video.caption("The comment's link opens in the native panel, beside the task")
+  await task.locator("[data-comment-id]").getByRole("link", { name: "The local page" }).click()
   await panel.waitForURL(site.url)
   await expect(panel.getByRole("heading", { name: "Cello panel test page" })).toBeVisible()
-  await expect(chrome.getByLabel("Address")).toHaveValue("The local page")
   await expect(task).toBeVisible()
   await expect(webViewer).toHaveCount(0)
-  await screenshotWindow(app, path.join(SCREENSHOTS_DIR, "panel-evidence-link.png"))
+  await screenshotWindow(app, path.join(SCREENSHOTS_DIR, "panel-comment-link.png"))
 })
 
 test("CEL-60, CEL-20: cello://open with a Cello page opens it in the board's own side panel, not the native browser; its text file and task keys open in the app; an outside site still opens in the native browser", async ({}, testInfo) => {
@@ -834,7 +824,7 @@ test("CEL-81: Keep Running leaves the server up after the app quits, so agents k
   expect(kept.port).toBe(port)
   expect(isAlive(kept.pid)).toBe(true)
   expect(isAlive(started.pid)).toBe(false)
-  expect(JSON.parse(celloAsAgent(port, "whoami")).server.build.version).toEqual(expect.any(String))
+  expect(JSON.parse(celloAsAgent(port, "builds", "--limit", "1", "--json"))).toHaveProperty("builds")
   expect(fs.readFileSync(path.join(dataDir, "logs/server.log"), "utf8")).toContain(`Cello is running at ${url}`)
   expect(JSON.parse(fs.readFileSync(path.join(userData, "server-on-quit.json"), "utf8"))).toEqual({ onQuit: "keep" })
 
@@ -892,7 +882,7 @@ test("CEL-81: with the background service installed, the app joins it, says so i
   await app.close()
   expect(quitQuestions(asked)).toEqual([])
   expect(isAlive(server.pid)).toBe(true)
-  expect(JSON.parse(celloAsAgent(server.port, "whoami")).server.build.version).toEqual(expect.any(String))
+  expect(JSON.parse(celloAsAgent(server.port, "builds", "--limit", "1", "--json"))).toHaveProperty("builds")
 })
 
 test("CEL-81: a service plist whose program is gone doesn't lock the app out: it starts its own server and says why in the menu", async ({}, testInfo) => {

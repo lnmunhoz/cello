@@ -1,17 +1,14 @@
 // What the Milestones page and a milestone's page share (CEL-132): the progress bar with its numbers,
-// the due date in words, and the agent marks of the sessions working on a milestone's tasks.
+// and the due date in words.
 import type { BoardState } from "@cello/client/sync/applyEvents"
 import { statusesOf } from "@cello/client/sync/selectors"
 import type { Milestone } from "@cello/contract/entities"
 import { dueText, localDay, progressParts, progressText, type MilestoneProgress } from "@cello/domain/milestone"
-import { isReviewStatus } from "@cello/domain/review"
 import { formatDay, formatDue } from "../lib/format.ts"
-import { agentOn, workingMark, workingSessions } from "../presence/model.ts"
-import { AgentMarkOf, MARK_SIZE } from "../presence/Presence.tsx"
-import { useNow } from "../presence/useNow.ts"
+import { useNow } from "../lib/useNow.ts"
 
 /** The default statuses' colours, for a workspace whose statuses don't say (they always do). */
-const FALLBACK = { done: "#10B981", inReview: "#8B5CF6", inProgress: "#F59E0B", todo: "#6B7280", backlog: "#9CA3AF" }
+const FALLBACK = { done: "#10B981", inProgress: "#F59E0B", todo: "#6B7280", backlog: "#9CA3AF" }
 
 /** Each part of the bar in its status's colour, so a status recoloured in Settings recolours its part. */
 const segmentColors = (board: BoardState, workspaceId: string) => {
@@ -19,15 +16,14 @@ const segmentColors = (board: BoardState, workspaceId: string) => {
   const first = (match: (s: (typeof statuses)[number]) => boolean, fallback: string) => statuses.find(match)?.color ?? fallback
   return {
     done: first((s) => s.category === "completed", FALLBACK.done),
-    inReview: first((s) => s.category === "started" && isReviewStatus(s.name), FALLBACK.inReview),
-    inProgress: first((s) => s.category === "started" && !isReviewStatus(s.name), FALLBACK.inProgress),
+    inProgress: first((s) => s.category === "started", FALLBACK.inProgress),
     todo: first((s) => s.category === "unstarted", FALLBACK.todo),
     backlog: first((s) => s.category === "backlog", FALLBACK.backlog),
   }
 }
 
 /**
- * A milestone's bar: Done, In Review, In Progress (Needs input with it) and Todo, then Backlog as a lighter,
+ * A milestone's bar: Done, In Progress (every Active status) and Todo, then Backlog as a lighter,
  * striped tail, since it isn't committed yet. Todo is a tint of its colour, so the parts being worked on
  * stand out; the empty track is the line colour, visible on a card in both themes.
  */
@@ -40,7 +36,6 @@ export function ProgressBar({ progress, board, workspaceId, size = "md" }: {
   const colors = segmentColors(board, workspaceId)
   const parts = [
     { key: "done", count: progress.done, color: colors.done },
-    { key: "in-review", count: progress.inReview, color: colors.inReview },
     { key: "in-progress", count: progress.inProgress, color: colors.inProgress },
     { key: "todo", count: progress.todo, color: `color-mix(in srgb, ${colors.todo} 45%, transparent)` },
     { key: "backlog", count: progress.backlog, color: `repeating-linear-gradient(135deg, color-mix(in srgb, ${colors.backlog} 70%, transparent) 0 3px, transparent 3px 6px)` },
@@ -96,35 +91,3 @@ export function DueWords({ milestone }: { milestone: Milestone }) {
 /** "Closed Nov 12". */
 export const closedWords = (milestone: Milestone, now: number): string =>
   milestone.closedAt === null ? "Closed" : `Closed ${formatDay(milestone.closedAt, now)}`
-
-/**
- * The agent marks of the sessions and subagents working on a milestone's tasks right now, each in the
- * mood its card shows (presence/model.ts), as the Agents page draws them.
- */
-export function MilestoneAgents({ board, workspaceId, milestoneId }: { board: BoardState; workspaceId: string; milestoneId: string }) {
-  const now = useNow()
-  const marks = workingSessions(board, workspaceId, now).flatMap((s) => {
-    const own = s.tasks.filter((t) => t.milestoneId === milestoneId && agentOn(board, t, now) === null)
-    return [
-      ...(own.length ? [{ key: s.session.id, session: s.session, agent: null, who: s.who, look: workingMark(board, own, s.presence) }] : []),
-      ...s.agents
-        .filter((a) => a.task?.milestoneId === milestoneId)
-        .map((a) => ({ key: `${a.agent.sessionId}/${a.agent.agentId}`, session: s.session, agent: a.agent, who: a.who, look: a.mark })),
-    ]
-  })
-  if (marks.length === 0) return null
-  return (
-    <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted" data-milestone-agents={marks.length} title={marks.map((m) => m.who.name).join(", ")}>
-      <span className="flex items-center gap-0.5">
-        {marks.map((m) => (
-          <span key={m.key} className="flex size-5 items-center justify-center">
-            <AgentMarkOf board={board} session={m.session} agent={m.agent} who={m.who} look={m.look} size={MARK_SIZE} place={`milestone:${milestoneId}`} />
-          </span>
-        ))}
-      </span>
-      <span data-milestone-agents-text>
-        {marks.length} {marks.length === 1 ? "agent" : "agents"} working
-      </span>
-    </span>
-  )
-}

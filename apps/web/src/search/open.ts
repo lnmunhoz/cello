@@ -10,8 +10,6 @@ export type Target =
    * which flashes once.
    */
   | { readonly to: "task"; readonly projectKey: string; readonly number: number; readonly board: boolean; readonly comment?: string }
-  /** The Review page with this task's packet open. */
-  | { readonly to: "review"; readonly key: string }
   | { readonly to: "page"; readonly projectKey: string; readonly slug: string }
   | { readonly to: "issues"; readonly projectKey: string }
   /** A label's project's Settings tab, where its labels live (CEL-80, CEL-164). */
@@ -19,8 +17,8 @@ export type Target =
 
 /**
  * Enter opens a hit; ⌘Enter (`board`) goes to its task's board, as ⌘-click on a task link does
- * (CEL-144). A comment opens its task at the comment; a packet still waiting for Lucas opens on the
- * Review page; a label opens its project's Settings tab, where labels live.
+ * (CEL-144). A comment opens its task at the comment; a label
+ * opens its project's Settings tab, where labels live.
  */
 export const targetOf = (hit: SearchHit, board: boolean): Target | null => {
   const key = hit.taskKey ? parseTaskKey(hit.taskKey) : null
@@ -29,9 +27,6 @@ export const targetOf = (hit: SearchHit, board: boolean): Target | null => {
       return key ? { to: "task", ...key, board } : null
     case "comment":
       return key ? { to: "task", ...key, board, comment: hit.id } : null
-    case "packet":
-      if (hit.decision === null && !board && hit.taskKey) return { to: "review", key: hit.taskKey }
-      return key ? { to: "task", ...key, board } : null
     case "document":
       return hit.slug ? { to: "page", projectKey: hit.projectKey, slug: hit.slug } : null
     case "project":
@@ -55,8 +50,6 @@ export const recentOf = (target: Target): RecentItem | null => {
   switch (target.to) {
     case "task":
       return { kind: "task", key: `${target.projectKey}-${target.number}` }
-    case "review":
-      return { kind: "task", key: target.key }
     case "page":
       return { kind: "document", projectKey: target.projectKey, slug: target.slug }
     case "issues":

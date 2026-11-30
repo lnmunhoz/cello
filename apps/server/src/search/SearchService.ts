@@ -1,16 +1,17 @@
 // One search for the ⌘K bar and `cello search` (CEL-11, CEL-43), so the two never disagree. Tasks,
-// comments, review packets and documents come from the FTS5 index migration 0008 keeps in step with
-// every write; project and label names (a handful) are matched here.
+// comments and documents come from the FTS5 index migration 0008 keeps in step with every write;
+// project and label names (a handful) are matched here. The index still holds old review packets
+// (CEL-233), but they're never searched: there's no page to open one on (CEL-235).
 //
 // - Words: each matches the start of a word, all of them required ("evid vid"). Both indexes answer:
 //   `search_words` for prefixes as you type ("eviden"), `search_stems` for stems ("videos" → video);
 //   each row keeps its better score. Only titles and bodies are searched, so "cel" finds Cello, not
 //   every CEL task's key.
-// - A task key ("CEL-15"): the task itself (`jump`), then every task, comment, packet and document
+// - A task key ("CEL-15"): the task itself (`jump`), then every task, comment and document
 //   that names it, or is on it, as a phrase ("cel 15", so CEL-150 doesn't match).
 // - Ranking: bm25 with a key match 20×, a title match 10×, a body match 1×; a Done or Canceled task
 //   counts 0.8× (an open task wins a near tie); then the newer first. Groups come in a fixed order.
-import type { DocumentKind, Project, ProjectRef, ReviewDecision, StatusCategory } from "@cello/contract/entities"
+import type { DocumentKind, Project, ProjectRef, StatusCategory } from "@cello/contract/entities"
 import { Invalid, NotFound } from "@cello/contract/errors"
 import { SEARCH_KINDS, type SearchGroup, type SearchHit, type SearchKind, type SearchResults } from "@cello/contract/search"
 import { clipAround, fromMarked, MARK_CLOSE, MARK_OPEN, matchesAll, oneLine, searchTerms, wordPrefixRanges, type Marked } from "@cello/text/search"
@@ -51,8 +52,8 @@ const SNIPPET_TOKENS = 24
 const SNIPPET_MAX = 240
 
 type IndexTable = "search_words" | "search_stems"
-type IndexedKind = "task" | "comment" | "packet" | "document"
-const INDEXED: ReadonlySet<SearchKind> = new Set(["task", "comment", "packet", "document"])
+type IndexedKind = "task" | "comment" | "document"
+const INDEXED: ReadonlySet<SearchKind> = new Set(["task", "comment", "document"])
 
 interface Candidate {
   readonly id: number
@@ -147,14 +148,11 @@ const make = Effect.gen(function* () {
         FROM tasks t JOIN projects p ON p.id = t.project_id JOIN statuses s ON s.id = t.status_id WHERE t.id IN (?)`)
       const comments = yield* query<{ id: string; created_at: number; author: string }>(idsOf("comment"), `
         SELECT c.id, c.created_at, a.name AS author FROM comments c JOIN actors a ON a.id = c.actor_id WHERE c.id IN (?)`)
-      const packets = yield* query<{ id: string; created_at: number; author: string; decision: ReviewDecision | null }>(idsOf("packet"), `
-        SELECT r.id, r.created_at, r.decision, a.name AS author FROM reviews r JOIN actors a ON a.id = r.actor_id WHERE r.id IN (?)`)
       const documents = yield* query<{ id: string; kind: DocumentKind; slug: string; updated_at: number; author: string }>(idsOf("document"), `
         SELECT d.id, d.kind, d.slug, d.updated_at, a.name AS author FROM documents d JOIN actors a ON a.id = d.updated_by_actor_id WHERE d.id IN (?)`)
       return {
         tasks: new Map(tasks.map((t) => [t.id, t])),
         comments: new Map(comments.map((c) => [c.id, c])),
-        packets: new Map(packets.map((p) => [p.id, p])),
         documents: new Map(documents.map((d) => [d.id, d])),
       }
     })
@@ -193,7 +191,6 @@ const make = Effect.gen(function* () {
         const m = marks.get(c.id) ?? { title: plain(""), body: plain(""), snippet: plain("") }
         const task = c.taskId ? more.tasks.get(c.taskId) : undefined
         const comment = c.kind === "comment" ? more.comments.get(c.refId) : undefined
-        const packet = c.kind === "packet" ? more.packets.get(c.refId) : undefined
         const document = c.kind === "document" ? more.documents.get(c.refId) : undefined
         const title = c.kind === "task" || c.kind === "document" ? m.title : plain(task?.title ?? "")
         const snippet = clipAround(oneLine(m.snippet), SNIPPET_MAX)
@@ -210,10 +207,9 @@ const make = Effect.gen(function* () {
           snippetRanges: snippet.ranges,
           text: text.text,
           textRanges: text.ranges,
-          author: comment?.author ?? packet?.author ?? document?.author ?? null,
-          at: comment?.created_at ?? packet?.created_at ?? document?.updated_at ?? task?.updated_at ?? 0,
+          author: comment?.author ?? document?.author ?? null,
+          at: comment?.created_at ?? document?.updated_at ?? task?.updated_at ?? 0,
           status: task?.status ?? null,
-          decision: packet?.decision ?? null,
           docKind: document?.kind ?? null,
           slug: document?.slug ?? null,
           color: null,
@@ -226,7 +222,7 @@ const make = Effect.gen(function* () {
   const named = (terms: ReadonlyArray<string>, scope: ReadonlyArray<Project>, kinds: ReadonlyArray<SearchKind>, limit: number) =>
     Effect.gen(function* () {
       const groups: SearchGroup[] = []
-      const base = { taskId: null, taskKey: null, snippet: "", snippetRanges: [], text: "", textRanges: [], author: null, status: null, decision: null, docKind: null, slug: null }
+      const base = { taskId: null, taskKey: null, snippet: "", snippetRanges: [], text: "", textRanges: [], author: null, status: null, docKind: null, slug: null }
       if (kinds.includes("project")) {
         const hits = scope
           .filter((p) => matchesAll([p.name, p.key], terms))
@@ -270,7 +266,6 @@ const make = Effect.gen(function* () {
         author: null,
         at: task.updated_at,
         status: task.status,
-        decision: null,
         docKind: null,
         slug: null,
         color: null,

@@ -4,15 +4,14 @@ import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as TestClock from "effect/testing/TestClock"
 import * as EventStore from "../events/EventStore.ts"
-import * as InboxService from "../inbox/InboxService.ts"
-import * as AssetStore from "../review/AssetStore.ts"
-import * as ReviewService from "../review/ReviewService.ts"
+import * as AssetStore from "../attachment/AssetStore.ts"
 import * as TaskService from "../task/TaskService.ts"
 import { cmd, setupProject } from "../testing/fixtures.ts"
 import { writePng, writeText } from "../testing/media.ts"
 import { tempDataDir } from "../testing/tempDir.ts"
 import { asAgent, asHuman, services } from "../testing/TestLayers.ts"
 import * as Drafts from "../upload/drafts.ts"
+import { file } from "../web/Attachments.ts"
 import * as CommentService from "./CommentService.ts"
 
 const run = <A, E>(effect: Effect.Effect<A, E, any>) => asHuman(effect).pipe(Effect.provide(services())) as Effect.Effect<A, E>
@@ -52,70 +51,60 @@ describe("CommentService", () => {
 
   // CEL-5 follow-up: a card said "changed 45m ago" right after a new comment.
   describe("a comment is activity on its task", () => {
-    const builder = { session: "session-builder", client: "Claude Code", pid: process.pid }
+    const agent = asAgent("Claude Code")
 
-    /** A task the builder session claimed, then a minute passes. */
-    const claimed = Effect.gen(function* () {
+    /** A task in Todo, then a minute passes. */
+    const created = Effect.gen(function* () {
       const tasks = yield* TaskService.TaskService
       const { project, status } = yield* setupProject
       const { result: task } = yield* tasks.create({ commandId: cmd(), projectId: project.id, title: "T", statusId: status["Todo"]!.id })
-      const { result } = yield* asAgent(builder)(tasks.claim({ commandId: cmd(), key: task.key }))
       yield* TestClock.adjust("1 minute")
-      return { tasks, task: result }
+      return { tasks, task }
     })
 
-    it.effect("adding one sets the task's last change to the commenter at the comment's time, counts it, and keeps the claim", () =>
+    it.effect("adding one sets the task's last change to the commenter at the comment's time and counts it", () =>
       run(Effect.gen(function* () {
         const comments = yield* CommentService.CommentService
-        const { tasks, task } = yield* claimed
+        const { tasks, task } = yield* created
         expect(task).toMatchObject({ commentCount: 0, lastCommentAt: null })
 
-        // The agent comments: the change is its session's.
-        const { result: mine } = yield* asAgent(builder)(comments.add({ commandId: cmd(), taskId: task.id, body: "Progress" }))
+        const { result: mine } = yield* agent(comments.add({ commandId: cmd(), taskId: task.id, body: "Progress" }))
         expect(mine.createdAt).toBeGreaterThan(task.updatedAt)
         expect(yield* tasks.byKey(task.key)).toMatchObject({
           updatedAt: mine.createdAt,
           updatedByActorId: mine.actorId,
-          updatedBySessionId: task.assigneeSessionId,
           version: task.version + 1,
           commentCount: 1,
           lastCommentAt: mine.createdAt,
         })
 
-        // Lucas comments on the agent's claimed task: his activity, not him taking it over.
         yield* TestClock.adjust("1 minute")
         const { result: his } = yield* comments.add({ commandId: cmd(), taskId: task.id, body: "Looks good" })
+        expect(his.actorId).not.toBe(mine.actorId)
         expect(yield* tasks.byKey(task.key)).toMatchObject({
           updatedAt: his.createdAt,
           updatedByActorId: his.actorId,
-          updatedBySessionId: null,
           commentCount: 2,
           lastCommentAt: his.createdAt,
-          assigneeActorId: task.assigneeActorId,
-          assigneeSessionId: task.assigneeSessionId,
           statusId: task.statusId,
         })
-        // No task event: the comment's own event is the change, and nothing ended the claim.
+        // No task event: the comment's own event is the change.
         const history = yield* (yield* EventStore.EventStore).history(task.id)
-        expect(history.map((e) => e.type)).toEqual(["task.created", "task.claimed"])
+        expect(history.map((e) => e.type)).toEqual(["task.created"])
       })))
 
     it.effect("editing one is activity too; deleting one is a change, and the count drops", () =>
       run(Effect.gen(function* () {
         const comments = yield* CommentService.CommentService
-        const { tasks, task } = yield* claimed
+        const { tasks, task } = yield* created
         const { result: first } = yield* comments.add({ commandId: cmd(), taskId: task.id, body: "First" })
         yield* comments.add({ commandId: cmd(), taskId: task.id, body: "Second" })
 
         yield* TestClock.adjust("1 minute")
-        const { result: edited } = yield* asAgent(builder)(comments.edit({ commandId: cmd(), id: first.id, body: "First, edited" }))
+        const { result: edited } = yield* agent(comments.edit({ commandId: cmd(), id: first.id, body: "First, edited" }))
         const afterEdit = yield* tasks.byKey(task.key)
-        expect(afterEdit).toMatchObject({
-          updatedAt: edited.updatedAt,
-          lastCommentAt: edited.updatedAt,
-          commentCount: 2,
-          updatedBySessionId: task.assigneeSessionId,
-        })
+        expect(afterEdit).toMatchObject({ updatedAt: edited.updatedAt, lastCommentAt: edited.updatedAt, commentCount: 2 })
+        expect(afterEdit.updatedByActorId).not.toBe(task.updatedByActorId)
 
         // An edit that changes nothing is no activity.
         yield* TestClock.adjust("1 minute")
@@ -124,10 +113,9 @@ describe("CommentService", () => {
 
         const { result: deleted } = yield* comments.remove({ commandId: cmd(), id: first.id })
         const afterDelete = yield* tasks.byKey(task.key)
-        expect(afterDelete).toMatchObject({ updatedAt: deleted.deletedAt, updatedBySessionId: null, commentCount: 1 })
+        expect(afterDelete).toMatchObject({ updatedAt: deleted.deletedAt, updatedByActorId: task.updatedByActorId, commentCount: 1 })
         // The latest activity is the deletion now, not a comment.
         expect(afterDelete.lastCommentAt).toBeLessThan(afterDelete.updatedAt)
-        expect(afterDelete.assigneeSessionId).toBe(task.assigneeSessionId)
       })))
   })
 })
@@ -137,20 +125,18 @@ describe("CommentService", () => {
 // attaches image files by path. The comment.added event carries the screenshots.
 describe("CommentService screenshots", () => {
   const runWithFiles = <A, E>(effect: Effect.Effect<A, E, any>) =>
-    asHuman(effect).pipe(Effect.provide(services({ ffmpeg: null })), Effect.scoped) as Effect.Effect<A, E>
-  const agent = asAgent({ session: "session-builder", client: "Claude Code", pid: process.pid })
+    asHuman(effect).pipe(Effect.provide(services()), Effect.scoped) as Effect.Effect<A, E>
+  const agent = asAgent("Claude Code")
   const png = new Uint8Array(Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAACXBIWXMAAAABAAAAAQBPJcTWAAAAEklEQVR4nGOMzrzAwMDAwgAGABKzAZrvMEpfAAAAAElFTkSuQmCC",
     "base64",
   ))
 
-  /** A task the builder session claimed. */
   const setup = Effect.gen(function* () {
     const tasks = yield* TaskService.TaskService
     const comments = yield* CommentService.CommentService
     const { project, status } = yield* setupProject
-    const { result: created } = yield* tasks.create({ commandId: cmd(), projectId: project.id, title: "Paste", statusId: status["Todo"]!.id })
-    const { result: task } = yield* agent(tasks.claim({ commandId: cmd(), key: created.key }))
+    const { result: task } = yield* tasks.create({ commandId: cmd(), projectId: project.id, title: "Paste", statusId: status["Todo"]!.id })
     return { tasks, comments, task, project, status }
   })
 
@@ -160,7 +146,7 @@ describe("CommentService screenshots", () => {
       const one = yield* comments.upload({ taskId: task.id, name: "image.png", bytes: png })
       const two = yield* comments.upload({ taskId: task.id, name: "drop.webp", bytes: png })
       const unused = yield* comments.upload({ taskId: task.id, name: "unused.png", bytes: png })
-      expect(one).toMatchObject({ kind: "image", name: "image.png", mime: "image/png", taskId: task.id, askId: null, reviewId: null, sessionId: null, bytes: png.byteLength })
+      expect(one).toMatchObject({ kind: "image", name: "image.png", mime: "image/png", taskId: task.id, bytes: png.byteLength })
 
       const { result } = yield* comments.add({ commandId: cmd(), taskId: task.id, body: "Like this", attachmentIds: [two.id, one.id] })
       expect(result.attachments!.map((a) => [a.id, a.mime, a.taskId])).toEqual([[one.id, "image/png", task.id], [two.id, "image/webp", task.id]])
@@ -168,7 +154,7 @@ describe("CommentService screenshots", () => {
       const [added] = yield* (yield* EventStore.EventStore).history(result.id)
       expect(added?.type === "comment.added" && added.comment.attachments!.map((a) => a.id)).toEqual([one.id, two.id])
       // The file is served like any other attachment.
-      const stored = yield* (yield* ReviewService.ReviewService).file(one.id, "original")
+      const stored = yield* file(one.id, "original")
       expect(new Uint8Array(fs.readFileSync(stored.path))).toEqual(png)
       // Used once: the next comment can't take them again; the unused draft still can be.
       expect(yield* Effect.flip(comments.add({ commandId: cmd(), taskId: task.id, body: "Again", attachmentIds: [one.id] })))
@@ -209,8 +195,8 @@ describe("CommentService screenshots", () => {
       const { comments, task } = yield* setup
       const dir = yield* tempDataDir
       const { result } = yield* agent(comments.add({ commandId: cmd(), taskId: task.id, body: "The empty state", files: [{ path: writePng(dir, "empty.png") }] }))
-      expect(result.attachments!.map((a) => [a.name, a.kind, a.mime, a.sessionId === null])).toEqual([["empty.png", "image", "image/png", false]])
-      const stored = yield* (yield* ReviewService.ReviewService).file(result.attachments![0]!.id, "original")
+      expect(result.attachments!.map((a) => [a.name, a.kind, a.mime])).toEqual([["empty.png", "image", "image/png"]])
+      const stored = yield* file(result.attachments![0]!.id, "original")
       expect(stored.path.startsWith((yield* AssetStore.AssetStore).dir)).toBe(true)
       expect(yield* Effect.flip(agent(comments.add({ commandId: cmd(), taskId: task.id, body: "x", files: [{ path: writeText(dir, "notes.txt", "hi") }] }))))
         .toMatchObject({ _tag: "Invalid", field: "files", reason: "notes.txt isn't an image (PNG, JPEG, GIF, WebP or AVIF)" })
@@ -218,62 +204,12 @@ describe("CommentService screenshots", () => {
         .toMatchObject({ _tag: "Invalid", field: "files" })
       expect((yield* comments.list(task.id)).length).toBe(1)
     })))
-
-  it.effect("a human comment with screenshots reaches the claiming session's inbox with them", () =>
-    runWithFiles(Effect.gen(function* () {
-      const { comments, task } = yield* setup
-      const shot = yield* comments.upload({ taskId: task.id, name: "look.png", bytes: png })
-      yield* comments.add({ commandId: cmd(), taskId: task.id, body: "Look", attachmentIds: [shot.id] })
-      const { items } = yield* agent((yield* InboxService.InboxService).take({ unreadOnly: true }))
-      expect(items).toHaveLength(1)
-      expect(items[0]!.kind === "comment" && items[0]!.comment.attachments!.map((a) => a.id)).toEqual([shot.id])
-    })))
-
-  it.effect("Send back from the Review page carries the screenshots pasted with its note", () =>
-    runWithFiles(Effect.gen(function* () {
-      const { comments, task } = yield* setup
-      const dir = yield* tempDataDir
-      const reviews = yield* ReviewService.ReviewService
-      yield* agent(reviews.submit({ commandId: cmd(), key: task.key, summary: "Done", steps: ["Look"], files: [{ path: writePng(dir) }], links: [] }))
-      const shot = yield* comments.upload({ taskId: task.id, name: "overlap.png", bytes: png })
-      yield* reviews.sendBack({ commandId: cmd(), key: task.key, note: "They overlap", attachmentIds: [shot.id] })
-      const [note] = yield* comments.list(task.id)
-      expect(note).toMatchObject({ body: "They overlap" })
-      expect(note!.attachments!.map((a) => a.id)).toEqual([shot.id])
-    })))
-
-  it.effect("Approve with screenshots in the box posts them as a comment with the typed text, then approves, in one command", () =>
-    runWithFiles(Effect.gen(function* () {
-      const { comments, tasks, task, status } = yield* setup
-      const dir = yield* tempDataDir
-      const reviews = yield* ReviewService.ReviewService
-      yield* agent(reviews.submit({ commandId: cmd(), key: task.key, summary: "Done", steps: ["Look"], files: [{ path: writePng(dir) }], links: [] }))
-      const shot = yield* comments.upload({ taskId: task.id, name: "nice.png", bytes: png })
-      const commandId = cmd()
-      yield* reviews.approve({ commandId, key: task.key, note: "Ship it, and keep this spacing", attachmentIds: [shot.id] })
-      const [posted] = yield* comments.list(task.id)
-      expect(posted).toMatchObject({ body: "Ship it, and keep this spacing" })
-      expect(posted!.attachments!.map((a) => a.id)).toEqual([shot.id])
-      // The text went with the screenshots, so the approval itself carries no note.
-      const [review] = yield* reviews.list(task.id)
-      expect(review).toMatchObject({ decision: "approved", decisionNote: null })
-      expect((yield* tasks.byKey(task.key)).statusId).toBe(status["Done"]!.id)
-      // The agent that held the task hears it, like any comment (and nothing about the approval ending its claim, CEL-46).
-      const { items } = yield* agent((yield* InboxService.InboxService).take({ unreadOnly: true }))
-      expect(items.map((i) => (i.kind === "comment" ? i.comment.id : i.kind))).toEqual([posted!.id])
-      // A bad screenshot refuses the whole approval.
-      const { result: other } = yield* tasks.create({ commandId: cmd(), projectId: task.projectId, title: "Other", statusId: status["Todo"]!.id })
-      yield* agent(tasks.claim({ commandId: cmd(), key: other.key }))
-      yield* agent(reviews.submit({ commandId: cmd(), key: other.key, summary: "Done", steps: ["Look"], files: [{ path: writePng(dir) }], links: [] }))
-      expect(yield* Effect.flip(reviews.approve({ commandId: cmd(), key: other.key, attachmentIds: ["nope"] }))).toMatchObject({ _tag: "Invalid", field: "attachmentIds" })
-      expect((yield* tasks.byKey(other.key)).statusId).not.toBe(status["Done"]!.id)
-    })))
 })
 
 describe("CommentService.upload", () => {
   const runWithFiles = <A, E>(effect: Effect.Effect<A, E, any>) =>
-    asHuman(effect).pipe(Effect.provide(services({ ffmpeg: null })), Effect.scoped) as Effect.Effect<A, E>
-  const agent = asAgent({ session: "session-builder", client: "Claude Code", pid: process.pid })
+    asHuman(effect).pipe(Effect.provide(services()), Effect.scoped) as Effect.Effect<A, E>
+  const agent = asAgent("Claude Code")
 
   it.effect("takes PNG, JPEG, GIF and WebP up to 20 MB, from the human, for a task that exists; keeps only the name's last part", () =>
     runWithFiles(Effect.gen(function* () {
@@ -294,34 +230,32 @@ describe("CommentService.upload", () => {
       const climbing = yield* comments.upload({ taskId: task.id, name: "../../../escape.png", bytes })
       expect(climbing.name).toBe("escape.png")
       const store = yield* AssetStore.AssetStore
-      const stored = yield* (yield* ReviewService.ReviewService).file(climbing.id, "original")
+      const stored = yield* file(climbing.id, "original")
       expect(path.relative(store.dir, stored.path)).toBe(path.join(task.id, `${climbing.id}.png`))
     })))
 
   it.effect("drafts never sent are removed a week after the upload; sent ones stay", () =>
     runWithFiles(Effect.gen(function* () {
       const comments = yield* CommentService.CommentService
-      const reviews = yield* ReviewService.ReviewService
       const { project } = yield* setupProject
       const { result: task } = yield* (yield* TaskService.TaskService).create({ commandId: cmd(), projectId: project.id, title: "T" })
       const sent = yield* comments.upload({ taskId: task.id, name: "sent.png", bytes: new Uint8Array([1]) })
       const left = yield* comments.upload({ taskId: task.id, name: "left.png", bytes: new Uint8Array([2]) })
       yield* comments.add({ commandId: cmd(), taskId: task.id, body: "Here", attachmentIds: [sent.id] })
-      const leftPath = (yield* reviews.file(left.id, "original")).path
+      const leftPath = (yield* file(left.id, "original")).path
 
       yield* TestClock.adjust(Drafts.COMMENT_DRAFT_TTL_MS - 1000)
       expect(yield* comments.sweepDrafts).toBe(0)
       yield* TestClock.adjust(1001)
       expect(yield* comments.sweepDrafts).toBe(1)
       expect(fs.existsSync(leftPath)).toBe(false)
-      expect(yield* Effect.flip(reviews.file(left.id, "original"))).toMatchObject({ _tag: "NotFound" })
-      expect((yield* reviews.file(sent.id, "original")).bytes).toBe(1)
+      expect(yield* Effect.flip(file(left.id, "original"))).toMatchObject({ _tag: "NotFound" })
+      expect((yield* file(sent.id, "original")).bytes).toBe(1)
     })))
 
   it.effect("a stale draft a send takes is never swept: the sweep re-checks each draft as it removes it", () =>
     runWithFiles(Effect.gen(function* () {
       const comments = yield* CommentService.CommentService
-      const reviews = yield* ReviewService.ReviewService
       const { project } = yield* setupProject
       const { result: task } = yield* (yield* TaskService.TaskService).create({ commandId: cmd(), projectId: project.id, title: "T" })
       // Taken by a send after it went stale, before any sweep ran: it stays with its comment.
@@ -329,7 +263,7 @@ describe("CommentService.upload", () => {
       yield* TestClock.adjust(Drafts.COMMENT_DRAFT_TTL_MS + 1)
       const { result: comment } = yield* comments.add({ commandId: cmd(), taskId: task.id, body: "Late", attachmentIds: [late.id] })
       expect(yield* comments.sweepDrafts).toBe(0)
-      expect((yield* reviews.file(late.id, "original")).bytes).toBe(1)
+      expect((yield* file(late.id, "original")).bytes).toBe(1)
       expect((yield* comments.list(task.id))[0]!.attachments!.map((a) => a.id)).toEqual([comment.attachments![0]!.id])
 
       // A sweep and a send at the same moment: either the send wins and the draft stays, or the sweep wins
@@ -341,7 +275,7 @@ describe("CommentService.upload", () => {
           [comments.sweepDrafts, Effect.exit(comments.add({ commandId: cmd(), taskId: task.id, body: `Race ${i}`, attachmentIds: [racing.id] }))],
           { concurrency: "unbounded" },
         )
-        const kept = yield* Effect.exit(reviews.file(racing.id, "original"))
+        const kept = yield* Effect.exit(file(racing.id, "original"))
         if (sent._tag === "Success") {
           expect(kept._tag).toBe("Success")
           expect(sent.value.result.attachments!.map((a) => a.id)).toEqual([racing.id])
@@ -369,20 +303,20 @@ describe("CommentService.upload", () => {
 })
 
 // CEL-77: emoji reactions. One per reacting party (the human, or an agent session) and emoji; `on: false`
-// removes it. Every change is an event; a reaction is no activity on the task and never ends a claim.
+// removes it. Every change is an event; a reaction is no activity on the task.
 describe("CommentService.react", () => {
-  const builder = { session: "session-builder", client: "Claude Code", pid: process.pid }
-  const reactions = (c: { readonly reactions?: ReadonlyArray<{ emoji: string; sessionId: string | null }> | undefined }) =>
-    (c.reactions ?? []).map((r) => `${r.emoji} ${r.sessionId === null ? "human" : "agent"}`)
+  const agent = asAgent("Claude Code")
+  /** Reactions as "emoji who": the agent is the comment's author here. */
+  const reactionsOf = (agentId: string) => (c: { readonly reactions?: ReadonlyArray<{ emoji: string; actorId: string }> | undefined }) =>
+    (c.reactions ?? []).map((r) => `${r.emoji} ${r.actorId === agentId ? "agent" : "human"}`)
 
-  /** A task the builder session claimed, with a comment from it. */
+  /** A task with a comment from the agent. */
   const commented = Effect.gen(function* () {
     const tasks = yield* TaskService.TaskService
     const comments = yield* CommentService.CommentService
     const { project, status } = yield* setupProject
     const { result: created } = yield* tasks.create({ commandId: cmd(), projectId: project.id, title: "T", statusId: status["Todo"]!.id })
-    yield* asAgent(builder)(tasks.claim({ commandId: cmd(), key: created.key }))
-    const { result: comment } = yield* asAgent(builder)(comments.add({ commandId: cmd(), taskId: created.id, body: "Built it; shall I merge?" }))
+    const { result: comment } = yield* agent(comments.add({ commandId: cmd(), taskId: created.id, body: "Built it; shall I merge?" }))
     yield* TestClock.adjust("1 minute")
     return { tasks, comments, comment, task: yield* tasks.byKey(created.key) }
   })
@@ -391,18 +325,20 @@ describe("CommentService.react", () => {
     run(Effect.gen(function* () {
       const { comments, comment, task } = yield* commented
       const react = (emoji: string, on = true) => comments.react({ commandId: cmd(), commentId: comment.id, emoji, on })
+      const reactions = reactionsOf(comment.actorId)
 
       const first = yield* react("👍")
       expect(first.seq).not.toBeNull()
       expect(reactions(first.result)).toEqual(["👍 human"])
-      expect(first.result.reactions![0]).toMatchObject({ commentId: comment.id, taskId: task.id, emoji: "👍", sessionId: null })
+      expect(first.result.reactions![0]).toMatchObject({ commentId: comment.id, taskId: task.id, emoji: "👍" })
+      expect(first.result.reactions![0]!.actorId).not.toBe(comment.actorId)
 
       // Again: still one, and no event.
       const again = yield* react("👍")
       expect(again.seq).toBeNull()
       expect(reactions(again.result)).toEqual(["👍 human"])
 
-      yield* asAgent(builder)(react("👍"))
+      yield* agent(react("👍"))
       yield* react(" 🎉 ")
       expect(reactions((yield* comments.list(task.id))[0]!)).toEqual(["👍 human", "👍 agent", "🎉 human"])
 
@@ -414,7 +350,7 @@ describe("CommentService.react", () => {
 
       const store = yield* EventStore.EventStore
       const events = (yield* store.readAfter({ workspaceId: "", projectId: task.projectId }, 0)).filter((e) => e.type.startsWith("reaction."))
-      expect(events.map((e) => [e.type, e.type === "reaction.added" || e.type === "reaction.removed" ? e.reaction.emoji : "", e.sessionId === null]))
+      expect(events.map((e) => [e.type, e.type === "reaction.added" || e.type === "reaction.removed" ? e.reaction.emoji : "", e.actorId !== comment.actorId]))
         .toEqual([
           ["reaction.added", "👍", true],
           ["reaction.added", "👍", false],
@@ -433,14 +369,14 @@ describe("CommentService.react", () => {
       expect(off.result.reactions).toEqual([])
     })))
 
-  it.effect("is no activity on the task: its version, last change and claim stay", () =>
+  it.effect("is no activity on the task: its version and last change stay", () =>
     run(Effect.gen(function* () {
       const { tasks, comments, comment, task } = yield* commented
       yield* comments.react({ commandId: cmd(), commentId: comment.id, emoji: "👍", on: true })
       yield* comments.react({ commandId: cmd(), commentId: comment.id, emoji: "👍", on: false })
       expect(yield* tasks.byKey(task.key)).toEqual(task)
       const history = yield* (yield* EventStore.EventStore).history(task.id)
-      expect(history.map((e) => e.type)).toEqual(["task.created", "task.claimed"])
+      expect(history.map((e) => e.type)).toEqual(["task.created"])
     })))
 
   it.effect("something that isn't one emoji is Invalid; an unknown or deleted comment is NotFound", () =>

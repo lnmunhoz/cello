@@ -9,11 +9,10 @@ import { TaskKey, TaskLink } from "./TaskKey.tsx"
 // lib/cello.ts (the card reads the board) builds the socket's address from the page's location when it loads.
 vi.hoisted(() => Object.assign(globalThis, { location: { protocol: "http:", host: "localhost:4747" } }))
 
-const status: Status = { id: "todo", workspaceId: "w1", name: "Todo", category: "unstarted", position: "a0", color: "#999", hidden: false, createdAt: 1, updatedAt: 1 }
+const status: Status = { id: "todo", workspaceId: "w1", name: "Todo", category: "unstarted", position: "a0", color: "#999", hidden: false, createdAt: 1, updatedAt: 1, deletedAt: null }
 const task: Task = {
   id: "t96", projectId: "p1", number: 96, key: "THAI-96", title: "Show baht prices", description: "", statusId: "todo", priority: 0, position: "a0",
-  dueDate: null, parentId: null, labelIds: [], assigneeActorId: null, assigneeSessionId: null, createdByActorId: "me", createdBySessionId: null,
-  updatedByActorId: null, updatedBySessionId: null, stage: null, commentCount: 0, lastCommentAt: null, version: 1, createdAt: 1, updatedAt: 1, archivedAt: null,
+  dueDate: null, parentId: null, labelIds: [], createdByActorId: "me", updatedByActorId: null, commentCount: 0, lastCommentAt: null, version: 1, createdAt: 1, updatedAt: 1, archivedAt: null,
 }
 
 /** The opening tag of the link. */

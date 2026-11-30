@@ -1,5 +1,7 @@
 # Agent session identity: what a `cello` command can see
 
+> History. The agent features this describes were removed on 2026-11-30; see [task-board-not-agent-runner.md](task-board-not-agent-runner.md).
+
 Findings from M0 spike (a), 2026-11-14. Script: `spikes/whoami/whoami.ts` (prints agent env vars, cwd, git dirs and the process tree as JSON).
 
 ## Results by host

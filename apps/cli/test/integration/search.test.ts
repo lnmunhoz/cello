@@ -1,4 +1,4 @@
-// `cello search` against a real server (CEL-11): an agent finds tasks, comments, packets and pages in
+// `cello search` against a real server (CEL-11): an agent finds tasks, comments and pages in
 // its project, grouped, with the matched words bracketed; a key prints the task and what mentions it;
 // --kind, --limit and --json; a bad --kind names the real ones.
 import { newCommandId } from "@cello/client/client"
@@ -9,7 +9,8 @@ import * as Effect from "effect/Effect"
 import { connect } from "../../../server/test/integration/harness.ts"
 import { cello, gitRepo } from "./cli.ts"
 
-const claude = { CLAUDE_CODE_SESSION_ID: "2fd0505c-417a-4167-acfe-2d66080fcae0", CLAUDE_PID: String(process.pid) }
+// Runs as Claude Code would: its changes are credited to "Claude Code".
+const claude = { CLAUDECODE: "1" }
 
 const setup = Effect.gen(function* () {
   const dataDir = yield* tempDataDir
@@ -33,8 +34,8 @@ describe("cello search", () => {
       expect(found.failure).toBeNull()
       expect(found.out.split("\n")).toEqual([
         "Tasks (2)",
-        "  CEL-1  Todo  [Evidence] videos in review",
-        "  CEL-2  Todo  Record the flow",
+        "  CEL-1  Backlog  [Evidence] videos in review",
+        "  CEL-2  Backlog  Record the flow",
         "         The [evidence] goes in the packet. See CEL-1.",
         "Comments (1)",
         "  CEL-1  Claude Code, just now, on Evidence videos in review",
@@ -44,11 +45,11 @@ describe("cello search", () => {
       expect((yield* agent("search", "evid", "slow")).out.split("\n")[0]).toBe("Comments (1)")
 
       expect((yield* agent("search", "cel-1")).out.split("\n")).toEqual([
-        "CEL-1  Todo  Evidence videos in review",
+        "CEL-1  Backlog  Evidence videos in review",
         "",
         "Mentions CEL-1",
         "Tasks (1)",
-        "  CEL-2  Todo  Record the flow",
+        "  CEL-2  Backlog  Record the flow",
         "         The evidence goes in the packet. See [CEL-1].",
         "Comments (1)",
         "  CEL-1  Claude Code, just now, on Evidence videos in review",
@@ -64,7 +65,7 @@ describe("cello search", () => {
 
       const limited = (yield* agent("search", "stage", "--limit", "2")).out.split("\n")
       // Most recent activity first: the comment on CEL-1 counts (CEL-5), then the newest task.
-      expect(limited.slice(0, 3)).toEqual(["Tasks (2 of 7)", "  CEL-1  Todo  [Stage] 1", "  CEL-7  Todo  [Stage] 7"])
+      expect(limited.slice(0, 3)).toEqual(["Tasks (2 of 7)", "  CEL-1  Backlog  [Stage] 1", "  CEL-7  Backlog  [Stage] 7"])
       expect(limited.at(-1)).toBe("More: `--limit 20` shows more per kind; `--kind task` shows only one kind.")
       expect((yield* agent("search", "stage", "--kind", "comment")).out.split("\n")[0]).toBe("Comments (1)")
 
@@ -73,10 +74,10 @@ describe("cello search", () => {
       expect(json.groups).toEqual([expect.objectContaining({ kind: "task", total: 7, hits: [expect.objectContaining({ taskKey: "CEL-1", titleRanges: [[0, 5]] })] })])
 
       expect((yield* agent("search", "zebra")).out).toBe(
-        "Nothing in this project matches \"zebra\". Search looks at task keys, titles and descriptions, comments, review packets, docs, projects and labels.",
+        "Nothing in this project matches \"zebra\". Search looks at task keys, titles and descriptions, comments, docs, projects and labels.",
       )
       expect((yield* agent("search", "zebra", "--project", "cel")).out).toContain("Nothing in CEL matches")
-      expect((yield* agent("search", "stage", "--kind", "issue")).failure).toBe('No kind "issue". Kinds: task, comment, packet, page, project, label.')
+      expect((yield* agent("search", "stage", "--kind", "issue")).failure).toBe('No kind "issue". Kinds: task, comment, page, project, label.')
       expect((yield* agent("search", "stage", "--limit", "99")).failure).toContain("limit")
     }).pipe(Effect.scoped))
 })

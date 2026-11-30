@@ -1,84 +1,44 @@
 import { describe, expect, it } from "vitest"
-import { originOf, originText, terminalName, wokenWords } from "./origin.ts"
+import { cleanSource, sourceOf, terminalName } from "./origin.ts"
 
-const MIN = 60_000
-const now = 1_800_000_000_000
-const session = (entrypoint: string | null, more: { terminal?: string | null; lastRun?: { startedAt: number; endedAt: number | null } | null } = {}) => ({
-  entrypoint,
-  ...more,
-})
-
-describe("originOf: where a session runs, from CLAUDE_CODE_ENTRYPOINT", () => {
+describe("sourceOf: which tool ran the CLI, from its environment (CEL-232)", () => {
   it.each([
-    ["cli", "terminal", "Terminal"],
-    ["claude-desktop", "desktop", "Claude desktop"],
-    ["claude-vscode", "ide", "IDE · VS Code"],
-    ["claude-jetbrains", "ide", "IDE · JetBrains"],
-    ["sdk-ts", "sdk", "Agent SDK app"],
-    ["sdk-py", "sdk", "Agent SDK app"],
-    ["sdk-cli", "headless", "Headless (claude -p)"],
-  ])("%s is %s: %s", (entrypoint, kind, label) => {
-    expect(originOf(session(entrypoint))).toEqual({ kind, label })
+    ["Claude Code in T3 Code", { T3CODE_THREAD_ID: "t1", CLAUDECODE: "1", CLAUDE_CODE_ENTRYPOINT: "sdk-ts" }, "Claude Code · T3 Code"],
+    ["Codex in T3 Code", { T3CODE_THREAD_ID: "t1", CODEX_THREAD_ID: "c1" }, "Codex · T3 Code"],
+    ["another agent, or a terminal, in T3 Code", { T3CODE_THREAD_ID: "t1" }, "T3 Code"],
+    ["Claude Code in a terminal app", { CLAUDE_CODE_ENTRYPOINT: "cli", TERM_PROGRAM: "WezTerm" }, "Claude Code · Terminal · WezTerm"],
+    ["Claude Code with only its session id", { CLAUDE_CODE_SESSION_ID: "s1" }, "Claude Code"],
+    ["Claude Code in the Claude desktop app", { CLAUDE_CODE_ENTRYPOINT: "claude-desktop" }, "Claude Code · Claude desktop"],
+    ["Claude Code in an IDE", { CLAUDE_CODE_ENTRYPOINT: "claude-vscode" }, "Claude Code · IDE · VS Code"],
+    ["Claude Code on the Agent SDK", { CLAUDE_CODE_ENTRYPOINT: "sdk-ts" }, "Claude Code · Agent SDK app"],
+    ["Claude Code headless", { CLAUDE_CODE_ENTRYPOINT: "sdk-cli" }, "Claude Code · Headless (claude -p)"],
+    ["Claude Code with an entrypoint it doesn't know", { CLAUDE_CODE_ENTRYPOINT: "remote" }, "Claude Code · remote"],
+    ["Codex in a terminal", { CODEX_SANDBOX: "seatbelt", TERM_PROGRAM: "iTerm.app" }, "Codex"],
+    ["a plain terminal or a script", { TERM_PROGRAM: "WezTerm" }, "CLI"],
+    ["nothing at all", {}, "CLI"],
+  ])("%s is %s", (_, env, label) => {
+    expect(sourceOf(env)).toBe(label)
   })
 
-  it("shows an entrypoint it doesn't know as it is, rather than guessing", () => {
-    expect(originOf(session("t3code"))).toEqual({ kind: "other", label: "t3code" })
-  })
-
-  it("names the terminal app after Terminal when TERM_PROGRAM said which", () => {
-    expect(originOf(session("cli", { terminal: "WezTerm" }))).toEqual({ kind: "terminal", label: "Terminal · WezTerm" })
-    expect(originOf(session("cli", { terminal: "iTerm.app" }))?.label).toBe("Terminal · iTerm")
-    expect(originOf(session("cli", { terminal: "vscode" }))?.label).toBe("Terminal · VS Code")
-  })
-
-  it("is a terminal for a session with no entrypoint but a terminal app, and unknown (null) with neither", () => {
-    expect(originOf(session(null, { terminal: "ghostty" }))).toEqual({ kind: "terminal", label: "Terminal · Ghostty" })
-    expect(originOf(session(null))).toBeNull()
-    expect(originOf(session("  "))).toBeNull()
-  })
-
-  it("is Woken by Cello while a woken run of it is going, whatever started it", () => {
-    expect(originOf(session("claude-desktop", { lastRun: { startedAt: now - MIN, endedAt: null } }))).toEqual({ kind: "woken", label: "Woken by Cello" })
-    expect(originOf(session(null, { lastRun: { startedAt: now - MIN, endedAt: null } }))).toEqual({ kind: "woken", label: "Woken by Cello" })
-  })
-
-  it("goes back to where it runs once the woken run ended", () => {
-    expect(originOf(session("cli", { lastRun: { startedAt: now - 9 * MIN, endedAt: now - 5 * MIN } }))).toEqual({ kind: "terminal", label: "Terminal" })
+  it("ignores variables that are set but empty", () => {
+    expect(sourceOf({ T3CODE_THREAD_ID: "", CLAUDE_CODE_ENTRYPOINT: " " })).toBe("CLI")
   })
 })
 
-describe("wokenWords and originText", () => {
-  it("say Woken by Cello during a run, then when it was last woken", () => {
-    expect(wokenWords(session("cli", { lastRun: { startedAt: now - MIN, endedAt: null } }), now)).toBe("Woken by Cello")
-    expect(wokenWords(session("cli", { lastRun: { startedAt: now - 9 * MIN, endedAt: now - 5 * MIN } }), now)).toBe("last woken by Cello 5m ago")
-    expect(wokenWords(session("cli"), now)).toBeNull()
-  })
-
-  it("put the two together, in one line for the CLI and the details", () => {
-    expect(originText(session("cli", { terminal: "WezTerm" }), now)).toBe("Terminal · WezTerm")
-    expect(originText(session("claude-desktop", { lastRun: { startedAt: now - 9 * MIN, endedAt: now - 5 * MIN } }), now)).toBe(
-      "Claude desktop · last woken by Cello 5m ago",
-    )
-    expect(originText(session("cli", { lastRun: { startedAt: now - MIN, endedAt: null } }), now)).toBe("Woken by Cello")
-    expect(originText(session(null), now)).toBeNull()
+describe("cleanSource: a source from a request header, as the server keeps it", () => {
+  it("trims, drops control characters and caps the length; empty is none", () => {
+    expect(cleanSource("  Claude Code · T3 Code ")).toBe("Claude Code · T3 Code")
+    expect(cleanSource("CLI\u0007\n")).toBe("CLI")
+    expect(cleanSource("x".repeat(200))).toHaveLength(80)
+    expect(cleanSource("  ")).toBeNull()
+    expect(cleanSource(undefined)).toBeNull()
   })
 })
 
 describe("terminalName", () => {
-  it.each([
-    ["WezTerm", "WezTerm"],
-    ["iTerm.app", "iTerm"],
-    ["Apple_Terminal", "macOS Terminal"],
-    ["vscode", "VS Code"],
-    ["ghostty", "Ghostty"],
-    ["WarpTerminal", "Warp"],
-    ["tmux", "tmux"],
-    ["Alacritty", "Alacritty"],
-  ])("%s reads %s", (value, name) => {
-    expect(terminalName(value)).toBe(name)
-  })
-
-  it("shows a value that's an object's own key by inheritance as it is", () => {
-    for (const value of ["constructor", "__proto__", "toString", "hasOwnProperty"]) expect(terminalName(value)).toBe(value)
+  it("gives TERM_PROGRAM values their usual names, and the rest as they are", () => {
+    expect(terminalName("iTerm.app")).toBe("iTerm")
+    expect(terminalName("vscode")).toBe("VS Code")
+    expect(terminalName("WezTerm")).toBe("WezTerm")
   })
 })

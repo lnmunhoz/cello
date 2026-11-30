@@ -3,7 +3,7 @@
 // and the task panel and the viewer stretch to the bottom beside it.
 import type { Locator, Page } from "@playwright/test"
 import { caption, defaultWorkspace, expect, newCommandId, seedProject, switchWorkspace, taskPanel, test, uniqueKey } from "./fixtures.ts"
-import { WEB_URL } from "./packets.ts"
+import { WEB_URL } from "./cli.ts"
 import { slowMo } from "./recording.ts"
 
 // Classic scrollbars, as on a Mac with a mouse plugged in: the board's sideways scrollbar takes room and shows.
@@ -97,7 +97,7 @@ async function seedWideProject(cello: Parameters<typeof seedProject>[0], key: st
   return project
 }
 
-test("CEL-25: with a wide board, the app fills the window: no page scroll, the sidebar and the board reach the bottom, the board scrolls sideways in its own area; the same on the list, Review and Docs, with the task panel and the viewer open", async ({ page, cello }) => {
+test("CEL-25: with a wide board, the app fills the window: no page scroll, the sidebar and the board reach the bottom, the board scrolls sideways in its own area; the same on the list, Settings and Docs, with the task panel and the viewer open", async ({ page, cello }) => {
   const key = uniqueKey("FILL")
   await seedWideProject(cello, key)
 
@@ -137,15 +137,15 @@ test("CEL-25: with a wide board, the app fills the window: no page scroll, the s
   await page.goto(`/${key}/1?layout=list`)
   await expectFills(page, listOf(page), { panels: [taskPanel(page, `${key}-1`)] })
 
-  await caption(page, "Review")
-  await page.goto("/review")
-  await expectFills(page, page.getByRole("heading", { level: 1, name: /^Review/ }))
+  await caption(page, "Settings")
+  await page.goto("/settings")
+  await expectFills(page, page.getByRole("region", { name: "Columns", exact: true }))
 
   await caption(page, "Docs")
   await page.goto(`/${key}/docs`)
   await expectFills(page, page.getByRole("link", { name: /Layout notes/ }))
 
-  await caption(page, "A phone-sized window: the board, a task and Review still fill it")
+  await caption(page, "A phone-sized window: the board, a task and Settings still fill it")
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto(`/${key}/issues`)
   await expect(page.locator(`[data-task-key="${key}-1"]`)).toBeVisible()
@@ -154,8 +154,8 @@ test("CEL-25: with a wide board, the app fills the window: no page scroll, the s
   await page.goto(`/${key}/1`)
   const narrowPanel = taskPanel(page, `${key}-1`)
   await expectFills(page, narrowPanel.getByRole("textbox", { name: "Title" }), { panels: [narrowPanel] })
-  await page.goto("/review")
-  await expectFills(page, page.getByRole("heading", { level: 1, name: /^Review/ }))
+  await page.goto("/settings")
+  await expectFills(page, page.getByRole("region", { name: "Columns", exact: true }))
   await caption(page, "The app fills the window everywhere")
 })
 

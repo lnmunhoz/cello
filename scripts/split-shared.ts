@@ -40,7 +40,7 @@ export const MAP = {
     // desktop app share, so it can't live in `host`.
     "desktopBoard",
   ],
-  // Markdown, diffs, links, search text, redaction.
+  // Markdown, diffs, links, search text.
   text: ["document", "diff", "diff.fixture", "linkify", "search", "attachment", "bytes", "redact", "toolSummary", "embed"],
   // Which build is running and which release a channel offers. celloLink is here, not in `text`, because the scheme
   // it builds links with depends on the build's flavor.

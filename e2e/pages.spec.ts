@@ -1,34 +1,12 @@
 // CEL-13: an agent publishes a report through the real `cello` CLI (a real screenshot, a table, code
 // and a Mermaid diagram); Lucas opens it from the Docs tab, reads it with the section list, and sees it
 // update live when the agent republishes. The reader also loads as `?embed=1` in a panel's iframe.
-import { spawnSync } from "node:child_process"
 import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
 import type { Browser, Page } from "@playwright/test"
+import { cello, SERVER_PORT, SHOTS, WEB_URL } from "./cli.ts"
 import { caption, createProject, expect, taskPanel, test, uniqueKey } from "./fixtures.ts"
-
-const root = path.resolve(import.meta.dirname, "..")
-const SERVER_PORT = Number(process.env.CELLO_E2E_SERVER_PORT ?? 4791)
-const WEB_URL = `http://localhost:${process.env.CELLO_WEB_PORT ?? 5199}`
-const shots = path.join(import.meta.dirname, "videos")
-
-/** Runs the `cello` CLI from source as a Claude Code session, against the e2e server. */
-const cello = (...args: string[]) => {
-  const result = spawnSync("bun", [path.join(root, "apps/cli/src/bin.ts"), ...args], {
-    cwd: root,
-    encoding: "utf8",
-    env: {
-      PATH: process.env.PATH,
-      HOME: process.env.HOME,
-      CELLO_PORT: String(SERVER_PORT),
-      CLAUDE_CODE_SESSION_ID: "e2e0pages-agent-session",
-      CLAUDE_PID: String(process.pid),
-    },
-  })
-  if (result.status !== 0) throw new Error(`cello ${args.join(" ")} failed: ${result.stderr}`)
-  return result.stdout.trim()
-}
 
 const report = (findings: string, extra = "") =>
   [
@@ -75,7 +53,7 @@ async function screenshotReader(browser: Browser, url: string, colorScheme: "lig
   await page.goto(url)
   await expect(page.locator("figure[data-mermaid] svg")).toBeVisible()
   await expect(page.getByRole("img", { name: "The board after the fix" })).toHaveJSProperty("complete", true)
-  await page.screenshot({ path: path.join(shots, `page-reader-${colorScheme}.png`) })
+  await page.screenshot({ path: path.join(SHOTS, `page-reader-${colorScheme}.png`) })
   await context.close()
 }
 
@@ -99,7 +77,7 @@ async function openInPanel(page: Page, url: string) {
 test("CEL-13: an agent publishes a report with an image and a Mermaid diagram through the CLI; Lucas reads it from the Docs tab and sees the republish live", async ({ page, browser }) => {
   const key = uniqueKey("PAGE")
   await createProject(page, "Pages test", key)
-  cello("task", "create", "Audit billing", "--project", key)
+  cello("task", "create", "Audit billing", "--project", key, "--status", "Todo")
 
   await caption(page, "An agent runs `cello doc publish report.md --task` with a screenshot")
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cello-e2e-page-"))
@@ -222,7 +200,7 @@ test("CEL-13: an agent publishes a report with an image and a Mermaid diagram th
   await expect(embedded.getByRole("navigation", { name: "Breadcrumb" })).toHaveCount(0)
   await expect(embedded.getByRole("navigation", { name: "Sections" })).toBeHidden()
   await expect(embedded.getByRole("button", { name: "On this page" })).toContainText("Findings")
-  await page.locator("iframe[data-panel]").screenshot({ path: path.join(shots, "page-reader-panel.png") })
+  await page.locator("iframe[data-panel]").screenshot({ path: path.join(SHOTS, "page-reader-panel.png") })
   await embedded.getByRole("button", { name: "On this page" }).click()
   await embedded.getByRole("menuitem", { name: "Next steps" }).click()
   await expect(embedded.getByRole("menu")).toBeHidden()
@@ -236,7 +214,7 @@ test("CEL-13: an agent publishes a report with an image and a Mermaid diagram th
 })
 
 // CEL-19: diagrams like a real "how it flows" page has: long labels, a decision with Yes/No edge
-// labels, the CEL-24 packet's loop (whose start used to land at the bottom), and one diagram that
+// labels, a loop back to the start (CEL-24: its start used to land at the bottom), and one diagram that
 // widens its own boxes with an init directive.
 const flowPage = (note: string) =>
   [
@@ -311,13 +289,13 @@ test("CEL-19: diagrams wrap long labels wide, keep their own init directive and 
   const article = page.getByRole("article")
   const figures = article.locator("figure[data-mermaid]")
   await expect(figures.locator("svg")).toHaveCount(3)
-  // The whole page in a tall window, light and dark, for the review packet.
+  // The whole page in a tall window, light and dark, for the evidence.
   for (const colorScheme of ["light", "dark"] as const) {
     const context = await browser.newContext({ baseURL: WEB_URL, viewport: { width: 1440, height: 2600 }, colorScheme })
     const reader = await context.newPage()
     await reader.goto(`/${key}/pages/how-a-review-flows`)
     await expect(reader.locator("figure[data-mermaid] svg")).toHaveCount(3)
-    await reader.screenshot({ path: path.join(shots, `diagrams-${colorScheme}.png`) })
+    await reader.screenshot({ path: path.join(SHOTS, `diagrams-${colorScheme}.png`) })
     await context.close()
   }
 

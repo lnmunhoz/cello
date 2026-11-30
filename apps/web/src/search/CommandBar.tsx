@@ -11,7 +11,7 @@ import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { useNavigate, useRouter } from "@tanstack/react-router"
 import { formatShortcut } from "@ui-sdk/react/shortcuts"
 import * as AsyncResult from "effect/reactivity/AsyncResult"
-import { ArrowRightIcon, ClipboardCheckIcon, FolderIcon, HistoryIcon, MessageSquareIcon, PlusIcon, SearchIcon, type LucideIcon } from "lucide-react"
+import { ArrowRightIcon, FolderIcon, HistoryIcon, MessageSquareIcon, PlusIcon, SearchIcon, type LucideIcon } from "lucide-react"
 import { useState, type ReactNode } from "react"
 import { Chip } from "../components/ui/Chip.tsx"
 import { Command, CommandEmpty, CommandGroup, CommandGroupLabel, CommandInput, CommandItem, CommandList, CommandShortcut, Kbd } from "../components/ui/Command.tsx"
@@ -29,7 +29,7 @@ import { isActionsOnly, matchActions } from "./actions.ts"
 import { jumpKeys, withoutTasks } from "./jumps.ts"
 import { BAR_LAYOUT_KEY, LAYOUT_NAMES, PEEK_MIN_WIDTH, shownLayout, useBarLayout, type BarLayout } from "./layout.ts"
 import { readRecent, RECENT_KEY, recentOf, targetOf, withRecent, type RecentItem, type Target } from "./open.ts"
-import { ActionPreview, DECISION_LABELS, Marked, Preview } from "./Preview.tsx"
+import { ActionPreview, Marked, Preview } from "./Preview.tsx"
 import { hitValue, SCOPES, scopeCounts, scopeOf, sectionsOf, type Scope, type Section } from "./sections.ts"
 import { useActions, type ActionOutcome } from "./useActions.ts"
 
@@ -136,8 +136,6 @@ function Bar({ chosen, layout, onClose, onToggleSidebar }: { chosen: BarLayout; 
           params: { projectKey: target.projectKey, number: String(target.number) },
           search: target.comment ? { comment: target.comment } : {},
         })
-      case "review":
-        return void navigate({ to: "/review", search: { open: target.key } })
       case "page":
         return void navigate({ to: "/$projectKey/pages/$slug", params: { projectKey: target.projectKey, slug: target.slug } })
       case "issues":
@@ -278,7 +276,7 @@ function Bar({ chosen, layout, onClose, onToggleSidebar }: { chosen: BarLayout; 
   )
 
   const placeholder =
-    page === "projects" ? "Pick a project…" : page === "workspaces" ? "Pick a workspace…" : page === "new-task" ? "The new task's title, then Enter" : "Search tasks, comments, packets, docs… or > for actions"
+    page === "projects" ? "Pick a project…" : page === "workspaces" ? "Pick a workspace…" : page === "new-task" ? "The new task's title, then Enter" : "Search tasks, comments, docs… or > for actions"
 
   return (
     <Command filter={false} query={query} onQueryChange={(next) => setQuery(next)} onValueChange={(value) => setHighlighted(value)} onAction={(value, details) => run(value, details.event)} loop>
@@ -344,7 +342,7 @@ function Bar({ chosen, layout, onClose, onToggleSidebar }: { chosen: BarLayout; 
           state.query.trim() && page === null ? (
             <span>
               Nothing matches “{state.query.trim()}”.
-              <span className="mt-1 block text-xs text-faint">Search looks at task keys, titles and descriptions, comments, review packets, docs, projects and labels.</span>
+              <span className="mt-1 block text-xs text-faint">Search looks at task keys, titles and descriptions, comments, docs, projects and labels.</span>
             </span>
           ) : null
         }
@@ -388,7 +386,6 @@ const taskHit = (board: BoardState, taskId: string): SearchHit | null => {
     author: null,
     at: task.updatedAt,
     status: board.statuses[task.statusId]?.name ?? null,
-    decision: null,
     docKind: null,
     slug: null,
     color: null,
@@ -434,13 +431,12 @@ const emptyHit: Omit<SearchHit, "kind" | "id" | "projectKey" | "title"> = {
   author: null,
   at: 0,
   status: null,
-  decision: null,
   docKind: null,
   slug: null,
   color: null,
 }
 
-const KIND_ICON: Partial<Record<SearchHit["kind"], LucideIcon>> = { comment: MessageSquareIcon, packet: ClipboardCheckIcon }
+const KIND_ICON: Partial<Record<SearchHit["kind"], LucideIcon>> = { comment: MessageSquareIcon }
 
 /** One result: icon, key and title with its matches, and its snippet under it (Palette) or in the preview (Peek). */
 function HitRow({ hit, board, compact, jump }: { hit: SearchHit; board: BoardState | null; compact: boolean; jump?: boolean }) {
@@ -457,18 +453,16 @@ function HitRow({ hit, board, compact, jump }: { hit: SearchHit; board: BoardSta
   const meta =
     hit.kind === "comment"
       ? `${hit.author ?? "Someone"} · ${relativeTime(hit.at)}`
-      : hit.kind === "packet"
-        ? `${hit.decision ? DECISION_LABELS[hit.decision] : "Waiting"} · ${hit.author ?? "Someone"}`
-        : hit.kind === "document" && hit.docKind
-          ? `${hit.projectKey} · ${KIND_LABELS[hit.docKind]}`
-          : hit.kind === "task"
-            ? (status?.name ?? hit.status ?? "")
-            : hit.kind === "project"
-              ? hit.projectKey
-              : `Label · ${hit.projectKey}`
+      : hit.kind === "document" && hit.docKind
+        ? `${hit.projectKey} · ${KIND_LABELS[hit.docKind]}`
+        : hit.kind === "task"
+          ? (status?.name ?? hit.status ?? "")
+          : hit.kind === "project"
+            ? hit.projectKey
+            : `Label · ${hit.projectKey}`
 
-  // A comment or packet is its words: the snippet is the line, the task it's on goes under it.
-  if (hit.kind === "comment" || hit.kind === "packet") {
+  // A comment is its words: the snippet is the line, the task it's on goes under it.
+  if (hit.kind === "comment") {
     return (
       <>
         <span className="flex w-6 shrink-0 justify-center self-start pt-0.5">{icon}</span>

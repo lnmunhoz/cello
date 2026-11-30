@@ -18,7 +18,7 @@ export interface ServedBuild {
   readonly dir: string
 }
 
-/** A screenshot for the review packet, without the recording's overlay. */
+/** A screenshot for the task's evidence, without the recording's overlay. */
 export const still = (page: Page, name: string) =>
   page.screenshot({
     path: path.join(import.meta.dirname, "videos", "evidence", `${name}.png`),
@@ -108,6 +108,7 @@ export const seed = async (port: number, title: string) => {
   const snapshot = await client.run((c) => c["snapshot.get"]({}))
   const { result: project } = await client.run((c) =>
     c["project.create"]({ commandId: newCommandId(), workspaceId: defaultWorkspaceId(snapshot), name: "Cello", key: "CEL" }))
-  await client.run((c) => c["task.create"]({ commandId: newCommandId(), projectId: project.id, title }))
+  const todo = snapshot.statuses.find((s) => s.name === "Todo")!
+  await client.run((c) => c["task.create"]({ commandId: newCommandId(), projectId: project.id, title, statusId: todo.id }))
   await client.close()
 }

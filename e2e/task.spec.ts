@@ -1,84 +1,46 @@
-import * as fs from "node:fs"
 import * as path from "node:path"
 import type { Browser } from "@playwright/test"
 import { addTasks, caption, captionWithUrl, card, column, createProject, expect, taskPanel, test, uniqueKey } from "./fixtures.ts"
-import { celloAs, expectLeftAligned, expectOneColumn, expectTwoColumns, packetDrawn, SHOTS, submitDiagramPacket, WEB_URL } from "./packets.ts"
-import { isReview } from "./recording.ts"
+import { celloAs, expectLeftAligned, SHOTS, WEB_URL } from "./cli.ts"
 
-/** `key`'s task page as a full page in its own unrecorded window, saved to e2e/videos/task-full-<width>x<height>-<scheme>.png. */
-async function screenshotFullPage(browser: Browser, key: string, viewport: { width: number; height: number }, colorScheme: "light" | "dark") {
-  const context = await browser.newContext({ baseURL: WEB_URL, viewport, colorScheme })
-  const page = await context.newPage()
-  const [projectKey, number] = key.split("-") as [string, string]
-  await page.goto(`/${projectKey}/${number}?view=full`)
-  const pinned = taskPanel(page, key).getByRole("region", { name: "Review packet" })
-  await packetDrawn(pinned)
-  const poster = await pinned.locator("video").getAttribute("poster")
-  await page.evaluate((src) => new Promise((resolve) => Object.assign(new Image(), { onload: resolve, src })), poster!)
-  await pinned
-    .locator("img[data-evidence=screenshot]")
-    .first()
-    .evaluate((img: HTMLImageElement) => img.complete || img.getBoundingClientRect().top > innerHeight || new Promise((resolve) => img.addEventListener("load", resolve)))
-  await page.screenshot({ path: path.join(SHOTS, `task-full-${viewport.width}x${viewport.height}-${colorScheme}.png`) })
-  await context.close()
-}
-
-test("CEL-39: the task panel's expand button opens the task as a full page (?view=full), the packet in two columns; a reload keeps it; collapse, Esc and F go back; ?embed survives", async ({ page, browser }) => {
-  if (isReview(process.env)) test.setTimeout(180_000)
+test("CEL-39: the task panel's expand button opens the task as a full page (?view=full); a reload keeps it; collapse, Esc and F go back; ?embed survives", async ({ page }) => {
   const key = uniqueKey("FUL")
   await createProject(page, "Full page test", key)
-  await caption(page, "An agent submits a packet with a diagram, a video and a screenshot")
-  const { dir } = await submitDiagramPacket(page, key, "Open the task as a full page")
-  const inReview = column(page, "In Review")
+  await addTasks(page, "Todo", ["Open the task as a full page"])
+  const todo = column(page, "Todo")
 
-  await caption(page, "Open the card: the packet is in the narrow side panel, one column")
+  await caption(page, "Open the card: the task is in the side panel beside the board")
   await card(page, `${key}-1`).click()
   const panel = taskPanel(page, `${key}-1`)
-  const pinned = panel.getByRole("region", { name: "Review packet" })
-  await packetDrawn(pinned)
-  await expectOneColumn(pinned)
+  const title = panel.getByLabel("Title")
+  await expect(title).toHaveValue("Open the task as a full page")
 
-  await captionWithUrl(page, "Expand it: the task fills the main area, the packet in two columns")
+  await captionWithUrl(page, "Expand it: the task fills the main area")
   await panel.getByRole("button", { name: "Expand to full page" }).click()
   await expect(page).toHaveURL(new RegExp(`/${key}/1\\?view=full$`))
-  await expect(inReview).toBeHidden()
-  await expectTwoColumns(pinned)
-  // The page fills the main area, and the packet fits inside it with room on both sides.
+  await expect(todo).toBeHidden()
   const main = (await page.getByRole("main").boundingBox())!
-  const area = (await panel.boundingBox())!
-  const packet = (await pinned.boundingBox())!
-  expect(area.width).toBeGreaterThan(main.width - 4)
-  expect(packet.x).toBeGreaterThan(area.x)
-  expect(packet.x + packet.width).toBeLessThan(area.x + area.width)
-  // Aligned left (CEL-163), here and at a mid width, where the column no longer fills the page: it doesn't move to the middle.
-  await expectLeftAligned(panel, pinned)
-  await page.setViewportSize({ width: 1100, height: 900 })
-  await expectOneColumn(pinned)
-  await expectLeftAligned(panel, pinned)
-  await page.setViewportSize({ width: 1440, height: 900 })
-  await expectTwoColumns(pinned)
+  expect((await panel.boundingBox())!.width).toBeGreaterThan(main.width - 4)
 
   await captionWithUrl(page, "Reload: still a full page")
   await page.reload()
-  await packetDrawn(pinned)
-  await expect(inReview).toBeHidden()
-  await expectTwoColumns(pinned)
+  await expect(title).toHaveValue("Open the task as a full page")
+  await expect(todo).toBeHidden()
 
   await captionWithUrl(page, "Collapse: back to the board with the side panel")
   await panel.getByRole("button", { name: "Collapse to side panel" }).click()
   await expect(page).toHaveURL(new RegExp(`/${key}/1$`))
-  await expect(inReview).toBeVisible()
-  await expectOneColumn(pinned)
+  await expect(todo).toBeVisible()
 
   await captionWithUrl(page, "Press F: a full page again")
   await page.keyboard.press("f")
   await expect(page).toHaveURL(new RegExp(`/${key}/1\\?view=full$`))
-  await expect(inReview).toBeHidden()
+  await expect(todo).toBeHidden()
 
   await captionWithUrl(page, "Press Esc: back to the board with the side panel")
   await page.keyboard.press("Escape")
   await expect(page).toHaveURL(new RegExp(`/${key}/1$`))
-  await expect(inReview).toBeVisible()
+  await expect(todo).toBeVisible()
   await expect(panel).toBeVisible()
 
   await captionWithUrl(page, "In a panel (?embed=1), expanding keeps embed in the URL")
@@ -89,27 +51,14 @@ test("CEL-39: the task panel's expand button opens the task as a full page (?vie
   await captionWithUrl(page, "Collapse: embed stays, view goes")
   await panel.getByRole("button", { name: "Collapse to side panel" }).click()
   await expect(page).toHaveURL(new RegExp(`/${key}/1\\?embed=1$`))
-
-  // Stills for the report, without the test's overlay.
-  for (const colorScheme of ["light", "dark"] as const) {
-    await screenshotFullPage(browser, `${key}-1`, { width: 2560, height: 1440 }, colorScheme)
-    await screenshotFullPage(browser, `${key}-1`, { width: 1440, height: 900 }, colorScheme)
-  }
-
-  await page.goto(`/${key}/1?view=full`)
-  await caption(page, `Approve ${key}-1 from the full page`)
-  await pinned.getByRole("button", { name: "Approve" }).click()
-  await expect(pinned).toBeHidden()
-  await caption(page, "Expand to read a packet at full width; Esc or collapse goes back")
-  fs.rmSync(dir, { recursive: true, force: true })
 })
 
-test("CEL-163: a task opened full page without a packet keeps its column on the left, at a wide and a mid width", async ({ page, browser }) => {
+test("CEL-163: a task opened full page keeps its column on the left, at a wide and a mid width", async ({ page, browser }) => {
   const key = uniqueKey("LEF")
   await createProject(page, "Left aligned test", key)
   await addTasks(page, "Todo", ["A plain task"])
 
-  await captionWithUrl(page, "Open the Todo task as a full page: nothing in review, the column starts at the left edge")
+  await captionWithUrl(page, "Open the Todo task as a full page: the column starts at the left edge")
   await page.goto(`/${key}/1?view=full`)
   const panel = taskPanel(page, `${key}-1`)
   const title = panel.getByLabel("Title")
@@ -214,7 +163,7 @@ test("CEL-127: a markdown table in a comment shows as a table that scrolls sidew
   await createProject(page, "Comment tables", key)
 
   await caption(page, `An agent creates ${task} and comments its test results as a markdown table`)
-  agent("task", "create", "Speed up the e2e runs", "--project", key)
+  agent("task", "create", "Speed up the e2e runs", "--project", key, "--status", "Todo")
   agent("task", "comment", task, "--body-file", "-")
 
   await caption(page, `Open ${task}: the comment shows a table, not | pipes |`)

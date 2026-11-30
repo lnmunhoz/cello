@@ -1,4 +1,4 @@
-// Review evidence over HTTP: GET /attachments/<id> sends the stored file, GET /attachments/<id>/poster
+// Stored files over HTTP (comment screenshots, page files, and older builds' evidence): GET /attachments/<id> sends the stored file, GET /attachments/<id>/poster
 // a video's poster frame. Range requests work, so videos seek. The global origin check guards these
 // like every other route. (Not /assets/: that's where Vite puts the web app's bundles.)
 import * as Effect from "effect/Effect"
@@ -6,10 +6,18 @@ import * as Layer from "effect/Layer"
 import * as HttpRouter from "effect/http/HttpRouter"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
-import { ReviewService, type StoredFile } from "../review/ReviewService.ts"
+import { NotFound } from "@cello/contract/errors"
+import * as SqlClient from "effect/sql/SqlClient"
+import * as AssetStore from "../attachment/AssetStore.ts"
 import { parseRange } from "./range.ts"
 
-/** Evidence never changes once stored: it can be cached for as long as the browser likes. */
+export interface StoredFile {
+  readonly path: string
+  readonly mime: string
+  readonly bytes: number
+}
+
+/** A file never changes once stored: it can be cached for as long as the browser likes. */
 const CACHE = "private, max-age=31536000, immutable"
 
 export const respond = (stored: StoredFile, rangeHeader: string | undefined) => {
@@ -37,13 +45,28 @@ export const respond = (stored: StoredFile, rangeHeader: string | undefined) => 
   }
 }
 
+/** A stored attachment that isn't deleted, or its video's poster frame. */
+export const file = (attachmentId: string, variant: "original" | "poster") =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient
+    const assets = yield* AssetStore.AssetStore
+    const [row] = yield* sql<{ path: string | null; poster_path: string | null; mime: string | null }>`
+      SELECT path, poster_path, mime FROM attachments WHERE id = ${attachmentId} AND deleted_at IS NULL`
+    const relative = variant === "poster" ? row?.poster_path : row?.path
+    const stored = relative ? assets.resolve(relative) : null
+    const bytes = stored === null ? null : yield* assets.sizeOf(stored)
+    if (!row || stored === null || bytes === null) return yield* new NotFound({ entity: "attachment", id: attachmentId })
+    return { path: stored, mime: variant === "poster" ? "image/jpeg" : row.mime ?? "application/octet-stream", bytes } satisfies StoredFile
+  }).pipe(Effect.catchTag("SqlError", Effect.die))
+
 export const layer = Layer.unwrap(Effect.gen(function* () {
-  const reviews = yield* ReviewService
+  const context = yield* Effect.context<SqlClient.SqlClient | AssetStore.AssetStore>()
   const serve = (variant: "original" | "poster") =>
     Effect.gen(function* () {
       const { id } = yield* HttpRouter.params
       const request = yield* HttpServerRequest.HttpServerRequest
-      return yield* reviews.file(id ?? "", variant).pipe(
+      return yield* file(id ?? "", variant).pipe(
+        Effect.provideContext(context),
         Effect.map((stored) => respond(stored, request.headers["range"])),
         Effect.catchTag("NotFound", () => Effect.succeed(HttpServerResponse.text("Not found", { status: 404 }))),
       )

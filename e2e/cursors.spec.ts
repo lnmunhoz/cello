@@ -1,15 +1,16 @@
-// CEL-6: agent cursors. When an agent session changes the board, a cursor in that session's colour,
-// named after the agent and session, flies to the card and performs the change; the board's state is
-// right underneath the whole time. Agents here are the real CLI run as a Claude Code session, and RPC
-// clients sending the CLI's identity headers (for edits the CLI has no command for, and for bursts).
+// CEL-6: agent cursors. When an agent changes the board, a cursor in its source's colour, named after the
+// source ("Claude Code", "Codex"), flies to the card and performs the change; the board's state is right
+// underneath the whole time. One cursor per source (CEL-232): two threads of one tool share it, and their
+// changes queue. Agents here are the real CLI run from a Claude Code thread, and RPC clients sending the
+// CLI's source header (for edits the CLI has no command for, and for bursts).
 //
 // A recorder in the page notes everything the animation layer draws (cursors, carried copies, holes,
 // bubbles, titles typing out), so the tests check what appeared without racing the animation.
 import * as path from "node:path"
 import type { Page } from "@playwright/test"
-import { openClient, type PromiseClient } from "../packages/client/test/support/promiseClient.ts"
-import { animationsSettled, caption, card, contentAnimations, column, defaultWorkspace, expect, newCommandId, seedProject, test, uniqueKey } from "./fixtures.ts"
-import { celloAs, SHOTS } from "./packets.ts"
+import type { PromiseClient } from "../packages/client/test/support/promiseClient.ts"
+import { agentAs, animationsSettled, caption, card, contentAnimations, column, defaultWorkspace, expect, newCommandId, seedProject, test, uniqueKey } from "./fixtures.ts"
+import { celloAs, SHOTS } from "./cli.ts"
 
 interface Seen {
   /** Every cursor label seen, and the most cursors on screen at once. */
@@ -143,9 +144,8 @@ const framesAskedOver10 = (page: Page) =>
       }),
   )
 
-/** An agent session talking RPC with the CLI's identity headers. */
-const agentClient = (baseURL: string, session: string) =>
-  openClient(`${baseURL.replace(/^http/, "ws")}/rpc`, { "x-cello-session": session, "x-cello-client": "Claude Code" })
+/** An agent talking RPC with the CLI's source header: "Claude Code" is what the CLI run from a Claude Code thread here reports. */
+const agentClient = (baseURL: string, source = "Claude Code") => agentAs(baseURL, source)
 
 /** A project with tasks in Todo, made by Lucas (no cursor), and its board open. */
 async function boardWith(page: Page, cello: PromiseClient, prefix: string, titles: ReadonlyArray<string>) {
@@ -162,10 +162,11 @@ async function boardWith(page: Page, cello: PromiseClient, prefix: string, title
   return { key, project, statuses }
 }
 
+/** Two Claude Code threads: one source, so one cursor. */
 const SESSION = "4f1c2a9e-0b7d-4e21-9c3a-5d8e7f6a1b2c"
 const SESSION_B = "b7e3d915-2c4a-4f68-8d01-9e6c3b5a7f40"
 
-test("CEL-6: an agent moves, creates, comments, claims and renames cards while the board is open: its cursor does each on screen and the board ends right", async ({ page, cello, baseURL }) => {
+test("CEL-6: an agent moves, creates, comments on and renames cards while the board is open: its cursor does each on screen and the board ends right", async ({ page, cello, baseURL }) => {
   const { key } = await boardWith(page, cello, "CUR", ["Wire the event stream", "Draft the cursor label", "Polish the landing"])
   const agent = celloAs(SESSION)
 
@@ -181,12 +182,12 @@ test("CEL-6: an agent moves, creates, comments, claims and renames cards while t
   // The cursor is the teardrop agent, and its tip holds the card through the lift, the carry and the landing.
   expect((await seen(page)).tipChecks).toBeGreaterThan(0)
   expect((await seen(page)).tipOff).toBeLessThan(1.5)
-  // The cursor names the agent and its session (the first 8 characters of CLAUDE_CODE_SESSION_ID).
-  await until(page, (s) => s.labels.some((l) => l.includes("·")))
-  expect((await seen(page)).labels).toContain("Claude Code · 4f1c2a9e")
+  // The cursor names the source, nothing per conversation (CEL-232).
+  await until(page, (s) => s.labels.length > 0)
+  expect((await seen(page)).labels).toEqual(["Claude Code"])
 
   await caption(page, "`cello task create`: the cursor goes to the column's +, and the new card grows in as its title types out")
-  agent("task", "create", "Cursor demo: a card made by the agent", "--project", key)
+  agent("task", "create", "Cursor demo: a card made by the agent", "--project", key, "--status", "Todo")
   await expect(column(page, "Todo").locator(`[data-task-key="${key}-4"]`)).toBeVisible()
   await until(page, (s) => s.typed.includes("Cursor demo: a card made by the agent"))
   expect((await seen(page)).waiting).toContain(`${key}-4`)
@@ -195,27 +196,24 @@ test("CEL-6: an agent moves, creates, comments, claims and renames cards while t
   agent("task", "comment", `${key}-4`, "Picked this up: starting with the queue")
   await until(page, (s) => s.bubbles.includes("Picked this up: starting with the queue"))
 
-  await caption(page, "`cello task claim`: the claim moves the card to In Progress, with a Claimed bubble")
-  agent("task", "claim", `${key}-2`)
+  await caption(page, `\`cello task move ${key}-2 "In Progress"\` from another Claude Code thread: the same cursor, the same name`)
+  celloAs(SESSION_B)("task", "move", `${key}-2`, "In Progress")
   await expect(column(page, "In Progress").locator(`[data-task-key="${key}-2"]`)).toBeVisible()
-  await until(page, (s) => s.bubbles.includes("Claimed"))
-  expect((await seen(page)).carried).toContain(`${key}-2`)
+  // A second carry: the first was the earlier move's.
+  await until(page, (s) => s.carried.length >= 2)
 
   await caption(page, "A rename from the agent: the new title types out on the card")
-  const rpc = await agentClient(baseURL!, SESSION)
+  const rpc = await agentClient(baseURL!)
   const detail = await rpc.run((c) => c["task.get"]({ key: `${key}-3` }))
   await rpc.run((c) => c["task.update"]({ commandId: newCommandId(), id: detail.task.id, expectedVersion: detail.task.version, title: "Polish the landing page" }))
   await until(page, (s) => s.typed.includes("Polish the landing page"))
   await rpc.close()
 
-  // While the agent holds the card its agent mark spins (CEL-69): it's at work. Done, it lets go.
-  await caption(page, "The agent is done: `cello task release`, with a Released bubble; the card's agent mark leaves with it")
-  agent("task", "release", `${key}-2`)
-  await until(page, (s) => s.bubbles.includes("Released"))
-  await expect(column(page, "In Progress").locator(`[data-task-key="${key}-2"] .agent-mark`)).toHaveCount(0)
-
   await caption(page, "The cursor fades after a moment of quiet; the board is right and nothing keeps animating")
   await expectIdle(page)
+  // Both threads were one cursor, named once.
+  expect((await seen(page)).maxCursors).toBe(1)
+  expect((await seen(page)).labels).toEqual(["Claude Code"])
   await expect(column(page, "In Progress").locator("[data-task-key]")).toHaveText([/Wire the event stream/, /Draft the cursor label/])
   await expect(column(page, "Todo").locator("[data-card-title]")).toHaveText(["Polish the landing page", "Cursor demo: a card made by the agent"])
   await page.reload()
@@ -223,21 +221,21 @@ test("CEL-6: an agent moves, creates, comments, claims and renames cards while t
   await expect(column(page, "Todo").locator("[data-task-key]")).toHaveCount(2)
 })
 
-test("CEL-6: two agents at once: each has its own cursor, name and colour, both play at the same time, and the board ends right", async ({ page, cello, baseURL }) => {
+test("CEL-6: two sources at once: each has its own cursor, name and colour, both play at the same time, and the board ends right", async ({ page, cello, baseURL }) => {
   const { key, statuses } = await boardWith(page, cello, "TWO", ["Alpha one", "Alpha two", "Bravo one", "Bravo two"])
-  const a = await agentClient(baseURL!, SESSION)
-  const b = await agentClient(baseURL!, SESSION_B)
+  const a = await agentClient(baseURL!)
+  const b = await agentClient(baseURL!, "Codex")
   const idOf = async (n: number) => (await cello.run((c) => c["task.get"]({ key: `${key}-${n}` }))).task.id
   const ids = await Promise.all([1, 2, 3, 4].map(idOf))
   const move = (client: PromiseClient, id: string, status: string) =>
     client.run((c) => c["task.move"]({ commandId: newCommandId(), id, statusId: statuses[status]!.id }))
 
-  await caption(page, "Two agent sessions move cards at the same moment: two cursors, two colours")
+  await caption(page, "Claude Code and Codex move cards at the same moment: two cursors, two colours")
   await Promise.all([move(a, ids[0]!, "In Progress"), move(b, ids[2]!, "Done")])
   // Both carry their card at once: a still of it, in light, then the next pair in dark.
   await expect(page.locator("[data-agent-ghost]")).toHaveCount(2)
   await page.screenshot({ path: path.join(SHOTS, "cel-6-two-agents-light.png") })
-  await caption(page, "In dark: each session's next move plays in its own lane, in order")
+  await caption(page, "In dark: each source's next move plays in its own lane, in order")
   await page.evaluate(() => document.documentElement.classList.add("dark"))
   await Promise.all([move(a, ids[1]!, "In Progress"), move(b, ids[3]!, "Done")])
   await expect(page.locator("[data-agent-ghost]")).toHaveCount(2)
@@ -248,7 +246,7 @@ test("CEL-6: two agents at once: each has its own cursor, name and colour, both 
   const s = await seen(page)
   expect(s.maxCursors).toBe(2)
   expect(new Set(s.colors).size).toBe(2)
-  expect(s.labels).toEqual(expect.arrayContaining(["Claude Code · 4f1c2a9e", "Claude Code · b7e3d915"]))
+  expect(s.labels).toEqual(expect.arrayContaining(["Claude Code", "Codex"]))
   await expect(column(page, "In Progress").locator("[data-card-title]")).toHaveText(["Alpha one", "Alpha two"])
   await expect(column(page, "Done").locator("[data-card-title]")).toHaveText(["Bravo one", "Bravo two"])
   await a.close()
@@ -257,7 +255,7 @@ test("CEL-6: two agents at once: each has its own cursor, name and colour, both 
 
 test("CEL-6: Lucas drags a card while an agent moves another: nothing shifts under his hand, and when the agent moves the card he holds, his drop wins", async ({ page, cello, baseURL }) => {
   const { key, statuses } = await boardWith(page, cello, "HAND", ["Lucas holds this", "The agent moves this", "Filler"])
-  const agent = await agentClient(baseURL!, SESSION)
+  const agent = await agentClient(baseURL!)
   const idOf = async (n: number) => (await cello.run((c) => c["task.get"]({ key: `${key}-${n}` }))).task.id
   const [held, other] = [await idOf(1), await idOf(2)]
 
@@ -282,25 +280,25 @@ test("CEL-6: Lucas drags a card while an agent moves another: nothing shifts und
   await expect(page.locator("[data-agent-cursor] [data-agent-mark]")).toBeVisible()
   await expect(page.locator("[data-dragging]")).toHaveCount(1)
   // The next caption first holds this moment in a review video.
-  await caption(page, "Lucas drops it on In Review")
+  await caption(page, "Lucas drops it on In Progress")
   // Measured now, not before the drag: an agent's flight can scroll the board to show its column.
-  const target = (await column(page, "In Review").locator('[role="list"]').boundingBox())!
+  const target = (await column(page, "In Progress").locator('[role="list"]').boundingBox())!
   await page.mouse.move(target.x + target.width / 2, target.y + 30, { steps: 20 })
   await page.mouse.up()
 
-  await caption(page, "His drop wins: the card is in In Review, and stays there after a reload")
-  await expect(column(page, "In Review").locator(`[data-task-key="${key}-1"]`)).toBeVisible()
+  await caption(page, "His drop wins: the card is in In Progress, and stays there after a reload")
+  await expect(column(page, "In Progress").locator(`[data-task-key="${key}-1"]`)).toBeVisible()
   await expectIdle(page)
-  await expect(column(page, "In Review").locator(`[data-task-key="${key}-1"]`)).toBeVisible()
+  await expect(column(page, "In Progress").locator(`[data-task-key="${key}-1"]`)).toBeVisible()
   await page.reload()
-  await expect(column(page, "In Review").locator(`[data-task-key="${key}-1"]`)).toBeVisible()
+  await expect(column(page, "In Progress").locator(`[data-task-key="${key}-1"]`)).toBeVisible()
   await expect(column(page, "Done").locator(`[data-task-key="${key}-2"]`)).toBeVisible()
   await agent.close()
 })
 
 test("CEL-6: Lucas picks up a card while an agent's moves are still flying out of its column: the card and those below it stay put until he lets go", async ({ page, cello, baseURL }) => {
   const { key, statuses } = await boardWith(page, cello, "PICK", ["Agent takes 1", "Agent takes 2", "Agent takes 3", "Lucas picks this up", "Below it"])
-  const agent = await agentClient(baseURL!, SESSION)
+  const agent = await agentClient(baseURL!)
   const ids = await Promise.all([1, 2, 3].map(async (n) => (await cello.run((c) => c["task.get"]({ key: `${key}-${n}` }))).task.id))
 
   await caption(page, `The agent moves the top three cards to Done; while the first flies, Lucas picks up ${key}-4 below them (Space)`)
@@ -345,7 +343,7 @@ test("CEL-6: Lucas picks up a card while an agent's moves are still flying out o
 test("CEL-6: a burst of agent changes catches up: it speeds up, then skips to the end with 'made N changes', and the board is right", async ({ page, cello, baseURL }) => {
   const titles = Array.from({ length: 12 }, (_, i) => `Burst ${i + 1}`)
   const { key, statuses } = await boardWith(page, cello, "BURST", titles)
-  const agent = await agentClient(baseURL!, SESSION)
+  const agent = await agentClient(baseURL!)
   const ids = await Promise.all(titles.map(async (_, i) => (await cello.run((c) => c["task.get"]({ key: `${key}-${i + 1}` }))).task.id))
 
   await caption(page, "The agent moves 12 cards in a burst")
@@ -360,7 +358,7 @@ test("CEL-6: a burst of agent changes catches up: it speeds up, then skips to th
 test("CEL-6: with reduced motion nothing flies, only a highlight; Display → Show agent cursors off shows no cursor at all, and stays off after a reload", async ({ page, cello, baseURL }) => {
   await page.emulateMedia({ reducedMotion: "reduce" })
   const { key, statuses } = await boardWith(page, cello, "CALM", ["Reduced motion", "Cursors off"])
-  const agent = await agentClient(baseURL!, SESSION)
+  const agent = await agentClient(baseURL!)
   const idOf = async (n: number) => (await cello.run((c) => c["task.get"]({ key: `${key}-${n}` }))).task.id
 
   await caption(page, "Reduced motion: the agent's move shows the cursor at the card and a ring, nothing flies")
@@ -397,7 +395,7 @@ test("CEL-6: with reduced motion nothing flies, only a highlight; Display → Sh
 })
 
 // Close-ups of the cursor for the review packet, at 1× and 2×, in light and dark: the teardrop agent in
-// the session's colour, over a card, with its pill. The page runs on Playwright's clock, so the still
+// the source's colour, over a card, with its pill. The page runs on Playwright's clock, so the still
 // is taken with the cursor held in place (the clock paused mid-comment) instead of racing it.
 for (const scale of [1, 2]) {
   test.describe(`at ${scale}×`, () => {
@@ -406,7 +404,7 @@ for (const scale of [1, 2]) {
     test(`CEL-6: the cursor is Cello's teardrop agent, legible over a card in light and dark (close-ups at ${scale}×)`, async ({ page, cello, baseURL }) => {
       await page.clock.install()
       const { key } = await boardWith(page, cello, `MARK${scale}`, ["Wire the event stream", "Draft the cursor label", "Polish the landing"])
-      const agent = await agentClient(baseURL!, SESSION)
+      const agent = await agentClient(baseURL!)
       const idOf = async (n: number) => (await cello.run((c) => c["task.get"]({ key: `${key}-${n}` }))).task.id
 
       for (const theme of ["light", "dark"] as const) {

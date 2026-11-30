@@ -1,5 +1,7 @@
 # Spikes (b) and (c): UI SDK drag and the agent cursor
 
+> History. The agent features this describes were removed on 2026-11-30; see [task-board-not-agent-runner.md](task-board-not-agent-runner.md).
+
 Run on 2026-11-14. Code: `spikes/board-ui/` (`src/kanban.tsx` adapted from UI SDK's kanban example, `src/store.ts`, `src/agents.ts` for the event source and animation layer). Measurements: production build, headless Chromium, 1440×1000, 50 cards. Versions: `@ui-sdk/core` and `@ui-sdk/react` 0.1.0-beta.2, `motion` 14.14.0, React 19.3.1, Vite 8.3.8, Tailwind 4.3.5.
 
 ## (b) Drag and drop: pass, keep UI SDK

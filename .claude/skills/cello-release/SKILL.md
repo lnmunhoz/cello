@@ -11,7 +11,7 @@ This repo has one command for a release: `bun run release`. The full reference (
 
 - Work in the main checkout (`/Users/lnmunhoz/projects/cello`) on `main`, never in a worktree.
 - `git status --short`: tracked files must be clean. Untracked files (like `art/motion/`) are fine; they never reach the release commit.
-- Nothing merged but not yet deployed should be half-done. If a builder or merge is mid-flight, finish or park it first.
+- Nothing merged but not yet deployed should be half-done. If a merge is mid-flight, finish or park it first.
 - Count what ships: `git fetch -q origin && git rev-list --count origin/main..main`. Zero means there's nothing to release; say so and stop.
 
 ## 2. Preview (changes nothing)
@@ -30,12 +30,11 @@ The dry run doesn't touch GitHub. When main changed the release workflow or the 
 
 The version is the human's call. The release picks one from what ships (CEL-174): **minor** when any merged task is a feature (a `feat` commit on its branch), else **patch**. The dry run's first line says which and why: recommend that. **major** only when they say so.
 
-- They're chatting in this session (not orchestrating): ask with `AskUserQuestion`, one question with these options:
-  - the dry run's pick first, with "(Recommended)" and its reason ("it ships 2 features")
-  - the other bump
-  - "Not yet"
+Ask with `AskUserQuestion`, one question with these options:
+- the dry run's pick first, with "(Recommended)" and its reason ("it ships 2 features")
+- the other bump
+- "Not yet"
 - Say in the question what a release does: it pushes main and the tag to GitHub (where GitHub Actions builds Cello.app and `cello` for Apple silicon and Intel and publishes the GitHub release), and deploys to their board.
-- In an orchestrating session, ask on a task with `cello task ask` instead. Create a "Release vX.Y.Z" task if none fits.
 
 A release is outward-facing (GitHub). Never run it without their answer in this conversation.
 

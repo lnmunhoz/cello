@@ -5,6 +5,7 @@
 import * as fs from "node:fs"
 import { expect, test as base, type Page, type Video } from "@playwright/test"
 import type { Label, Project, Status } from "../packages/contract/src/entities.ts"
+import { SOURCE_HEADER } from "../packages/contract/src/rpcs.ts"
 import { defaultWorkspaceId } from "../packages/client/src/sync/follow.ts"
 import { AGENT_SQUASH, agentMarkBox, agentMarkSvg } from "../apps/web/src/lib/agentMark.ts"
 import { newCommandId, openClient, type PromiseClient } from "../packages/client/test/support/promiseClient.ts"
@@ -277,30 +278,18 @@ export const animationsSettled = (page: Page): Promise<void> =>
         .map((a) => a.finished.catch(() => undefined)),
     ).then(() => undefined))
 
-/**
- * How many animations the page's own content (the board, the list, the panels: everything in <main>) is
- * running. The sidebar is left out: its Agents working list shows every active agent in the workspace,
- * and their marks loop while they work (CEL-69), so on the shared test server another spec's agent can
- * be working there. An idle page asserts this is 0. `except` leaves out what loops by design inside
- * <main> too, by selector: a working agent's mark on the Agents page (`.agent-mark`, components/ui/AgentMark.tsx).
- */
-export const contentAnimations = (page: Page, except?: string): Promise<number> =>
-  page.evaluate(
-    (except) =>
-      document.getAnimations().filter((a) => {
-        const target = a.effect instanceof KeyframeEffect ? a.effect.target : null
-        if (target !== null && except !== null && target.closest(except) !== null) return false
-        return target === null || target.closest("main") !== null
-      }).length,
-    except ?? null,
+/** How many animations the page's own content (the board, the list, the panels: everything in <main>) is running. An idle page asserts this is 0. */
+export const contentAnimations = (page: Page): Promise<number> =>
+  page.evaluate(() =>
+    document.getAnimations().filter((a) => {
+      const target = a.effect instanceof KeyframeEffect ? a.effect.target : null
+      return target === null || target.closest("main") !== null
+    }).length
   )
 
-/**
- * An agent session over RPC, as the CLI calls: its session id and its process's pid (x-cello-pid, so
- * the server can tell whether the process is alive; an exited pid makes a session that ends).
- */
-export const agentAs = (baseURL: string, session: string, pid: number) =>
-  openClient(`${baseURL.replace(/^http/, "ws")}/rpc`, { "x-cello-session": session, "x-cello-client": "Claude Code", "x-cello-pid": String(pid) })
+/** An agent over RPC, as the CLI calls: `source` is the tool it reports ("Claude Code · T3 Code"), one actor per source (CEL-232). */
+export const agentAs = (baseURL: string, source: string) =>
+  openClient(`${baseURL.replace(/^http/, "ws")}/rpc`, { [SOURCE_HEADER]: source })
 
 /** The sidebar's Settings link (breadcrumbs and a project's tabs have links of their own). */
 export const sidebarSettings = (page: Page) => page.getByRole("complementary").getByRole("link", { name: "Settings", exact: true })

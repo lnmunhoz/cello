@@ -9,20 +9,19 @@ import { SearchInput } from "../components/ui/Input.tsx"
 import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/Popover.tsx"
 import { EmojiPick, ReactionChip } from "../components/ui/Reaction.tsx"
 import { commands } from "../lib/cello.ts"
-import { whoOf } from "../presence/model.ts"
+import { authorName } from "../lib/author.ts"
 
-/** The board's viewer is the human: a reaction with no session is theirs. */
-const isMine = (r: Reaction) => r.sessionId === null
 
 /**
  * A comment's footer (CEL-77): its reactions as chips (emoji and count, pressed when one is yours; a click
  * toggles yours) and a button that opens the picker: five quick picks, then a short curated set to search.
- * Lucas's reaction to an agent's comment reaches that agent's session.
  */
 export function Reactions({ board, comment }: { board: BoardState; comment: Comment }) {
   const react = useAtomSet(commands.reactToComment)
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState("")
+  // The board's viewer is the human: a reaction by the human actor is theirs.
+  const isMine = (r: Reaction) => board.actors[r.actorId]?.kind === "human"
   const chips = groupReactions(comment.reactions ?? [], isMine)
   const mine = new Set(chips.filter((c) => c.mine).map((c) => c.emoji))
   const toggle = (emoji: string) => react({ commentId: comment.id, emoji, on: !mine.has(emoji) })
@@ -37,7 +36,7 @@ export function Reactions({ board, comment }: { board: BoardState; comment: Comm
   return (
     <div role="group" aria-label="Reactions" className="flex flex-wrap items-center gap-1.5" data-reactions>
       {chips.map((chip) => {
-        const names = andList(chip.reactions.map((r) => (isMine(r) ? "You" : whoOf(board, r.actorId, r.sessionId, r.agentId).name)))
+        const names = andList(chip.reactions.map((r) => authorName(board, r.actorId)))
         return (
           <ReactionChip
             key={chip.emoji}

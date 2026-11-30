@@ -26,8 +26,7 @@ export const progressOf = (state: BoardState, workspaceId: string, projectId: st
   milestoneProgress(milestoneTasks(state, workspaceId, projectId, milestoneId), statusesOf(state, workspaceId))
 
 /**
- * A milestone's tasks grouped by status, as the list layout groups them (Needs input folded into In
- * Progress unless it has its own column), keeping only the groups with a task. Hidden statuses take
+ * A milestone's tasks grouped by status, as the list layout groups them, keeping only the groups with a task. Hidden statuses take
  * their place in the order here (Backlog first), since a milestone's Backlog is part of its plan.
  */
 export const milestoneGroups = (
@@ -35,10 +34,9 @@ export const milestoneGroups = (
   workspaceId: string,
   projectId: string,
   milestoneId: string | null,
-  options: { readonly needsInputColumn: boolean },
 ): ListGroup[] => {
   const ids = new Set(milestoneTasks(state, workspaceId, projectId, milestoneId).map((t) => t.id))
-  return listGroups(state, workspaceId, projectId, options)
+  return listGroups(state, workspaceId, projectId)
     .map((g) => ({ ...g, tasks: g.tasks.filter((t) => ids.has(t.id)) }))
     .filter((g) => g.tasks.length > 0)
     .sort((a, b) => comparePosition(a.status, b.status))

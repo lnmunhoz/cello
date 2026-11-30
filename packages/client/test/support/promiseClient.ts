@@ -18,7 +18,7 @@ export interface PromiseClient {
 
 /**
  * Connects over a WebSocket (`ws://127.0.0.1:4791/rpc`). Uses the runtime's global WebSocket.
- * `identity` is the CLI's identity headers (`x-cello-session`…): with them, calls come from that agent session.
+ * `identity` is the CLI's headers (`x-cello-source`): with it, calls come from that source's agent actor.
  */
 export const openClient = async (url: string, identity: Readonly<Record<string, string>> = {}): Promise<PromiseClient> => {
   const scope = Effect.runSync(Scope.make())

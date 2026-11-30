@@ -12,16 +12,16 @@ import { PageBody } from "./PageBody.tsx"
 vi.hoisted(() => Object.assign(globalThis, { location: { protocol: "http:", host: "localhost:4747" } }))
 
 const inProgress: Status = {
-  id: "s2", workspaceId: "w1", name: "In Progress", category: "started", position: "a1", color: "#f2c94c", hidden: false, createdAt: 1, updatedAt: 1,
+  id: "s2", workspaceId: "w1", name: "In Progress", category: "started", position: "a1", color: "#f2c94c", hidden: false, createdAt: 1, updatedAt: 1, deletedAt: null,
 }
-const cel: Project = { id: "p1", workspaceId: "w1", name: "Cello", key: "CEL", color: "#000", description: "", repoPath: null, mergeAfterApproval: false, createdAt: 1, updatedAt: 1, archivedAt: null }
+const cel: Project = { id: "p1", workspaceId: "w1", name: "Cello", key: "CEL", color: "#000", description: "", repoPath: null, createdAt: 1, updatedAt: 1, archivedAt: null }
 const review: Task = {
   id: "t8", projectId: "p1", number: 8, key: "CEL-8", title: "Review packets", description: "", statusId: "s2", priority: 0, position: "a0",
-  dueDate: null, parentId: null, labelIds: [], assigneeActorId: null, assigneeSessionId: null, createdByActorId: "me",
-  createdBySessionId: null, updatedByActorId: null, updatedBySessionId: null, stage: null, commentCount: 0, lastCommentAt: null, version: 1, createdAt: 1, updatedAt: 1, archivedAt: null,
+  dueDate: null, parentId: null, labelIds: [], createdByActorId: "me",
+  updatedByActorId: null, commentCount: 0, lastCommentAt: null, version: 1, createdAt: 1, updatedAt: 1, archivedAt: null,
 }
 const board: BoardState = {
-  seq: 1, actors: {}, workspaces: {}, projects: { p1: cel }, statuses: { s2: inProgress }, labels: {}, tasks: { t8: review }, sessions: {}, agents: {}, reviews: {}, asks: {}, documents: {}, wakes: {}, testOutcomes: {}, milestones: {},
+  seq: 1, actors: {}, workspaces: {}, projects: { p1: cel }, statuses: { s2: inProgress }, labels: {}, tasks: { t8: review }, documents: {}, milestones: {},
 }
 
 /** The page body as the reader renders it, with the board above it (the key chips read it themselves). */

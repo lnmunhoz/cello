@@ -24,7 +24,7 @@ import * as Layer from "effect/Layer"
 import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
 import * as Sqlite from "../persistence/Sqlite.ts"
-import * as AssetStore from "../review/AssetStore.ts"
+import * as AssetStore from "../attachment/AssetStore.ts"
 import { DB_FILE } from "@cello/host/serverLock"
 import * as ServerLock from "../server/ServerLock.ts"
 import { BACKUPS_DIR, BackupService, type CreateBackup, layer as backupLayer } from "./BackupService.ts"
@@ -118,7 +118,7 @@ const backUp = (dataDir: string, input: CreateBackup, copyFile?: CopyFile) =>
   Effect.scoped(Effect.gen(function* () {
     const layer = backupLayer({ dir: path.join(dataDir, BACKUPS_DIR), ...(copyFile ? { copyFile } : {}) }).pipe(
       Layer.provide(Sqlite.layer(dbPathOf(dataDir))),
-      Layer.provide(AssetStore.layer({ dir: assetsOf(dataDir), ffmpeg: null })),
+      Layer.provide(AssetStore.layer({ dir: assetsOf(dataDir) })),
     )
     return yield* Context.get(yield* Layer.build(layer), BackupService).create(input)
   }))

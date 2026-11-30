@@ -1,5 +1,5 @@
-// Review evidence over HTTP: a real server serves a submitted file at /attachments/<id> with its mime
-// type and Range support (so videos seek), the poster at /attachments/<id>/poster, and the origin
+// Stored files over HTTP: a real server serves a page's file at /attachments/<id> with its mime
+// type and Range support (so videos seek), an older packet video's poster at /attachments/<id>/poster, and the origin
 // check guards it like every other route.
 import * as fs from "node:fs"
 import * as path from "node:path"
@@ -7,28 +7,25 @@ import { newCommandId } from "@cello/client/client"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import { writeMp4, writePng } from "../../src/testing/media.ts"
-import { AGENT_IDENTITY, connect, startServer, tempDataDir } from "./harness.ts"
+import { AGENT_SOURCE, connect, startServer, tempDataDir } from "./harness.ts"
 
 describe("GET /attachments/<id>", () => {
-  it.live("serves the file with its type, whole or by range, plus the poster; refuses other origins", () =>
+  it.live("serves the file with its type, whole or by range; refuses other origins", () =>
     Effect.gen(function* () {
       const dataDir = yield* tempDataDir
       const { port } = yield* startServer(dataDir)
       const human = yield* connect(port)
-      const agent = yield* connect(port, AGENT_IDENTITY)
+      const agent = yield* connect(port, AGENT_SOURCE)
       const workspaceId = (yield* human["snapshot.get"]({})).workspaces[0]!.id
       const { result: project } = yield* human["project.create"]({ commandId: newCommandId(), workspaceId, name: "Cello", key: "CEL" })
-      const { result: task } = yield* agent["task.create"]({ commandId: newCommandId(), projectId: project.id, title: "Evidence" })
       const video = writeMp4(dataDir, "flow.mp4", { codec: "h264" })
-      const { result } = yield* agent["review.submit"]({
+      const { result } = yield* agent["document.publish"]({
         commandId: newCommandId(),
-        key: task.key,
-        summary: "A video",
-        steps: ["Watch it"],
-        files: [{ path: video }],
-        links: [{ url: "https://example.com/pr/1" }],
+        project: { key: project.key },
+        body: "# A video\n\n![flow](flow.mp4)",
+        files: [video],
       })
-      const [attachment, link] = result.review.attachments
+      const [attachment] = result.files
       const original = fs.readFileSync(video)
       const size = original.byteLength
 
@@ -59,12 +56,9 @@ describe("GET /attachments/<id>", () => {
       expect(past.status).toBe(416)
       expect(past.headers.get("content-range")).toBe(`bytes */${size}`)
 
-      const poster = yield* get(`/attachments/${attachment!.id}/poster`)
-      expect(poster.status).toBe(200)
-      expect(poster.headers.get("content-type")).toBe("image/jpeg")
-      expect(poster.body.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))).toBe(true)
+      // A page's video has no poster frame (only older builds' packet videos do).
+      expect((yield* get(`/attachments/${attachment!.id}/poster`)).status).toBe(404)
 
-      expect((yield* get(`/attachments/${link!.id}`)).status).toBe(404)
       expect((yield* get("/attachments/01NOTANATTACHMENT")).status).toBe(404)
       expect((yield* get(`/attachments/${attachment!.id}`, { origin: "http://evil.example" })).status).toBe(403)
       expect((yield* get(`/attachments/${attachment!.id}`, { origin: `http://127.0.0.1:${port}` })).status).toBe(200)
@@ -103,7 +97,7 @@ describe("POST /tasks/<id>/uploads", () => {
       expect(served.headers.get("content-type")).toBe("image/png")
       expect(Buffer.from(yield* Effect.promise(() => served.arrayBuffer())).equals(png)).toBe(true)
 
-      expect((yield* post(task.id, "a.png", png, AGENT_IDENTITY)).status).toBe(403)
+      expect((yield* post(task.id, "a.png", png, AGENT_SOURCE)).status).toBe(403)
       expect(yield* post(task.id, "page.html", png)).toMatchObject({ status: 400, body: { reason: "page.html isn't a PNG, JPEG, GIF or WebP image" } })
       expect((yield* post("nope", "a.png", png)).status).toBe(404)
       expect((yield* post("..%2F..%2Fasks", "a.png", png)).status).toBe(404)

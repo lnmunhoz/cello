@@ -14,7 +14,7 @@ export const WebBuild = Schema.Struct({
 })
 export type WebBuild = typeof WebBuild.Type
 
-/** The server's build: what `server.build` returns, `cello whoami` prints and the sidebar's footer shows. */
+/** The server's build: what `server.build` returns, `cello builds` marks running and the sidebar's footer shows. */
 export const ServerBuild = Schema.Struct({
   /** APP_VERSION. */
   version: Schema.String,

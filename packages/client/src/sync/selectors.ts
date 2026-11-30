@@ -1,6 +1,7 @@
 // Read-only views over client state, shared by every screen.
 import type { Project, Status, Task } from "@cello/contract/entities"
 import { positionBetween } from "@cello/domain/position"
+import { liveStatuses } from "@cello/domain/status"
 import type { BoardState } from "./applyEvents.ts"
 
 export const comparePosition = (a: { readonly position: string }, b: { readonly position: string }): number =>
@@ -8,8 +9,21 @@ export const comparePosition = (a: { readonly position: string }, b: { readonly 
 
 export const byPosition = <T extends { readonly position: string }>(rows: Iterable<T>): T[] => [...rows].sort(comparePosition)
 
+/** The workspace's live columns in board order. A deleted column (CEL-234) stays in state only so history can name it. */
 export const statusesOf = (state: BoardState, workspaceId: string): Status[] =>
-  byPosition(Object.values(state.statuses).filter((s) => s.workspaceId === workspaceId))
+  byPosition(liveStatuses(Object.values(state.statuses).filter((s) => s.workspaceId === workspaceId)))
+
+/** How many tasks a column holds in each project (CEL-234), archived ones too since a delete moves them; projects by name. */
+export const columnTaskCounts = (state: BoardState, statusId: string): Array<{ project: Project; count: number; archived: number }> => {
+  const counts = new Map<string, { count: number; archived: number }>()
+  for (const t of Object.values(state.tasks)) {
+    if (t.statusId !== statusId) continue
+    const c = counts.get(t.projectId) ?? { count: 0, archived: 0 }
+    counts.set(t.projectId, { count: c.count + 1, archived: c.archived + (t.archivedAt === null ? 0 : 1) })
+  }
+  return [...counts].flatMap(([id, c]) => (state.projects[id] ? [{ project: state.projects[id], ...c }] : []))
+    .sort((a, b) => a.project.name.localeCompare(b.project.name))
+}
 
 export interface BoardColumns {
   readonly visible: ReadonlyArray<Status>

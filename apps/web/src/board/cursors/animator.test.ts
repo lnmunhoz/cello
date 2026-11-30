@@ -65,7 +65,7 @@ function holding(animator: InstanceType<typeof Animator>, s: Step, state: "queue
 }
 
 const attach = (animator: InstanceType<typeof Animator>) =>
-  animator.attach({ projectId: "p1", enabled: true, reduced: false, lookup: async () => ({ sessions: [] }) })
+  animator.attach({ projectId: "p1", enabled: true, reduced: false })
 
 describe("Animator", () => {
   it("reset() and detach() leave its style rules empty", () => {

@@ -1,7 +1,7 @@
 // The Issues tab's filter panel (CEL-52): on the left of the board and the list, every property with its
 // values, each with a checkbox and how many tasks it would show. Labels come in their groups (Area cut
 // to its busiest 6 until "Show all"), Milestone lists the project's open milestones and No milestone
-// (CEL-113), and "An agent" opens into the sessions holding claims. Each section
+// (CEL-113). Each section
 // and label group folds, and the whole panel folds to a rail (./FilterRail.tsx), both kept on this device.
 import type { BoardState } from "@cello/client/sync/applyEvents"
 import {
@@ -20,10 +20,8 @@ import {
   NO_MILESTONE,
   type TaskFilter,
   type Updated,
-  type Waiting,
 } from "@cello/client/sync/filters"
 import type { Label, Milestone, Priority, Task } from "@cello/contract/entities"
-import { presenceOf, presenceWords } from "@cello/domain/presence"
 import {
   BotIcon,
   CalendarClockIcon,
@@ -31,8 +29,6 @@ import {
   ChevronDownIcon,
   CircleDashedIcon,
   ClockIcon,
-  FileCheckIcon,
-  MessageCircleQuestionIcon,
   MilestoneIcon,
   UserIcon,
 } from "lucide-react"
@@ -41,10 +37,8 @@ import { Button } from "../components/ui/Button.tsx"
 import { type Checked, FacetOption } from "../components/ui/FacetOption.tsx"
 import { SearchInput } from "../components/ui/Input.tsx"
 import { PRIORITY_LABELS, PriorityIcon } from "../components/ui/PriorityIcon.tsx"
-import { sessionWho } from "../presence/model.ts"
-import { PresenceDot } from "../presence/Presence.tsx"
-import { useNow } from "../presence/useNow.ts"
-import { agentBox, claimSessions, labelSections, milestoneRows, toggleAgent, toggleSession, TOP_AREAS } from "./facets.ts"
+import { useNow } from "../lib/useNow.ts"
+import { labelSections, milestoneRows, TOP_AREAS } from "./facets.ts"
 import { FilterRail, HidePanelButton, useFolded, usePanelOpen } from "./FilterRail.tsx"
 import { groupKey, NO_MILESTONE_NAME, pickedValues } from "./panelState.ts"
 import { type FilterState, projectTasks, useFilter, useProjectBoard } from "./useFilter.ts"
@@ -72,7 +66,6 @@ export function FacetPanel() {
   const state = useFilter()
   const loaded = useProjectBoard()
   const now = useNow()
-  const [sessionsOpen, setSessionsOpen] = useState(state.filter.sessions.length > 0)
   const open = usePanelOpen()
   const [folded, toggleFold] = useFolded()
   if (!loaded) return null
@@ -85,7 +78,6 @@ export function FacetPanel() {
   const picked = pickedValues(state.filter, {
     labels: new Map(labels.map((l) => [l.name.toLowerCase(), l.name])),
     milestones: new Map(milestones.map((m) => [milestoneKey(m.name), m.name])),
-    sessions: new Map(Object.values(board.sessions).map((s) => [s.id, `${s.clientName} · ${sessionWho(s).short}`])),
     me,
   })
   if (!open) return <FilterRail filter={state.filter} count={picked.length} />
@@ -101,8 +93,7 @@ export function FacetPanel() {
     <aside
       aria-label="Filters"
       data-facets
-      // Wider while sessions are listed, so their names and presence fit.
-      className={`hidden shrink-0 flex-col gap-3 overflow-y-auto border-r border-line px-3 pt-1 pb-4 md:flex ${sessionsOpen ? "w-66" : "w-60"}`}
+      className="hidden w-60 shrink-0 flex-col gap-3 overflow-y-auto border-r border-line px-3 pt-1 pb-4 md:flex"
     >
       <div className="flex h-7 shrink-0 items-center justify-between gap-2">
         <span className="text-xs font-medium text-muted tabular-nums" data-filter-result>
@@ -124,19 +115,10 @@ export function FacetPanel() {
       <Section name="Milestone" field="milestones" filter={state.filter} folds={folds} summary={summary("milestones")}>
         <MilestoneFacet props={props} milestones={milestones} />
       </Section>
-      <Section name="Working on it" field="holder" filter={state.filter} folds={folds} summary={summary("holder")}>
-        <WhoFacet props={props} me={me} open={sessionsOpen} onOpen={setSessionsOpen} now={now} />
-      </Section>
       <Section name="Priority" field="priority" filter={state.filter} folds={folds} summary={summary("priority")}>
         {([1, 2, 3, 4, 0] as Priority[]).map((p) => (
           <Value key={p} props={props} field="priority" id={`priority-${p}`} name={PRIORITY_LABELS[p]} icon={<PriorityIcon priority={p} />}
             checked={on(state.filter.priority.includes(p))} toggle={(f) => ({ ...f, priority: toggled(f.priority, p) })} probe={{ priority: [p] }} />
-        ))}
-      </Section>
-      <Section name="Waiting on you" field="waiting" filter={state.filter} folds={folds} summary={summary("waiting")}>
-        {WAITING.map((w) => (
-          <Value key={w.id} props={props} field="waiting" id={`waiting-${w.id}`} name={w.name} icon={w.icon}
-            checked={on(state.filter.waiting.includes(w.id))} toggle={(f) => ({ ...f, waiting: toggled(f.waiting, w.id) })} probe={{ waiting: [w.id] }} />
         ))}
       </Section>
       <Section name="Created by" field="maker" filter={state.filter} folds={folds} summary={summary("maker")}>
@@ -162,10 +144,6 @@ export function FacetPanel() {
   )
 }
 
-const WAITING: ReadonlyArray<{ id: Waiting; name: string; icon: ReactNode }> = [
-  { id: "review", name: "Open review packet", icon: <FileCheckIcon aria-hidden className={icon} /> },
-  { id: "input", name: "Needs your input", icon: <MessageCircleQuestionIcon aria-hidden className={icon} /> },
-]
 const DUE: ReadonlyArray<{ id: Due; name: string; icon: ReactNode }> = [
   { id: "overdue", name: "Overdue", icon: <CalendarClockIcon aria-hidden className="size-3.5 shrink-0 text-danger" /> },
   { id: "week", name: "Due this week", icon: <CalendarIcon aria-hidden className={icon} /> },
@@ -332,80 +310,5 @@ function MilestoneFacet({ props, milestones }: { props: PanelProps; milestones: 
       {rows.map((m) => value(milestoneKey(m.name), m.state === "closed" ? `${m.name} (closed)` : m.name, <MilestoneIcon aria-hidden className={icon} />))}
       {value(NO_MILESTONE, NO_MILESTONE_NAME, <CircleDashedIcon aria-hidden className={icon} />)}
     </>
-  )
-}
-
-/** An agent (opening into the sessions holding claims), Lucas, Nobody. */
-function WhoFacet({ props, me, open, onOpen, now }: { props: PanelProps; me: string; open: boolean; onOpen: (open: boolean) => void; now: number }) {
-  const { state, board, tasks, ctx } = props
-  const f = state.filter
-  const sessions = claimSessions(board, tasks, f.sessions, now)
-  const listed = sessions.map((s) => s.id)
-  const agent = agentBox(f)
-  const live = sessions.filter((s) => presenceOf(s, now) === "active").length
-  return (
-    <>
-      <div className="flex items-center">
-        <span className="min-w-0 flex-1">
-          <FacetOption
-            id="who-agent"
-            name="An agent"
-            icon={<BotIcon aria-hidden className={icon} />}
-            checked={agent}
-            count={countWith(tasks, f, ctx, "holder", { holder: ["agent"], sessions: [] })}
-            onToggle={() => state.set(toggleAgent(f))}
-            after={sessions.length ? <SessionDots sessions={sessions} now={now} live={live} /> : undefined}
-          />
-        </span>
-        {sessions.length ? (
-          <Button variant="ghost" size="icon" aria-label={open ? "Hide agent sessions" : "Show agent sessions"} aria-expanded={open} onClick={() => onOpen(!open)}>
-            <ChevronDownIcon aria-hidden className={`size-3.5 ${open ? "" : "-rotate-90"}`} />
-          </Button>
-        ) : null}
-      </div>
-      {open
-        ? sessions.map((s) => {
-          const who = sessionWho(s)
-          const presence = presenceOf(s, now)
-          return (
-            <FacetOption
-              key={s.id}
-              id={`session-${who.short}`}
-              name={`${s.clientName} · ${who.short}`}
-              nested
-              icon={<span className="flex size-3.5 shrink-0 items-center justify-center"><PresenceDot of={s} color={who.color} /></span>}
-              detail={{ text: presenceWords(s, now), tone: presence }}
-              checked={on(agent === "on" || f.sessions.includes(s.id))}
-              count={countWith(tasks, f, ctx, "holder", { holder: [], sessions: [s.id] })}
-              onToggle={() => state.set(toggleSession(f, s.id, listed))}
-            />
-          )
-        })
-        : null}
-      {(["human", "nobody"] as const).map((h) => (
-        <Value key={h} props={props} field="holder" id={`who-${h}`} name={h === "human" ? me : "Nobody"}
-          icon={h === "human" ? <UserIcon aria-hidden className={icon} /> : <CircleDashedIcon aria-hidden className={icon} />}
-          checked={on(f.holder.includes(h))} toggle={(x) => ({ ...x, holder: toggled(x.holder, h) })} probe={{ holder: [h], sessions: [] }} />
-      ))}
-    </>
-  )
-}
-
-/** One small dot per session holding a claim, so the closed "An agent" row still says who's working. */
-function SessionDots({ sessions, now, live }: { sessions: ReturnType<typeof claimSessions>; now: number; live: number }) {
-  return (
-    <span className="flex shrink-0 items-center gap-[3px]" title={`${sessions.length} ${sessions.length === 1 ? "session" : "sessions"}, ${live} active`} data-session-dots={live}>
-      {sessions.map((s) => {
-        const presence = presenceOf(s, now)
-        return (
-          <i
-            key={s.id}
-            aria-hidden
-            className={`size-1.5 rounded-full ${presence === "active" ? "" : presence === "idle" ? "border border-idle" : "border border-faint"}`}
-            style={presence === "active" ? { background: sessionWho(s).color } : undefined}
-          />
-        )
-      })}
-    </span>
   )
 }

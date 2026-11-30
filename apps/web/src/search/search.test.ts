@@ -21,7 +21,6 @@ const hit = (fields: Partial<SearchHit> & Pick<SearchHit, "kind" | "id">): Searc
   author: null,
   at: 0,
   status: null,
-  decision: null,
   docKind: null,
   slug: null,
   color: null,
@@ -50,12 +49,6 @@ describe("opening a result", () => {
     expect(targetOf(hit({ kind: "comment", id: "c1", taskKey: "CEL-9" }), true)).toEqual({ to: "task", projectKey: "CEL", number: 9, board: true, comment: "c1" })
   })
 
-  it("an open packet opens on the Review page; a decided one opens its task, and ⌘Enter goes to its board", () => {
-    expect(targetOf(hit({ kind: "packet", id: "r", taskKey: "CEL-3" }), false)).toEqual({ to: "review", key: "CEL-3" })
-    expect(targetOf(hit({ kind: "packet", id: "r", taskKey: "CEL-3", decision: "approved" }), false)).toEqual({ to: "task", projectKey: "CEL", number: 3, board: false })
-    expect(targetOf(hit({ kind: "packet", id: "r", taskKey: "CEL-3" }), true)).toEqual({ to: "task", projectKey: "CEL", number: 3, board: true })
-  })
-
   it("a document opens its page, a project its issues, a label its project's Settings tab", () => {
     expect(targetOf(hit({ kind: "document", id: "d", slug: "scope" }), false)).toEqual({ to: "page", projectKey: "CEL", slug: "scope" })
     expect(targetOf(hit({ kind: "project", id: "p", projectKey: "THAI" }), false)).toEqual({ to: "issues", projectKey: "THAI" })
@@ -67,7 +60,6 @@ describe("recent places", () => {
   it("are what was opened, newest first, once each, at most eight", () => {
     const task = recentOf({ to: "task", projectKey: "CEL", number: 9, board: false, comment: "c1" })!
     expect(task).toEqual({ kind: "task", key: "CEL-9" })
-    expect(recentOf({ to: "review", key: "CEL-3" })).toEqual({ kind: "task", key: "CEL-3" })
     expect(recentOf({ to: "projectSettings", projectKey: "CEL" })).toBeNull()
     const page = recentOf({ to: "page", projectKey: "CEL", slug: "scope" })!
     let list = withRecent(withRecent([], task), page)
@@ -87,13 +79,12 @@ describe("recent places", () => {
   })
 })
 
-const CONTEXT: ActionContext = { project: { name: "Cello" }, waiting: 2, workspaces: 1, dark: false, layout: "peek", typed: "" }
+const CONTEXT: ActionContext = { project: { name: "Cello" }, workspaces: 1, dark: false, layout: "peek", typed: "" }
 
 describe("the actions", () => {
-  it("live in one list: create, Review with its count, the project's pages, switching, sidebar, theme, layout, settings", () => {
+  it("live in one list: create, the project's pages, switching, sidebar, theme, layout, settings", () => {
     const specs = actionSpecs(CONTEXT)
-    expect(specs.map((a) => a.id)).toEqual(["new-task", "review", "issues", "docs", "project-settings", "switch-project", "sidebar", "theme", "layout", "settings"])
-    expect(specs.find((a) => a.id === "review")).toMatchObject({ label: "Go to Review", meta: "2 waiting" })
+    expect(specs.map((a) => a.id)).toEqual(["new-task", "issues", "docs", "project-settings", "switch-project", "sidebar", "theme", "layout", "settings"])
     expect(specs.find((a) => a.id === "new-task")).toMatchObject({ label: "Create task in Cello…", opensList: true })
     expect(specs.find((a) => a.id === "sidebar")?.shortcut).toBe("mod+b")
     expect(specs.find((a) => a.id === "theme")?.label).toBe("Switch to dark theme")
@@ -103,13 +94,13 @@ describe("the actions", () => {
     expect(actionSpecs({ ...CONTEXT, project: null }).map((a) => a.id)).not.toContain("new-task")
   })
 
-  it("Go to <project> settings finds labels, testing, waking and merging; Open settings is the global one (CEL-164)", () => {
+  it("Go to <project> settings finds labels; Open settings is the global one (CEL-164)", () => {
     const specs = actionSpecs(CONTEXT)
     expect(specs.find((a) => a.id === "project-settings")?.label).toBe("Go to Cello settings")
     expect(actionSpecs({ ...CONTEXT, project: null }).map((a) => a.id)).not.toContain("project-settings")
-    for (const word of ["labels", "testing", "profile", "waking", "merging"]) expect(matchActions(specs, word).map((a) => a.id)).toEqual(["project-settings"])
+    for (const word of ["labels"]) expect(matchActions(specs, word).map((a) => a.id)).toEqual(["project-settings"])
     expect(matchActions(specs, "preferences").map((a) => a.id)).toEqual(["project-settings", "settings"])
-    expect(matchActions(specs, "statuses").map((a) => a.id)).toEqual(["settings"])
+    expect(matchActions(specs, "statuses")).toEqual([])
   })
 
   it("offer what's typed as a new task's title", () => {
@@ -120,8 +111,8 @@ describe("the actions", () => {
 
   it("match the start of words in the label or keywords; > shows only actions", () => {
     const specs = actionSpecs(CONTEXT)
-    expect(matchActions(specs, "rev").map((a) => a.id)).toEqual(["review"])
-    expect(matchActions(specs, "rev")[0]!.titleRanges).toEqual([[6, 9]])
+    expect(matchActions(specs, "togg").map((a) => a.id)).toEqual(["sidebar"])
+    expect(matchActions(specs, "togg")[0]!.titleRanges).toEqual([[0, 4]])
     expect(matchActions(specs, ">appear").map((a) => a.id)).toEqual(["theme"])
     expect(matchActions(specs, ">").length).toBe(specs.length)
     expect(isActionsOnly(" >th")).toBe(true)
@@ -154,7 +145,7 @@ describe("what the bar lists for a search", () => {
 
   it("Peek narrows to one scope; the tabs count each", () => {
     expect(sectionsOf(found, "peek", "comment").map((s) => s.label)).toEqual(["Comments"])
-    expect(scopeCounts(found)).toEqual({ all: 15, task: 9, comment: 3, packet: 0, document: 0, project: 3 })
+    expect(scopeCounts(found)).toEqual({ all: 15, task: 9, comment: 3, document: 0, project: 3 })
     expect(scopeCounts(null).all).toBe(0)
   })
 

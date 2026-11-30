@@ -3,7 +3,7 @@
 import type { TaskDetail } from "@cello/contract/views"
 import { type BoardState, fromSnapshot } from "./applyEvents.ts"
 
-/** A board with just `detail`'s task, its project's names, and what waits on Lucas (its open packet and ask), as the board keeps them. */
+/** A board with just `detail`'s task, and its project's names, as the board keeps them. */
 export const boardOfTaskDetail = (detail: TaskDetail): BoardState =>
   fromSnapshot({
     seq: 0,
@@ -14,9 +14,5 @@ export const boardOfTaskDetail = (detail: TaskDetail): BoardState =>
     labels: detail.labels,
     milestones: detail.milestones,
     tasks: [detail.task],
-    sessions: detail.sessions,
-    agents: detail.agents,
-    reviews: detail.reviews.filter((r) => r.decidedAt === null),
-    asks: detail.asks.filter((a) => a.state === "open"),
     documents: [],
   })

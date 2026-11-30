@@ -1,4 +1,4 @@
-// A stable color for an agent, picked from a palette by hashing a seed (its first session id).
+// A stable color for an agent, picked from a palette by hashing a seed (its source).
 export const AGENT_COLORS = ["#F97316", "#8B5CF6", "#10B981", "#EC4899", "#14B8A6", "#EAB308", "#6366F1", "#EF4444"] as const
 
 export const colorFromSeed = (seed: string): string => {

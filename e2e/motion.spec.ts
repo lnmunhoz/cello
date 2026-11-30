@@ -1,7 +1,7 @@
 // Motion (CEL-189): the UI primitives open and close on the shared motion tokens, the task panel slides
 // in and out, and once the page settles nothing moves. The motion is read from the browser's own
 // `transitionrun` and `animationstart` events, so nothing here waits on a clock. The checks are soft,
-// so a run on a build without the motion still walks every step (the before video of the review packet).
+// so a run on a build without the motion still walks every step (a before video).
 import type { Page } from "@playwright/test"
 import { addTasks, animationsSettled, caption, card, contentAnimations, createProject, expect, hold, taskPanel, test, uniqueKey } from "./fixtures.ts"
 

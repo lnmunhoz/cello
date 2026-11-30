@@ -4,12 +4,12 @@ import { describe, expect, it } from "vitest"
 import { isCollapsed, keyChars, nextRow, rowOrder } from "./rows.ts"
 
 const status = (id: string, hidden = false): Status => ({
-  id, workspaceId: "w1", name: id, category: "unstarted", position: "a0", color: "#999", hidden, createdAt: 1, updatedAt: 1,
+  id, workspaceId: "w1", name: id, category: "unstarted", position: "a0", color: "#999", hidden, createdAt: 1, updatedAt: 1, deletedAt: null,
 })
 const task = (id: string, extra: Partial<Task> = {}): Task => ({
   id, projectId: "p1", number: 1, key: `CEL-${id}`, title: id, description: "", statusId: "s", priority: 0, position: "a0",
-  dueDate: null, parentId: null, labelIds: [], assigneeActorId: null, assigneeSessionId: null, createdByActorId: "me",
-  createdBySessionId: null, updatedByActorId: null, updatedBySessionId: null, stage: null, commentCount: 0, lastCommentAt: null, version: 1, createdAt: 1, updatedAt: 1, archivedAt: null, ...extra,
+  dueDate: null, parentId: null, labelIds: [], createdByActorId: "me",
+  updatedByActorId: null, commentCount: 0, lastCommentAt: null, version: 1, createdAt: 1, updatedAt: 1, archivedAt: null, ...extra,
 })
 
 const todo: ListGroup = { status: status("todo"), tasks: [task("1"), task("2")] }

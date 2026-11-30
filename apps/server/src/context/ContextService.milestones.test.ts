@@ -13,7 +13,7 @@ import { ContextService } from "./ContextService.ts"
 
 const run = <A, E>(effect: Effect.Effect<A, E, any>) => asHuman(effect).pipe(Effect.provide(services())) as Effect.Effect<A, E>
 
-/** CEL with M2 (closed), M3 and M4 (empty); M3 holds CEL-1 Done, CEL-2 In Review, CEL-3 Todo, CEL-4 Backlog, CEL-5 Canceled, CEL-6 archived; CEL-7 has none. */
+/** CEL with M2 (closed), M3 and M4 (empty); M3 holds CEL-1 Done, CEL-2 In Progress, CEL-3 Todo, CEL-4 Backlog, CEL-5 Canceled, CEL-6 archived; CEL-7 has none. */
 const setup = Effect.gen(function* () {
   const snapshot = yield* (yield* SnapshotService.SnapshotService).get()
   const workspaceId = snapshot.workspaces[0]!.id
@@ -29,7 +29,7 @@ const setup = Effect.gen(function* () {
   const task = (title: string, statusName: string, milestoneId: string | null) =>
     tasks.create({ commandId: cmd(), projectId: project.id, title, statusId: status[statusName]!.id, milestoneId }).pipe(Effect.map((w) => w.result))
   yield* task("Done one", "Done", m3.id)
-  yield* task("In review", "In Review", m3.id)
+  yield* task("Doing", "In Progress", m3.id)
   yield* task("To do", "Todo", m3.id)
   yield* task("Someday", "Backlog", m3.id)
   yield* task("Dropped", "Canceled", m3.id)
@@ -47,8 +47,8 @@ describe("milestones in the CLI's read models", () => {
       const ctx = yield* context.context({ key: project.key })
       expect(ctx.milestones.map((m) => `${m.name} ${m.state}`)).toEqual(["M2 closed", "M3 open", "M4 open"])
       expect(ctx.openMilestones!.map((s) => [s.milestone.name, s.progress])).toEqual([
-        ["M3", { total: 4, done: 1, inReview: 1, inProgress: 0, todo: 1, backlog: 1, canceled: 1, percent: 25 }],
-        ["M4", { total: 0, done: 0, inReview: 0, inProgress: 0, todo: 0, backlog: 0, canceled: 0, percent: 0 }],
+        ["M3", { total: 4, done: 1, inProgress: 1, todo: 1, backlog: 1, canceled: 1, percent: 25 }],
+        ["M4", { total: 0, done: 0, inProgress: 0, todo: 0, backlog: 0, canceled: 0, percent: 0 }],
       ])
     })))
 
@@ -57,7 +57,7 @@ describe("milestones in the CLI's read models", () => {
       const { project, context } = yield* setup
       const inM3 = yield* context.taskList({ project: { key: project.key }, milestone: "m3" })
       // Open tasks by default, as without the filter.
-      expect(inM3.tasks.map((t) => t.title)).toEqual(["To do", "In review"])
+      expect(inM3.tasks.map((t) => t.title)).toEqual(["To do", "Doing"])
       const backlog = yield* context.taskList({ project: { key: project.key }, milestone: "M3", status: "Backlog" })
       expect(backlog.tasks.map((t) => t.title)).toEqual(["Someday"])
       const loose = yield* context.taskList({ project: { key: project.key }, milestone: "none" })
@@ -79,7 +79,7 @@ describe("milestones in the CLI's read models", () => {
       expect(detail.milestone).toEqual(m3)
       expect(detail.progress.percent).toBe(25)
       // Every status but archived tasks, in board order.
-      expect(detail.tasks.map((t) => t.title)).toEqual(["Someday", "To do", "In review", "Done one", "Dropped"])
+      expect(detail.tasks.map((t) => t.title)).toEqual(["Someday", "To do", "Doing", "Done one", "Dropped"])
       expect(yield* Effect.flip(context.milestoneDetail({ key: project.key }, "M9"))).toMatchObject({ _tag: "Invalid", field: "milestone" })
     })))
 })

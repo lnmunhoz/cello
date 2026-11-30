@@ -1,14 +1,13 @@
-// CEL-44: a packet's screenshots show at the evidence column's full width, one per row, and a click
-// opens one in the image modal over the page: fitted on a dark backdrop, zoomed with the wheel or a
-// double-click, dragged around, ←/→ through the others, Esc or the backdrop to close (the focus goes
-// back to the thumbnail). Videos keep their player and links still open in the viewer. The same modal
-// opens from the task panel's packet, the task's full page and images in a page.
+// CEL-44: a click on a page's screenshot opens it in the image modal over the page: fitted on a dark
+// backdrop, zoomed with the wheel or a double-click, dragged around, ←/→ through the others, Esc or the
+// backdrop to close (the focus goes back to the image). The same modal opens from a comment's
+// screenshots in the task panel and on the task's full page.
 import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
 import type { Browser, Locator, Page } from "@playwright/test"
 import { caption, card, createProject, expect, taskPanel, test, uniqueKey } from "./fixtures.ts"
-import { cello, SHOTS, submitScreenshotsPacket, WEB_URL } from "./packets.ts"
+import { cello, SHOTS, WEB_URL } from "./cli.ts"
 import { isReview } from "./recording.ts"
 
 test.beforeEach(() => {
@@ -28,31 +27,33 @@ const dblclickAt = async (page: Page, locator: Locator, fx: number, fy: number) 
   await page.mouse.dblclick(b.x + b.width * fx, b.y + b.height * fy)
 }
 
-/** Resolves once the video has played past one second (on its own timeupdate events). */
-const playedPastOneSecond = (video: Locator) =>
-  video.evaluate(
-    (v: HTMLVideoElement) =>
-      new Promise<number>((resolve) => {
-        const check = () => v.currentTime > 1 && resolve(v.currentTime)
-        v.addEventListener("timeupdate", check)
-        check()
-      }),
-  )
+/** Three screenshots of the board in a new folder: the board (1440 wide), the sidebar (320) and the header. Remove `dir` when done. */
+async function screenshots(page: Page, key: string) {
+  cello("task", "create", "Screenshots open in a zoomable modal", "--project", key, "--status", "Todo")
+  await expect(page.locator(`[data-task-key="${key}-1"]`)).toBeVisible()
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cello-e2e-images-"))
+  const shot = (name: string) => path.join(dir, name)
+  await page.screenshot({ path: shot("board.png") })
+  await page.screenshot({ path: shot("sidebar.png"), clip: { x: 0, y: 0, width: 320, height: 900 } })
+  await page.screenshot({ path: shot("header.png"), clip: { x: 0, y: 0, width: 1440, height: 160 } })
+  return { dir, shot }
+}
 
-/** Stills for the report, in an unrecorded window: the packet with its full-width screenshots, and the modal fitted and zoomed. */
+/** An agent's page with the three screenshots, one per section, at /<key>/pages/screenshots. */
+async function publishScreenshots(page: Page, key: string) {
+  const { dir, shot } = await screenshots(page, key)
+  const file = shot("page.md")
+  fs.writeFileSync(file, ["# Screenshots", "", "![The board](board.png)", "", "## Closer", "", "![The sidebar](sidebar.png)", "", "![The header](header.png)", ""].join("\n"))
+  cello("doc", "publish", file, "--project", key, "--task", `${key}-1`)
+  return { dir }
+}
+
+/** Stills for the report, in an unrecorded window: the modal fitted, at 100% and zoomed. */
 async function screenshotModal(browser: Browser, key: string, colorScheme: "light" | "dark") {
   const context = await browser.newContext({ baseURL: WEB_URL, viewport: { width: 1440, height: 900 }, colorScheme })
   const page = await context.newPage()
-  await page.goto(`/review?open=${key}-1`)
-  const item = page.getByRole("article", { name: new RegExp(`${key}-1`) })
-  const evidence = item.getByRole("region", { name: "Evidence" })
-  for (const img of await evidence.locator("img[data-evidence=screenshot]").all()) {
-    await img.scrollIntoViewIfNeeded()
-    await expect(img).toHaveJSProperty("complete", true)
-  }
-  await evidence.getByRole("list", { name: "Screenshots" }).scrollIntoViewIfNeeded()
-  await page.screenshot({ path: path.join(SHOTS, `image-modal-packet-${colorScheme}.png`), animations: "disabled" })
-  await item.getByRole("button", { name: "Open The board" }).click()
+  await page.goto(`/${key}/pages/screenshots`)
+  await page.getByRole("article").getByRole("button", { name: "Open The board" }).click()
   const modal = modalOf(page)
   await expect(imageOf(modal)).toBeVisible()
   await page.screenshot({ path: path.join(SHOTS, `image-modal-fit-${colorScheme}.png`), animations: "disabled" })
@@ -66,30 +67,14 @@ async function screenshotModal(browser: Browser, key: string, colorScheme: "ligh
   await context.close()
 }
 
-test("CEL-44: a packet's screenshots show full width; one opens in the image modal, zooms with the wheel and a double-click, pans, steps with →, and Esc closes it back to the thumbnail; the video still plays inline and the link opens the viewer", async ({ page, browser }) => {
+test("CEL-44: a page's screenshot opens in the image modal, zooms with the wheel and a double-click, pans, steps with →, and Esc closes it back to the image; Open in viewer moves it to the viewer", async ({ page, browser }) => {
   const key = uniqueKey("IMG")
   await createProject(page, "Image modal test", key)
-  await caption(page, "An agent submits a packet with a video, three screenshots and a link")
-  const { dir } = await submitScreenshotsPacket(page, key, "Screenshots open in a zoomable modal")
+  await caption(page, "An agent publishes a page with three screenshots")
+  const { dir } = await publishScreenshots(page, key)
 
-  await caption(page, "On the Review page, the screenshots fill the evidence column, one per row")
-  await page.goto(`/review?open=${key}-1`)
-  const item = page.getByRole("article", { name: new RegExp(`${key}-1`) })
-  const evidence = item.getByRole("region", { name: "Evidence" })
-  const list = evidence.getByRole("list", { name: "Screenshots" })
-  const thumbs = list.getByRole("button")
-  await expect(thumbs).toHaveCount(3)
-  const column = await box(list)
-  const rows = await Promise.all([0, 1, 2].map((i) => box(thumbs.nth(i))))
-  for (const row of rows) {
-    expect(Math.abs(row.width - column.width)).toBeLessThan(1)
-    expect(Math.abs(row.x - column.x)).toBeLessThan(1)
-  }
-  expect(rows[1]!.y).toBeGreaterThan(rows[0]!.y + rows[0]!.height)
-  expect(rows[2]!.y).toBeGreaterThan(rows[1]!.y + rows[1]!.height)
-  // As wide as the video above them.
-  expect(Math.abs(column.width - (await box(evidence.locator("video[data-evidence=video]"))).width)).toBeLessThan(1)
-
+  await page.goto(`/${key}/pages/screenshots`)
+  const item = page.getByRole("article")
   await caption(page, "Click the board's screenshot: it opens over the page, fitted to the window, 1 of 3")
   const boardThumb = item.getByRole("button", { name: "Open The board" })
   await boardThumb.scrollIntoViewIfNeeded()
@@ -177,8 +162,6 @@ test("CEL-44: a packet's screenshots show full width; one opens in the image mod
   await page.keyboard.press("Escape")
   await expect(modal).toHaveCount(0)
   await expect(boardThumb).toBeFocused()
-  // The packet is still open on the Review page.
-  await expect(evidence).toBeVisible()
 
   await caption(page, "Open it again and click the dark backdrop beside the image: it closes too")
   await item.getByRole("button", { name: "Open The header" }).click()
@@ -197,41 +180,26 @@ test("CEL-44: a packet's screenshots show full width; one opens in the image mod
   await viewer.getByRole("button", { name: "Close viewer" }).click()
   await expect(viewer).toHaveCount(0)
 
-  await caption(page, "The video still plays inline, in the packet")
-  const video = evidence.locator("video[data-evidence=video]")
-  await video.scrollIntoViewIfNeeded()
-  const played = playedPastOneSecond(video)
-  await video.click()
-  expect(await played).toBeGreaterThan(1)
-  await video.evaluate((v: HTMLVideoElement) => v.pause())
-  await expect(modal).toHaveCount(0)
-
-  await caption(page, "And the PR link still opens in the viewer")
-  await evidence.getByRole("link", { name: "The PR" }).click()
-  await expect(viewer.getByRole("heading", { name: "The PR" })).toBeVisible()
-  await expect(modal).toHaveCount(0)
-  await viewer.getByRole("button", { name: "Close viewer" }).click()
-
   for (const colorScheme of ["light", "dark"] as const) await screenshotModal(browser, key, colorScheme)
-  await caption(page, "Screenshots read at full width, and open large in the modal")
+  await caption(page, "Screenshots open large in the modal")
   fs.rmSync(dir, { recursive: true, force: true })
 })
 
-test("CEL-44: the same modal opens from the task panel's packet, the task's full page and an image in a page; Esc leaves the task open", async ({ page }) => {
+test("CEL-44: the same modal opens from a comment's screenshots in the task panel and on the task's full page, and from an image in a page; Esc leaves the task open", async ({ page }) => {
   const key = uniqueKey("IMT")
   await createProject(page, "Image modal places", key)
-  const { dir } = await submitScreenshotsPacket(page, key, "The modal everywhere")
+  const { dir, shot } = await screenshots(page, key)
+  cello("task", "comment", `${key}-1`, "Before and after:", "--attach", shot("board.png"), "--attach", shot("sidebar.png"))
   const modal = modalOf(page)
 
-  await caption(page, "Open the card: in the task panel's packet, click a screenshot")
+  await caption(page, "Open the card: in the task panel, click the comment's second screenshot")
   await card(page, `${key}-1`).click()
   const panel = taskPanel(page, `${key}-1`)
-  const pinned = panel.getByRole("region", { name: "Review packet" })
-  const sidebarThumb = pinned.getByRole("button", { name: "Open The sidebar" })
+  const sidebarThumb = panel.locator("[data-comment-id]").last().getByRole("button", { name: "Open sidebar.png" })
   await sidebarThumb.scrollIntoViewIfNeeded()
   await sidebarThumb.click()
-  await expect(modal).toHaveAccessibleName("The sidebar")
-  await expect(modal.locator("[data-image-count]")).toHaveText("2 of 3")
+  await expect(modal).toHaveAccessibleName("sidebar.png")
+  await expect(modal.locator("[data-image-count]")).toHaveText("2 of 2")
   await expect(imageOf(modal)).toHaveJSProperty("naturalWidth", 320)
 
   await caption(page, "Esc closes the modal, not the task")
@@ -242,9 +210,8 @@ test("CEL-44: the same modal opens from the task panel's packet, the task's full
 
   await caption(page, "The task as a full page: the screenshot opens in the modal there too")
   await page.goto(`/${key}/1?view=full`)
-  const full = taskPanel(page, `${key}-1`).getByRole("region", { name: "Review packet" })
-  await full.getByRole("button", { name: "Open The board" }).click()
-  await expect(modal).toHaveAccessibleName("The board")
+  await taskPanel(page, `${key}-1`).getByRole("button", { name: "Open board.png" }).click()
+  await expect(modal).toHaveAccessibleName("board.png")
   await expect(imageOf(modal)).toHaveJSProperty("naturalWidth", 1440)
   await modal.getByRole("button", { name: "Close" }).click()
   await expect(modal).toHaveCount(0)
@@ -289,7 +256,7 @@ test("CEL-44: the same modal opens from the task panel's packet, the task's full
   await page.keyboard.press("Escape")
   await expect(modal).toHaveCount(0)
   await expect(first).toBeFocused()
-  await caption(page, "The task panel, the full page and pages open the same modal")
+  await caption(page, "Comments in the task panel, the full page and pages open the same modal")
   fs.rmSync(dir, { recursive: true, force: true })
   fs.rmSync(pageDir, { recursive: true, force: true })
 })

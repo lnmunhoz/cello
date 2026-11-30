@@ -18,7 +18,7 @@ const statuses = [
   { id: "backlog", name: "Backlog", category: "backlog" },
   { id: "todo", name: "Todo", category: "unstarted" },
   { id: "doing", name: "In Progress", category: "started" },
-  { id: "input", name: "Needs input", category: "waiting" },
+  { id: "input", name: "Needs input", category: "other" },
   { id: "review", name: "In Review", category: "started" },
   { id: "done", name: "Done", category: "completed" },
   { id: "canceled", name: "Canceled", category: "canceled" },
@@ -39,7 +39,7 @@ describe("milestoneProgress", () => {
       ],
       statuses,
     )
-    expect(progress).toEqual({ total: 11, done: 6, inReview: 1, inProgress: 2, todo: 1, backlog: 1, canceled: 1, percent: 55 })
+    expect(progress).toEqual({ total: 11, done: 6, inProgress: 3, todo: 1, backlog: 1, canceled: 1, percent: 55 })
     expect(progressText(progress)).toBe("6 of 11 done · 55%")
   })
 
@@ -159,6 +159,11 @@ describe("reopenedAfterClose", () => {
     expect(reopenedAfterClose(closed, "doing", [moved(80, "done", "doing")], categoryOf)).toBe(false)
     expect(reopenedAfterClose(closed, "completed", [moved(150, "done", "doing"), moved(160, "doing", "done")], categoryOf)).toBe(false)
     expect(reopenedAfterClose({ state: "open", closedAt: null }, "started", [moved(150, "done", "doing")], categoryOf)).toBe(false)
+  })
+
+  it("not one that left Done only because its Done column was deleted (CEL-234)", () => {
+    const byDelete = { ...moved(150, "done", "doing"), because: "status.deleted" }
+    expect(reopenedAfterClose(closed, "started", [byDelete], categoryOf)).toBe(false)
   })
 })
 

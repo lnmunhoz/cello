@@ -1,6 +1,6 @@
 // The Peek layout's right side (CEL-43): the highlighted result, readable without opening it. A task
-// shows its status, priority, labels, description and latest comment; a comment or packet its whole
-// text in its card; a document its summary and linked tasks; a project or label its tasks by status;
+// shows its status, priority, labels, description and latest comment; a comment its whole text in its
+// card; a document its summary and linked tasks; a project or label its tasks by status;
 // an action its shortcut.
 import type { BoardState } from "@cello/client/sync/applyEvents"
 import type { SearchHit } from "@cello/contract/search"
@@ -9,7 +9,7 @@ import { segments } from "@cello/text/search"
 import { useAtomValue } from "@effect/atom-react"
 import { formatShortcut } from "@ui-sdk/react/shortcuts"
 import * as AsyncResult from "effect/reactivity/AsyncResult"
-import { ClipboardCheckIcon, MessageSquareIcon } from "lucide-react"
+import { MessageSquareIcon } from "lucide-react"
 import { Chip } from "../components/ui/Chip.tsx"
 import { Kbd } from "../components/ui/Command.tsx"
 import { PRIORITY_LABELS, PriorityIcon } from "../components/ui/PriorityIcon.tsx"
@@ -36,8 +36,6 @@ export function Marked({ text, ranges }: { text: string; ranges: ReadonlyArray<R
     </>
   )
 }
-
-export const DECISION_LABELS = { approved: "Approved", sent_back: "Sent back", superseded: "Replaced", withdrawn: "Withdrawn" } as const
 
 /** What Enter does with the previewed result; `board`: ⌘Enter goes to its task's board (CEL-144). */
 function OpenHint({ label, board }: { label: string; board?: boolean }) {
@@ -99,29 +97,23 @@ function LatestComment({ board, taskId }: { board: BoardState; taskId: string })
 }
 
 export function Preview({ hit, board }: { hit: SearchHit; board: BoardState }) {
-  if (hit.kind === "comment" || hit.kind === "packet") {
+  if (hit.kind === "comment") {
     const task = hit.taskId ? board.tasks[hit.taskId] : undefined
-    const open = hit.kind === "packet" && hit.decision === null
     return (
       <div className="flex min-h-full flex-col gap-4 p-5" data-preview={hit.kind}>
         <TaskHeader board={board} taskId={hit.taskId} />
         <h3 className="text-[15px] leading-snug font-semibold">{task?.title ?? hit.title}</h3>
         <div className="rounded-lg border border-line bg-surface p-3.5 shadow-card">
           <div className="mb-2 flex items-center gap-2 text-xs text-muted">
-            {hit.kind === "comment" ? <MessageSquareIcon aria-hidden className="size-3.5" /> : <ClipboardCheckIcon aria-hidden className="size-3.5" />}
+            <MessageSquareIcon aria-hidden className="size-3.5" />
             <span className="font-medium text-ink">{hit.author ?? "Someone"}</span>
             <span>{relativeTime(hit.at)}</span>
-            {hit.kind === "packet" ? (
-              <span className="ml-auto">
-                <Chip size="sm">{hit.decision ? DECISION_LABELS[hit.decision] : "Waiting for review"}</Chip>
-              </span>
-            ) : null}
           </div>
           <p className="text-[13px] leading-relaxed whitespace-pre-wrap">
             <Marked text={hit.text} ranges={hit.textRanges} />
           </p>
         </div>
-        <OpenHint label={open ? "Open on the Review page" : hit.kind === "comment" ? "Open the task at this comment" : "Open the task"} board />
+        <OpenHint label="Open the task at this comment" board />
       </div>
     )
   }

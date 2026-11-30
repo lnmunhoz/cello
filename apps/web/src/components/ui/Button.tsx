@@ -12,7 +12,7 @@ const button = variants(
       ghost: "text-muted hover:bg-hover hover:text-ink",
       /** Quiet text in the accent colour that opens more of a list ("Show all 15"). */
       more: "justify-start text-accent hover:bg-hover",
-      danger: "text-danger hover:bg-hover",
+      danger: "bg-danger text-accent-ink hover:brightness-110",
       /** On the image modal's dark backdrop, in both themes. */
       overlay: "text-white/75 hover:bg-white/12 hover:text-white aria-pressed:bg-white/16 aria-pressed:text-white disabled:hover:bg-transparent",
       /** Floating over the image itself (the modal's ← and →), readable on a light screenshot too. */

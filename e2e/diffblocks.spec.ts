@@ -9,7 +9,7 @@ import * as path from "node:path"
 import type { Browser, Locator, Page } from "@playwright/test"
 import { DIFF_BLOCK, DIFF_BLOCK_COMMENT, DIFF_BLOCK_LONG_LINE, DIFF_BLOCK_PATHS, HEADERLESS_BLOCK_COMMENT } from "../packages/text/src/diff.fixture.ts"
 import { caption, card, createProject, expect, taskPanel, test, uniqueKey } from "./fixtures.ts"
-import { cello, celloAs, SHOTS, WEB_URL } from "./packets.ts"
+import { cello, celloAs, SHOTS, WEB_URL } from "./cli.ts"
 import { isReview } from "./recording.ts"
 
 test.beforeEach(() => {
@@ -30,7 +30,7 @@ const edgeOf = (panel: Locator) => panel.getByRole("separator", { name: "Resize 
 
 /** A task with the three comments an agent would write; returns its key. */
 function seedComments(key: string) {
-  celloAs(`e2e0diffblocks-${key}`)("task", "create", "Show what changed in the greeting prompt", "--project", key)
+  celloAs(`e2e0diffblocks-${key}`)("task", "create", "Show what changed in the greeting prompt", "--project", key, "--status", "Todo")
   for (const body of [DIFF_BLOCK_COMMENT, HEADERLESS_BLOCK_COMMENT, TS_COMMENT]) {
     celloAs(`e2e0diffblocks-${key}`, { stdin: body })("task", "comment", `${key}-1`, "--body-file", "-")
   }

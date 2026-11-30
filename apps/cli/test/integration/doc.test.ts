@@ -10,8 +10,8 @@ import * as Effect from "effect/Effect"
 import { connect } from "../../../server/test/integration/harness.ts"
 import { cello, gitRepo } from "./cli.ts"
 
-const SESSION = "2fd0505c-417a-4167-acfe-2d66080fcae0"
-const claude = { CLAUDE_CODE_SESSION_ID: SESSION, CLAUDE_PID: String(process.pid) }
+// Runs as Claude Code would: its changes are credited to "Claude Code".
+const claude = { CLAUDECODE: "1" }
 
 const setup = Effect.gen(function* () {
   const dataDir = yield* tempDataDir

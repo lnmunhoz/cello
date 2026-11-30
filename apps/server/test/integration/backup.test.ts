@@ -14,11 +14,11 @@ import { BACKUPS_DIR } from "../../src/backup/BackupService.ts"
 import { backupOffline, listBackups, restore } from "../../src/backup/offline.ts"
 import { failingCopy, failingRename } from "../../src/testing/failures.ts"
 import { writePng, writeText } from "../../src/testing/media.ts"
-import { AGENT_IDENTITY, connect, startServer, tempDataDir, withClient } from "./harness.ts"
+import { AGENT_SOURCE, connect, startServer, tempDataDir, withClient } from "./harness.ts"
 
 type Client = CelloClient["Service"]
 
-/** A CEL project with an agent task that has a review packet carrying a screenshot and a log. */
+/** A CEL project with an agent task whose comment carries two screenshots. */
 const boardWithEvidence = (human: Client, agent: Client, scratch: string) =>
   Effect.gen(function* () {
     const workspaceId = (yield* human["snapshot.get"]({})).workspaces[0]!.id
@@ -26,15 +26,14 @@ const boardWithEvidence = (human: Client, agent: Client, scratch: string) =>
     const { result: task } = yield* agent["task.create"]({ commandId: newCommandId(), projectId: project.id, title: "Backups" })
     yield* agent["task.create"]({ commandId: newCommandId(), projectId: project.id, title: "Second task" })
     fs.mkdirSync(scratch, { recursive: true })
-    yield* agent["review.submit"]({
+    const { result: comment } = yield* agent["comment.add"]({
       commandId: newCommandId(),
-      key: task.key,
-      summary: "Evidence",
-      steps: ["Look"],
-      files: [{ path: writePng(scratch, "board.png") }, { path: writeText(scratch, "vitest.txt", "Tests 12 passed") }],
-      links: [],
+      taskId: task.id,
+      body: "Evidence",
+      files: [{ path: writePng(scratch, "board.png") }, { path: writePng(scratch, "list.png") }],
     })
-    return { project, task }
+    const [screenshot, other] = comment.attachments!.map((a) => `${a.id}.png`)
+    return { project, task, screenshot: screenshot!, other: other! }
   })
 
 /** Every file under `dir`, relative path → content. */
@@ -105,15 +104,14 @@ describe("backups of a running server", () => {
       const dataDir = yield* tempDataDir
       const { port } = yield* startServer(dataDir)
       const human = yield* connect(port)
-      const agent = yield* connect(port, AGENT_IDENTITY)
-      const { task } = yield* boardWithEvidence(human, agent, path.join(dataDir, "scratch"))
+      const agent = yield* connect(port, AGENT_SOURCE)
+      const { task, screenshot: png, other: txt } = yield* boardWithEvidence(human, agent, path.join(dataDir, "scratch"))
       const taskFiles = path.join(dataDir, "assets", task.id)
-      const [png, txt] = fs.readdirSync(taskFiles).sort((a) => (a.endsWith(".png") ? -1 : 1))
 
       const first = yield* human["backup.create"]({})
       expect(first.assets).toMatchObject({ files: 2, linked: 0, copied: 2 })
 
-      // The log changes; the screenshot doesn't.
+      // One screenshot changes; the other doesn't.
       fs.writeFileSync(path.join(taskFiles, txt!), "Tests 13 passed")
       const second = yield* human["backup.create"]({})
       expect(second.assets).toMatchObject({ files: 2, linked: 1, copied: 1, copiedBytes: "Tests 13 passed".length })
@@ -122,7 +120,7 @@ describe("backups of a running server", () => {
       expect(inode(second, png!)).toBe(inode(first, png!))
       expect(inode(second, txt!)).not.toBe(inode(first, txt!))
       expect(fs.readFileSync(path.join(second.path, "assets", task.id, txt!), "utf8")).toBe("Tests 13 passed")
-      expect(fs.readFileSync(path.join(first.path, "assets", task.id, txt!), "utf8")).toBe("Tests 12 passed")
+      expect(fs.readFileSync(path.join(first.path, "assets", task.id, txt!)).equals(fs.readFileSync(path.join(dataDir, "scratch", "list.png")))).toBe(true)
 
       // Touched but identical (a new modification time, the same bytes): recognized by sha256 and linked.
       const later = new Date(Date.now() + 60_000)
@@ -141,23 +139,21 @@ describe("restore", () => {
       const running = yield* Scope.make()
       const { port } = yield* startServer(dataDir).pipe(Scope.provide(running))
       const human = yield* connect(port).pipe(Scope.provide(running))
-      const agent = yield* connect(port, AGENT_IDENTITY).pipe(Scope.provide(running))
-      const { project, task } = yield* boardWithEvidence(human, agent, path.join(dataDir, "scratch"))
+      const agent = yield* connect(port, AGENT_SOURCE).pipe(Scope.provide(running))
+      const { project, task, screenshot: shot } = yield* boardWithEvidence(human, agent, path.join(dataDir, "scratch"))
       const backup = yield* human["backup.create"]({})
       const tasksBefore = yield* titles(human)
       const filesBefore = filesIn(path.join(dataDir, "assets"))
-      const screenshot = (yield* human["review.list"]({ taskId: task.id }))[0]!.attachments.find((a) => a.kind === "image")!
+      const screenshot = { id: shot.replace(/\.png$/, "") }
 
-      // Afterwards: a new task, a renamed one, a second review with a new file, and a damaged file.
+      // Afterwards: a new task, a renamed one, a second comment with a new file, and a damaged file.
       yield* agent["task.create"]({ commandId: newCommandId(), projectId: project.id, title: "Made after the backup" })
       yield* human["task.update"]({ commandId: newCommandId(), id: task.id, expectedVersion: (yield* agent["task.get"]({ key: task.key })).task.version, title: "Renamed" })
-      yield* agent["review.submit"]({
+      yield* agent["comment.add"]({
         commandId: newCommandId(),
-        key: task.key,
-        summary: "More",
-        steps: ["Look again"],
-        files: [{ path: writeText(path.join(dataDir, "scratch"), "later.txt", "added later") }],
-        links: [],
+        taskId: task.id,
+        body: "More",
+        files: [{ path: writePng(path.join(dataDir, "scratch"), "later.png") }],
       })
       const damaged = path.join(dataDir, "assets", task.id, `${screenshot.id}.png`)
       fs.writeFileSync(damaged, "overwritten")
@@ -251,7 +247,7 @@ const stoppedWithBackup = (dataDir: string) =>
   Effect.scoped(Effect.gen(function* () {
     const { port } = yield* startServer(dataDir)
     const human = yield* connect(port)
-    const agent = yield* connect(port, AGENT_IDENTITY)
+    const agent = yield* connect(port, AGENT_SOURCE)
     yield* boardWithEvidence(human, agent, path.join(dataDir, "scratch"))
     return yield* human["backup.create"]({})
   }))

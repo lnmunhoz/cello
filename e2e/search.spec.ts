@@ -4,14 +4,14 @@
 // narrow window. Enter on a task opens it where its links open (CEL-144): docked on its own board, or
 // else in the side panel of the page you're on, which stays; ⌘Enter goes to its board. Enter on a
 // comment lands on it, flashed once, in the panel or on the board. A key jumps; the actions create a
-// task, go to Review, switch project, toggle the sidebar and the theme. Tests also save light and dark
-// screenshots of both layouts and of a comment opened beside a page, for the review packet.
+// task, switch project, toggle the sidebar and the theme. Tests also save light and dark screenshots of
+// both layouts and of a comment opened beside a page.
 import * as fs from "node:fs"
 import * as path from "node:path"
 import type { Browser, Page } from "@playwright/test"
-import { openClient, type PromiseClient } from "../packages/client/test/support/promiseClient.ts"
-import { caption, card, defaultWorkspace, expect, newCommandId, seedLabels, seedProject, sidebarSettings, taskPanel, test, uniqueKey } from "./fixtures.ts"
-import { SHOTS, WEB_URL } from "./packets.ts"
+import type { PromiseClient } from "../packages/client/test/support/promiseClient.ts"
+import { agentAs, caption, card, defaultWorkspace, expect, newCommandId, seedLabels, seedProject, sidebarSettings, taskPanel, test, uniqueKey } from "./fixtures.ts"
+import { SHOTS, WEB_URL } from "./cli.ts"
 
 const OUT = path.join(SHOTS, "search")
 
@@ -85,7 +85,7 @@ const TARGET = "The evidence video stops before the inbox shows the comment. Can
 async function seed(human: PromiseClient, baseURL: string) {
   const { statuses } = await defaultWorkspace(human)
   if ((await human.run((c) => c["snapshot.get"]({}))).projects.some((p) => p.key === "CEL")) return
-  const agent = await openClient(`${baseURL.replace(/^http/, "ws")}/rpc`, { "x-cello-session": "e2e-search-agent", "x-cello-client": "Claude Code" })
+  const agent = await agentAs(baseURL, "Claude Code")
   for (const [key, name, tasks] of [["CEL", "Cello", CEL], ["THAI", "ThaiLookup", THAI]] as const) {
     const project = await seedProject(human, name, key)
     // Each project has its own labels (CEL-80).
@@ -116,12 +116,6 @@ async function seed(human: PromiseClient, baseURL: string) {
   }
   await human.run((c) => c["comment.add"]({ commandId: newCommandId(), taskId: cel9.id, body: TARGET }))
   await agent.run((c) => c["comment.add"]({ commandId: newCommandId(), taskId: cel9.id, body: "Re-recorded with CELLO_E2E_REVIEW=1: the video now holds on the delivered comment." }))
-  // A packet waiting on the Review page (CEL-12), and one approved (CEL-8).
-  for (const [key, summary] of [["CEL-12", "Two-finger swipes go back and forward; evidence: a video of the board and the panel."], ["CEL-8", "Review packets with evidence: videos, screenshots and links play on the Review page."]] as const) {
-    await agent.run((c) => c["task.claim"]({ commandId: newCommandId(), key }))
-    await agent.run((c) => c["review.submit"]({ commandId: newCommandId(), key, summary, steps: ["Open it", "Watch the evidence video"], files: [], links: [{ url: "https://github.com/lnmunhoz/cello/pull/1", caption: "The PR" }] }))
-  }
-  await human.run((c) => c["review.approve"]({ commandId: newCommandId(), key: "CEL-8" }))
   await agent.close()
 }
 
@@ -130,6 +124,9 @@ const field = (page: Page) => bar(page).getByRole("combobox", { name: "Search Ce
 const option = (page: Page, name: string | RegExp) => bar(page).getByRole("option", { name })
 const preview = (page: Page) => bar(page).locator("[data-search-preview]")
 const viewerOf = (page: Page) => page.getByRole("complementary", { name: "Viewer" })
+/** A doc the seed publishes, and its heading: a page that stays while a task opens beside it. */
+const PAGE = "/CEL/pages/evidence-videos"
+const pageHeading = (page: Page) => page.getByRole("heading", { name: "How evidence videos are made" })
 
 /** The page is at `pathname`, with task `key` in its side panel (at a comment when `comment`). */
 const showsBeside = (pathname: string, key: string, comment = false) => (url: URL) => {
@@ -173,11 +170,11 @@ test("⌘K: Peek lists results by kind with the words highlighted, previews the 
   await openBar(page)
   await expect(bar(page)).toHaveAttribute("data-layout", "peek")
   await expect(bar(page).getByText("Recent")).toBeVisible()
-  await expect(option(page, /Go to Review/)).toBeVisible()
+  await expect(option(page, /Switch project/)).toBeVisible()
 
-  await caption(page, "Type “evidence”: tasks, comments, review packets and docs, best match first, the word highlighted")
+  await caption(page, "Type “evidence”: tasks, comments and docs, best match first, the word highlighted")
   await field(page).pressSequentially("evidence", { delay: 60 })
-  for (const section of ["task", "comment", "packet", "document"]) await expect(bar(page).locator(`[data-section="${section}"]`)).toBeVisible()
+  for (const section of ["task", "comment", "document"]) await expect(bar(page).locator(`[data-section="${section}"]`)).toBeVisible()
   const firstTask = bar(page).locator('[data-section="task"] [role="option"]').first()
   await expect(firstTask.locator("mark").first()).toHaveText(/^evidence$/i)
   // The preview shows the first result before any arrow key.
@@ -189,15 +186,12 @@ test("⌘K: Peek lists results by kind with the words highlighted, previews the 
   await expect(preview(page).locator('[data-preview="comment"]')).toContainText("Can you record it again in review mode")
   await expect(preview(page).locator("mark").first()).toHaveText("evidence")
 
-  await caption(page, "Tab narrows to one kind: Comments, then Packets")
+  await caption(page, "Tab narrows to one kind: Tasks, then Comments")
   await page.keyboard.press("Tab")
   await expect(bar(page).getByRole("tab", { name: /Tasks/, selected: true })).toBeVisible()
   await page.keyboard.press("Tab")
   await expect(bar(page).getByRole("tab", { name: /Comments/, selected: true })).toBeVisible()
   await expect(bar(page).locator('[data-section="task"]')).toHaveCount(0)
-  await page.keyboard.press("Tab")
-  await expect(bar(page).getByRole("tab", { name: /Packets/, selected: true })).toBeVisible()
-  await expect(preview(page).locator('[data-preview="packet"]')).toContainText(/Waiting for review|Approved/)
 
   await caption(page, "Esc closes it, even with text typed; ⌘K again, “safari”, Enter: the task opens in the panel")
   await page.keyboard.press("Escape")
@@ -252,11 +246,11 @@ test("⌘K: Enter on a comment opens its task beside the page you're on, scrolle
   await landsOnComment(taskPanel(page, "CEL-9"))
 })
 
-test("⌘K on the Review page: Enter on a task opens it in the side panel and Review stays; ⌘Enter goes to its board; a key's mentions are listed (CEL-144)", async ({ cello, page, baseURL }) => {
+test("⌘K on a page: Enter on a task opens it in the side panel and the page stays; ⌘Enter goes to its board; a key's mentions are listed (CEL-144)", async ({ cello, page, baseURL }) => {
   await seed(cello, baseURL!)
-  await page.goto("/review?open=CEL-12")
-  await expect(page.locator('[data-review-task="CEL-12"]')).toBeVisible()
-  await caption(page, "On the Review page, CEL-12's packet open: ⌘K, type CEL-9, a Go to row on top, then what mentions it")
+  await page.goto(PAGE)
+  await expect(pageHeading(page)).toBeVisible()
+  await caption(page, "On a doc: ⌘K, type CEL-9, a Go to row on top, then what mentions it")
   await openBar(page)
   await field(page).pressSequentially("CEL-9", { delay: 60 })
   await expect(option(page, /Comments from Lucas reach the agent's session/).first()).toBeVisible()
@@ -267,17 +261,17 @@ test("⌘K on the Review page: Enter on a task opens it in the side panel and Re
   await expect(preview(page)).toContainText("Open in board")
   await expect(preview(page)).not.toContainText("Full page")
 
-  await caption(page, "Enter: CEL-9 opens in the Review page's side panel; the packet stays open beside it")
+  await caption(page, "Enter: CEL-9 opens in the side panel; the doc stays open beside it")
   await page.keyboard.press("Enter")
   await expect(bar(page)).toBeHidden()
-  await expect(page).toHaveURL(showsBeside("/review", "CEL-9"))
+  await expect(page).toHaveURL(showsBeside(PAGE, "CEL-9"))
   await expect(viewerOf(page).getByLabel("Title")).toHaveValue("Comments from Lucas reach the agent's session")
-  await expect(page.locator('[data-review-task="CEL-12"]')).toBeVisible()
+  await expect(pageHeading(page)).toBeVisible()
 
-  await caption(page, "Close the panel: Review, exactly as it was")
+  await caption(page, "Close the panel: the doc, exactly as it was")
   await viewerOf(page).getByRole("button", { name: "Close viewer" }).click()
   await expect(viewerOf(page)).toHaveCount(0)
-  await expect(page).toHaveURL((url) => url.pathname === "/review" && url.searchParams.get("open") === "CEL-12" && !url.searchParams.has("viewer"))
+  await expect(page).toHaveURL((url) => url.pathname === PAGE && !url.searchParams.has("viewer"))
 
   await caption(page, "⌘K, CEL-9, ⌘Enter: it goes to CEL-9 on Cello's board, as ⌘-click on a task link")
   await openBar(page)
@@ -378,7 +372,7 @@ test("⌘K: the footer switches to Palette, remembered after a reload; Settings 
   await expect(bar(page).getByRole("radio", { name: "Peek" })).toBeChecked()
 })
 
-test("⌘K actions: create a task from what's typed, go to Review, switch project, toggle the sidebar, switch the theme", async ({ cello, page, baseURL }) => {
+test("⌘K actions: create a task from what's typed, switch project, toggle the sidebar, switch the theme", async ({ cello, page, baseURL }) => {
   await seed(cello, baseURL!)
   await boardOf(page, "CEL")
 
@@ -390,13 +384,6 @@ test("⌘K actions: create a task from what's typed, go to Review, switch projec
   await expect(page).toHaveURL(/\/CEL\/\d+$/)
   const created = page.url().split("/").at(-1)!
   await expect(taskPanel(page, `CEL-${created}`).getByLabel("Title")).toHaveValue("Zoom levels in the panel")
-
-  await caption(page, "> shows only actions: Go to Review, with how many packets wait")
-  await openBar(page)
-  await field(page).pressSequentially(">review", { delay: 60 })
-  await expect(option(page, /Go to Review/)).toContainText(/\d+ waiting/)
-  await page.keyboard.press("Enter")
-  await expect(page).toHaveURL(/\/review/)
 
   await caption(page, "Switch project…: pick ThaiLookup")
   await openBar(page)
@@ -439,7 +426,7 @@ async function shots(browser: Browser, layout: "peek" | "palette", scheme: "ligh
   await expect(bar(page).getByText("Jump")).toBeVisible()
   await page.screenshot({ path: name("3-key") })
   await field(page).fill(">")
-  await expect(option(page, /Go to Review/)).toBeVisible()
+  await expect(option(page, /Switch project/)).toBeVisible()
   await page.screenshot({ path: name("4-actions") })
   await field(page).fill("3")
   await expect(jumpRows(page)).toHaveCount(2)
@@ -447,21 +434,21 @@ async function shots(browser: Browser, layout: "peek" | "palette", scheme: "ligh
   await context.close()
 }
 
-/** The Review page with CEL-9 opened beside it from ⌘K, at its comment: search/cel-144-comment-beside-review-<scheme>.png. */
+/** A doc with CEL-9 opened beside it from ⌘K, at its comment: search/cel-144-comment-beside-page-<scheme>.png. */
 async function besideShot(browser: Browser, scheme: "light" | "dark") {
   const context = await browser.newContext({ baseURL: WEB_URL, viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, colorScheme: scheme, reducedMotion: "reduce" })
   const page = await context.newPage()
-  await page.goto("/review?open=CEL-12")
-  await expect(page.locator('[data-review-task="CEL-12"]')).toBeVisible()
+  await page.goto(PAGE)
+  await expect(pageHeading(page)).toBeVisible()
   await findComment(page, "record it again")
   await page.keyboard.press("Enter")
-  await expect(page).toHaveURL(showsBeside("/review", "CEL-9", true))
+  await expect(page).toHaveURL(showsBeside(PAGE, "CEL-9", true))
   await expect(viewerOf(page).locator("li[data-target]")).toBeInViewport()
-  await page.screenshot({ path: path.join(OUT, `cel-144-comment-beside-review-${scheme}.png`) })
+  await page.screenshot({ path: path.join(OUT, `cel-144-comment-beside-page-${scheme}.png`) })
   await context.close()
 }
 
-test("⌘K: screenshots of both layouts, and of a comment opened beside the Review page, light and dark", async ({ cello, browser, baseURL }) => {
+test("⌘K: screenshots of both layouts, and of a comment opened beside a page, light and dark", async ({ cello, browser, baseURL }) => {
   await seed(cello, baseURL!)
   fs.mkdirSync(OUT, { recursive: true })
   for (const layout of ["peek", "palette"] as const) {

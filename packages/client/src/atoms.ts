@@ -1,15 +1,11 @@
 // The thin atom layer over the pure sync and command code: one synced atom fed by `follow`,
 // a list of optimistic patches, the view the screens read, and command atoms for writes.
-import type { Ask, Comment, Document, DocumentVersion, LabelGroup, Priority, Review, Scope, TestingProfile, WakeSettings } from "@cello/contract/entities"
-import type { AnswerInput } from "@cello/contract/rpcs"
+import type { Comment, Document, DocumentVersion, KnownStatusCategory, LabelGroup, Priority, Scope } from "@cello/contract/entities"
 import type { CelloEvent } from "@cello/contract/events"
 import type { SearchResults } from "@cello/contract/search"
 import type { TaskTimeline } from "@cello/contract/views"
-import type { LogUpdate } from "@cello/contract/agentLog"
 import * as Cause from "effect/Cause"
-import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
-import * as Schedule from "effect/Schedule"
 import * as Exit from "effect/Exit"
 import * as Stream from "effect/Stream"
 import * as Atom from "effect/reactivity/Atom"
@@ -19,14 +15,9 @@ import { CelloClient, newCommandId } from "./client.ts"
 import { describeError } from "./commands/describeError.ts"
 import { begin, confirm, pendingOf, prune, rollback, view, type Patch, type Pending } from "./commands/optimistic.ts"
 import * as patches from "./commands/patches.ts"
-import { applyLogUpdate, EMPTY_LOG, parseLogKey } from "./sync/agentLog.ts"
 import { applyCommentEvents } from "./sync/comments.ts"
 import { documentBySlug } from "./sync/documents.ts"
 import { projectByKey } from "./sync/selectors.ts"
-import { applyAskEvents } from "./sync/asks.ts"
-import { applyProfileEvents } from "./sync/profile.ts"
-import { applyWakeSettingsEvents } from "./sync/wakeSettings.ts"
-import { applyReviewEvents } from "./sync/reviews.ts"
 import { follow, followsWorkspace, sourceFromClient, type Synced } from "./sync/follow.ts"
 import type { BoardState } from "./sync/applyEvents.ts"
 
@@ -171,7 +162,7 @@ export const makeCelloAtoms = (runtime: Atom.AtomRuntime<CelloClient, any>, opti
       quiet: (e) => (e as { _tag?: string })._tag === "KeyTaken",
     }),
     updateProject: command({
-      patch: (a: { id: string; name?: string; color?: string; description?: string; mergeAfterApproval?: boolean }) => patches.updateProject(a.id, a),
+      patch: (a: { id: string; name?: string; color?: string; description?: string }) => patches.updateProject(a.id, a),
       call: (c, a, commandId) => c["project.update"]({ commandId, ...a }),
     }),
     createTask: command({
@@ -197,13 +188,8 @@ export const makeCelloAtoms = (runtime: Atom.AtomRuntime<CelloClient, any>, opti
           parentId: null,
           labelIds: [],
           milestoneId: a.milestoneId ?? null,
-          assigneeActorId: null,
-          assigneeSessionId: null,
           createdByActorId: "",
-          createdBySessionId: null,
           updatedByActorId: null,
-          updatedBySessionId: null,
-          stage: null,
           commentCount: 0,
           lastCommentAt: null,
           version: 0,
@@ -310,7 +296,7 @@ export const makeCelloAtoms = (runtime: Atom.AtomRuntime<CelloClient, any>, opti
         return c["milestone.update"]({ commandId, ...rest })
       },
     }),
-    // Closing and reopening are the human's (CEL-132); the server refuses an agent.
+    // Closing and reopening are the board's (CEL-132); the server refuses the CLI.
     closeMilestone: command({
       patch: (a: { id: string }) => patches.setMilestoneState(a.id, "closed"),
       call: (c, a, commandId) => c["milestone.close"]({ commandId, id: a.id }),
@@ -324,11 +310,48 @@ export const makeCelloAtoms = (runtime: Atom.AtomRuntime<CelloClient, any>, opti
       call: (c, a, commandId) => c["task.archive"]({ commandId, ...a }),
       subject: taskKey,
     }),
+    // Columns (CEL-234). `position` is shown meanwhile; `before`/`after` are what the server places by
+    // (selectors' `placement`/`placementAtEnd`). Name errors show inline under the field, not as a toast.
+    createStatus: command({
+      patch: (
+        a: { workspaceId: string; name: string; color: string; category?: KnownStatusCategory; hidden?: boolean; position: string; before?: string | null; after?: string | null },
+        { commandId },
+      ) => {
+        const now = Date.now()
+        return patches.addStatus({
+          id: `optimistic:${commandId}`,
+          workspaceId: a.workspaceId,
+          name: a.name.trim(),
+          color: a.color,
+          category: a.category ?? "started",
+          hidden: a.hidden ?? false,
+          position: a.position,
+          createdAt: now,
+          updatedAt: now,
+          deletedAt: null,
+        })
+      },
+      call: (c, a, commandId) => {
+        const { position: _, ...rest } = a
+        return c["status.create"]({ commandId, ...rest })
+      },
+      quiet: (e) => (e as { _tag?: string; field?: string })._tag === "Invalid" && (e as { field?: string }).field === "name",
+    }),
     updateStatus: command({
-      patch: (a: { id: string; name?: string; color?: string; hidden?: boolean; position?: string; before?: string | null; after?: string | null }) =>
+      patch: (a: {
+        id: string
+        name?: string
+        color?: string
+        category?: KnownStatusCategory
+        hidden?: boolean
+        position?: string
+        before?: string | null
+        after?: string | null
+      }) =>
         patches.updateStatus(a.id, {
           ...(a.name === undefined ? {} : { name: a.name }),
           ...(a.color === undefined ? {} : { color: a.color }),
+          ...(a.category === undefined ? {} : { category: a.category }),
           ...(a.hidden === undefined ? {} : { hidden: a.hidden }),
           ...(a.position === undefined ? {} : { position: a.position }),
         }),
@@ -336,6 +359,13 @@ export const makeCelloAtoms = (runtime: Atom.AtomRuntime<CelloClient, any>, opti
         const { position: _, ...rest } = a
         return c["status.update"]({ commandId, ...rest })
       },
+      quiet: (e) => (e as { _tag?: string; field?: string })._tag === "Invalid" && (e as { field?: string }).field === "name",
+    }),
+    // No optimistic patch: its tasks' moves and the delete arrive as events, all from one command.
+    // Invalid refusals show inline in the delete dialog; NotFound still toasts.
+    deleteStatus: command({
+      call: (c, a: { id: string; moveTo?: string }, commandId) => c["status.delete"]({ commandId, ...a }),
+      quiet: (e) => (e as { _tag?: string })._tag === "Invalid",
     }),
     createLabel: command({
       patch: (a: { projectId: string; name: string; color: string; group?: LabelGroup }, { commandId }) => {
@@ -352,34 +382,6 @@ export const makeCelloAtoms = (runtime: Atom.AtomRuntime<CelloClient, any>, opti
       patch: (a: { id: string }) => patches.archiveLabel(a.id),
       call: (c, a, commandId) => c["label.archive"]({ commandId, ...a }),
     }),
-    // Testing profile fields (CEL-89): set or unset by the human; the row follows when the event arrives.
-    setProfile: command({
-      call: (c, a: { projectKey: string; set: ReadonlyArray<{ field: string; value: string }>; unset?: ReadonlyArray<string> }, commandId) =>
-        c["profile.set"]({ commandId, project: { key: a.projectKey }, set: a.set, ...(a.unset ? { unset: a.unset } : {}) }),
-    }),
-    // Waking sessions (CEL-92): the project's settings, "Don't wake" on a due wake, and Stop on a woken
-    // run. The card follows when the events arrive.
-    setWakeSettings: command({
-      call: (c, a: { projectKey: string; enabled?: boolean; capPerHour?: number }, commandId) =>
-        c["wake.setSettings"]({
-          commandId,
-          project: { key: a.projectKey },
-          ...(a.enabled === undefined ? {} : { enabled: a.enabled }),
-          ...(a.capPerHour === undefined ? {} : { capPerHour: a.capPerHour }),
-        }),
-    }),
-    cancelWake: command({
-      call: (c, a: { taskId: string }, commandId) => c["session.cancelWake"]({ commandId, ...a }),
-    }),
-    stopRun: command({
-      call: (c, a: { runId: string }, commandId) => c["session.stopRun"]({ commandId, ...a }),
-    }),
-    // Wake now (CEL-136): the due wake of the task's holder runs at once, through `cello sessions wake`'s
-    // path. When it can't, the card says why (`session.not_woken`), so there's no toast for that.
-    wakeNow: command({
-      call: (c, a: { key: string }, commandId) => c["session.wake"]({ commandId, key: a.key }),
-      quiet: (e) => (e as { _tag?: string })._tag === "SessionNotWoken",
-    }),
     addComment: command({
       call: (c, a: { taskId: string; body: string; attachmentIds?: ReadonlyArray<string> }, commandId) => c["comment.add"]({ commandId, ...a }),
     }),
@@ -392,24 +394,6 @@ export const makeCelloAtoms = (runtime: Atom.AtomRuntime<CelloClient, any>, opti
     // An emoji reaction on a comment (CEL-77); the chip follows when the event arrives.
     reactToComment: command({
       call: (c, a: { commentId: string; emoji: string; on: boolean }, commandId) => c["comment.react"]({ commandId, ...a }),
-    }),
-    // No optimistic patch: the review closes and the task moves in one batch of events, a moment later.
-    approveReview: command({
-      call: (c, a: { key: string; note?: string; attachmentIds?: ReadonlyArray<string> }, commandId) => c["review.approve"]({ commandId, ...a }),
-      subject: (a) => a.key,
-    }),
-    sendBackReview: command({
-      call: (c, a: { key: string; note: string; attachmentIds?: ReadonlyArray<string> }, commandId) => c["review.sendBack"]({ commandId, ...a }),
-      subject: (a) => a.key,
-    }),
-    // No optimistic patch either: the ask closes and the task moves back to In Progress in one batch.
-    answerAsk: command({
-      call: (
-        c,
-        a: { askId: string; key: string; answers: ReadonlyArray<AnswerInput>; note: string; noteAttachmentIds: ReadonlyArray<string> },
-        commandId,
-      ) => c["ask.answer"]({ commandId, askId: a.askId, answers: a.answers, note: a.note, noteAttachmentIds: a.noteAttachmentIds }),
-      subject: (a) => a.key,
     }),
   }
 
@@ -441,22 +425,6 @@ export const makeCelloAtoms = (runtime: Atom.AtomRuntime<CelloClient, any>, opti
   const commentsFamily = Atom.family((taskId: string) =>
     followed<ReadonlyArray<Comment>>((c) => c["comment.list"]({ taskId }), (list, events) => applyCommentEvents(list, taskId, events)))
 
-  /** A task's reviews, open and decided, oldest first. */
-  const reviewsFamily = Atom.family((taskId: string) =>
-    followed<ReadonlyArray<Review>>((c) => c["review.list"]({ taskId }), (list, events) => applyReviewEvents(list, taskId, events)))
-
-  /** A task's asks (questions for Lucas, CEL-47), open and closed, oldest first. */
-  const asksFamily = Atom.family((taskId: string) =>
-    followed<ReadonlyArray<Ask>>((c) => c["ask.list"]({ taskId }), (list, events) => applyAskEvents(list, taskId, events)))
-
-  /** A project's testing profile (CEL-89), by project key, kept current by `profile.changed`. */
-  const profileFamily = Atom.family((projectKey: string) =>
-    followed<TestingProfile>((c) => c["profile.get"]({ project: { key: projectKey } }), applyProfileEvents))
-
-  /** A project's wake settings (CEL-92), by project key, kept current by `wake.settings_changed`. */
-  const wakeSettingsFamily = Atom.family((projectKey: string) =>
-    followed<WakeSettings>((c) => c["wake.settings"]({ project: { key: projectKey } }), applyWakeSettingsEvents))
-
   /**
    * The server's version of one task. It changes only when that task does, and an optimistic edit
    * (which bumps the shown version early) doesn't touch it.
@@ -467,52 +435,18 @@ export const makeCelloAtoms = (runtime: Atom.AtomRuntime<CelloClient, any>, opti
       return AsyncResult.isSuccess(synced) ? synced.value.state.tasks[taskId]?.version : undefined
     }))
 
-  /** When the task's latest wake event happened (CEL-92); wakes aren't task changes, so its version stays. */
-  const syncedWakeFamily = Atom.family((taskId: string) =>
-    Atom.make((get) => {
-      const synced = get(syncedAtom)
-      return AsyncResult.isSuccess(synced) ? synced.value.state.wakes[taskId]?.ts : undefined
-    }))
-
-  /** When a test run last finished on the task (CEL-181); it's history, not a task change, so its version stays. */
-  const syncedTestOutcomeFamily = Atom.family((taskId: string) =>
-    Atom.make((get) => {
-      const synced = get(syncedAtom)
-      return AsyncResult.isSuccess(synced) ? synced.value.state.testOutcomes[taskId]?.ts : undefined
-    }))
-
-  /** A task's history, fetched again whenever the server changes the task, its comments, its wake or a test run finishes on it. */
+  /** A task's history, fetched again whenever the server changes the task or its comments. */
   const historyFamily = Atom.family((taskId: string) =>
     runtime.atom((get) => {
       const version = get(syncedVersionFamily(taskId))
-      const wake = get(syncedWakeFamily(taskId))
-      const outcome = get(syncedTestOutcomeFamily(taskId))
       get(commentsFamily(taskId))
       return Effect.gen(function* () {
         void version
-        void wake
-        void outcome
         const client = yield* CelloClient
         return yield* client["task.history"]({ id: taskId })
       })
     }),
   )
-
-  /**
-   * What of a task's subagents a timeline depends on (CEL-160): each one's id, when it finished and its
-   * verdict. A check-in that only moves `lastSeenAt` leaves it alone, so the timeline isn't fetched on every
-   * tool call of a working agent.
-   */
-  const syncedAgentsOnTaskFamily = Atom.family((taskId: string) =>
-    Atom.make((get) => {
-      const synced = get(syncedAtom)
-      if (!AsyncResult.isSuccess(synced)) return ""
-      return Object.values(synced.value.state.agents)
-        .filter((a) => a.taskId === taskId)
-        .map((a) => `${a.sessionId}/${a.agentId}:${a.endedAt}:${a.verdict ?? ""}`)
-        .sort()
-        .join(",")
-    }))
 
   /**
    * Which build the server runs (CEL-160): its commit and web build time, "" until known. A release is a
@@ -525,20 +459,18 @@ export const makeCelloAtoms = (runtime: Atom.AtomRuntime<CelloClient, any>, opti
   })
 
   /**
-   * A task's subagent runs and the builds that name it (CEL-160), fetched again when an agent on the task
-   * starts, finishes or leaves a verdict, and when the server comes up on a new build (a release). A server without `task.timeline` (older than this build) has
-   * none: the thread then shows comments and history lines only.
+   * The builds that name a task (CEL-160), fetched again when the server comes up on a new build (a release).
+   * A server without `task.timeline` (older than this build) has none: the thread then shows comments and
+   * history lines only.
    */
   const timelineFamily = Atom.family((taskId: string) =>
     runtime.atom((get) => {
-      const agents = get(syncedAgentsOnTaskFamily(taskId))
       const build = get(servedBuildFamily)
       return Effect.gen(function* () {
-        void agents
         void build
         const client = yield* CelloClient
         return yield* client["task.timeline"]({ id: taskId }).pipe(
-          Effect.catchCause(() => Effect.succeed({ runs: [], releases: [] } satisfies TaskTimeline)),
+          Effect.catchCause(() => Effect.succeed({ releases: [] } satisfies TaskTimeline)),
         )
       })
     }),
@@ -610,32 +542,7 @@ export const makeCelloAtoms = (runtime: Atom.AtomRuntime<CelloClient, any>, opti
       return yield* (yield* CelloClient)["task.get"]({ key })
     })))
 
-  /**
-   * An agent's live log (CEL-106), by `logKey` (agentLog.ts): the steps so far, kept current while the
-   * screen reads it. A dropped connection opens the stream again, whose first batch replaces the steps.
-   */
-  const agentLogFamily = Atom.family((key: string) =>
-    runtime.atom(() => {
-      const source = parseLogKey(key)
-      const updates: Stream.Stream<LogUpdate, unknown, CelloClient> = Stream.unwrap(
-        Effect.gen(function* () {
-          const client = yield* CelloClient
-          return client["agent.log"]({
-            sessionId: source.sessionId,
-            ...(source.agentId === undefined ? {} : { agentId: source.agentId }),
-            ...(source.runId === undefined ? {} : { runId: source.runId }),
-            ...(source.reveal ? { reveal: true } : {}),
-          }).pipe(Stream.catchTag("NotFound", () => Stream.succeed<LogUpdate>({ _tag: "unavailable", reason: "none" })))
-        }),
-      )
-      return updates.pipe(
-        Stream.retry(Schedule.spaced(Duration.millis(options.retryDelay ?? 1000))),
-        Stream.scan(() => EMPTY_LOG, applyLogUpdate),
-      )
-    }))
-
   return {
-    agentLogFamily,
     workspaceIdAtom,
     syncedAtom,
     currentAtom,
@@ -645,10 +552,6 @@ export const makeCelloAtoms = (runtime: Atom.AtomRuntime<CelloClient, any>, opti
     buildsFamily,
     commands,
     commentsFamily,
-    reviewsFamily,
-    asksFamily,
-    profileFamily,
-    wakeSettingsFamily,
     historyFamily,
     timelineFamily,
     pageFamily,

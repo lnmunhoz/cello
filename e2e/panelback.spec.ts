@@ -7,7 +7,7 @@ import * as os from "node:os"
 import * as path from "node:path"
 import type { Browser, Page } from "@playwright/test"
 import { caption, captionWithUrl, card, column, createProject, expect, taskPanel, test, uniqueKey } from "./fixtures.ts"
-import { cello, SHOTS, WEB_URL } from "./packets.ts"
+import { cello, SHOTS, WEB_URL } from "./cli.ts"
 
 const viewerOf = (page: Page) => page.getByRole("complementary", { name: "Viewer" })
 
@@ -48,8 +48,8 @@ async function still(browser: Browser, key: string, colorScheme: "light" | "dark
 test("CEL-117: a page opened from the task in the side panel opens beside it, the task moving to the main area; closing the page docks the task again", async ({ page, browser }) => {
   const key = uniqueKey("PBK")
   await createProject(page, "Panel back", key)
-  cello("task", "create", "Saved library: replace Chrome bookmarks", "--project", key)
-  cello("task", "create", "Import the bookmarks", "--project", key)
+  cello("task", "create", "Saved library: replace Chrome bookmarks", "--project", key, "--status", "Todo")
+  cello("task", "create", "Import the bookmarks", "--project", key, "--status", "Todo")
   const dir = publish(key)
 
   await caption(page, "Open the task: it docks in the side panel beside the board")
@@ -106,8 +106,8 @@ test("CEL-117: a page opened from the task in the side panel opens beside it, th
 test("CEL-117: Back in the side panel returns to what it showed before: page → its TASKS chip or a key in its text → Back to the page, where it was scrolled; a linked task in a comment → Back; ⌘[, reload and browser back/forward too", async ({ page }) => {
   const key = uniqueKey("PBH")
   await createProject(page, "Panel history", key)
-  cello("task", "create", "Saved library: replace Chrome bookmarks", "--project", key)
-  cello("task", "create", "Import the bookmarks", "--project", key)
+  cello("task", "create", "Saved library: replace Chrome bookmarks", "--project", key, "--status", "Todo")
+  cello("task", "create", "Import the bookmarks", "--project", key, "--status", "Todo")
   const dir = publish(key)
 
   await caption(page, "Open the task, then its page: the page shows a Back to the task")
@@ -181,8 +181,8 @@ test("CEL-117: Back in the side panel returns to what it showed before: page →
 test("CEL-117: in a narrow window (600 px) there's no room for both: the page covers the task, and Back or × brings the task back", async ({ page }) => {
   const key = uniqueKey("PBN")
   await createProject(page, "Panel narrow", key)
-  cello("task", "create", "Saved library: replace Chrome bookmarks", "--project", key)
-  cello("task", "create", "Import the bookmarks", "--project", key)
+  cello("task", "create", "Saved library: replace Chrome bookmarks", "--project", key, "--status", "Todo")
+  cello("task", "create", "Import the bookmarks", "--project", key, "--status", "Todo")
   const dir = publish(key)
   await page.setViewportSize({ width: 600, height: 900 })
 

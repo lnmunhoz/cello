@@ -31,13 +31,9 @@ const task = (id: string): Task => ({
   dueDate: null,
   parentId: null,
   labelIds: [],
-  assigneeActorId: null,
-  assigneeSessionId: null,
   createdByActorId: "me",
-  createdBySessionId: null,
   updatedByActorId: null,
-  updatedBySessionId: null,
-  stage: null, commentCount: 0, lastCommentAt: null,
+  commentCount: 0, lastCommentAt: null,
   version: 1,
   createdAt: 1,
   updatedAt: 1,
@@ -52,9 +48,6 @@ const snapshot = (seq: number, tasks: Task[] = []): Snapshot => ({
   statuses: [],
   labels: [],
   tasks,
-  sessions: [], agents: [],
-  reviews: [],
-  asks: [],
   documents: [],
 })
 
@@ -64,7 +57,6 @@ const ev = (seq: number, body: EventBody, commandId = `c${seq}`): CelloEvent =>
     ts: seq,
     commandId,
     actorId: "me",
-    sessionId: null,
     workspaceId: "w1",
     projectId: "p1",
     schemaVersion: 1,
@@ -199,7 +191,7 @@ describe("follow", () => {
 describe("advance", () => {
   it("applies events and remembers which commands it has seen", () => {
     const start: Synced = {
-      state: { seq: 10, actors: {}, workspaces: {}, projects: {}, statuses: {}, labels: {}, tasks: {}, sessions: {}, agents: {}, reviews: {}, asks: {}, documents: {}, wakes: {}, testOutcomes: {}, milestones: {} },
+      state: { seq: 10, actors: {}, workspaces: {}, projects: {}, statuses: {}, labels: {}, tasks: {}, documents: {}, milestones: {} },
       scope: { workspaceId: "w1" },
       epoch: 1,
       seen: new Map(),
@@ -216,7 +208,7 @@ describe("advance", () => {
 
   it("returns the same object when nothing applies", () => {
     const start: Synced = {
-      state: { seq: 10, actors: {}, workspaces: {}, projects: {}, statuses: {}, labels: {}, tasks: {}, sessions: {}, agents: {}, reviews: {}, asks: {}, documents: {}, wakes: {}, testOutcomes: {}, milestones: {} },
+      state: { seq: 10, actors: {}, workspaces: {}, projects: {}, statuses: {}, labels: {}, tasks: {}, documents: {}, milestones: {} },
       scope: { workspaceId: "w1" },
       epoch: 1,
       seen: new Map(),
@@ -230,7 +222,7 @@ describe("advance", () => {
 
   it("moves past an event it can't read without applying anything, and counts it", () => {
     const start: Synced = {
-      state: { seq: 10, actors: {}, workspaces: {}, projects: {}, statuses: {}, labels: {}, tasks: {}, sessions: {}, agents: {}, reviews: {}, asks: {}, documents: {}, wakes: {}, testOutcomes: {}, milestones: {} },
+      state: { seq: 10, actors: {}, workspaces: {}, projects: {}, statuses: {}, labels: {}, tasks: {}, documents: {}, milestones: {} },
       scope: { workspaceId: "w1" },
       epoch: 1,
       seen: new Map(),

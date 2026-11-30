@@ -1,10 +1,10 @@
 // CEL-24: the sidebar resizes by its right edge (remembered on this device), collapses to a rail of
-// icons with tooltips (the Review badge still showing), and hides completely; ⌘B / Ctrl+B and buttons.
+// icons with tooltips, and hides completely; ⌘B / Ctrl+B and buttons.
 import * as fs from "node:fs"
 import * as path from "node:path"
 import type { Browser, Page, WebSocketRoute } from "@playwright/test"
-import { agentAs, animationsSettled, caption, createProject, defaultWorkspace, expect, newCommandId, projectLink, seedProject, taskPanel, test, uniqueKey } from "./fixtures.ts"
-import { submitPacket, WEB_URL } from "./packets.ts"
+import { addTasks, caption, createProject, expect, newCommandId, seedProject, sidebarSettings, taskPanel, test, uniqueKey } from "./fixtures.ts"
+import { WEB_URL } from "./cli.ts"
 
 const sidebarOf = (page: Page) => page.getByRole("complementary", { name: "Sidebar" })
 const widthOf = async (page: Page) => Math.round((await sidebarOf(page).boundingBox())!.width)
@@ -41,10 +41,10 @@ async function screenshots(browser: Browser, key: string) {
   }
 }
 
-test("CEL-24: drag the sidebar's edge and reload: the width stays; ⌘B and the button collapse it to a rail with tooltips and the Review badge; hide it completely and bring it back", async ({ page, browser }) => {
+test("CEL-24: drag the sidebar's edge and reload: the width stays; ⌘B and the button collapse it to a rail with tooltips; hide it completely and bring it back", async ({ page, browser }) => {
   const key = uniqueKey("SIDE")
   await createProject(page, "Sidebar test", key)
-  const { dir } = await submitPacket(page, key)
+  await addTasks(page, "Todo", ["Resize the sidebar"])
   await page.goto(`/${key}/issues`)
   const sidebar = sidebarOf(page)
   const main = page.getByRole("main")
@@ -79,18 +79,17 @@ test("CEL-24: drag the sidebar's edge and reload: the width stays; ⌘B and the 
   await expect(sidebar).toHaveAttribute("data-sidebar", "rail")
   expect(await widthOf(page)).toBe(48)
 
-  await caption(page, "The Review badge still shows, and each icon has a tooltip")
-  const review = sidebar.getByRole("navigation", { name: "Inbox" }).getByRole("link", { name: /^Review \d+ waiting$/ })
-  await expect(review.locator("[data-review-count]")).toHaveText(/^\d+ waiting$/)
-  await review.hover()
-  await expect(page.getByRole("tooltip", { name: /^Review · \d+ waiting$/ })).toBeVisible()
+  await caption(page, "Each icon has a tooltip")
+  const settings = sidebar.getByRole("link", { name: "Settings", exact: true })
+  await settings.hover()
+  await expect(page.getByRole("tooltip", { name: "Settings" })).toBeVisible()
   await sidebar.getByRole("link", { name: "Sidebar test" }).hover()
   await expect(page.getByRole("tooltip", { name: "Sidebar test" })).toBeVisible()
   await still(page, "sidebar-rail-tooltip")
 
-  await caption(page, "The rail's links work: open Review, then the project again")
-  await review.click()
-  await expect(page).toHaveURL(/\/review$/)
+  await caption(page, "The rail's links work: open Settings, then the project again")
+  await settings.click()
+  await expect(page).toHaveURL(/\/settings$/)
   // The clicked link's tooltip doesn't linger: only the one under the pointer shows.
   await sidebar.getByRole("link", { name: "Sidebar test" }).hover()
   await expect(page.getByRole("tooltip", { name: "Sidebar test" })).toBeVisible()
@@ -139,7 +138,6 @@ test("CEL-24: drag the sidebar's edge and reload: the width stays; ⌘B and the 
   await caption(page, "Resized, collapsed to a rail, hidden and back")
 
   await screenshots(browser, key)
-  fs.rmSync(dir, { recursive: true, force: true })
 })
 
 test("CEL-24: while the server is unreachable, the reconnecting status shows in every mode: an icon with a tooltip on the rail, a pill when the sidebar is hidden", async ({ page }) => {
@@ -227,10 +225,10 @@ test("CEL-24: in a narrow window the sidebar starts as the rail without saving i
   await expect(page.getByRole("application", { name: /board$/ })).toBeVisible()
   await still(page, "narrow-board")
 
-  await caption(page, "Review beside the rail")
-  await page.getByRole("navigation", { name: "Inbox" }).getByRole("link", { name: /^Review/ }).click()
-  await expect(page.getByRole("heading", { level: 1, name: /^Review/ })).toBeVisible()
-  await still(page, "narrow-review")
+  await caption(page, "Settings beside the rail")
+  await sidebarSettings(page).click()
+  await expect(page.getByRole("region", { name: "Columns", exact: true })).toBeVisible()
+  await still(page, "narrow-settings")
 
   await caption(page, "Widen the window: the sidebar is expanded again, as saved")
   await page.setViewportSize({ width: 1440, height: 900 })
@@ -242,160 +240,3 @@ test("CEL-24: in a narrow window the sidebar starts as the rail without saving i
   await page.keyboard.press("ControlOrMeta+b")
   await expect(sidebar).toHaveAttribute("data-sidebar", "expanded")
 })
-
-// CEL-179: each project's row shows how many agent sessions are working in it, by the Agents working
-// rule: hidden at 0, a pill on the row, a number on the project's square on the rail, a title that lists
-// the sessions and their tasks, and one small pop when the number changes (never while it stands still).
-test("CEL-179: a project's row shows how many agents are working in it: it appears, goes to 2, a session in two projects counts in each, it clears; the rail shows it on the square", async ({ page, cello, baseURL, context }) => {
-  // Agent cursors off, so the cards change in place and the badges are what the video shows.
-  await context.addInitScript(() => localStorage.setItem("cello:agent-cursors", "off"))
-  // Counts the pops (the badge's count-pop animation) this page load has played: a load that shows agents already working plays none.
-  await context.addInitScript(() => {
-    const seen = window as unknown as { pops: number }
-    seen.pops = 0
-    addEventListener("animationstart", (e) => { if ((e as AnimationEvent).animationName === "count-pop") seen.pops++ }, true)
-  })
-  const pops = () => page.evaluate(() => (window as unknown as { pops: number }).pops)
-  const [keyA, keyB, keyC] = [uniqueKey("WKA"), uniqueKey("WKB"), uniqueKey("WKC")]
-  const longName = "Gamma: a project whose name keeps going well past the sidebar"
-  const [alpha, beta, gamma] = [await seedProject(cello, "Alpha", keyA), await seedProject(cello, "Beta", keyB), await seedProject(cello, longName, keyC)]
-  const { statuses } = await defaultWorkspace(cello)
-  for (const [project, titles] of [[alpha, ["Wire the sync", "Fix the filter"]], [beta, ["Write the copy"]], [gamma, ["Name things"]]] as const) {
-    for (const title of titles) await cello.run((c) => c["task.create"]({ commandId: newCommandId(), projectId: project.id, title, statusId: statuses.Todo!.id }))
-  }
-  const [a1, a2, b1, c1] = [`${keyA}-1`, `${keyA}-2`, `${keyB}-1`, `${keyC}-1`]
-  const stamp = Date.now().toString(36)
-  const first = await agentAs(baseURL!, `cel179-first-${stamp}`, process.pid)
-  const second = await agentAs(baseURL!, `cel179-second-${stamp}`, process.pid)
-  const claim = (agent: typeof first, key: string) => agent.run((c) => c["task.claim"]({ commandId: newCommandId(), key }))
-  const release = (agent: typeof first, key: string) => agent.run((c) => c["task.release"]({ commandId: newCommandId(), key }))
-
-  await page.goto(`/${keyA}/issues`)
-  const sidebar = sidebarOf(page)
-  await expect(sidebar).toHaveAttribute("data-sidebar", "expanded")
-  const badge = (key: string) => projectLink(page, key).locator("[data-project-working]")
-  await expect(projectLink(page, keyA)).toBeVisible()
-  await expect(projectLink(page, keyB)).toBeVisible()
-
-  await caption(page, "Two projects and nobody working: no badge on either row")
-  await expect(badge(keyA)).toHaveCount(0)
-  await expect(badge(keyB)).toHaveCount(0)
-
-  await caption(page, "An agent claims a task in Alpha: Alpha's row shows 1, Beta's shows nothing")
-  await claim(first, a1)
-  await expect(badge(keyA)).toHaveAttribute("data-project-working", "1")
-  await expect(badge(keyA)).toHaveText("1 agent working")
-  await expect(badge(keyB)).toHaveCount(0)
-  // The link's name stays the project's name, so it can be found by it; the count is its description.
-  await expect(projectLink(page, keyA)).toHaveAccessibleName("Alpha")
-  await expect(projectLink(page, keyA)).toHaveAccessibleDescription(/1 agent working/)
-  await expect(projectLink(page, keyB)).toHaveAccessibleName("Beta")
-  await expect(projectLink(page, keyB)).toHaveAccessibleDescription("")
-  // It popped once as it appeared; once that ends, the badge stands still.
-  await expect(badge(keyA)).toHaveClass(/count-pop/)
-  await animationsSettled(page)
-  expect(await badge(keyA).evaluate((el) => el.getAnimations().length), "an unchanged number runs no animation").toBe(0)
-  expect(await pops(), "the pop is seen when the number changes, so a pop on load would be too").toBe(1)
-
-  await caption(page, "A second agent claims another Alpha task: 2, and the hover lists both with their tasks")
-  await claim(second, a2)
-  await expect(badge(keyA)).toHaveAttribute("data-project-working", "2")
-  await expect(badge(keyA)).toHaveClass(/count-pop/)
-  const title = await badge(keyA).getAttribute("title")
-  expect(title).toContain("2 agents working")
-  expect(title, "no subagents here, so none are named").not.toContain("subagent")
-  expect(title).toContain(`(${a1})`)
-  expect(title).toContain(`(${a2})`)
-  await expect(projectLink(page, keyA)).toHaveText(/Alpha\s*2 agents working/)
-  await expect(projectLink(page, keyA)).toHaveAccessibleName("Alpha")
-  await expect(projectLink(page, keyA)).toHaveAccessibleDescription(/2 agents working/)
-  await stills(page, "cel-179-sidebar-two-agents")
-
-  await caption(page, "The first agent also claims a task in Beta: a session working in two projects counts in each")
-  await claim(first, b1)
-  await expect(badge(keyB)).toHaveAttribute("data-project-working", "1")
-  await expect(badge(keyB)).toHaveAttribute("title", new RegExp(`^1 agent working\\n.*\\(${b1}\\)$`))
-  await expect(badge(keyA)).toHaveAttribute("data-project-working", "2")
-
-  await caption(page, "Clicking the row still opens the project")
-  await projectLink(page, keyB).click()
-  await expect(page).toHaveURL(new RegExp(`/${keyB}/issues$`))
-
-  await caption(page, "A long project name is cut short; the badge stays whole")
-  await claim(second, c1)
-  await expect(badge(keyC)).toHaveAttribute("data-project-working", "1")
-  const name = projectLink(page, keyC).locator("[data-project-name]")
-  expect(await name.evaluate((el) => el.scrollWidth > el.clientWidth), "the name is cut with an ellipsis").toBe(true)
-  // Measured once the pop has ended: mid-pop a badge is drawn smaller.
-  await animationsSettled(page)
-  const [rowBox, badgeBox, shortBadgeBox] = [await projectLink(page, keyC).boundingBox(), await badge(keyC).boundingBox(), await badge(keyB).boundingBox()]
-  expect(badgeBox!.x + badgeBox!.width, "the badge ends inside the row").toBeLessThanOrEqual(rowBox!.x + rowBox!.width)
-  expect(badgeBox!.width, "the badge keeps its width next to a short name's").toBeCloseTo(shortBadgeBox!.width, 0)
-  await stills(page, "cel-179-long-name")
-  await release(second, c1)
-  await expect(badge(keyC)).toHaveCount(0)
-
-  await caption(page, "The agents finish and let go of their tasks: the badges clear")
-  await release(first, a1)
-  await release(first, b1)
-  await expect(badge(keyA)).toHaveAttribute("data-project-working", "1")
-  await expect(badge(keyB)).toHaveCount(0)
-  await release(second, a2)
-  await expect(badge(keyA)).toHaveCount(0)
-  await expect(projectLink(page, keyA)).toHaveAccessibleName("Alpha")
-  await expect(projectLink(page, keyA)).toHaveAccessibleDescription("")
-
-  await caption(page, "Collapse to the rail, then an agent claims a task in Alpha: the number sits on Alpha's square")
-  await page.keyboard.press("ControlOrMeta+b")
-  await expect(sidebar).toHaveAttribute("data-sidebar", "rail")
-  await expect(badge(keyA)).toHaveCount(0)
-  await claim(second, a2)
-  await expect(badge(keyA)).toHaveAttribute("data-project-working", "1")
-  await expect(badge(keyB)).toHaveCount(0)
-  await expect(badge(keyA)).toHaveAttribute("title", new RegExp(`^1 agent working\\n.*\\(${a2}\\)$`))
-  // The rail's link is named for the project, with the count as its description, for a screen reader.
-  await expect(projectLink(page, keyA)).toHaveAccessibleName("Alpha")
-  await expect(projectLink(page, keyA)).toHaveAccessibleDescription(/1 agent working/)
-  await expect(projectLink(page, keyB)).toHaveAccessibleName("Beta")
-  await expect(projectLink(page, keyB)).toHaveAccessibleDescription("")
-  await projectLink(page, keyA).hover()
-  await expect(page.getByRole("tooltip", { name: "Alpha · 1 working" })).toBeVisible()
-  await page.mouse.move(720, 600)
-  await expect(page.getByRole("tooltip")).toHaveCount(0)
-  await stills(page, "cel-179-rail-one-agent")
-
-  await caption(page, "Reload with an agent working: the badge is there and doesn't animate; it clears when the agent lets go")
-  await page.reload()
-  await expect(badge(keyA)).toHaveAttribute("data-project-working", "1")
-  await expect(badge(keyA)).not.toHaveClass(/count-pop/)
-  await animationsSettled(page)
-  expect(await pops(), "a page that loads with an agent working plays no pop").toBe(0)
-  await release(second, a2)
-  await expect(badge(keyA)).toHaveCount(0)
-  await expect(projectLink(page, keyA)).toHaveAccessibleName("Alpha")
-  await expect(projectLink(page, keyA)).toHaveAccessibleDescription("")
-
-  await caption(page, "Expand the sidebar and switch to the dark theme: the same badge")
-  await page.keyboard.press("ControlOrMeta+b")
-  await expect(sidebar).toHaveAttribute("data-sidebar", "expanded")
-  await sidebar.getByRole("button", { name: "Use dark theme" }).click()
-  await expect(page.locator("html")).toHaveClass(/dark/)
-  await claim(first, a1)
-  await claim(second, a2)
-  await expect(badge(keyA)).toHaveAttribute("data-project-working", "2")
-  await expect(badge(keyA)).toHaveClass(/count-pop/)
-  await caption(page, "Both agents finish: the badge clears")
-  await release(first, a1)
-  await release(second, a2)
-  await expect(badge(keyA)).toHaveCount(0)
-  await Promise.all([first.close(), second.close()])
-})
-
-/** The page as it is, in light and dark, in e2e/videos/evidence/<name>-<scheme>.png. */
-async function stills(page: Page, name: string) {
-  for (const scheme of ["light", "dark"] as const) {
-    await page.evaluate((dark) => document.documentElement.classList.toggle("dark", dark), scheme === "dark")
-    await still(page, `${name}-${scheme}`)
-  }
-  await page.evaluate(() => document.documentElement.classList.remove("dark"))
-}
