@@ -2,6 +2,7 @@ import { documentBySlug } from "@cello/client/sync/documents"
 import { projectByKey, taskByKey } from "@cello/client/sync/selectors"
 import { Outlet, useMatch, useParams, useSearch } from "@tanstack/react-router"
 import type { CSSProperties, ReactNode } from "react"
+import { parseActivitySearch } from "../activity/source.ts"
 import { Breadcrumb, type Crumb } from "../app/Breadcrumb.tsx"
 import { Centered } from "../app/Home.tsx"
 import { NotFound } from "../app/NotFound.tsx"
@@ -28,9 +29,11 @@ export function ProjectLayout() {
   const number = params.number !== undefined && /^\d+$/.test(params.number) ? params.number : undefined
   const board = useBoard()
   const workspaceId = useWorkspaceId()
-  const embed = isEmbed(useSearch({ strict: false }))
-  // A task opened from a milestone's page (CEL-132) opens beside that page, not the Issues tab.
-  const taskOnIssues = number !== undefined && milestoneId === undefined
+  const search = useSearch({ strict: false })
+  const embed = isEmbed(search)
+  // A task opened from a milestone's page (CEL-132) or the Activity tab (CEL-45) opens beside that page, not the Issues tab.
+  const onActivity = useMatch({ from: "/$projectKey/activity/$number", shouldThrow: false }) !== undefined
+  const taskOnIssues = number !== undefined && milestoneId === undefined && !onActivity
   const onIssues = useMatch({ from: "/$projectKey/issues", shouldThrow: false }) !== undefined || taskOnIssues
   const placement = useTaskPlacement(number !== undefined)
   const [width, resize] = useStoredWidth(TASK_PANEL_WIDTH_KEY, TASK_PANEL_WIDTH)
@@ -66,8 +69,9 @@ export function ProjectLayout() {
       { label: milestoneId === "none" ? "No milestone" : (milestone?.name ?? "Milestone"), link: { to: "/$projectKey/milestones/$milestoneId", params: { projectKey: project.key, milestoneId } } },
     ]
     : []
+  const activityCrumbs: Crumb[] = onActivity ? [{ label: "Activity", link: { to: "/$projectKey/activity", params: { projectKey: project.key }, search: parseActivitySearch(search) } }] : []
   const last: Crumb[] = task
-    ? [...milestoneCrumbs, { label: <span><span className="text-muted">{task.key}</span> {task.title}</span> }]
+    ? [...milestoneCrumbs, ...activityCrumbs, { label: <span><span className="text-muted">{task.key}</span> {task.title}</span> }]
     : milestoneId
     ? milestoneCrumbs
     : slug

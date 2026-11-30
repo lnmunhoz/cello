@@ -515,7 +515,30 @@ body {
     box-shadow: 0 0 0 2px var(--accent);
   }
 }
+/*
+ * An Activity row a live change just joined (CEL-45): an accent wash that fades once. Its duration comes
+ * from lib/motion.ts (activity/ActivityRow.tsx sets it).
+ */
+.activity-flash {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  animation-name: activity-flash;
+  animation-timing-function: var(--motion-ease-out);
+}
+@keyframes activity-flash {
+  from {
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+  }
+  to {
+    background: transparent;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
+  .activity-flash {
+    animation-timing-function: steps(1, end);
+  }
   .comment-flash {
     animation-timing-function: steps(1, end);
   }

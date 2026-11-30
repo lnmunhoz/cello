@@ -2,10 +2,11 @@ import type { BoardState } from "@cello/client/sync/applyEvents"
 import { boardColumns, placement, projectByKey, statusesOf, taskByKey } from "@cello/client/sync/selectors"
 import type { Priority, Project, Task } from "@cello/contract/entities"
 import { useAtomSet } from "@effect/atom-react"
-import { useNavigate, useParams, useSearch } from "@tanstack/react-router"
+import { useMatch, useNavigate, useParams, useSearch } from "@tanstack/react-router"
 import { useShortcut, useShortcutHint } from "@ui-sdk/react/shortcuts"
 import { ChevronRightIcon, Maximize2Icon, Minimize2Icon, MoreHorizontalIcon, XIcon } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
+import type { ActivitySearch } from "../activity/source.ts"
 import { NotFound } from "../app/NotFound.tsx"
 import { NARROW_WIDTH } from "../app/sidebarState.ts"
 import { isOptimisticStatus } from "../board/columns.ts"
@@ -83,11 +84,15 @@ export function TaskPanel({
   const full = placement === "page"
   // Below 768 px the panel takes the board's place, so there's no edge to drag.
   const narrow = useMediaQuery(`(max-width: ${NARROW_WIDTH - 1}px)`)
-  // Opened from a milestone's page (CEL-132), closing goes back to it; otherwise to the Issues tab.
+  // Opened from a milestone's page (CEL-132), closing goes back to it; from the Activity tab (CEL-45), to it
+  // with its filter; otherwise to the Issues tab.
   const { milestoneId } = useParams({ strict: false }) as { milestoneId?: string }
+  const fromActivity = useMatch({ from: "/$projectKey/activity/$number", shouldThrow: false }) !== undefined
+  const { source } = useSearch({ strict: false }) as ActivitySearch
   const leave = () => {
-    if (milestoneId === undefined) void navigate({ to: "/$projectKey/issues", params: { projectKey: project.key } })
-    else void navigate({ to: "/$projectKey/milestones/$milestoneId", params: { projectKey: project.key, milestoneId } })
+    if (milestoneId !== undefined) void navigate({ to: "/$projectKey/milestones/$milestoneId", params: { projectKey: project.key, milestoneId } })
+    else if (fromActivity) void navigate({ to: "/$projectKey/activity", params: { projectKey: project.key }, search: source ? { source } : {} })
+    else void navigate({ to: "/$projectKey/issues", params: { projectKey: project.key } })
   }
   // The close button and Escape slide the panel out, then leave (CEL-189). It's the task being closed, so
   // opening another one mid-slide keeps that one open. With reduced motion, or while the panel is covered,
@@ -117,7 +122,7 @@ export function TaskPanel({
     return () => el.removeEventListener("animationcancel", cut)
   })
   // Expand from the panel; collapse from the main area, closing the viewer beside it. It stays on the
-  // page it was opened from (the Issues tab, a milestone's page).
+  // page it was opened from (the Issues tab, a milestone's page, the Activity tab).
   const toggle = () => {
     const next = viewToggle(full ? "page" : "side")
     void navigate({ to: ".", search: (prev) => ({ ...(next.closeViewer ? withoutViewer(prev) : prev), ...searchForView(next.view) }) })

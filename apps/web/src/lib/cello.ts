@@ -30,4 +30,6 @@ export const {
   documentHistoryFamily,
   searchFamily,
   taskDetailFamily,
+  activityFamily,
+  activityPageFamily,
 } = cello

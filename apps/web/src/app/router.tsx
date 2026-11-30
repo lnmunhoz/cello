@@ -1,3 +1,5 @@
+import { ActivityPage } from "../activity/ActivityPage.tsx"
+import { parseActivitySearch } from "../activity/source.ts"
 import { createRootRoute, createRoute, createRouter, Navigate, notFound, redirect, retainSearchParams, useParams } from "@tanstack/react-router"
 import { DocsPage } from "../docs/DocsPage.tsx"
 import { PageReader } from "../docs/PageReader.tsx"
@@ -7,7 +9,6 @@ import { parseIssuesSearch, type IssuesSearch } from "../issues/layout.ts"
 import { embedSearch } from "../lib/embed.ts"
 import { MilestonePage } from "../milestones/MilestonePage.tsx"
 import { MilestonesPage } from "../milestones/MilestonesPage.tsx"
-import { ComingSoon } from "../project/ComingSoon.tsx"
 import { Overview } from "../project/Overview.tsx"
 import { ProjectLayout } from "../project/ProjectLayout.tsx"
 import { BuildsPage } from "../settings/BuildsPage.tsx"
@@ -72,7 +73,18 @@ const issues = createRoute({ getParentRoute: () => project, path: "issues", comp
 const docs = createRoute({ getParentRoute: () => project, path: "docs", component: DocsPage, validateSearch: parseDocsSearch })
 // The reader for every kind of document.
 const page = createRoute({ getParentRoute: () => project, path: "pages/$slug", component: PageReader, validateSearch: parsePageSearch })
-const activity = createRoute({ getParentRoute: () => project, path: "activity", component: () => <ComingSoon what="Activity" when="M3" /> })
+// The Activity tab (CEL-45): the project's change log, `?source=` its filter. A task opens beside it, on
+// the same component, so the feed keeps its place and the older pages it loaded.
+const activity = createRoute({ getParentRoute: () => project, path: "activity", component: ActivityPage, validateSearch: parseActivitySearch })
+const activityTask = createRoute({
+  getParentRoute: () => project,
+  path: "activity/$number",
+  component: ActivityPage,
+  validateSearch: (search: Record<string, unknown>) => ({ ...parseActivitySearch(search), ...parseTaskSearch(search) }),
+  beforeLoad: ({ params }) => {
+    if (!/^\d+$/.test(params.number)) throw notFound()
+  },
+})
 // A project's own settings (CEL-164): its labels.
 const projectSettings = createRoute({ getParentRoute: () => project, path: "settings", component: ProjectSettings })
 // The same component as `issues`, so opening a task keeps the page mounted. `?view=full` shows the task as a full page.
@@ -101,7 +113,7 @@ const milestoneTask = createRoute({
   },
 })
 
-const routeTree = root.addChildren([home, settings, builds, releases, release, project.addChildren([projectIndex, overview, issues, milestones, milestone, milestoneTask, docs, page, activity, projectSettings, task])])
+const routeTree = root.addChildren([home, settings, builds, releases, release, project.addChildren([projectIndex, overview, issues, milestones, milestone, milestoneTask, docs, page, activity, activityTask, projectSettings, task])])
 
 // An address no route matches shows a Not found screen with a way back, in the layout around it.
 export const router = createRouter({ routeTree, defaultPreload: false, defaultNotFoundComponent: RouteNotFound })

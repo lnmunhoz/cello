@@ -267,6 +267,11 @@ describe("taskOpenFrom: where a plain click on a task's link opens it, from the 
     expect(taskOpenFrom("/THAI/milestones/none/7", thai96)).toEqual({ type: "milestone", milestoneId: "none" })
   })
 
+  it("on its project's Activity tab, it docks beside the feed (CEL-45)", () => {
+    for (const pathname of ["/THAI/activity", "/THAI/activity/12", "/thai/activity/"]) expect(taskOpenFrom(pathname, thai96)).toEqual({ type: "activity" })
+    expect(taskOpenFrom("/CEL/activity", thai96)).toEqual({ type: "panel" })
+  })
+
   it("anywhere else, the page you're on keeps you and shows the task in its side panel", () => {
     for (const pathname of ["/review", "/agents", "/", "/settings", "/THAI/docs", "/THAI/pages/plan", "/THAI/overview", "/THAI/milestones", "/CEL/issues", "/CEL/3", "/CEL/milestones/m1"]) {
       expect(taskOpenFrom(pathname, thai96)).toEqual({ type: "panel" })
