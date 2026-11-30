@@ -44,7 +44,7 @@ Each change records a **source**: "You" for a change made on the board, or the t
 ## Why
 
 - Managing agents is a different problem from managing a project, and other harnesses solve it. Cello does not need to compete.
-- A board that agents must be wired into is a board Lucas has to keep wired. The hooks, the plugin and its refresh caused drift (see `claude-plugin-scope.md`).
+- A board that agents must be wired into is a board Lucas has to keep wired. The hooks, the plugin and its refresh caused drift: an old plugin kept running next to a newer `cello` (CEL-214).
 - A smaller product is easier to keep correct. Every removed feature also removes its tests, its docs and its edge cases.
 
 ## Consequences
@@ -52,5 +52,5 @@ Each change records a **source**: "You" for a change made on the board, or the t
 - **No per-conversation attribution.** A card says which tool changed it, not which conversation. Two Claude Code sessions in the same tool share one cursor.
 - **Old rows stay.** Events, sessions, claims, asks and review packets already on the live board stay readable. No migration deletes data.
 - **No generated agent setup.** Nothing writes into a repository's AGENTS.md or a user's Claude settings. Lucas writes the lines himself.
-- **Local setup to clean by hand.** Lucas's machine has the plugin turned on in this repository's local Claude settings. It stays until he removes it. The hooks do nothing once the CLI commands behind them are gone.
+- **Local setup to clean by hand.** Lucas's machine has the plugin turned on in the local Claude settings of this repository and of ThaiLookup; those entries come out before this build is deployed. No `cello hook` entries were installed when the commands were removed (checked 2026-11-30). A machine that still has them gets a hook error on every tool call, since `cello hook` no longer exists: remove the entries from its Claude settings.
 - **Docs owned by other tasks.** `docs/cli.md`, `docs/claude-plugin.md` and the older `docs/internals/` files still describe removed features until those tasks land. They are history.
