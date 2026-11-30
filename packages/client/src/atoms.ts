@@ -1,6 +1,6 @@
 // The thin atom layer over the pure sync and command code: one synced atom fed by `follow`,
 // a list of optimistic patches, the view the screens read, and command atoms for writes.
-import type { Comment, Document, DocumentVersion, LabelGroup, Priority, Scope, TestingProfile } from "@cello/contract/entities"
+import type { Comment, Document, DocumentVersion, LabelGroup, Priority, Scope } from "@cello/contract/entities"
 import type { CelloEvent } from "@cello/contract/events"
 import type { SearchResults } from "@cello/contract/search"
 import type { TaskTimeline } from "@cello/contract/views"
@@ -18,7 +18,6 @@ import * as patches from "./commands/patches.ts"
 import { applyCommentEvents } from "./sync/comments.ts"
 import { documentBySlug } from "./sync/documents.ts"
 import { projectByKey } from "./sync/selectors.ts"
-import { applyProfileEvents } from "./sync/profile.ts"
 import { follow, followsWorkspace, sourceFromClient, type Synced } from "./sync/follow.ts"
 import type { BoardState } from "./sync/applyEvents.ts"
 
@@ -339,11 +338,6 @@ export const makeCelloAtoms = (runtime: Atom.AtomRuntime<CelloClient, any>, opti
       patch: (a: { id: string }) => patches.archiveLabel(a.id),
       call: (c, a, commandId) => c["label.archive"]({ commandId, ...a }),
     }),
-    // Testing profile fields (CEL-89): set or unset by the human; the row follows when the event arrives.
-    setProfile: command({
-      call: (c, a: { projectKey: string; set: ReadonlyArray<{ field: string; value: string }>; unset?: ReadonlyArray<string> }, commandId) =>
-        c["profile.set"]({ commandId, project: { key: a.projectKey }, set: a.set, ...(a.unset ? { unset: a.unset } : {}) }),
-    }),
     addComment: command({
       call: (c, a: { taskId: string; body: string; attachmentIds?: ReadonlyArray<string> }, commandId) => c["comment.add"]({ commandId, ...a }),
     }),
@@ -386,10 +380,6 @@ export const makeCelloAtoms = (runtime: Atom.AtomRuntime<CelloClient, any>, opti
   /** A task's comments. */
   const commentsFamily = Atom.family((taskId: string) =>
     followed<ReadonlyArray<Comment>>((c) => c["comment.list"]({ taskId }), (list, events) => applyCommentEvents(list, taskId, events)))
-
-  /** A project's testing profile (CEL-89), by project key, kept current by `profile.changed`. */
-  const profileFamily = Atom.family((projectKey: string) =>
-    followed<TestingProfile>((c) => c["profile.get"]({ project: { key: projectKey } }), applyProfileEvents))
 
   /**
    * The server's version of one task. It changes only when that task does, and an optimistic edit
@@ -518,7 +508,6 @@ export const makeCelloAtoms = (runtime: Atom.AtomRuntime<CelloClient, any>, opti
     buildsFamily,
     commands,
     commentsFamily,
-    profileFamily,
     historyFamily,
     timelineFamily,
     pageFamily,

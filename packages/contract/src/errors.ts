@@ -27,22 +27,10 @@ export class SnapshotRequired extends Schema.TaggedError<SnapshotRequired>()("Sn
   latestSeq: Schema.Number,
 }) {}
 
-/** Only the human may do it (closing or reopening a milestone). */
+/** Only the human may do it: uploading a draft attachment from the board's comment box. */
 export class HumanOnly extends Schema.TaggedError<HumanOnly>()("HumanOnly", {
-  /** What was refused, e.g. "approve a review". */
+  /** What was refused, e.g. "upload a draft". */
   action: Schema.String,
-  /** The human's name. */
-  human: Schema.String,
-}) {}
-
-/**
- * An agent tried to change or unset a testing-profile field the human set himself (CEL-89). Agents ask
- * him on the card (`cello task ask`) instead; his own edits overwrite anything.
- */
-export class ProfileFieldLocked extends Schema.TaggedError<ProfileFieldLocked>()("ProfileFieldLocked", {
-  field: Schema.String,
-  /** The value he set. */
-  value: Schema.String,
   /** The human's name. */
   human: Schema.String,
 }) {}

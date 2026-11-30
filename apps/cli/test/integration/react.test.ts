@@ -1,5 +1,5 @@
-// CEL-77 against a real server: agents react with `cello task react`, by comment id or `last` (Lucas's newest
-// comment); `cello task get` shows each comment's id and its reactions, Lucas's from the board too.
+// CEL-77 against a real server: agents react with `cello task react`, by comment id or `last` (the newest
+// comment another source wrote, CEL-235); `cello task get` shows each comment's id and its reactions, Lucas's from the board too.
 import { newCommandId } from "@cello/client/client"
 import { startServer, tempDataDir } from "@cello/server/testing/servers"
 import { describe, expect, it } from "@effect/vitest"
@@ -7,7 +7,7 @@ import * as Effect from "effect/Effect"
 import { connect } from "../../../server/test/integration/harness.ts"
 import { cello, gitRepo } from "./cli.ts"
 
-const claude = { CLAUDE_CODE_SESSION_ID: "2fd0505c-417a-4167-acfe-2d66080fcae0" }
+const claude = { CLAUDECODE: "1" }
 
 /** Project CEL; an agent in Claude Code created CEL-1 and commented on it. */
 const setup = Effect.gen(function* () {
@@ -21,7 +21,7 @@ const setup = Effect.gen(function* () {
   yield* x("task", "create", "Reactions")
   yield* x("task", "comment", "CEL-1", "Built the picker. Shall I merge it?")
   const detail = JSON.parse((yield* x("task", "get", "CEL-1", "--json")).out)
-  return { x, human, taskId: detail.task.id as string, commentId: detail.comments[0].id as string }
+  return { x, human, port, repo, taskId: detail.task.id as string, commentId: detail.comments[0].id as string }
 })
 
 describe("cello task react", () => {
@@ -58,8 +58,24 @@ describe("cello task react", () => {
       expect((yield* x("task", "react", "CEL-1", "01NOPE", "👍")).failure).toBe(
         "No comment 01NOPE on CEL-1. `cello task get CEL-1` shows each comment with its id.",
       )
-      expect((yield* x("task", "react", "CEL-1", "last", "👍")).failure).toBe(
-        "Lucas hasn't commented on CEL-1 yet. Pass a comment id instead; `cello task get CEL-1` shows each comment with its id.",
+      yield* x("task", "create", "No comments yet")
+      expect((yield* x("task", "react", "CEL-2", "last", "👍")).failure).toBe(
+        "CEL-2 has no comments yet. `cello task get CEL-2` shows each comment with its id.",
       )
+    }).pipe(Effect.scoped))
+
+  it.live("`last` is the newest comment another source wrote, so a CLI user's comment counts; else the newest one (CEL-235)", () =>
+    Effect.gen(function* () {
+      const { x, port, repo } = yield* setup
+      // A script or terminal: the source "CLI", which isn't the human.
+      const terminal = cello({ port, cwd: repo })
+      yield* terminal("task", "comment", "CEL-1", "Go ahead")
+      yield* x("task", "comment", "CEL-1", "Merging now")
+      expect((yield* x("task", "react", "CEL-1", "last", "👍")).out).toBe(`Reacted 👍 to CLI's comment on CEL-1: "Go ahead"`)
+      // Only Claude Code's own comments on CEL-2: `last` is its newest.
+      yield* x("task", "create", "Alone")
+      yield* x("task", "comment", "CEL-2", "First note")
+      yield* x("task", "comment", "CEL-2", "Second note")
+      expect((yield* x("task", "react", "CEL-2", "last", "👀")).out).toBe(`Reacted 👀 to Claude Code's comment on CEL-2: "Second note"`)
     }).pipe(Effect.scoped))
 })

@@ -4,7 +4,6 @@ import * as Effect from "effect/Effect"
 import * as SqlClient from "effect/sql/SqlClient"
 import * as CommentService from "../comment/CommentService.ts"
 import * as LabelService from "../label/LabelService.ts"
-import * as ProfileService from "../profile/ProfileService.ts"
 import * as ProjectService from "../project/ProjectService.ts"
 import * as SnapshotService from "../snapshot/SnapshotService.ts"
 import * as TaskService from "../task/TaskService.ts"
@@ -58,17 +57,6 @@ describe("ContextService.context", () => {
       // Project-level events (project and label creation) aren't activity on tasks.
       expect(ctx.recent.every((a) => a.taskKey !== null)).toBe(true)
       expect((yield* context.context({ key: "CEL" })).actor).toMatchObject({ kind: "human" })
-    })))
-
-  it.effect("carries the project's testing profile, so every agent sees it at the start of a session (CEL-89)", () =>
-    run(Effect.gen(function* () {
-      const { context, project } = yield* setup
-      expect((yield* agent(context.context({ key: "CEL" }))).profile).toEqual({ projectId: project.id, fields: [] })
-      yield* (yield* ProfileService.ProfileService).set({ commandId: cmd(), project: { key: "CEL" }, set: [{ field: "unit", value: "bun run test" }] })
-      const ctx = yield* agent(context.context({ key: "CEL" }))
-      expect(ctx.profile?.fields).toMatchObject([{ field: "unit", value: "bun run test", source: "human" }])
-      // The change shows in Recent activity, with no task key.
-      expect(ctx.recent[0]).toMatchObject({ event: { type: "profile.changed" }, taskKey: null })
     })))
 
   it.effect("fails with NotFound for a folder no project is linked to", () =>

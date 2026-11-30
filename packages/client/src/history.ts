@@ -79,16 +79,9 @@ export const describeEvent = (e: StreamedEvent, state: HistoryNames, name?: stri
       return `${who} updated the ${e.document.kind} “${e.document.title}”`
     case "document.archived":
       return `${who} archived a document`
-    case "profile.changed": {
-      const verb = (c: (typeof e.changes)[number]) => c.after === null ? "unset" : c.before?.value === c.after.value ? "confirmed" : "set"
-      const [only] = e.changes
-      if (e.changes.length === 1 && only) {
-        const what = `the testing profile's ${only.field}`
-        return verb(only) === "set" ? `${who} set ${what} to \`${only.after!.value}\`` : `${who} ${verb(only)} ${what}`
-      }
-      return `${who} changed the testing profile: ${e.changes.map((c) => `${verb(c)} ${c.field}`).join(", ")}`
-    }
-    // Types Cello no longer writes (CEL-231/232/233): old rows keep a plain line; their details aren't kept.
+    // Types Cello no longer writes (CEL-231/232/233/235): old rows keep a plain line; their details aren't kept.
+    case "profile.changed":
+      return `${who} changed the testing profile`
     case "task.claimed":
     case "task.claim_taken":
       return `${who} claimed it`

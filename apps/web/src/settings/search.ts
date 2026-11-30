@@ -1,5 +1,5 @@
 /**
- * `/settings?project=THAI` was where a project's labels, testing profile, waking and merge settings
+ * `/settings?project=THAI` was where a project's labels and settings since removed (testing profile, waking, merge)
  * lived (CEL-80); they're on the project's own Settings tab now (CEL-164), and the old address
  * redirects there (app/router.tsx).
  */

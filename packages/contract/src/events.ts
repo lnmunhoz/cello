@@ -12,7 +12,6 @@ import {
   Milestone,
   Millis,
   Priority,
-  ProfileField,
   Project,
   Reaction,
   Status,
@@ -62,7 +61,8 @@ export const CommentPatch = patch({ body: Schema.String })
 const Place = Schema.Struct({ statusId: Id, position: Schema.String })
 /**
  * Event types Cello no longer writes: waking and orchestrate mode (CEL-231); claims, stages, review packets
- * and questions for the human (CEL-233); presence, subagents, test runs and comment receipts (CEL-232). Rows of them stay in the events table, so they
+ * and questions for the human (CEL-233); presence, subagents, test runs and comment receipts (CEL-232); the
+ * testing profile (CEL-235). Rows of them stay in the events table, so they
  * still decode, with their payload dropped: a task's history shows them as a plain line. Nothing may emit
  * them (EventBody leaves them out).
  */
@@ -90,6 +90,7 @@ export const LEGACY_EVENT_TYPES = [
   "ask.created",
   "ask.answered",
   "ask.withdrawn",
+  "profile.changed",
 ] as const
 export type LegacyEventType = (typeof LEGACY_EVENT_TYPES)[number]
 
@@ -99,13 +100,6 @@ export const CelloEvent = Schema.Union([
   event("project.created", { project: Project }),
   event("project.updated", { id: Id, before: ProjectPatch, after: ProjectPatch }),
   event("project.archived", { id: Id }),
-  // The project's testing profile changed (CEL-89): fields set, unset, or confirmed (same value, new
-  // time). `before` is null for a field that wasn't set, `after` null for one unset. `project` is the
-  // project's id (the profile's entity id), the same as the envelope's projectId.
-  event("profile.changed", {
-    project: Id,
-    changes: Schema.Array(Schema.Struct({ field: Schema.String, before: Schema.NullOr(ProfileField), after: Schema.NullOr(ProfileField) })),
-  }),
   event("status.updated", { id: Id, before: StatusPatch, after: StatusPatch }),
   event("label.created", { label: Label }),
   event("label.updated", { id: Id, before: LabelPatch, after: LabelPatch }),

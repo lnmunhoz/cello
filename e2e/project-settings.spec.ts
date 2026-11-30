@@ -1,5 +1,5 @@
-// CEL-164: a project's settings live on its own Settings tab, after Activity: its Labels and
-// Testing, with no project picker (the page is the project's). The main Settings
+// CEL-164: a project's settings live on its own Settings tab, after Activity: its Labels, with no
+// project picker (the page is the project's). The main Settings
 // keeps only global things (e2e/settings.spec.ts). Stills go to e2e/videos/cel-164-*.
 import * as path from "node:path"
 import type { Page } from "@playwright/test"
@@ -19,7 +19,7 @@ async function stills(page: Page, name: string) {
   await overlay(true)
 }
 
-test("CEL-164: a project's Settings tab, after Activity, holds its Labels and Testing, with no project picker", async ({ page, cello }) => {
+test("CEL-164: a project's Settings tab, after Activity, holds its Labels, with no project picker", async ({ page, cello }) => {
   const key = uniqueKey("PSA")
   const otherKey = uniqueKey("PSB")
   await seedProject(cello, "Project settings A", key)
@@ -38,11 +38,11 @@ test("CEL-164: a project's Settings tab, after Activity, holds its Labels and Te
     ),
   ).toEqual(["Overview", "Issues", "Milestones", "Docs", "Activity", "Settings"])
 
-  await caption(page, "Click Settings: this project's Labels and Testing, no project picker")
+  await caption(page, "Click Settings: this project's Labels, no project picker")
   await tab.click()
   await expect(page).toHaveURL(new RegExp(`/${key}/settings$`))
   await expect(tab).toHaveAttribute("data-status", "active")
-  for (const name of ["Labels", "Testing"]) await expect(page.getByRole("region", { name, exact: true })).toBeVisible()
+  await expect(page.getByRole("region", { name: "Labels", exact: true })).toBeVisible()
   await expect(page.getByRole("combobox", { name: /of project$/ })).toHaveCount(0)
 
   await caption(page, "Create the labels Design and Docs")
@@ -94,7 +94,7 @@ test("CEL-164: the old address /settings?project=KEY redirects to the project's 
   await caption(page, "An old link, /settings?project=…, lands on the project's own Settings tab")
   await page.goto(`/settings?project=${key.toLowerCase()}`)
   await expect(page).toHaveURL(new RegExp(`/${key}/settings$`))
-  await expect(page.getByRole("region", { name: "Testing" })).toBeVisible()
+  await expect(page.getByRole("region", { name: "Labels", exact: true })).toBeVisible()
   await expect(page.getByRole("region", { name: "Statuses" })).toHaveCount(0)
   await caption(page, "Without ?project the main Settings stays as it is")
   await page.goto("/settings")
@@ -126,18 +126,14 @@ test("CEL-164: screens of a project's Settings and the main Settings", async ({ 
   await page.goto(`/${key}/issues`)
   await caption(page, "Settings is the last tab")
   await page.getByRole("link", { name: "Settings", exact: true }).and(page.locator(`[href="/${key}/settings"]`)).click()
-  await expect(page.getByRole("region", { name: "Testing" })).toBeVisible()
   await expect(page.locator('[data-label-row="feature"]')).toBeVisible()
 
   await caption(page, "Add a label")
   await page.getByLabel("New label name").fill("release")
   await page.getByRole("button", { name: "Add label" }).click()
   await expect(page.locator('[data-label-row="release"]')).toBeVisible()
-  await expect(page.getByRole("region", { name: "Testing" }).getByRole("list", { name: "Testing profile" })).toBeVisible()
 
-  await stills(page, "project-settings-top")
-  await page.getByRole("region", { name: "Testing" }).scrollIntoViewIfNeeded()
-  await stills(page, "project-settings-bottom")
+  await stills(page, "project-settings")
 
   await page.goto("/settings")
   await expect(page.getByRole("region", { name: "Statuses" })).toBeVisible()

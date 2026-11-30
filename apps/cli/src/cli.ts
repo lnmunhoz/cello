@@ -21,7 +21,6 @@ import {
   type Status,
   type Task,
 } from "@cello/contract/entities"
-import type { ProfileWrite } from "@cello/contract/rpcs"
 import { BACKUPS_DIR } from "@cello/server/backup/BackupService"
 import { isAlive } from "@cello/server/process/isAlive"
 import { BackupFailed, backupOffline, listBackups, reasonOf, restore } from "@cello/server/backup/offline"
@@ -31,9 +30,8 @@ import { pagePath } from "@cello/text/document"
 import { formatBytes } from "@cello/text/bytes"
 import { cleanReaction, groupReactions } from "@cello/domain/reaction"
 import { colorFromSeed } from "@cello/domain/color"
-import { type Detection, detectRepo } from "@cello/host/detect"
+import { cleanSource, sourceOf } from "@cello/domain/origin"
 import { findMilestone, progressText } from "@cello/domain/milestone"
-import { missingFields } from "@cello/domain/testingProfile"
 import { shortCommit } from "@cello/release/build"
 import { APP_VERSION } from "@cello/release/version"
 import * as Console from "effect/Console"
@@ -43,8 +41,6 @@ import * as Predicate from "effect/Predicate"
 import * as Argument from "effect/cli/Argument"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
-import { addAgentsSection, agentsFile, type AgentsResult } from "./agentsMd.ts"
-import { staleAgentsSection } from "./agentsStale.ts"
 import { buildsText } from "./builds.ts"
 import { commentScreenshots, commentStart, commentText, type ScreenshotFile } from "./comments.ts"
 import { CliEnv, dataDirOf, flavorOf, portOf } from "./env.ts"
@@ -57,11 +53,9 @@ import { groupWord, labelArgs, labelListText, labelNames, parseChanges, parseGro
 import { contextMilestones, milestoneHeader, milestoneLine, milestoneListText, parseDue } from "./milestones.ts"
 import { openTarget } from "./open.ts"
 import { pageFiles } from "./pageFiles.ts"
-import { contextProfileLines, profileLines, readinessLines, wroteLines } from "./profile.ts"
-import { machineFacts, readRepoFacts } from "./repoFacts.ts"
 import { relatedText } from "./related.ts"
 import { kindsOf, searchText } from "./search.ts"
-import { checkoutRootFor, repoRootFor } from "./repo.ts"
+import { repoRootFor } from "./repo.ts"
 import { installService, restartService, serviceStatus, uninstallService } from "./launchd.ts"
 import { installText, restartedText, statusText } from "./service.ts"
 import { start } from "./start.ts"
@@ -154,23 +148,15 @@ const context = Command.make("context", { project, json }, (input) =>
     const ref = yield* projectRef(input.project)
     const ctx = yield* withClient((client) => client["context"]({ project: ref }))
     if (input.json) return yield* printJson(ctx)
-    const { cwd, now: clock } = yield* CliEnv
-    const now = clock()
-    // The repo's "Tracking work in Cello" section, when this folder is the project's repo and a newer cello's text differs (CEL-214).
-    const checkout = ctx.project.repoPath !== null && repoRootFor(cwd) === ctx.project.repoPath ? checkoutRootFor(cwd) : null
-    const stale = checkout === null ? null : staleAgentsSection(checkout, GUIDE, ctx.project.key)
+    const now = (yield* CliEnv).now()
     const visible = ctx.statuses.filter((s) => !s.hidden).map((s) => s.name)
     const hidden = ctx.statuses.filter((s) => s.hidden).map((s) => s.name)
     const lines = [
       `Project   ${ctx.project.key} · ${ctx.project.name}${ctx.project.repoPath ? ` · ${ctx.project.repoPath}` : ""}`,
       `You       ${ctx.actor.kind === "human" ? `${ctx.actor.name} (human)` : ctx.actor.name}`,
-      `Statuses  ${visible.join(" · ")}${hidden.length ? ` (hidden: ${hidden.join(", ")})` : ""}`,
+      `Columns   ${visible.join(" · ")}${hidden.length ? ` (hidden: ${hidden.join(", ")})` : ""}`,
       `Labels    ${ctx.labels.map((l) => l.name).join(" · ") || "none yet"}`,
       `Milestones  ${contextMilestones(ctx.openMilestones ?? [], ctx.milestones.length)}`,
-      ...(ctx.profile ? contextProfileLines(ctx.profile) : []),
-      ...(stale === null
-        ? []
-        : [`${path.basename(stale).padEnd(10)}its "Tracking work in Cello" section is older than this cello's: run \`cello init --agents-md\` to bring it up to date`]),
     ]
     lines.push("", "Recent activity")
     const names = historyNamesOf(ctx)
@@ -181,13 +167,8 @@ const context = Command.make("context", { project, json }, (input) =>
     if (ctx.recent.length === 0) lines.push("  none yet")
     yield* print(lines.join("\n"))
   })).pipe(Command.withDescription(
-    "Start here: the project, its statuses, labels and open milestones, who you are (the tool you run it from) and recent activity, each change with where it came from. " +
-      "When this folder is the project's repo and the \"Tracking work in Cello\" section in its AGENTS.md (or CLAUDE.md) is older than this cello's, " +
-      "it says so in one line: `cello init --agents-md` brings it up to date. It only reads the file.",
+    "Start here: the project, its columns (hidden ones too), labels and open milestones, the source your changes are credited to, and recent activity.",
   ))
-
-/** Lines indented by two spaces; blank lines stay blank. */
-const indent = (lines: ReadonlyArray<string>) => lines.map((l) => (l === "" ? l : `  ${l}`))
 
 /** Lookup tables for describeEvent: statuses, labels, milestones and actors (sources, CEL-232) by id. */
 const historyNamesOf = (names: {
@@ -378,26 +359,27 @@ const comment = Command.make("comment", {
 const react = Command.make("react", {
   key,
   comment: Argument.String("comment").pipe(
-    Argument.withDescription("The comment's id (`cello task get` shows it after each comment's author), or `last` for the human's newest comment on the task."),
+    Argument.withDescription("The comment's id (`cello task get` shows it after each comment's author), or `last`: the newest comment on the task that you didn't write, else the newest."),
   ),
   emoji: Argument.String("emoji").pipe(Argument.withDescription("One emoji, e.g. 👍 ✅ 👀 ❤️ 🎉.")),
   remove: Flag.Boolean("remove").pipe(Flag.withDefault(false), Flag.withDescription("Take your reaction with that emoji back instead.")),
   json,
 }, (input) =>
   Effect.gen(function* () {
+    const source = cleanSource(sourceOf((yield* CliEnv).env))
     const written = yield* withClient((client) =>
       Effect.gen(function* () {
         const detail = yield* client["task.get"]({ key: input.key })
         const { key: taskKey } = detail.task
+        // `last`: the newest comment another source wrote (an agent's actor is its source's, CEL-232), else the newest.
+        const mine = (actorId: string) => detail.actors.some((a) => a.id === actorId && a.kind === "agent" && a.client === source)
         const target = input.comment.toLowerCase() === "last"
-          ? detail.comments.filter((c) => detail.actors.find((a) => a.id === c.actorId)?.kind === "human").at(-1)
+          ? detail.comments.findLast((c) => !mine(c.actorId)) ?? detail.comments.at(-1)
           : detail.comments.find((c) => c.id === input.comment)
         if (target === undefined) {
           const ids = `\`cello task get ${taskKey}\` shows each comment with its id.`
           return yield* new CliFailure({
-            message: input.comment.toLowerCase() === "last"
-              ? `${humanName(detail.actors)} hasn't commented on ${taskKey} yet. Pass a comment id instead; ${ids}`
-              : `No comment ${input.comment} on ${taskKey}. ${ids}`,
+            message: input.comment.toLowerCase() === "last" ? `${taskKey} has no comments yet. ${ids}` : `No comment ${input.comment} on ${taskKey}. ${ids}`,
           })
         }
         const response = yield* client["comment.react"]({ commandId: newCommandId(), commentId: target.id, emoji: input.emoji, on: !input.remove })
@@ -415,9 +397,9 @@ const react = Command.make("react", {
         : changed ? `Reacted ${emoji} to ${whose}: "${commentStart(target.body)}"` : `You had already reacted ${emoji} to ${whose}`,
     )
   })).pipe(Command.withDescription(
-    "React to a comment with an emoji: a quick answer that needs no words (👍 to the human's \"go ahead\"). Once per emoji; --remove takes it back.",
+    "React to a comment with an emoji: a quick answer that needs no words (👍 to a \"go ahead\"). Once per emoji; --remove takes it back.",
   ), Command.withExamples([
-    { command: "cello task react CEL-3 last 👍", description: "Thumbs up on the human's newest comment" },
+    { command: "cello task react CEL-3 last 👍", description: "Thumbs up on the newest comment you didn't write" },
     { command: "cello task react CEL-3 01JD2X7Q8M4K5N6P7R8S9T0V1W ✅", description: "A check on one comment, by its id" },
     { command: "cello task react CEL-3 last 👍 --remove", description: "Take the thumbs up back" },
   ]))
@@ -503,8 +485,6 @@ const saveScreenshots = (shots: ReadonlyArray<ScreenshotFile>) =>
     }
     return saved as ReadonlyMap<string, string>
   })
-
-const humanName = (actors: ReadonlyArray<Actor>) => actors.find((a) => a.kind === "human")?.name ?? "the human"
 
 // ── labels ──────────────────────────────────────────────────────────────────────────────────────
 
@@ -1032,7 +1012,7 @@ const searchCommand = Command.make("search", {
   ),
   kind: Flag.String("kind").pipe(
     Flag.optional,
-    Flag.withDescription("Only these kinds, comma-separated: task, comment, packet, page (docs and specs too), project, label."),
+    Flag.withDescription("Only these kinds, comma-separated: task, comment, page (docs and specs too), project, label."),
   ),
   limit: Flag.Int("limit").pipe(Flag.withDefault(5), Flag.withDescription("How many hits to print per kind, best first (1 to 50).")),
   project,
@@ -1053,14 +1033,14 @@ const searchCommand = Command.make("search", {
     const scope = Option.isSome(input.project) ? input.project.value.toUpperCase() : "this project"
     yield* print(searchText(results, { now: (yield* CliEnv).now(), scope }))
   })).pipe(Command.withDescription(
-    "Search the project: task keys, titles and descriptions, comments, review packets, pages and docs, and project and label names. " +
+    "Search the project: task keys, titles and descriptions, comments, pages and docs, and project and label names. " +
       "Each word matches the start of a word, stemmed (videos finds video), and all of them must match; a task key (CEL-15) " +
       "prints that task, then everything that mentions it or is on it. Results come grouped by kind, best match first, with the " +
       "matched words in [brackets]. The ⌘K bar in the app runs the same search.",
-  ), Command.withShortDescription("Search tasks, comments, packets, docs, projects and labels."), Command.withExamples([
+  ), Command.withShortDescription("Search tasks, comments, docs, projects and labels."), Command.withExamples([
     { command: "cello search evidence video", description: "Everything that mentions both words, grouped by kind" },
-    { command: "cello search CEL-15", description: "The task, then the tasks, comments and packets that mention it" },
-    { command: "cello search backup --kind comment,packet", description: "Only comments and review packets" },
+    { command: "cello search CEL-15", description: "The task, then the tasks and comments that mention it" },
+    { command: "cello search backup --kind comment", description: "Only comments" },
     { command: "cello search restore --kind page --limit 20", description: "Up to 20 pages, docs and specs" },
     { command: "cello search stage --json | jq -r '.groups[] | select(.kind == \"task\") | .hits[].taskKey'", description: "The keys of matching tasks" },
   ]))
@@ -1232,121 +1212,10 @@ const buildsCommand = Command.make("builds", {
     { command: "cello builds --limit 1 --json | jq -r '.builds[0].changes[]'", description: "What the newest build brought in, one commit per line" },
   ]))
 
-// ── the testing profile (CEL-89) ────────────────────────────────────────────────────────────────
-
-const PROFILE_FIELDS_TEXT =
-  "install, unit, typecheck, ui.runsIn (local or docker), app.start, app.url, e2e.<surface>.run, e2e.<surface>.videos, " +
-  "e2e.<surface>.screenshots (surface: web, desktop, …), evidence.ui, evidence.cli, review.env or never.touch"
-const profileField = Argument.String("field").pipe(Argument.withDescription(`The field: ${PROFILE_FIELDS_TEXT}.`))
-
-const profileShow = Command.make("profile", { project, json }, (input) =>
-  Effect.gen(function* () {
-    const ref = yield* projectRef(input.project)
-    const ctx = yield* withClient((client) => Effect.all([client["label.list"]({ project: ref }), client["profile.get"]({ project: ref })]))
-    const [who, profile] = ctx
-    if (input.json) return yield* printJson(profile)
-    const key = who.project.key
-    if (profile.fields.length === 0) {
-      return yield* print(`Testing profile of ${key}: nothing set yet. \`cello init\` detects what it can; set a field with \`cello profile set <field> "<value>"\`.`)
-    }
-    const missing = missingFields(profile.fields)
-    yield* print([
-      `Testing profile of ${key}: current best knowledge of how to test this repo; fix a field when a command in it fails or the repo changes.`,
-      ...indent(profileLines(profile.fields, (yield* CliEnv).now())),
-      ...(missing.length ? [`Missing: ${missing.join(", ")}.`] : []),
-    ].join("\n"))
-  })).pipe(
-    Command.withDescription(
-      "Show the project's testing profile: how to install, run the unit tests and typecheck, start the app, run each e2e surface and where " +
-        "its videos and screenshots land, and what evidence to bring. Each field says who set it (detected by `cello init`, an " +
-        "agent, or the human) and when. It's current best knowledge, not a fixed config: `cello profile set` fixes a field.",
-    ),
-    Command.withShortDescription("Show how to test this repo and collect evidence."),
-  )
-
-/** "Set unit to `bun run test`." / "Confirmed unit: `…`." / "Unset unit." / "unit wasn't set." / the human's value kept. */
-const profileSetText = (field: string, written: ProfileWrite, value: string | null) => {
-  const stored = written.profile.fields.find((f) => f.field === field)?.value ?? value
-  if (written.kept.includes(field)) return `${field} is already \`${stored}\`, set by the human; left as it is.`
-  if (value === null) return written.written.includes(field) ? `Unset ${field}.` : `${field} wasn't set.`
-  return written.confirmed.includes(field) ? `Confirmed ${field}: \`${stored}\`.` : `Set ${field} to \`${stored}\`.`
-}
-
-const profileSet = Command.make("set", {
-  field: profileField,
-  value: Argument.String("value").pipe(Argument.withDescription("Its new value, e.g. \"bun run test\"; quote it when it has spaces.")),
-  project,
-  json,
-}, (input) =>
-  Effect.gen(function* () {
-    const ref = yield* projectRef(input.project)
-    const { result } = yield* withClient((client) =>
-      client["profile.set"]({ commandId: newCommandId(), project: ref, set: [{ field: input.field, value: input.value }] })
-    )
-    if (input.json) return yield* printJson(result.profile)
-    yield* print(profileSetText(input.field, result, input.value))
-  })).pipe(Command.withDescription(
-    "Set one field of the testing profile. Do it when a command in the profile fails or the repo changed (a new script, port or e2e " +
-      "tool), and say so on the card. Setting the value it already has confirms it. The CLI can't change a field the human set: " +
-      "say so in a comment on your task.",
-  ))
-
-const profileUnset = Command.make("unset", { field: profileField, project, json }, (input) =>
-  Effect.gen(function* () {
-    const ref = yield* projectRef(input.project)
-    const { result } = yield* withClient((client) =>
-      client["profile.set"]({ commandId: newCommandId(), project: ref, set: [], unset: [input.field] })
-    )
-    if (input.json) return yield* printJson(result.profile)
-    yield* print(profileSetText(input.field, result, null))
-  })).pipe(Command.withDescription(
-    "Remove a field from the testing profile, when it no longer applies (the e2e surface is gone, the app has no dev server). " +
-      "The CLI can't unset a field the human set.",
-  ))
-
-const profile = profileShow.pipe(Command.withSubcommands([profileSet, profileUnset]))
-
 // ── setting up a repo (CEL-41) ──────────────────────────────────────────────────────────────────
 
 /** Where the board shows a project: the web app `cello start` serves on the same port. */
 const boardUrl = (env: Env, projectKey: string) => `http://127.0.0.1:${portOf(env)}/${projectKey}`
-
-/** What `cello init --agents-md` says it did to the agents file, with the section's changed lines when it rewrote it. */
-const agentsMdLines = (done: AgentsResult): ReadonlyArray<string> => {
-  const section = "\"Tracking work in Cello\" section"
-  const diff = indent([...done.diff])
-  switch (done.change) {
-    case "added":
-      return [`Added the ${section} to ${done.file} (uncommitted).`]
-    case "updated":
-      return done.backup === null
-        ? [`Updated the ${section} in ${done.file} to the current text (uncommitted):`, ...diff]
-        : [
-          `Updated the ${section} in ${done.file} to the current text (uncommitted). Its text wasn't exactly what Cello wrote, ` +
-          `so the old file is kept as ${done.backup}; move any notes outside the markers. What changed:`,
-          ...diff,
-        ]
-    case "replaced":
-      return [
-        `Replaced the old ${section} in ${done.file} with the current one, between cello:agents-md markers so later runs update it ` +
-        `(uncommitted). Kept the old file as ${done.backup}. What changed:`,
-        ...diff,
-      ]
-    case "unchanged":
-      return [`The ${section} in ${done.file} is already current.`]
-    case "customised":
-      return [
-        `${done.file} has its own 'Tracking work in Cello' section with lines Cello didn't write; leaving it. Run with \`--replace\` to swap ` +
-        "it for Cello's (the old file is kept as .bak), or add the markers by hand. What swapping it would change:",
-        ...diff,
-      ]
-    case "foreign":
-      return [
-        `${done.file} has a ${section} that isn't Cello's (it doesn't mention \`cello guide\` or \`cello context\`); left it as it is. ` +
-        "Rename or remove it, then run this again to add Cello's.",
-      ]
-  }
-}
 
 const init = Command.make("init", {
   name: Flag.String("name").pipe(Flag.optional, Flag.withDescription("The project's name. Default: the repository's folder name.")),
@@ -1355,38 +1224,12 @@ const init = Command.make("init", {
     Flag.withDescription("Its task key: 2 to 10 letters or digits, starting with a letter (THAI gives THAI-1, THAI-2…). Default: one made from the name that no project has."),
   ),
   workspace: Flag.String("workspace").pipe(Flag.optional, Flag.withDescription("The workspace to put it in, by name. Default: the first one.")),
-  agentsMd: Flag.Boolean("agents-md").pipe(
-    Flag.withDefault(false),
-    Flag.withDescription(
-      "Also add the \"Tracking work in Cello\" section to this checkout's AGENTS.md (CLAUDE.md when there's no AGENTS.md), or bring the one there up to date.",
-    ),
-  ),
-  replace: Flag.Boolean("replace").pipe(
-    Flag.withDefault(false),
-    Flag.withDescription(
-      "With --agents-md: swap an old \"Tracking work in Cello\" section that has lines Cello didn't write for Cello's current one " +
-        "(the old file is kept as .bak). Without it, such a section is left as it is.",
-    ),
-  ),
-  skipDetect: Flag.Boolean("skip-detect").pipe(
-    Flag.withDefault(false),
-    Flag.withDescription("Don't inspect the repo: no testing report, and the testing profile is left as it is."),
-  ),
-  json: Flag.Boolean("json").pipe(
-    Flag.withDefault(false),
-    Flag.withDescription(
-      "Print JSON: created, project, url, testing ({ detection: { stack, packageManager, tools, fields, unresolved ([{ field, why }]: found but not settled, so not written), readiness }, written, kept, cleared (detected fields this run didn't find, so removed) }), " +
-        "profile (the testing profile after it) and agentsMd ({ file, changed, change: added, " +
-        "updated, replaced, unchanged, customised or foreign, backup, diff }), each null when not asked for or not reached, and error " +
-        "when detection or --agents-md failed.",
-    ),
-  ),
+  json,
 }, (input) =>
   Effect.gen(function* () {
     const { cwd, env } = yield* CliEnv
     const repoPath = repoRootFor(cwd)
-    const checkout = checkoutRootFor(cwd)
-    if (repoPath === null || checkout === null) {
+    if (repoPath === null) {
       return yield* new CliFailure({
         message: "This folder isn't in a git repository. Run `cello init` inside the repo you want to track (`git init` first for a new one).",
       })
@@ -1426,71 +1269,18 @@ const init = Command.make("init", {
     )
     const url = boardUrl(env, project.key)
     const ignored = (["key", "name", "workspace"] as const).filter((flag) => Option.isSome(input[flag])).map((flag) => `--${flag}`)
-    // Said first, so a failing --agents-md still leaves the project's state on screen.
-    if (!input.json) {
-      yield* print([
-        created
-          ? `Created project ${project.key} · ${project.name} for ${repoPath} (tasks ${project.key}-1, ${project.key}-2, …)`
-          : `This repo is already project ${project.key} · ${project.name} (${project.repoPath ?? repoPath}); the project itself is unchanged.` +
-            (ignored.length ? ` ${andList(ignored)} only ${ignored.length === 1 ? "applies" : "apply"} to a new project.` : ""),
-        url,
-      ].join("\n"))
-    }
-    // The rest of the setup. What it did is kept even when a later step fails, so it can be reported.
-    const done: {
-      testing: { detection: Detection; written: ReadonlyArray<string>; kept: ReadonlyArray<string>; cleared: ReadonlyArray<string> } | null
-      profile: ProfileWrite["profile"] | null
-      agentsMd: ReturnType<typeof addAgentsSection> | null
-    } = { testing: null, profile: null, agentsMd: null }
-    const failure = yield* Effect.gen(function* () {
-      // CEL-89: what this checkout tests with, as a first draft of the profile. Detected values only fill
-      // fields that are empty or were detected before; the server keeps what an agent or the human set.
-      if (!input.skipDetect) {
-        const detection = detectRepo(readRepoFacts(checkout), machineFacts(env))
-        const { result } = yield* withClient((client) =>
-          client["profile.set"]({
-            commandId: newCommandId(),
-            project: { key: project.key },
-            set: Object.entries(detection.fields).map(([field, value]) => ({ field, value })),
-            detected: true,
-          })
-        )
-        done.testing = { detection, written: result.written, kept: result.kept, cleared: result.cleared }
-        done.profile = result.profile
-        if (!input.json) yield* print([...readinessLines(detection), ...wroteLines({ ...result, found: Object.keys(detection.fields).length, profile: result.profile.fields.length })].join("\n"))
-      }
-      if (input.agentsMd) {
-        done.agentsMd = yield* Effect.try({
-          try: () => addAgentsSection(checkout, GUIDE, project.key, { replace: input.replace }),
-          catch: (e) => new CliFailure({ message: `Can't add the Cello section to ${agentsFile(checkout)}: ${(e as Error).message}.` }),
-        })
-      }
-    }).pipe(
-      Effect.as(null),
-      Effect.catch((e) => Effect.succeed(new CliFailure({ message: `Project ${project.key} is set up, but the next step failed: ${e.message}` }))),
-    )
-    const { agentsMd } = done
-    if (input.json) {
-      yield* printJson({
-        created,
-        project,
-        url,
-        testing: done.testing,
-        profile: done.profile,
-        agentsMd,
-        ...(failure ? { error: failure.message } : {}),
-      })
-    } else {
-      if (agentsMd !== null) yield* print(agentsMdLines(agentsMd).join("\n"))
-    }
-    if (failure) return yield* failure
+    if (input.json) return yield* printJson({ created, project, url })
+    yield* print([
+      created
+        ? `Created project ${project.key} · ${project.name} for ${repoPath} (tasks ${project.key}-1, ${project.key}-2, …)`
+        : `This repo is already project ${project.key} · ${project.name} (${project.repoPath ?? repoPath}); the project itself is unchanged.` +
+          (ignored.length ? ` ${andList(ignored)} only ${ignored.length === 1 ? "applies" : "apply"} to a new project.` : ""),
+      url,
+    ].join("\n"))
   })).pipe(Command.withDescription(
     "Make the git repository you're in a Cello project: creates it with this repo's path (the main checkout's, from a worktree), " +
       "named after the folder, with a free key made from the name, and prints its key and board URL. In a repo that's already a " +
-      "project it says which one and changes nothing. Then it inspects the repo (test runner, typecheck, e2e tool, how to start the app, " +
-      "and ffmpeg, Docker and Playwright's browsers on this machine), prints a readiness report per kind of evidence with what to do " +
-      "about what's missing, and writes what it found into the project's testing profile where a field is empty or was detected " +
-      "before, clearing detected values it no longer finds. --agents-md does the rest of the setup; it is safe to run again.",
+      "project it says which one and changes nothing.",
   ))
 
 const guide = Command.make("guide", {}, () => print(GUIDE)).pipe(
@@ -1613,7 +1403,7 @@ const service = Command.make("service").pipe(
 
 export const cello = Command.make("cello").pipe(
   Command.withDescription("A local task board for you and your coding agents."),
-  Command.withSubcommands([context, init, profile, task, label, milestone, doc, openCommand, searchCommand, relatedCommand, guide, startCommand, service, backup, restoreCommand, buildsCommand]),
+  Command.withSubcommands([context, init, task, label, milestone, doc, openCommand, searchCommand, relatedCommand, guide, startCommand, service, backup, restoreCommand, buildsCommand]),
 )
 
 /**

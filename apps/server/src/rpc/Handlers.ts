@@ -12,7 +12,6 @@ import * as EventLog from "../events/EventLog.ts"
 import * as LabelService from "../label/LabelService.ts"
 import * as LinkService from "../links/LinkService.ts"
 import * as MilestoneService from "../milestone/MilestoneService.ts"
-import * as ProfileService from "../profile/ProfileService.ts"
 import * as ProjectService from "../project/ProjectService.ts"
 import * as SearchService from "../search/SearchService.ts"
 import * as SnapshotService from "../snapshot/SnapshotService.ts"
@@ -25,7 +24,6 @@ export const layer = CelloRpcs.toLayer(Effect.gen(function* () {
   const log = yield* EventLog.EventLog
   const workspaces = yield* WorkspaceService.WorkspaceService
   const projects = yield* ProjectService.ProjectService
-  const profiles = yield* ProfileService.ProfileService
   const statuses = yield* StatusService.StatusService
   const labels = yield* LabelService.LabelService
   const milestones = yield* MilestoneService.MilestoneService
@@ -47,8 +45,6 @@ export const layer = CelloRpcs.toLayer(Effect.gen(function* () {
     "project.create": (input) => projects.create(input),
     "project.update": (input) => projects.update(input),
     "project.archive": (input) => projects.archive(input),
-    "profile.get": ({ project }) => profiles.get(project),
-    "profile.set": (input) => profiles.set(input),
     "status.update": (input) => statuses.update(input),
     "label.create": (input) => labels.create(input),
     "label.update": (input) => labels.update(input),

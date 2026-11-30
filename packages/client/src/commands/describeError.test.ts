@@ -13,7 +13,7 @@ describe("describeError", () => {
     expect(describeError(new KeyTaken({ key: "THAI", projectName: "ThaiLookup" }))).toBe("THAI is used by ThaiLookup")
     expect(describeError(new NotFound({ entity: "task", id: "t1" }))).toBe("That task no longer exists")
     expect(describeError(new Invalid({ field: "title", reason: "Title can't be empty" }))).toBe("Title can't be empty")
-    expect(describeError(new HumanOnly({ action: "approve a review", human: "Lucas" }))).toBe("Only Lucas can approve a review")
+    expect(describeError(new HumanOnly({ action: "upload a draft", human: "Lucas" }))).toBe("Only Lucas can upload a draft")
   })
 
   it("reports a lost connection and anything else plainly", () => {

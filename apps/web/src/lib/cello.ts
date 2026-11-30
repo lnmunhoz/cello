@@ -24,7 +24,6 @@ export const {
   workspaceIdAtom,
   commands,
   commentsFamily,
-  profileFamily,
   historyFamily,
   timelineFamily,
   pageFamily,

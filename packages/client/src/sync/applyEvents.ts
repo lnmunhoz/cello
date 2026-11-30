@@ -156,13 +156,11 @@ const apply = (d: Draft, e: CelloEvent) => {
       return d.update("documents", e.id, (doc) => ({ ...doc, archivedAt: e.ts }))
     case "build.recorded":
       return // builds load on the Builds page, not in board state
-    case "profile.changed":
-      return // testing profiles load in Settings (sync/profile.ts), not in board state
     case "reaction.added":
     case "reaction.removed":
       return // reactions load with a task's comments (sync/comments.ts); they're no activity on the task
-    // Types Cello no longer writes (CEL-231/232/233: waking, claims and stages, packets, questions, the inbox,
-    // sessions, test runs): old rows still decode, without their payload, and change nothing on the board.
+    // Types Cello no longer writes (CEL-231/232/233/235: waking, claims and stages, packets, questions, the inbox,
+    // sessions, test runs, the testing profile): old rows still decode, without their payload, and change nothing on the board.
     case "session.orchestrating":
     case "session.wake_scheduled":
     case "session.not_woken":
@@ -186,6 +184,7 @@ const apply = (d: Draft, e: CelloEvent) => {
     case "ask.created":
     case "ask.answered":
     case "ask.withdrawn":
+    case "profile.changed":
       return
   }
 }

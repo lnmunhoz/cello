@@ -10,7 +10,6 @@ import * as EventStore from "./events/EventStore.ts"
 import * as LabelService from "./label/LabelService.ts"
 import * as LinkService from "./links/LinkService.ts"
 import * as MilestoneService from "./milestone/MilestoneService.ts"
-import * as ProfileService from "./profile/ProfileService.ts"
 import * as ProjectService from "./project/ProjectService.ts"
 import * as RepoPaths from "./project/repoPath.ts"
 import * as SearchService from "./search/SearchService.ts"
@@ -35,8 +34,8 @@ const domain = Layer.mergeAll(
   Layer.provideMerge(EventStore.layer),
 )
 
-/** Documents link tasks; testing profiles (CEL-89) name projects. They sit on the domain services. */
-const documents = Layer.mergeAll(DocumentService.layer, ProfileService.layer).pipe(Layer.provideMerge(domain))
+/** Documents link tasks, so they sit on the domain services. */
+const documents = DocumentService.layer.pipe(Layer.provideMerge(domain))
 
 /** The CLI's read models and search sit on top of the domain services. Tests can swap how project folders are normalized. */
 export const layerWith = (repoPaths: Layer.Layer<RepoPaths.RepoPaths>) =>

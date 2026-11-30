@@ -2,7 +2,7 @@
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { BuildRecord } from "./build.ts"
-import { Actor, Comment, DocumentSummary, Label, Milestone, Project, Status, Task, TestingProfile } from "./entities.ts"
+import { Actor, Comment, DocumentSummary, Label, Milestone, Project, Status, Task } from "./entities.ts"
 import { StreamedEvent } from "./events.ts"
 
 /** A project with the names a command needs to print ids: statuses, labels, milestones and actors (sources). */
@@ -47,11 +47,6 @@ export const ProjectContext = Schema.Struct({
   actor: Actor,
   /** The project's latest events, newest first. */
   recent: Schema.Array(Activity),
-  /**
-   * The project's testing profile (CEL-89): how to test the repo and collect evidence. Optional so a
-   * newer CLI still reads an older server's context.
-   */
-  profile: Schema.optionalKey(TestingProfile),
   /** The project's open milestones in order, with their progress (CEL-113): what's current. */
   openMilestones: Schema.optionalKey(Schema.Array(MilestoneSummary)),
 })

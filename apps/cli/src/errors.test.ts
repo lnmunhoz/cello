@@ -1,5 +1,5 @@
 // Errors say what to do next, from one table keyed by error tag.
-import { HumanOnly, KeyTaken, NotFound, ProfileFieldLocked } from "@cello/contract/errors"
+import { HumanOnly, KeyTaken, NotFound } from "@cello/contract/errors"
 import { BackupFailed, RestoreBlocked, RestoreFailed } from "@cello/server/backup/offline"
 import { describe, expect, it } from "vitest"
 import { explain } from "./errors.ts"
@@ -8,13 +8,6 @@ const now = 1_800_000_000_000
 const where = { port: 4747, now }
 
 describe("explain", () => {
-  it("a profile field the human set: who set it, to what, and to say so on the card (CEL-89)", () => {
-    expect(explain(new ProfileFieldLocked({ field: "unit", value: "bun run test", human: "Ana Souza" }), where)).toBe(
-      "Ana Souza set unit (`bun run test`), so an agent can't change it. If it's wrong, say so in a comment on your task " +
-        "(`cello task comment <KEY-n> \"…\"`).",
-    )
-  })
-
   it("an unknown folder points at cello init and --project", () => {
     expect(explain(new NotFound({ entity: "project", id: "/tmp/elsewhere" }), where)).toBe(
       "No project is linked to /tmp/elsewhere. Run `cello init` to make this repo a Cello project, or pass --project KEY.",

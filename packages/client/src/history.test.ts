@@ -59,19 +59,6 @@ describe("describeEvent", () => {
     expect(describeEvent(ev({ type: "milestone.updated", id: "m3", before: {}, after: { goal: "x", targetDate: null } }), state)).toBe("Lucas changed M3's goal and target date")
   })
 
-  it("says which testing-profile fields changed, were unset or confirmed (CEL-89)", () => {
-    const field = (name: string, value: string) => ({ field: name, value, source: "agent" as const, updatedAt: 1, actorId: "me" })
-    const changed = (changes: ReadonlyArray<{ field: string; before: ReturnType<typeof field> | null; after: ReturnType<typeof field> | null }>) =>
-      describeEvent(ev({ type: "profile.changed", project: "p", changes }), state)
-    expect(changed([{ field: "unit", before: null, after: field("unit", "bun run test") }])).toBe("Lucas set the testing profile's unit to `bun run test`")
-    expect(changed([{ field: "unit", before: field("unit", "a"), after: null }])).toBe("Lucas unset the testing profile's unit")
-    expect(changed([{ field: "unit", before: field("unit", "a"), after: field("unit", "a") }])).toBe("Lucas confirmed the testing profile's unit")
-    expect(changed([
-      { field: "install", before: null, after: field("install", "bun install") },
-      { field: "unit", before: field("unit", "a"), after: null },
-    ])).toBe("Lucas changed the testing profile: set install, unset unit")
-  })
-
   it("says which emoji a reaction was (CEL-77)", () => {
     const reaction = { id: "x", commentId: "c", taskId: "t", emoji: "👍", actorId: "me", createdAt: 1 }
     expect(describeEvent(ev({ type: "reaction.added", reaction }), state)).toBe("Lucas reacted 👍 to a comment")
@@ -97,7 +84,7 @@ describe("describeEvent: an agent's change", () => {
   })
 })
 
-// Types Cello no longer writes (CEL-231/232/233) still decode, without their payload, and keep a plain line.
+// Types Cello no longer writes (CEL-231/232/233/235) still decode, without their payload, and keep a plain line.
 describe("describeEvent: an event Cello no longer writes", () => {
   const stored = (type: LegacyEventType, extra: Record<string, unknown> = {}) =>
     decodeEvent({ seq: 1, ts: 1, commandId: "c", actorId: "me", sessionId: "s1", agentId: "a1", model: "claude-opus-5-5", workspaceId: "w", projectId: "p", schemaVersion: 1, type, ...extra })
@@ -111,5 +98,8 @@ describe("describeEvent: an event Cello no longer writes", () => {
     expect(describeEvent(stored("comment.delivered"), state)).toBe("Lucas read a comment")
     expect(describeEvent(stored("tests.finished"), state)).toBe("Lucas ran tests")
     expect(describeEvent(stored("session.run_started"), state)).toBe("Lucas changed how Cello ran agents")
+    expect(describeEvent(stored("profile.changed", { project: "p", changes: [{ field: "unit", before: null, after: null }] }), state)).toBe(
+      "Lucas changed the testing profile",
+    )
   })
 })

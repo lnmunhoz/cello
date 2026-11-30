@@ -40,9 +40,6 @@ export const explain = (error: unknown, where: Where): string => {
       return `It was changed by ${e.changedBy} in the meantime. Run the command again.`
     case "HumanOnly":
       return `Only ${e.human} can ${e.action}.`
-    case "ProfileFieldLocked":
-      return `${e.human} set ${e.field} (\`${e.value}\`), so an agent can't change it. If it's wrong, say so in a comment on your task ` +
-        `(\`cello task comment <KEY-n> "…"\`).`
     case "RpcClientError":
       // Connected, then cut off: the server stopped mid-command, and a write it had started still commits.
       if (["SocketCloseError", "SocketReadError", "SocketWriteError"].includes(e.reason?._tag)) {

@@ -16,7 +16,6 @@ import * as CommentService from "../comment/CommentService.ts"
 import * as DocumentService from "../document/DocumentService.ts"
 import * as EventStore from "../events/EventStore.ts"
 import { selectActors, selectLabels, selectMilestones, selectProjects, selectStatuses, selectTasks } from "../persistence/rows.ts"
-import * as ProfileService from "../profile/ProfileService.ts"
 import * as ProjectService from "../project/ProjectService.ts"
 import * as TaskService from "../task/TaskService.ts"
 
@@ -68,7 +67,6 @@ const make = Effect.gen(function* () {
   const comments = yield* CommentService.CommentService
   const store = yield* EventStore.EventStore
   const documents = yield* DocumentService.DocumentService
-  const profiles = yield* ProfileService.ProfileService
 
   /** The names a project's ids point at. */
   const projectNames = (project: Project) =>
@@ -133,7 +131,6 @@ const make = Effect.gen(function* () {
       ...names,
       actor: names.actors.find((a: Actor) => a.id === caller.actorId)!,
       recent: yield* withKeys(yield* store.recent(project.id, RECENT)),
-      profile: yield* profiles.get({ key: project.key }),
       openMilestones: yield* summaries(project, names.milestones.filter((m) => m.state === "open")),
     }
   }, Effect.catchTag("SqlError", Effect.die))

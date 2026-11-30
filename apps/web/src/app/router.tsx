@@ -73,7 +73,7 @@ const docs = createRoute({ getParentRoute: () => project, path: "docs", componen
 // The reader for every kind of document.
 const page = createRoute({ getParentRoute: () => project, path: "pages/$slug", component: PageReader, validateSearch: parsePageSearch })
 const activity = createRoute({ getParentRoute: () => project, path: "activity", component: () => <ComingSoon what="Activity" when="M3" /> })
-// A project's own settings (CEL-164): its labels and testing profile.
+// A project's own settings (CEL-164): its labels.
 const projectSettings = createRoute({ getParentRoute: () => project, path: "settings", component: ProjectSettings })
 // The same component as `issues`, so opening a task keeps the page mounted. `?view=full` shows the task as a full page.
 const task = createRoute({

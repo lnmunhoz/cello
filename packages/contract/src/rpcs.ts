@@ -24,10 +24,9 @@ import {
   Snapshot,
   Status,
   Task,
-  TestingProfile,
   Workspace,
 } from "./entities.ts"
-import { HumanOnly, Invalid, KeyTaken, NotFound, ProfileFieldLocked, SnapshotRequired, VersionConflict } from "./errors.ts"
+import { Invalid, KeyTaken, NotFound, SnapshotRequired, VersionConflict } from "./errors.ts"
 import { StreamedEvent } from "./events.ts"
 import { TaskGraph } from "./links.ts"
 import { SearchKind, SearchResults } from "./search.ts"
@@ -58,21 +57,6 @@ const neighbors = { before: Schema.optionalKey(Schema.NullOr(Id)), after: Schema
 /** A file for a comment: an absolute path on the server's machine (the CLI runs on the same one). */
 export const EvidenceFile = Schema.Struct({ path: Schema.String, caption: Schema.optionalKey(Schema.String) })
 export type EvidenceFile = typeof EvidenceFile.Type
-/**
- * What `profile.set` did: the profile now; the fields it changed (set to a new value, or unset); the ones
- * it confirmed (set to the value they had: same value, new source and time); the ones it kept because
- * someone else set them; and, for a detection, the detected fields it cleared because this detection
- * didn't find them (CEL-96).
- */
-export const ProfileWrite = Schema.Struct({
-  profile: TestingProfile,
-  written: Schema.Array(Schema.String),
-  confirmed: Schema.Array(Schema.String),
-  kept: Schema.Array(Schema.String),
-  cleared: Schema.Array(Schema.String),
-})
-export type ProfileWrite = typeof ProfileWrite.Type
-
 export const CelloRpcs = RpcGroup.make(
   // No scope: the first non-archived workspace by position. Every snapshot lists all non-archived workspaces.
   Rpc.make("snapshot.get", { payload: { scope: Schema.optionalKey(Scope) }, success: Snapshot, error: NotFound }),
@@ -114,26 +98,9 @@ export const CelloRpcs = RpcGroup.make(
       description: Schema.optionalKey(Schema.String),
     },
     success: write(Project),
-    error: Schema.Union([NotFound, Invalid, HumanOnly]),
+    error: Schema.Union([NotFound, Invalid]),
   }),
   Rpc.make("project.archive", { payload: { commandId, id: Id }, success: write(Project), error: NotFound }),
-  // A project's testing profile (CEL-89): how to test its repo and collect evidence.
-  Rpc.make("profile.get", { payload: { project: ProjectRef }, success: TestingProfile, error: Schema.Union([NotFound, Invalid]) }),
-  // Sets and unsets fields in one command. The caller is the source: the human, or an agent, who can't
-  // change a field the human set (ProfileFieldLocked). `detected` (`cello init`) is a whole detection: it
-  // writes only fields that are unset or were detected before, keeps the rest, takes no `unset`, and clears
-  // the fields still marked detected that it doesn't name (no longer found); an empty detection clears nothing.
-  Rpc.make("profile.set", {
-    payload: {
-      commandId,
-      project: ProjectRef,
-      set: Schema.Array(Schema.Struct({ field: Schema.String, value: Schema.String })),
-      unset: Schema.optionalKey(Schema.Array(Schema.String)),
-      detected: Schema.optionalKey(Schema.Boolean),
-    },
-    success: write(ProfileWrite),
-    error: Schema.Union([NotFound, Invalid, ProfileFieldLocked]),
-  }),
 
   Rpc.make("status.update", {
     payload: {

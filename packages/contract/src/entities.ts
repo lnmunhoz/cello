@@ -243,14 +243,6 @@ export const Comment = Schema.Struct({
 })
 export type Comment = typeof Comment.Type
 
-/** How an old review packet closed (CEL-233 removed packets; `cello related` still shows old ones). */
-export const ReviewDecision = Schema.Literals(["approved", "sent_back", "superseded", "withdrawn"])
-export type ReviewDecision = typeof ReviewDecision.Type
-
-/** Where an old question for the human ended up (CEL-233 removed asks; `cello related` still shows old ones). */
-export const AskState = Schema.Literals(["open", "answered", "withdrawn", "superseded"])
-export type AskState = typeof AskState.Type
-
 /** Docs, specs and pages share one table and one reader; `kind` says what a document is for. */
 export const DocumentKind = Schema.Literals(["doc", "spec", "page"])
 export type DocumentKind = typeof DocumentKind.Type
@@ -328,27 +320,6 @@ export const DocumentVersion = Schema.Struct({
   createdAt: Millis,
 })
 export type DocumentVersion = typeof DocumentVersion.Type
-
-/**
- * One field of a project's testing profile (CEL-89): how to install, test, start the app or collect
- * evidence in its repo. `source` says who set it last (`cello init`'s detection, an agent, or the
- * human), `updatedAt` when it was last set or confirmed. Field names are in @cello/domain/testingProfile.
- */
-export const ProfileSource = Schema.Literals(["detected", "agent", "human"])
-export type ProfileSource = typeof ProfileSource.Type
-
-export const ProfileField = Schema.Struct({
-  field: Schema.String,
-  value: Schema.String,
-  source: ProfileSource,
-  updatedAt: Millis,
-  actorId: Id,
-})
-export type ProfileField = typeof ProfileField.Type
-
-/** A project's testing profile: its fields that are set, in display order. Current best knowledge, not fixed. */
-export const TestingProfile = Schema.Struct({ projectId: Id, fields: Schema.Array(ProfileField) })
-export type TestingProfile = typeof TestingProfile.Type
 
 /** Which project a CLI call is about: by key (`--project CEL`), or by the repository folder it runs in. */
 export const ProjectRef = Schema.Struct({

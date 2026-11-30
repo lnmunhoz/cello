@@ -111,14 +111,14 @@ describe("cello commands against a real server", () => {
       ])
     }).pipe(Effect.scoped))
 
-  it.live("context: project, who you are, statuses, labels and recent activity", () =>
+  it.live("context: project, who you are, columns, labels and recent activity", () =>
     Effect.gen(function* () {
       const { agent, human, repo, key } = yield* setup
       yield* agent("task", "create", "Write the CLI")
       const text = (yield* agent("context")).out
       expect(text).toContain(`Project   ${key} · Cello · ${repo}`)
       expect(text).toContain("You       Claude Code · Terminal")
-      expect(text).toContain("Statuses  Todo · In Progress · Done (hidden: Backlog, Canceled)")
+      expect(text).toContain("Columns   Todo · In Progress · Done (hidden: Backlog, Canceled)")
       expect(text).toContain("Labels    cli")
       expect(text).toContain(`Recent activity\n  just now  ${key}-1  Claude Code · Terminal created the task`)
       expect(json(yield* agent("context", "--json"))).toMatchObject({ project: { key }, actor: { kind: "agent", name: "Claude Code · Terminal" } })
