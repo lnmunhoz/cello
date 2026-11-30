@@ -2,7 +2,7 @@ import type { CelloEvent, EventBody, LegacyEventType } from "@cello/contract/eve
 import type { BoardState } from "./sync/applyEvents.ts"
 import { describe, expect, it } from "vitest"
 import { decodeEvent } from "@cello/contract/events"
-import { describeEvent } from "./history.ts"
+import { changeOf, describeEvent } from "./history.ts"
 
 const state = {
   seq: 1,
@@ -67,6 +67,24 @@ describe("describeEvent", () => {
     const reaction = { id: "x", commentId: "c", taskId: "t", emoji: "👍", actorId: "me", createdAt: 1 }
     expect(describeEvent(ev({ type: "reaction.added", reaction }), state)).toBe("Lucas reacted 👍 to a comment")
     expect(describeEvent(ev({ type: "reaction.removed", reaction }), state)).toBe("Lucas took back their 👍")
+  })
+})
+
+// CEL-45: the Activity tab says what changed without who, and column changes have their own words.
+describe("changeOf", () => {
+  it("is describeEvent's phrase without who did it", () => {
+    expect(changeOf(ev({ type: "task.moved", id: "t", from: { statusId: "todo", position: "a" }, to: { statusId: "doing", position: "b" }, version: 2, task: {} as never }), state)).toBe(
+      "moved it from Todo to In Progress",
+    )
+    expect(changeOf(ev({ type: "comment.added", comment: {} as never }), state)).toBe("commented")
+  })
+
+  it("names the column added, changed or deleted, and where a deleted one's tasks went", () => {
+    const status = { ...state.statuses["doing"]!, id: "review", name: "Review" }
+    expect(changeOf(ev({ type: "status.created", status }), state)).toBe("added the column Review")
+    expect(describeEvent(ev({ type: "status.created", status }), state)).toBe("Lucas added the column Review")
+    expect(changeOf(ev({ type: "status.deleted", id: "doing", movedTo: "todo" }), state)).toBe("deleted the column In Progress and moved its tasks to Todo")
+    expect(changeOf(ev({ type: "status.deleted", id: "gone", movedTo: null }), state)).toBe("deleted a column")
   })
 })
 

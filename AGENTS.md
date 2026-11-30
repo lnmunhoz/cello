@@ -10,6 +10,7 @@ A local task board for one developer. Agents and scripts can use it through the 
 - **event**: one row in `events`, written in the same transaction as the change. Every change is an event.
 - **command id**: a client-made id on every write; a retry with the same id returns the stored result.
 - **source**: where a change came from. You on the board, or the tool that called the CLI (Claude Code in T3 Code, Codex, a script).
+- **activity**: a project's log of what happened to its tasks, docs, milestones and columns, newest first.
 
 ## Ways to hurt yourself
 

@@ -1,6 +1,7 @@
 // All domain services over one SqlClient, plus the event log they publish to.
 // Comment and page files need an AssetStore from outside (the data folder, or a temp one in tests).
 import * as Layer from "effect/Layer"
+import * as ActivityService from "./activity/ActivityService.ts"
 import * as CommentService from "./comment/CommentService.ts"
 import * as ContextService from "./context/ContextService.ts"
 import * as Commands from "./commands/Commands.ts"
@@ -40,6 +41,6 @@ const documents = DocumentService.layer.pipe(Layer.provideMerge(domain))
 
 /** The CLI's read models and search sit on top of the domain services. Tests can swap how project folders are normalized. */
 export const layerWith = (repoPaths: Layer.Layer<RepoPaths.RepoPaths>) =>
-  Layer.mergeAll(ContextService.layer, SearchService.layer, LinkService.layer).pipe(Layer.provideMerge(documents), Layer.provideMerge(repoPaths))
+  Layer.mergeAll(ContextService.layer, SearchService.layer, LinkService.layer, ActivityService.layer).pipe(Layer.provideMerge(documents), Layer.provideMerge(repoPaths))
 
 export const layer = layerWith(RepoPaths.layer)

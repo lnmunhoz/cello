@@ -195,15 +195,19 @@ export const taskRoute = (win: { readonly self: unknown; readonly top: unknown; 
 
 /**
  * board: the task docks beside its project's board or list (its address, `/THAI/96`). milestone: beside
- * the milestone's page you're on, in its task panel. panel: in the side panel of the page you're on
- * (`?viewer=/THAI/96`), which stays where it was.
+ * the milestone's page you're on, in its task panel. activity: beside its project's Activity tab
+ * (CEL-45). panel: in the side panel of the page you're on (`?viewer=/THAI/96`), which stays where it was.
  */
-export type TaskOpen = { readonly type: "board" } | { readonly type: "milestone"; readonly milestoneId: string } | { readonly type: "panel" }
+export type TaskOpen =
+  | { readonly type: "board" }
+  | { readonly type: "milestone"; readonly milestoneId: string }
+  | { readonly type: "activity" }
+  | { readonly type: "panel" }
 
 /**
  * Where a plain click on a task's link opens it, from the page at `pathname` (CEL-141): on the task's
- * own project's board or list, there, as it always did; on one of its project's milestone pages, beside
- * that page; anywhere else (the Review and Agents pages, a doc, another project) in that page's side
+ * own project's board or list, there, as it always did; on one of its project's milestone pages or its
+ * Activity tab, beside that page; anywhere else (the Review and Agents pages, a doc, another project) in that page's side
  * panel, so a click never takes you away from where you were. The router matches without case.
  */
 export const taskOpenFrom = (pathname: string, task: { readonly projectKey: string; readonly number: number }): TaskOpen => {
@@ -213,6 +217,7 @@ export const taskOpenFrom = (pathname: string, task: { readonly projectKey: stri
   if (rest[0] === "milestones" && rest[1] !== undefined && (rest.length === 2 || (rest.length === 3 && /^\d+$/.test(rest[2]!)))) {
     return { type: "milestone", milestoneId: decodeURIComponent(rest[1]) }
   }
+  if (rest[0] === "activity" && (rest.length === 1 || (rest.length === 2 && /^\d+$/.test(rest[1]!)))) return { type: "activity" }
   return { type: "panel" }
 }
 

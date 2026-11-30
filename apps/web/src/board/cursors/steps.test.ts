@@ -1,7 +1,7 @@
 import type { Comment, Task } from "@cello/contract/entities"
 import type { CelloEvent, EventBody } from "@cello/contract/events"
 import { describe, expect, it } from "vitest"
-import { changeOf, excerpt } from "./steps.ts"
+import { changeOf } from "./steps.ts"
 
 const task = (id: string): Task => ({
   id,
@@ -91,14 +91,5 @@ describe("changeOf", () => {
   it("ignores events the board doesn't animate", () => {
     expect(changeOf(ev({ type: "task.archived", id: "t1", version: 3 }), "p1", agents)).toBeNull()
     expect(changeOf(ev({ type: "label.archived", id: "l1" }), "p1", agents)).toBeNull()
-  })
-})
-
-describe("excerpt", () => {
-  it("keeps the first line, without markdown marks, cut at a word near 60 characters", () => {
-    expect(excerpt("**Shipped** the `queue`")).toBe("Shipped the queue")
-    expect(excerpt("# Title\nbody")).toBe("Title")
-    expect(excerpt("word ".repeat(30))).toBe(`${"word ".repeat(12).trim()}…`)
-    expect(excerpt("\n\n  \nSecond")).toBe("Second")
   })
 })

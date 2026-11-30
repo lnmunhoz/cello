@@ -21,7 +21,7 @@ import { positionsAfter } from "@cello/domain/position"
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as SqlClient from "effect/sql/SqlClient"
-import { MIGRATION_COMMAND_PREFIX } from "../../events/EventStore.ts"
+import { MIGRATION_COMMAND_PREFIX } from "@cello/domain/activity"
 import { newId } from "../ids.ts"
 
 interface LabelRow {

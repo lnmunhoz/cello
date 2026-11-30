@@ -2,7 +2,7 @@
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { BuildRecord } from "./build.ts"
-import { Actor, Comment, DocumentSummary, Label, Milestone, Project, Status, Task } from "./entities.ts"
+import { Actor, Comment, DocumentSummary, Id, Label, Milestone, Project, Status, Task } from "./entities.ts"
 import { StreamedEvent } from "./events.ts"
 
 /** A project with the names a command needs to print ids: statuses, labels, milestones and actors (sources). */
@@ -105,3 +105,17 @@ export type MilestoneDetail = typeof MilestoneDetail.Type
 /** A project's documents, for `cello doc list`. */
 export const DocumentList = Schema.Struct({ project: Project, documents: Schema.Array(DocumentSummary) })
 export type DocumentList = typeof DocumentList.Type
+
+/**
+ * A page of a project's activity (CEL-45): `activity.list`. Its events newest first, read leniently like
+ * the event stream (an event this build can't read is `unreadable`); the workspace's column events
+ * that fall between the page's oldest event and `before` are among them.
+ */
+export const ActivityPage = Schema.Struct({
+  events: Schema.Array(StreamedEvent),
+  /** Pass as `before` for the next, older page; null when this is the last. */
+  next: Schema.NullOr(Schema.Number),
+  /** Everyone with activity in the project, for the filter; on the first page (no `before`) only. */
+  actorIds: Schema.optionalKey(Schema.Array(Id)),
+})
+export type ActivityPage = typeof ActivityPage.Type

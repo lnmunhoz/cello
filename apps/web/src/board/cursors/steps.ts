@@ -1,6 +1,7 @@
 // Which board events get an agent cursor, and what kind of step each one plays. Pure.
 import type { CelloEvent } from "@cello/contract/events"
 import { commentGist } from "@cello/domain/comment"
+import { excerpt } from "@cello/text/document"
 import type { StepKind } from "./pacing.ts"
 
 /** What an agent did to a card, before the board decides how to show it. */
@@ -39,16 +40,4 @@ export const changeOf = (e: CelloEvent, projectId: string, isAgent: (actorId: st
     default:
       return null
   }
-}
-
-const EXCERPT = 60
-
-/** The first line of some markdown as plain text, cut at a word near 60 characters: what a bubble shows. */
-export const excerpt = (markdown: string): string => {
-  const line = markdown.split("\n").map((l) => l.trim()).find((l) => l !== "") ?? ""
-  const text = line.replace(/^#+\s*/, "").replace(/[*_`~]/g, "").replace(/\s+/g, " ").trim()
-  if (text.length <= EXCERPT) return text
-  const cut = text.slice(0, EXCERPT)
-  const space = cut.lastIndexOf(" ")
-  return `${(space > 20 ? cut.slice(0, space) : cut).trim()}…`
 }

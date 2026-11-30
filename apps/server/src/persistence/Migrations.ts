@@ -42,6 +42,7 @@ import agentCwd from "./migrations/0030_agent_cwd.ts"
 import links from "./migrations/0031_links.ts"
 import eventSource from "./migrations/0032_event_source.ts"
 import customColumns from "./migrations/0033_custom_columns.ts"
+import eventsWorkspaceColumns from "./migrations/0034_events_workspace_columns.ts"
 
 /** Every migration by id. Tests of one migration run the ones before it from here. */
 export const records = {
@@ -78,6 +79,7 @@ export const records = {
   "0031_links": links,
   "0032_event_source": eventSource,
   "0033_custom_columns": customColumns,
+  "0034_events_workspace_columns": eventsWorkspaceColumns,
 }
 
 export const migrations = SqliteMigrator.fromRecord(records)

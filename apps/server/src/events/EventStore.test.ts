@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as SqlClient from "effect/sql/SqlClient"
 import { database } from "../testing/TestLayers.ts"
+import { MIGRATION_COMMAND_PREFIX } from "@cello/domain/activity"
 import * as EventStore from "./EventStore.ts"
 
 const context = (commandId: string, ts: number): EventStore.EventContext => ({
@@ -14,7 +15,7 @@ describe("EventStore.recent", () => {
   it.effect("leaves out the events a migration wrote (CEL-113), so they don't fill Recent activity right after a deploy", () =>
     Effect.gen(function* () {
       const store = yield* EventStore.EventStore
-      yield* store.append({ type: "task.milestone_changed", id: "t1", version: 2, before: null, after: "m3", fromLabels: ["M3"] }, context(`${EventStore.MIGRATION_COMMAND_PREFIX}0024_milestones`, 1))
+      yield* store.append({ type: "task.milestone_changed", id: "t1", version: 2, before: null, after: "m3", fromLabels: ["M3"] }, context(`${MIGRATION_COMMAND_PREFIX}0024_milestones`, 1))
       yield* store.append({ type: "task.milestone_changed", id: "t2", version: 2, before: null, after: "m3" }, context("cmd-1", 2))
       yield* store.append({ type: "task.archived", id: "t3", version: 2 }, context("cmd-2", 3))
       const recent = yield* store.recent("p", 10)

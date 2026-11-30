@@ -2,6 +2,7 @@
 // already the contract's tagged errors.
 import { CelloRpcs } from "@cello/contract/rpcs"
 import * as Effect from "effect/Effect"
+import * as ActivityService from "../activity/ActivityService.ts"
 import * as BackupService from "../backup/BackupService.ts"
 import * as BuildHistory from "../build/BuildHistory.ts"
 import * as BuildInfo from "../build/BuildInfo.ts"
@@ -36,6 +37,7 @@ export const layer = CelloRpcs.toLayer(Effect.gen(function* () {
   const builds = yield* BuildHistory.BuildHistory
   const search = yield* SearchService.SearchService
   const links = yield* LinkService.LinkService
+  const activity = yield* ActivityService.ActivityService
 
   return CelloRpcs.of({
     "snapshot.get": ({ scope }) => snapshots.get(scope),
@@ -70,6 +72,7 @@ export const layer = CelloRpcs.toLayer(Effect.gen(function* () {
     "task.list": (query) => context.taskList(query),
     "task.get": ({ key }) => context.taskDetail(key),
     "label.list": ({ project }) => context.labelList(project),
+    "activity.list": (query) => activity.list(query),
     "document.publish": (input) => documents.publish(input),
     "document.get": (input) => documents.get(input),
     "document.list": (input) => documents.list(input),
