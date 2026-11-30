@@ -1,4 +1,4 @@
-import type { CelloEvent, EventBody } from "@cello/contract/events"
+import type { CelloEvent, EventBody, LegacyEventType } from "@cello/contract/events"
 import type { BoardState } from "./sync/applyEvents.ts"
 import { describe, expect, it } from "vitest"
 import { decodeEvent } from "@cello/contract/events"
@@ -173,12 +173,6 @@ describe("describeEvent with a name (CEL-55)", () => {
     expect(describeEvent(ev({ type: "agent.seen", agent: { ...agent, endedAt: 3 } }), state, "cello-builder · a13bfb89")).toBe("cello-builder · a13bfb89 finished")
   })
 
-  it("orchestrate mode (CEL-124): the session started or stopped orchestrating", () => {
-    const who = "Claude Code session c14ca1fa"
-    expect(describeEvent(ev({ type: "session.orchestrating", session: "s1", orchestrating: true }), state, who)).toBe("Claude Code session c14ca1fa started orchestrating")
-    expect(describeEvent(ev({ type: "session.orchestrating", session: "s1", orchestrating: false }), state, who)).toBe("Claude Code session c14ca1fa stopped orchestrating")
-  })
-
   it("a finished test run (CEL-181): who ran it, what, and how it went, with the spec files", () => {
     const builder = { subject: "cello-builder (Sonnet 5.5), subagent of d0d47d35,", plain: "cello-builder · b1d3e5f7" }
     const run = {
@@ -194,22 +188,16 @@ describe("describeEvent with a name (CEL-55)", () => {
       .toBe("Claude Code session c14ca1fa ran web e2e: ended · e2e/pages.spec.ts · 1m44s")
   })
 
-  it("waking sessions (CEL-92): what Cello did with the session, and what Lucas changed in the settings", () => {
-    const run = { id: "r1", sessionId: "s1", taskId: "t1", why: "comment" as const, agentKind: "claude-code", mode: "auto", celloMode: "auto" as const, pid: 7, startedAt: 1_000, endedAt: null, exitCode: null, outcome: "running" as const, error: null }
-    const who = "Claude Code session c14ca1fa"
-    expect(describeEvent(ev({ type: "session.wake_scheduled", session: "s1", taskId: "t1", why: "comment", at: 31_000 }), state, who))
-      .toBe("Cello will wake Claude Code session c14ca1fa (a comment)")
-    expect(describeEvent(ev({ type: "session.not_woken", session: "s1", taskId: "t1", why: "comment", reason: "disabled" }), state, who))
-      .toBe("Cello didn't wake Claude Code session c14ca1fa: waking is off for this project")
-    expect(describeEvent(ev({ type: "session.run_started", run }), state, who)).toBe("Cello woke Claude Code session c14ca1fa (a comment, mode auto)")
-    expect(describeEvent(ev({ type: "session.run_ended", run: { ...run, endedAt: 61_000, outcome: "completed", exitCode: 0 } }), state, who))
-      .toBe("Claude Code session c14ca1fa's woken run completed in 1 min")
-    expect(describeEvent(ev({ type: "session.run_ended", run: { ...run, endedAt: 41_000, outcome: "stopped" } }), state, who))
-      .toBe("Claude Code session c14ca1fa's woken run was stopped after 40 s")
-    expect(describeEvent(ev({ type: "wake.settings_changed", project: "p", before: { enabled: false }, after: { enabled: true } }), state))
-      .toBe("Lucas turned waking agent sessions on")
-    expect(describeEvent(ev({ type: "wake.settings_changed", project: "p", before: { capPerHour: 3 }, after: { capPerHour: 5 } }), state))
-      .toBe("Lucas set the wake limit to 5 per task per hour")
+  it("an event Cello no longer writes (waking, orchestrate mode: CEL-231) keeps a plain line, without its payload", () => {
+    const legacy = (type: LegacyEventType, sessionId: string | null = "s1"): CelloEvent =>
+      ({ seq: 1, ts: 1, commandId: "c", actorId: "me", sessionId, workspaceId: "w", projectId: "p", schemaVersion: 1, type }) as CelloEvent
+    const who = { subject: "Claude Code session c14ca1fa", plain: "Claude Code session c14ca1fa" }
+    expect(describeEvent(legacy("session.wake_scheduled"), state, who)).toBe("Cello scheduled a wake of Claude Code session c14ca1fa")
+    expect(describeEvent(legacy("session.not_woken"), state, who)).toBe("Cello didn't wake Claude Code session c14ca1fa")
+    expect(describeEvent(legacy("session.run_started"), state, who)).toBe("Cello woke Claude Code session c14ca1fa")
+    expect(describeEvent(legacy("session.run_ended"), state, who)).toBe("Claude Code session c14ca1fa's woken run ended")
+    expect(describeEvent(legacy("session.orchestrating"), state, who)).toBe("Claude Code session c14ca1fa changed orchestrate mode")
+    expect(describeEvent(legacy("wake.settings_changed", null), state)).toBe("Lucas changed the wake settings")
   })
 })
 
@@ -227,16 +215,9 @@ describe("describeEvent with a subject and a plain name (CEL-119)", () => {
   })
 
   it("uses the plain name where it's possessive or what Cello did to the session", () => {
-    const run = { id: "r1", sessionId: "s1", taskId: "t1", why: "comment" as const, agentKind: "claude-code", mode: "auto", celloMode: "auto" as const, pid: 7, startedAt: 1_000, endedAt: 61_000, exitCode: 0, outcome: "completed" as const, error: null }
     const session = { id: "s1", actorId: "claude", externalId: "d0d47d35", clientName: "Claude Code", entrypoint: null, cwd: null, pid: null, startedAt: 1, lastSeenAt: 2, endedAt: 3 }
     expect(describeEvent(ev({ type: "session.seen", session }, "claude"), state, main)).toBe("Claude Code session d0d47d35's session ended")
     expect(describeEvent(ev({ type: "task.claim_ended", id: "t", version: 4, from: { actorId: "claude", sessionId: "s1" }, reason: "human_change" }, "claude"), state, main))
       .toMatch(/^Claude Code session d0d47d35's change ended/)
-    expect(describeEvent(ev({ type: "session.run_started", run }), state, main)).toBe("Cello woke Claude Code session d0d47d35 (a comment, mode auto)")
-    expect(describeEvent(ev({ type: "session.wake_scheduled", session: "s1", taskId: "t1", why: "comment", at: 31_000 }), state, main))
-      .toBe("Cello will wake Claude Code session d0d47d35 (a comment)")
-    expect(describeEvent(ev({ type: "session.not_woken", session: "s1", taskId: "t1", why: "comment", reason: "disabled" }), state, main))
-      .toMatch(/^Cello didn't wake Claude Code session d0d47d35:/)
-    expect(describeEvent(ev({ type: "session.run_ended", run }), state, main)).toBe("Claude Code session d0d47d35's woken run completed in 1 min")
   })
 })

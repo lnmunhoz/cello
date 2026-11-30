@@ -1,5 +1,5 @@
-// CEL-164: a project's settings live on its own Settings tab, after Activity: its Labels, Testing,
-// Waking agents and Merging, with no project picker (the page is the project's). The main Settings
+// CEL-164: a project's settings live on its own Settings tab, after Activity: its Labels, Testing
+// and Merging, with no project picker (the page is the project's). The main Settings
 // keeps only global things (e2e/settings.spec.ts). Stills go to e2e/videos/cel-164-*.
 import * as path from "node:path"
 import type { Page } from "@playwright/test"
@@ -19,7 +19,7 @@ async function stills(page: Page, name: string) {
   await overlay(true)
 }
 
-test("CEL-164: a project's Settings tab, after Activity, holds its Labels, Testing, Waking agents and Merging, with no project picker", async ({ page, cello }) => {
+test("CEL-164: a project's Settings tab, after Activity, holds its Labels, Testing and Merging, with no project picker", async ({ page, cello }) => {
   const key = uniqueKey("PSA")
   const otherKey = uniqueKey("PSB")
   await seedProject(cello, "Project settings A", key)
@@ -38,11 +38,12 @@ test("CEL-164: a project's Settings tab, after Activity, holds its Labels, Testi
     ),
   ).toEqual(["Overview", "Issues", "Milestones", "Docs", "Activity", "Settings"])
 
-  await caption(page, "Click Settings: this project's Labels, Testing, Waking agents and Merging, no project picker")
+  await caption(page, "Click Settings: this project's Labels, Testing and Merging, no project picker")
   await tab.click()
   await expect(page).toHaveURL(new RegExp(`/${key}/settings$`))
   await expect(tab).toHaveAttribute("data-status", "active")
-  for (const name of ["Labels", "Testing", "Waking agents", "Merging"]) await expect(page.getByRole("region", { name, exact: true })).toBeVisible()
+  for (const name of ["Labels", "Testing", "Merging"]) await expect(page.getByRole("region", { name, exact: true })).toBeVisible()
+  await expect(page.getByRole("region", { name: "Waking agents", exact: true })).toHaveCount(0)
   await expect(page.getByRole("combobox", { name: /of project$/ })).toHaveCount(0)
 
   await caption(page, "Create the labels Design and Docs")

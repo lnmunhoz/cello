@@ -1,8 +1,7 @@
 // The steps release-it runs as hooks (.release-it.json), each a call into the tested modules beside this, plus
 // the one GitHub Actions runs:
 //
-//   bun scripts/release/hooks.ts bump <version>        after:bump: the version everywhere (then the plugin's
-//                                                      embedded copy regenerated), and CHANGELOG.md
+//   bun scripts/release/hooks.ts bump <version>        after:bump: the version everywhere, and CHANGELOG.md
 //   bun scripts/release/hooks.ts build <version>       after:release (after the commit and tag, before the push):
 //                                                      this Mac's own cello into release/stage, for the deploy;
 //                                                      with --local-artifacts, the downloads too
@@ -14,7 +13,6 @@
 //
 // bun run release passes CELLO_RELEASE_LOCAL_ARTIFACTS=1 for --local-artifacts and CELLO_RELEASE_SKIP_DESKTOP=1
 // for --skip-desktop; the workflow passes CELLO_RELEASE_SIGN=1 when its signing secrets exist.
-import { spawnSync } from "node:child_process"
 import * as path from "node:path"
 import { buildArtifacts, RELEASE_DIR } from "./artifacts.ts"
 import { writeChangelog } from "./changelog.ts"
@@ -44,10 +42,6 @@ try {
   if (command === "bump") {
     const files = syncVersion(root, version)
     console.log(`Version ${version} written to ${files.join(", ")}`)
-    // The plugin's plugin.json changed, so the copy the cello binary embeds (apps/cli/src/claudePluginFiles.ts)
-    // must be regenerated, or the release commit fails apps/cli/src/claudePlugin.test.ts.
-    const docs = spawnSync("bun", ["apps/cli/scripts/docs.ts"], { cwd: root, stdio: "inherit" })
-    if (docs.status !== 0) throw new Error(`bun run docs:cli failed (exit ${docs.status}): the embedded plugin is stale.`)
     writeChangelog(root, version)
     console.log(`CHANGELOG.md: added the ${version} section`)
   } else if (command === "build") {

@@ -2,6 +2,7 @@
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
+import * as SqlClient from "effect/sql/SqlClient"
 import { database } from "../testing/TestLayers.ts"
 import * as EventStore from "./EventStore.ts"
 
@@ -34,5 +35,25 @@ describe("EventStore.recent", () => {
       expect(recent.map((e) => e.commandId)).toEqual(["cmd-2", "cmd-1"])
       // The task's own history keeps it.
       expect((yield* store.history("t1")).map((e) => e.type)).toEqual(["task.milestone_changed"])
+    }).pipe(Effect.provide(EventStore.layer.pipe(Layer.provideMerge(database())))))
+})
+
+describe("events Cello no longer writes (CEL-231)", () => {
+  it.effect("an old wake row in the events table still loads, without its payload", () =>
+    Effect.gen(function* () {
+      const store = yield* EventStore.EventStore
+      const sql = yield* SqlClient.SqlClient
+      // As the removed wake service wrote it: its task as the entity, a payload this build no longer reads.
+      const payload = JSON.stringify({ taskId: "t1", session: "s1", reason: "no_transcript" })
+      yield* sql`
+        INSERT INTO events (ts, type, entity_type, entity_id, workspace_id, project_id, command_id, actor_id, session_id,
+                            agent_id, model, effort, schema_version, payload, created_at)
+        VALUES (5, 'session.not_woken', 'session', 't1', 'w', 'p', 'cmd-old', 'human', NULL, NULL, NULL, NULL, 1, ${payload}, 5)`
+      yield* store.append({ type: "task.archived", id: "t1", version: 2 }, context("cmd-new", 6))
+
+      const history = yield* store.history("t1")
+      expect(history.map((e) => e.type)).toEqual(["session.not_woken", "task.archived"])
+      expect(history[0]).not.toHaveProperty("reason")
+      expect((yield* store.readAfter({ workspaceId: "w", projectId: "p" }, 0)).map((e) => e.type)).toEqual(["session.not_woken", "task.archived"])
     }).pipe(Effect.provide(EventStore.layer.pipe(Layer.provideMerge(database())))))
 })

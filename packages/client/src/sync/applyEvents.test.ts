@@ -1,4 +1,4 @@
-import type { CelloEvent, EventBody } from "@cello/contract/events"
+import { type CelloEvent, type EventBody, LEGACY_EVENT_TYPES } from "@cello/contract/events"
 import type { DocumentSummary, Snapshot, Task } from "@cello/contract/entities"
 import { describe, expect, it } from "vitest"
 import { applyEvents, fromSnapshot } from "./applyEvents.ts"
@@ -250,18 +250,6 @@ describe("applyEvents: stage, last change and presence (CEL-5, CEL-35)", () => {
     expect(applyEvents(state, [agent(11, { type: "session.waiting", session: "s9", waiting: true })]).sessions["s9"]).toBeUndefined()
   })
 
-  it("a session going into orchestrate mode and out (CEL-124) says so; a session the board doesn't know is ignored", () => {
-    const session = {
-      id: "s1", actorId: "claude", externalId: "2fd0505c-1", clientName: "Claude Code", entrypoint: null, cwd: null, pid: null,
-      startedAt: 1, lastSeenAt: 5, endedAt: null,
-    }
-    const state = fromSnapshot({ ...snapshot([task("t1")]), sessions: [session] })
-    const on = applyEvents(state, [agent(11, { type: "session.orchestrating", session: "s1", orchestrating: true })])
-    expect(on.sessions["s1"]).toMatchObject({ orchestrating: true, lastSeenAt: 5 })
-    expect(applyEvents(on, [agent(12, { type: "session.orchestrating", session: "s1", orchestrating: false })]).sessions["s1"]?.orchestrating).toBe(false)
-    expect(applyEvents(state, [agent(11, { type: "session.orchestrating", session: "s9", orchestrating: true })]).sessions["s9"]).toBeUndefined()
-  })
-
   it("a session whose agent the board doesn't know yet brings it in, named after its client, so history can name it", () => {
     const session = {
       id: "s9", actorId: "codex", externalId: "9f9f9f9f-1", clientName: "Codex", entrypoint: null, cwd: null, pid: null,
@@ -356,40 +344,12 @@ describe("finished test runs (CEL-181)", () => {
   })
 })
 
-describe("wakes (CEL-92)", () => {
-  const run = { id: "r1", sessionId: "s1", taskId: "t1", why: "comment" as const, agentKind: "claude-code", mode: "auto", celloMode: "auto" as const, pid: 7, startedAt: 1_000, endedAt: null, exitCode: null, outcome: "running" as const, error: null }
-  const at = (seq: number, body: EventBody): CelloEvent =>
-    ({ seq, ts: seq * 1000, commandId: "c", actorId: "a", sessionId: "s1", workspaceId: "w", projectId: "p1", schemaVersion: 1, ...body }) as CelloEvent
-
-  it("keeps each task's latest wake: due, then running, then ended; a snapshot's wakes start it", () => {
-    const state = fromSnapshot({ ...snapshot([task("t1")]), wakes: [] })
-    const due = applyEvents(state, [at(11, { type: "session.wake_scheduled", session: "s1", taskId: "t1", why: "comment", at: 41_000 })])
-    expect(due.wakes["t1"]).toEqual({ taskId: "t1", sessionId: "s1", state: "scheduled", why: "comment", ts: 11_000, at: 41_000, reason: null, run: null })
-    const running = applyEvents(due, [at(12, { type: "session.run_started", run })])
-    expect(running.wakes["t1"]).toMatchObject({ state: "running", run })
-    const ended = applyEvents(running, [at(13, { type: "session.run_ended", run: { ...run, outcome: "completed", endedAt: 13_000 } })])
-    expect(ended.wakes["t1"]).toMatchObject({ state: "ended", run: { outcome: "completed" } })
-    const fresh = fromSnapshot({ ...snapshot([task("t1")]), wakes: [ended.wakes["t1"]!] })
-    expect(fresh.wakes).toEqual(ended.wakes)
-    // A snapshot from before wakes existed has none.
-    expect(fromSnapshot(snapshot([task("t1")])).wakes).toEqual({})
-  })
-
-  it("a woken run starting and ending is the session's latest run (CEL-137); a check-in that doesn't say keeps it", () => {
-    const session = {
-      id: "s1", actorId: "claude", externalId: "2fd0505c-1", clientName: "Claude Code", entrypoint: "claude-desktop", cwd: null, pid: 1,
-      startedAt: 1, lastSeenAt: 5, endedAt: 6, lastRun: null,
+describe("events Cello no longer writes (CEL-231)", () => {
+  it("an old wake or orchestrate event changes nothing on the board", () => {
+    const state = fromSnapshot(snapshot([task("t1")]))
+    for (const type of LEGACY_EVENT_TYPES) {
+      const old = { seq: 11, ts: 11_000, commandId: "c", actorId: "a", sessionId: "s1", workspaceId: "w", projectId: "p1", schemaVersion: 1, type } as CelloEvent
+      expect(applyEvents(state, [old])).toEqual({ ...state, seq: 11 })
     }
-    const state = fromSnapshot({ ...snapshot([task("t1")]), sessions: [session] })
-    const running = applyEvents(state, [at(12, { type: "session.run_started", run })])
-    expect(running.sessions["s1"]?.lastRun).toEqual({ id: "r1", startedAt: 1_000, endedAt: null })
-    // A presence event from the sweep doesn't look at runs: what the board knows stays.
-    const { lastRun: _run, ...unsaid } = session
-    const seen = applyEvents(running, [at(13, { type: "session.seen", session: { ...unsaid, lastSeenAt: 13_000, endedAt: null } })])
-    expect(seen.sessions["s1"]).toMatchObject({ lastSeenAt: 13_000, lastRun: { id: "r1", endedAt: null } })
-    const ended = applyEvents(seen, [at(14, { type: "session.run_ended", run: { ...run, outcome: "completed", endedAt: 14_000 } })])
-    expect(ended.sessions["s1"]?.lastRun).toEqual({ id: "r1", startedAt: 1_000, endedAt: 14_000 })
-    // A run of a session the board doesn't know changes no session.
-    expect(applyEvents(state, [at(12, { type: "session.run_started", run: { ...run, sessionId: "s9" } })]).sessions["s9"]).toBeUndefined()
   })
 })

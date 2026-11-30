@@ -1,5 +1,5 @@
-// A project's Settings tab (CEL-164), after Activity: its labels, testing profile, waking agents and merge
-// setting. The main Settings keeps what isn't per project.
+// A project's Settings tab (CEL-164), after Activity: its labels, testing profile and merge setting.
+// The main Settings keeps what isn't per project.
 import { projectByKey } from "@cello/client/sync/selectors"
 import { useParams } from "@tanstack/react-router"
 import { Centered } from "../app/Home.tsx"
@@ -9,7 +9,6 @@ import { ProjectLabels } from "./Labels.tsx"
 import { MergeSettings } from "./MergeSettings.tsx"
 import { Section, SettingsColumn } from "./Section.tsx"
 import { TestingProfile } from "./TestingProfile.tsx"
-import { WakeSettings } from "./WakeSettings.tsx"
 
 export function ProjectSettings() {
   const { projectKey } = useParams({ from: "/$projectKey" })
@@ -28,12 +27,6 @@ export function ProjectSettings() {
         description="How agents test this project and collect evidence for review. cello init drafts it from the repo and agents fix it when the repo changes; what you set here, agents can't change."
       >
         <TestingProfile projectKey={project.key} />
-      </Section>
-      <Section
-        title="Waking agents"
-        description="Whether Cello starts this project's agent sessions by itself when you act on a task they claimed and nothing of them is running."
-      >
-        <WakeSettings projectKey={project.key} />
       </Section>
       <Section title="Merging" description="When this project's agents merge their work: before you review it, or after you approve it.">
         <MergeSettings project={project} />

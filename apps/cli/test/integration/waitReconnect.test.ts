@@ -4,7 +4,7 @@
 // When the server stays away they give up, saying what to run again. Nothing here sleeps: each test
 // awaits the waiter's "went away" line (printed once a call found the server gone) before the new server
 // starts, so the reconnect is always exercised. The server's hold on the answers lives in memory, so a
-// restart drops it: when the hook or `cello inbox` takes the answers before the wait is back, the wait
+// restart drops it: when `cello inbox` takes the answers before the wait is back, the wait
 // says they already arrived instead of printing them a second time (the database decides who delivers).
 import { newCommandId } from "@cello/client/client"
 import type { Ask } from "@cello/contract/entities"
@@ -74,16 +74,14 @@ const setup = Effect.gen(function* () {
     /**
      * Runs `use` against the same data folder served on another port, then stops that server: what
      * happens while the waiter, which only knows `port`, still finds nobody there. Gets Lucas connected
-     * to it, `cello` as X pointed at it, and X's Stop hook as Claude Code runs it (the session on stdin).
+     * to it, and `cello` as X pointed at it.
      */
     meanwhile: <A, E, R>(use: (aside: Aside) => Effect.Effect<A, E, R>) =>
       Effect.scoped(Effect.gen(function* () {
         const aside = yield* startServer(dataDir)
-        const stdin = JSON.stringify({ session_id: X, cwd: repo, hook_event_name: "Stop", stop_hook_active: false })
         return yield* use({
           human: yield* connect(aside.port),
           x: cello({ port: aside.port, env, cwd: repo }),
-          stop: cello({ port: aside.port, cwd: repo, stdin })("hook", "claude", "stop"),
         })
       })),
   }
@@ -93,7 +91,6 @@ const setup = Effect.gen(function* () {
 interface Aside {
   readonly human: Effect.Success<ReturnType<typeof connect>>
   readonly x: ReturnType<typeof cello>
-  readonly stop: Effect.Effect<Output>
 }
 
 /** Lucas picks Peek. */
@@ -110,7 +107,7 @@ const answeredOnce = (output: Output, port: number) => {
 }
 
 describe("cello wait through a server restart (CEL-78)", () => {
-  it.live("reconnects to the new server and prints Lucas's answers once; nothing is left for the hook", () =>
+  it.live("reconnects to the new server and prints Lucas's answers once; nothing is left for `cello inbox`", () =>
     Effect.gen(function* () {
       const { port, x, start, stopServer, restart } = yield* setup
       const { result } = JSON.parse((yield* x("task", "ask", "CEL-1", ...ASK, "--json")).out) as { result: { ask: Ask } }
@@ -120,7 +117,7 @@ describe("cello wait through a server restart (CEL-78)", () => {
       const human = yield* restart
       yield* human["ask.answer"](answer(result.ask))
       answeredOnce(yield* Fiber.join(waiter.fiber), port)
-      // The wait handed them over: the hook and `cello inbox` have nothing left to deliver.
+      // The wait handed them over: `cello inbox` has nothing left to deliver.
       expect(yield* x("inbox", "--new")).toEqual({ out: "", failure: null })
     }).pipe(Effect.scoped))
 
@@ -131,7 +128,7 @@ describe("cello wait through a server restart (CEL-78)", () => {
       const waiter = yield* start(["wait", "CEL-1"])
       yield* stopServer
       yield* waiter.wentAway
-      // The restarted server holds nothing for the wait: Lucas answers, and `cello inbox` (or the hook) takes them first.
+      // The restarted server holds nothing for the wait: Lucas answers, and `cello inbox` takes them first.
       const taken = yield* meanwhile(({ human, x }) =>
         Effect.gen(function* () {
           yield* human["ask.answer"](answer(result.ask))
@@ -159,11 +156,11 @@ describe("cello wait through a server restart (CEL-78)", () => {
       const waiter = yield* start(["wait", "CEL-1", "--json"])
       yield* stopServer
       yield* waiter.wentAway
-      const hook = yield* meanwhile(({ human, stop }) => Effect.andThen(human["ask.answer"](answer(result.ask)), stop))
-      expect(count(hook.out, "Picked: Peek")).toBe(1)
+      const taken = yield* meanwhile(({ human, x }) => Effect.andThen(human["ask.answer"](answer(result.ask)), x("inbox", "--new")))
+      expect(count(taken.out, "Picked: Peek")).toBe(1)
       yield* restart
       const json = JSON.parse((yield* Fiber.join(waiter.fiber)).out)
-      expect(json).toMatchObject({ ask: { id: result.ask.id, state: "answered" }, alreadyDelivered: { via: "hook", at: expect.any(Number) } })
+      expect(json).toMatchObject({ ask: { id: result.ask.id, state: "answered" }, alreadyDelivered: { via: "inbox", at: expect.any(Number) } })
       expect(json.ask).not.toHaveProperty("alreadyDelivered")
     }).pipe(Effect.scoped))
 

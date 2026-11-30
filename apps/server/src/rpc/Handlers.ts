@@ -15,7 +15,6 @@ import * as InboxService from "../inbox/InboxService.ts"
 import * as LabelService from "../label/LabelService.ts"
 import * as MilestoneService from "../milestone/MilestoneService.ts"
 import * as ProfileService from "../profile/ProfileService.ts"
-import * as OrchestrateService from "../session/OrchestrateService.ts"
 import * as ProjectService from "../project/ProjectService.ts"
 import * as ReviewService from "../review/ReviewService.ts"
 import * as SearchService from "../search/SearchService.ts"
@@ -24,7 +23,6 @@ import { AgentService } from "../session/AgentService.ts"
 import * as SnapshotService from "../snapshot/SnapshotService.ts"
 import * as StatusService from "../status/StatusService.ts"
 import * as TaskService from "../task/TaskService.ts"
-import { WakeService } from "../wake/WakeService.ts"
 import * as WorkspaceService from "../workspace/WorkspaceService.ts"
 
 export const layer = CelloRpcs.toLayer(Effect.gen(function* () {
@@ -33,7 +31,6 @@ export const layer = CelloRpcs.toLayer(Effect.gen(function* () {
   const workspaces = yield* WorkspaceService.WorkspaceService
   const projects = yield* ProjectService.ProjectService
   const profiles = yield* ProfileService.ProfileService
-  const orchestrate = yield* OrchestrateService.OrchestrateService
   const statuses = yield* StatusService.StatusService
   const labels = yield* LabelService.LabelService
   const milestones = yield* MilestoneService.MilestoneService
@@ -50,7 +47,6 @@ export const layer = CelloRpcs.toLayer(Effect.gen(function* () {
   const search = yield* SearchService.SearchService
   const agents = yield* AgentService
   const activity = yield* ActivityService
-  const wake = yield* WakeService
   const agentLogs = yield* AgentLogService
 
   return CelloRpcs.of({
@@ -118,13 +114,6 @@ export const layer = CelloRpcs.toLayer(Effect.gen(function* () {
     "server.build": () => build.get(),
     "builds.list": (page) => builds.list(page),
     "search.query": (input) => search.query(input),
-    "wake.settings": ({ project }) => wake.settings(project),
-    "wake.setSettings": (input) => wake.setSettings(input),
-    "session.wake": (input) => wake.wakeNow(input),
-    "session.cancelWake": (input) => wake.cancel(input),
-    "session.stopRun": (input) => wake.stopRun(input),
-    "session.runs": ({ session }) => wake.runs(session),
-    "session.orchestrate": (input) => orchestrate.set(input),
     "comment.list": ({ taskId }) => comments.list(taskId),
     "comment.add": (input) => comments.add(input),
     "comment.edit": (input) => comments.edit(input),

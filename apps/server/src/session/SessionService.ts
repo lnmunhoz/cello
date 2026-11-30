@@ -224,16 +224,11 @@ interface SessionRow {
   /** CEL-119; left out by selects that don't need them. */
   model?: string | null
   effort?: string | null
-  /** CEL-124; left out by selects that don't need it. */
-  orchestrating?: number
   /** CEL-134; left out by selects that don't need it. */
   tests_json?: string | null
   /** CEL-137. */
   terminal?: string | null
 }
-
-/** A session's latest woken run (CEL-137), as boards get it. */
-type LastRun = NonNullable<AgentSession["lastRun"]>
 
 /** Longest terminal app name kept: TERM_PROGRAM values are short; anything longer is cut, never refused. */
 const MAX_TERMINAL = 64
@@ -254,7 +249,6 @@ export const toSession = (r: SessionRow): AgentSession => ({
   currentStepAt: r.current_step_at ?? null,
   model: r.model ?? null,
   effort: r.effort ?? null,
-  orchestrating: r.orchestrating === 1,
   tests: testsOf(r.tests_json),
   runs: runsOf(r.tests_json),
   terminal: r.terminal ?? null,
@@ -306,13 +300,9 @@ const make = Effect.gen(function* () {
         SELECT id, actor_id FROM agent_sessions WHERE external_id = ${external}`
       let caller: { actorId: string; sessionId: string }
       if (existing[0]) {
-        // While Cello runs it (a woken run), its calls don't say where it runs: it keeps where it was
-        // started (CEL-137). The CLI leaves both out under CELLO_WOKEN=1; this is the server's own guard.
-        const woken = sql`EXISTS (SELECT 1 FROM session_runs WHERE session_id = ${existing[0].id} AND ended_at IS NULL)`
         yield* sql`UPDATE agent_sessions SET last_seen_at = ${now}, ended_at = NULL, pid = COALESCE(${identity.pid ?? null}, pid),
             cwd = ${agentId === null ? sql`COALESCE(${identity.cwd ?? null}, cwd)` : sql`cwd`},
-            entrypoint = CASE WHEN ${woken} THEN entrypoint ELSE COALESCE(${identity.entrypoint ?? null}, entrypoint) END,
-            terminal = CASE WHEN ${woken} THEN terminal ELSE COALESCE(${terminal}, terminal) END,
+            entrypoint = COALESCE(${identity.entrypoint ?? null}, entrypoint), terminal = COALESCE(${terminal}, terminal),
             permission_mode = COALESCE(${mode}, permission_mode), agent_kind = COALESCE(agent_kind, ${kind}),
             transcript_path = COALESCE(${own.transcript}, transcript_path), current_step = COALESCE(${own.step}, current_step),
             current_step_at = COALESCE(${stepAt}, current_step_at),
@@ -342,12 +332,7 @@ const make = Effect.gen(function* () {
     if (ids.length === 0) return []
     const unique = [...new Set(ids)]
     const rows = yield* sql<SessionRow>`SELECT * FROM agent_sessions WHERE ${sql.in("id", unique)} ORDER BY started_at, id`
-    // Each one's latest woken run (CEL-137): newest first, so the first seen per session is it.
-    const runs = yield* sql<{ id: string; session_id: string; started_at: number; ended_at: number | null }>`
-      SELECT id, session_id, started_at, ended_at FROM session_runs WHERE ${sql.in("session_id", unique)} ORDER BY started_at DESC, id DESC`
-    const lastRuns = new Map<string, LastRun>()
-    for (const r of runs) if (!lastRuns.has(r.session_id)) lastRuns.set(r.session_id, { id: r.id, startedAt: r.started_at, endedAt: r.ended_at })
-    return rows.map((r) => ({ ...toSession(r), waiting: waiters.has(r.id), lastRun: lastRuns.get(r.id) ?? null }))
+    return rows.map((r) => ({ ...toSession(r), waiting: waiters.has(r.id) }))
   }, Effect.orDie)
 
   /** The workspaces where a session holds a claim on a task that isn't archived. */

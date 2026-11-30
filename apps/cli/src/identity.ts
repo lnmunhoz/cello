@@ -35,18 +35,14 @@ export const identityHeaders = (env: Env, cwd: string): Record<string, string> =
   if (session && session !== HUMAN_SESSION) {
     headers[IDENTITY_HEADERS.client] = env.CLAUDE_CODE_SESSION_ID ? "Claude Code" : "Agent"
     if (env.CLAUDE_PID) headers[IDENTITY_HEADERS.pid] = env.CLAUDE_PID
-    // Where it runs (CEL-137): Claude Code's entrypoint and the terminal app. A run Cello woke (CEL-92)
-    // is headless wherever the session was started, so it leaves both out and the session keeps its own.
-    if (env.CELLO_WOKEN !== "1") {
-      if (env.CLAUDE_CODE_ENTRYPOINT) headers[IDENTITY_HEADERS.entrypoint] = env.CLAUDE_CODE_ENTRYPOINT
-      if (env.TERM_PROGRAM) headers[IDENTITY_HEADERS.terminal] = env.TERM_PROGRAM
-    }
+    // Where it runs (CEL-137): Claude Code's entrypoint and the terminal app.
+    if (env.CLAUDE_CODE_ENTRYPOINT) headers[IDENTITY_HEADERS.entrypoint] = env.CLAUDE_CODE_ENTRYPOINT
+    if (env.TERM_PROGRAM) headers[IDENTITY_HEADERS.terminal] = env.TERM_PROGRAM
     const agent = parseAgent(env.CELLO_AGENT)
     if (agent) headers[IDENTITY_HEADERS.agent] = agent.id
     if (agent?.type) headers[IDENTITY_HEADERS.agentType] = agent.type
-    // Set by the hooks only (claudeHook.ts hookIdentity): the session's permission mode (CEL-92).
+    // The Claude Code hooks set these three (removed in CEL-231); nothing in Cello sets them now.
     if (env.CELLO_PERMISSION_MODE) headers[IDENTITY_HEADERS.permissionMode] = env.CELLO_PERMISSION_MODE
-    // Set by the hooks only (hookIdentity): the caller's transcript and current step (CEL-106).
     if (env.CELLO_TRANSCRIPT) headers[IDENTITY_HEADERS.transcript] = env.CELLO_TRANSCRIPT
     if (env.CELLO_STEP) headers[IDENTITY_HEADERS.step] = env.CELLO_STEP
   }

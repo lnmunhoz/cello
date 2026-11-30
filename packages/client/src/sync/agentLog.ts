@@ -244,16 +244,15 @@ export const workedWords = (ms: number | null): string => (ms === null ? "Worked
 export interface LogSourceKey {
   readonly sessionId: string
   readonly agentId?: string | undefined
-  readonly runId?: string | undefined
   readonly reveal?: boolean | undefined
 }
 
 export const logKey = (source: LogSourceKey): string =>
-  JSON.stringify([source.sessionId, source.agentId ?? null, source.runId ?? null, source.reveal === true])
+  JSON.stringify([source.sessionId, source.agentId ?? null, source.reveal === true])
 
-export const parseLogKey = (key: string): { sessionId: string; agentId: string | undefined; runId: string | undefined; reveal: boolean } => {
-  const [sessionId, agentId, runId, reveal] = JSON.parse(key) as [string, string | null, string | null, boolean]
-  return { sessionId, agentId: agentId ?? undefined, runId: runId ?? undefined, reveal }
+export const parseLogKey = (key: string): { sessionId: string; agentId: string | undefined; reveal: boolean } => {
+  const [sessionId, agentId, reveal] = JSON.parse(key) as [string, string | null, boolean]
+  return { sessionId, agentId: agentId ?? undefined, reveal }
 }
 
 /**
@@ -305,5 +304,5 @@ export const unavailableWords = (reason: LogUnavailable, live: boolean): string 
   if (reason === "missing") return live ? "This log isn't on disk yet. It shows up here as soon as Claude Code writes it." : "This log is no longer on disk."
   if (reason === "unreadable") return "Cello couldn't read this log file."
   if (reason === "refused") return "Cello won't read this log: its transcript is outside Claude Code's projects folder."
-  return "No log yet. It shows up once this agent's Claude Code hooks say where its transcript is (`cello install claude` adds them)."
+  return "No log: Cello hasn't been told where this agent's Claude Code transcript is."
 }

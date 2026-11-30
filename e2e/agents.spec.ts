@@ -3,7 +3,7 @@
 // the subagent working on it, the sidebar counts both with the session (the Agents page lists them, CEL-65),
 // comments and history name the agent, and a stopped subagent leaves the card to its session. The task
 // panel shows the card's agent mark (CEL-69) in the same mood: thinking, working, waiting. Agents act through RPC with the
-// CLI's identity headers, as the hooks and CELLO_AGENT do. Agent cursors are off, so cards change in place.
+// CLI's identity headers, as CELLO_AGENT does. Agent cursors are off, so cards change in place.
 import * as path from "node:path"
 import type { Page } from "@playwright/test"
 import { newCommandId, openClient } from "../packages/client/test/support/promiseClient.ts"

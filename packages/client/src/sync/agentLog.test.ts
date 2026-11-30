@@ -108,8 +108,8 @@ describe("thinkingNote", () => {
 
 describe("logKey", () => {
   it("round-trips whose log it is", () => {
-    for (const source of [{ sessionId: "s1" }, { sessionId: "s1", agentId: "a1" }, { sessionId: "s1", runId: "r1", reveal: true }]) {
-      expect(parseLogKey(logKey(source))).toEqual({ agentId: undefined, runId: undefined, reveal: false, ...source })
+    for (const source of [{ sessionId: "s1" }, { sessionId: "s1", agentId: "a1" }, { sessionId: "s1", agentId: "a1", reveal: true }]) {
+      expect(parseLogKey(logKey(source))).toEqual({ agentId: undefined, reveal: false, ...source })
     }
   })
 })
@@ -137,7 +137,7 @@ describe("unavailableWords", () => {
   it("says why there's no log, in the agent's situation, never naming anyone", () => {
     expect(unavailableWords("missing", true)).toBe("This log isn't on disk yet. It shows up here as soon as Claude Code writes it.")
     expect(unavailableWords("missing", false)).toBe("This log is no longer on disk.")
-    expect(unavailableWords("none", true)).toContain("cello install claude")
+    expect(unavailableWords("none", true)).toBe("No log: Cello hasn't been told where this agent's Claude Code transcript is.")
     expect(unavailableWords("refused", false)).toContain("outside Claude Code's projects folder")
     expect(unavailableWords("unreadable", true)).toBe("Cello couldn't read this log file.")
   })

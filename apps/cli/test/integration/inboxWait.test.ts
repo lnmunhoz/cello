@@ -1,7 +1,6 @@
 // CEL-74 against a real server: `cello inbox --wait` blocks until Lucas writes to the session, then
-// hands it over like `cello inbox` (once, even with a hook taking at the same time), holding a lock
-// file while it waits. It rides out a server restart and gives up, saying so, when the server stays
-// away. The Stop hook asks a session that holds a claim to start one when none is running, once.
+// hands it over like `cello inbox`, once, holding a lock file while it waits. It rides out a server
+// restart and gives up, saying so, when the server stays away.
 // Nothing here sleeps: the tests await the waiter's "Waiting…" line on stderr (printed once it holds
 // its lock) or the command's end. (A file watch on the lock isn't enough: on macOS it can miss a file
 // made the moment the watch starts.)
@@ -15,8 +14,7 @@ import * as Exit from "effect/Exit"
 import * as Fiber from "effect/Fiber"
 import * as Scope from "effect/Scope"
 import { connect } from "../../../server/test/integration/harness.ts"
-import { WAIT_HINT, WAIT_NUDGE } from "../../src/claudeHook.ts"
-import { waiterLockDir, waiterLockFile, WAITING } from "../../src/inboxWait.ts"
+import { readWaiter, waiterLockDir, waiterLockFile, WAITING } from "../../src/inboxWait.ts"
 import { cello, gitRepo } from "./cli.ts"
 
 const X = "2fd0505c-417a-4167-acfe-2d66080fcae0"
@@ -69,13 +67,6 @@ const setup = Effect.gen(function* () {
     x,
     startWaiter,
     me: cello({ port, env: { CELLO_SESSION: "me", TMPDIR: tmp }, cwd: repo }),
-    /** The Stop hook as Claude Code runs it: the session on stdin, nothing in the environment but TMPDIR. */
-    stop: (input: Record<string, unknown> = {}) =>
-      cello({ port, env: { TMPDIR: tmp }, cwd: repo, stdin: JSON.stringify({ session_id: X, cwd: repo, hook_event_name: "Stop", stop_hook_active: false, ...input }) })(
-        "hook",
-        "claude",
-        "stop",
-      ),
     stopServer: Scope.close(running, Exit.void),
   }
 })
@@ -101,7 +92,7 @@ describe("cello inbox --wait", () => {
       const waiting = yield* startWaiter()
       yield* me("task", "comment", "CEL-1", "Please also cover the empty state")
       expect(yield* Fiber.join(waiting)).toEqual(woken("Please also cover the empty state"))
-      // Handed over once: nothing new is left for `cello inbox` or the hook.
+      // Handed over once: nothing new is left for `cello inbox`.
       expect(yield* x("inbox", "--new")).toEqual({ out: "", failure: null })
     }).pipe(Effect.scoped))
 
@@ -114,20 +105,6 @@ describe("cello inbox --wait", () => {
       const json = JSON.parse((yield* x("inbox", "--wait", "--json")).out)
       expect(json.items.map((i: { comment: { body: string } }) => i.comment.body)).toEqual(["Again"])
       expect(json.claimed).toEqual(["CEL-1"])
-    }).pipe(Effect.scoped))
-
-  it.live("a single delivery even with the Stop hook taking at the same time: each comment reaches the session once", () =>
-    Effect.gen(function* () {
-      const { me, stop, startWaiter } = yield* setup
-      const waiting = yield* startWaiter()
-      yield* me("task", "comment", "CEL-1", "Only once")
-      const hook = yield* stop()
-      const hookGotIt = hook.out.includes("Only once")
-      // Whoever lost keeps waiting (the waiter) or said nothing about it (the hook); a second comment releases the waiter.
-      if (hookGotIt) yield* me("task", "comment", "CEL-1", "The next one")
-      const waiter = yield* Fiber.join(waiting)
-      expect([hook.out, waiter.out].join("\n").split("Only once").length - 1).toBe(1)
-      expect(waiter).toEqual(woken(hookGotIt ? "The next one" : "Only once"))
     }).pipe(Effect.scoped))
 
   it.live("holds a lock file with its pid while it waits, and removes it when it's done", () =>
@@ -144,7 +121,7 @@ describe("cello inbox --wait", () => {
 
   it.live("a real waiter stopped with SIGTERM (Claude Code stopping a background task) removes its lock on the way out", () =>
     Effect.gen(function* () {
-      const { port, repo, tmp, lock, stop } = yield* setup
+      const { port, repo, tmp, lock } = yield* setup
       const proc = Bun.spawn(["bun", BIN, "inbox", "--wait"], {
         cwd: repo,
         env: { PATH: process.env.PATH, CELLO_PORT: String(port), TMPDIR: tmp, ...claude(X) },
@@ -158,8 +135,8 @@ describe("cello inbox --wait", () => {
       })
       expect(first).toBe(`${WAITING} (pid ${proc.pid})…\n`)
       expect(JSON.parse(fs.readFileSync(lock, "utf8")).pid).toBe(proc.pid)
-      // Another process (the hook) sees it running.
-      expect(yield* stop()).toEqual({ out: "", failure: null })
+      // Another process sees it running.
+      expect(readWaiter(lock)).toEqual({ state: "running", pid: proc.pid })
       proc.kill("SIGTERM")
       yield* Effect.promise(() => proc.exited)
       expect(fs.existsSync(lock)).toBe(false)
@@ -243,73 +220,5 @@ describe("cello inbox --wait", () => {
       expect((yield* me("inbox", "--wait")).failure).toBe(
         "The human has no inbox: comments reach the agent session that claimed the task. Run this from an agent session (CLAUDE_CODE_SESSION_ID or CELLO_SESSION set).",
       )
-    }).pipe(Effect.scoped))
-})
-
-describe("the Stop hook asks an idle session to wait (CEL-74)", () => {
-  const nudge = (keys: ReadonlyArray<string>) => ({ out: JSON.stringify({ hookSpecificOutput: { hookEventName: "Stop", additionalContext: WAIT_NUDGE(keys, "Lucas") } }), failure: null })
-
-  it.live("holding a claim with no waiter running, it keeps the session going once to start `cello inbox --wait`", () =>
-    Effect.gen(function* () {
-      const { stop } = yield* setup
-      expect(yield* stop()).toEqual(nudge(["CEL-1"]))
-      // Claude's next stop comes because of the hook: it goes through, so it never loops.
-      expect(yield* stop({ stop_hook_active: true })).toEqual({ out: "", failure: null })
-    }).pipe(Effect.scoped))
-
-  it.live("a waiter running (its lock, or a background shell Claude Code lists) lets the stop through", () =>
-    Effect.gen(function* () {
-      const { stop, me, startWaiter } = yield* setup
-      expect(yield* stop({ background_tasks: [{ id: "b1", type: "shell", status: "running", command: "cello inbox --wait" }] }))
-        .toEqual({ out: "", failure: null })
-      const waiting = yield* startWaiter()
-      expect(yield* stop()).toEqual({ out: "", failure: null })
-      yield* me("task", "comment", "CEL-1", "Wake up")
-      yield* Fiber.join(waiting)
-      // The waiter is gone: the next stop asks again.
-      expect(yield* stop()).toEqual(nudge(["CEL-1"]))
-    }).pipe(Effect.scoped))
-
-  it.live("an orphaned waiter (a live lock, but Claude Code's background shells don't include it) doesn't silence the nudge", () =>
-    Effect.gen(function* () {
-      const { stop, me, startWaiter } = yield* setup
-      const waiting = yield* startWaiter()
-      expect(yield* stop({ background_tasks: [{ id: "b1", type: "shell", status: "running", command: "bun run dev" }] })).toEqual(nudge(["CEL-1"]))
-      expect(yield* stop({ background_tasks: [] })).toEqual(nudge(["CEL-1"]))
-      yield* me("task", "comment", "CEL-1", "Done")
-      yield* Fiber.join(waiting)
-    }).pipe(Effect.scoped))
-
-  it.live("no claim, nothing to wait for: the stop goes through", () =>
-    Effect.gen(function* () {
-      const { stop, x } = yield* setup
-      yield* x("task", "release", "CEL-1")
-      expect(yield* stop()).toEqual({ out: "", failure: null })
-    }).pipe(Effect.scoped))
-
-  it.live("a comment that's waiting is handed over first, with the line to start a waiter, since the next stop won't be nudged", () =>
-    Effect.gen(function* () {
-      const { stop, me } = yield* setup
-      yield* me("task", "comment", "CEL-1", "Read this first")
-      const out = JSON.parse((yield* stop()).out)
-      expect(out.hookSpecificOutput.additionalContext).toBe(`${delivery("Read this first")}\n\n${WAIT_HINT("Lucas")}`)
-      // Also when Claude is already continuing because of a Stop hook.
-      yield* me("task", "comment", "CEL-1", "And this")
-      const again = JSON.parse((yield* stop({ stop_hook_active: true })).out)
-      expect(again.hookSpecificOutput.additionalContext).toBe(`${delivery("And this")}\n\n${WAIT_HINT("Lucas")}`)
-    }).pipe(Effect.scoped))
-
-  it.live("with a waiter running, a Stop delivery is just the comment", () =>
-    Effect.gen(function* () {
-      const { stop, me, startWaiter } = yield* setup
-      // The waiter starts first, then the comment lands; whoever takes it, it's delivered once.
-      const waiting = yield* startWaiter()
-      yield* me("task", "comment", "CEL-1", "One")
-      const hook = yield* stop({ background_tasks: [{ id: "b1", type: "shell", status: "running", command: "cello inbox --wait" }] })
-      if (hook.out !== "") {
-        expect(JSON.parse(hook.out).hookSpecificOutput.additionalContext).toBe(delivery("One"))
-        yield* me("task", "comment", "CEL-1", "Two")
-      }
-      yield* Fiber.join(waiting)
     }).pipe(Effect.scoped))
 })

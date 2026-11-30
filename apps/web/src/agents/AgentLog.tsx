@@ -1,5 +1,4 @@
 import { filterSteps, type LogShow, logKey, storyOf, thinkingNote, unavailableWords } from "@cello/client/sync/agentLog"
-import type { BoardState } from "@cello/client/sync/applyEvents"
 import { LOG_DEFAULTS } from "@cello/contract/agentLog"
 import { useAtomValue } from "@effect/atom-react"
 import * as AsyncResult from "effect/reactivity/AsyncResult"
@@ -7,11 +6,10 @@ import { ArrowDownIcon, EyeIcon, EyeOffIcon, ScrollTextIcon } from "lucide-react
 import { useEffect, useRef, useState } from "react"
 import { Button } from "../components/ui/Button.tsx"
 import { SegmentedControl, SegmentedControlItem } from "../components/ui/SegmentedControl.tsx"
-import { Select } from "../components/ui/Select.tsx"
 import { Switch } from "../components/ui/Switch.tsx"
 import { agentLogFamily } from "../lib/cello.ts"
 import type { AgentRow } from "./layout.ts"
-import { atBottom, codeParts, runLabel, runsOf } from "./log.ts"
+import { atBottom, codeParts } from "./log.ts"
 import { Step } from "./LogStep.tsx"
 import { StoryList } from "./LogStory.tsx"
 
@@ -23,9 +21,6 @@ const VIEWS: ReadonlyArray<{ readonly value: LogShow; readonly label: string }> 
 
 const isView = (value: unknown): value is LogShow => VIEWS.some((v) => v.value === value)
 
-/** The source picker's value for the agent's own transcript (the others are run ids). */
-const TRANSCRIPT = "transcript"
-
 /**
  * An agent's live log (CEL-106), the open row's right column on the Agents page: what it says, each tool
  * it calls (folded to one line, a click opens its command and result), the subagents it launches, and its
@@ -34,20 +29,17 @@ const TRANSCRIPT = "transcript"
  * calls. It follows new steps as they arrive; scrolling up pauses that, and "Jump to live" brings it
  * back. Keys are masked; the human can show them.
  */
-export function AgentLog({ board, row }: { readonly board: BoardState; readonly row: AgentRow }) {
+export function AgentLog({ row }: { readonly row: AgentRow }) {
   const [reveal, setReveal] = useState(false)
   const [show, setShow] = useState<LogShow>(LOG_DEFAULTS.show)
   const [thinking, setThinking] = useState<boolean>(LOG_DEFAULTS.thinking)
   const [following, setFollowing] = useState(true)
-  // A session Cello woke (CEL-92) can show a run's own log instead of its transcript.
-  const [runId, setRunId] = useState<string | null>(null)
-  const runs = row.kind === "session" ? runsOf(board.wakes, row.session.id) : []
   const scroller = useRef<HTMLDivElement>(null)
   // Everything this log has put on screen (CEL-107): a row shown again after a view or the Thinking switch never fades in twice.
   const [shown] = useState(() => new Set<string>())
   // The calls and groups the human opened (CEL-170): a call that turns into part of a group is remounted, and stays open.
   const [opened] = useState(() => new Set<string>())
-  const key = logKey({ sessionId: row.session.id, agentId: row.agent?.agentId, runId: runId ?? undefined, reveal })
+  const key = logKey({ sessionId: row.session.id, agentId: row.agent?.agentId, reveal })
   const result = useAtomValue(agentLogFamily(key))
   const log = AsyncResult.isSuccess(result) ? result.value : null
   const live = row.presence !== "ended" && (row.agent ? row.agent.endedAt : row.session.endedAt) === null
@@ -82,15 +74,6 @@ export function AgentLog({ board, row }: { readonly board: BoardState; readonly 
           {live ? "Live log" : "Log"}
         </h3>
         <div className="ml-auto flex flex-wrap items-center gap-3">
-          {runs.length > 0 ? (
-            <Select
-              variant="chip"
-              label="Which log"
-              value={runId ?? TRANSCRIPT}
-              options={[{ value: TRANSCRIPT, label: "Transcript" }, ...runs.map((run) => ({ value: run.id, label: runLabel(run) }))]}
-              onValueChange={(value) => setRunId(value === null || value === TRANSCRIPT ? null : value)}
-            />
-          ) : null}
           <SegmentedControl
             size="sm"
             aria-label="Show"

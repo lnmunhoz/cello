@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { andList, closeMatches, plural } from "./words.ts"
+import { andList, closeMatches, plural, runLength } from "./words.ts"
 
 describe("andList", () => {
   it.each([
@@ -32,5 +32,11 @@ describe("closeMatches", () => {
 
   it("finds nothing for a name unlike any", () => {
     expect(closeMatches("zebra", names)).toEqual([])
+  })
+})
+
+describe("runLength", () => {
+  it("says seconds under a minute, minutes under two hours, then hours", () => {
+    expect([40_000, 61_000, 12 * 60_000, 2 * 3_600_000].map(runLength)).toEqual(["40 s", "1 min", "12 min", "2 h"])
   })
 })

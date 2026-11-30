@@ -30,7 +30,7 @@ import {
   TestProgress,
 } from "@cello/contract/entities"
 import { type EventOf, type StreamedEvent } from "@cello/contract/events"
-import { type ActivityReport, HUMAN_SESSION, IDENTITY_HEADERS, type ProfileWrite } from "@cello/contract/rpcs"
+import { HUMAN_SESSION, IDENTITY_HEADERS, type ProfileWrite } from "@cello/contract/rpcs"
 import { BACKUPS_DIR } from "@cello/server/backup/BackupService"
 import { isAlive } from "@cello/server/process/isAlive"
 import { BackupFailed, backupOffline, listBackups, reasonOf, restore } from "@cello/server/backup/offline"
@@ -64,51 +64,6 @@ import { addAgentsSection, agentsFile, type AgentsResult } from "./agentsMd.ts"
 import { roundLabel } from "@cello/client/sync/asks"
 import { alreadyDeliveredText, answerLines, askResultText, askSpecFromArgs, askSpecFromFile, roundsText } from "./ask.ts"
 import { buildsText } from "./builds.ts"
-import {
-  ALLOW_ARTIFACTS_VARIABLE,
-  ALLOW_ASK_USER_VARIABLE,
-  ALLOW_UNTRACKED_VARIABLE,
-  artifactGuard,
-  askUserAnswer,
-  askUserCheck,
-  askUserDeny,
-  claimAnswer,
-  claimCache,
-  claimCacheDir,
-  claimCheck,
-  type DeliveryEvent,
-  HOOK_EVENTS,
-  type HookEvent,
-  hookAction,
-  hookDeadline,
-  hookIdentity,
-  hookResponse,
-  type HookInput,
-  hookSession,
-  insideAny,
-  parseHookInput,
-  stopNudge,
-  subagentContext,
-  subagentTranscript,
-  testReport,
-  transcriptOf,
-  turnEndedReport,
-  waitHint,
-  WOKEN_VARIABLE,
-} from "./claudeHook.ts"
-import { CLAUDE_PLUGIN_FILES, pluginFolder, writePluginFolder } from "./claudePlugin.ts"
-import {
-  CELLO_PERMISSION,
-  celloHooksFor,
-  ensureGitIgnored,
-  formatSettings,
-  installCello,
-  type Merged,
-  readSettingsFile,
-  settingsPaths,
-  uninstallCello,
-  writeFileAtomically,
-} from "./claudeSettings.ts"
 import { CliEnv, dataDirOf, flavorOf, portOf } from "./env.ts"
 import { CliFailure, explain } from "./errors.ts"
 import { editFields, priorityOf } from "./edit.ts"
@@ -121,7 +76,6 @@ import {
   acquireWaiter,
   maxWait,
   OWNER_CHECK_MS,
-  readWaiter,
   releaseWaiter,
   waiterLockDir,
   waiterLockFile,
@@ -138,7 +92,6 @@ import { kindsOf, searchText } from "./search.ts"
 import { checkoutRootFor, repoRootFor } from "./repo.ts"
 import { installService, restartService, serviceStatus, uninstallService } from "./launchd.ts"
 import { installText, restartedText, statusText } from "./service.ts"
-import { isTaskKey, runsText, wokeText } from "./sessions.ts"
 import { start } from "./start.ts"
 
 export { CliEnv } from "./env.ts"
@@ -160,8 +113,7 @@ const AgentFlag = GlobalFlag.Setting("agent")({
   flag: Flag.String("agent").pipe(
     Flag.optional,
     Flag.withDescription(
-      "Which subagent of this session is calling, as <type>/<id> (cello-builder/a13bfb89) or just the id: the name the SubagentStart hook " +
-        "gives a subagent. Does what CELLO_AGENT does, and wins over it; a flag keeps the command starting with `cello`, which Claude Code's " +
+      "Which subagent of this session is calling, as <type>/<id> (cello-builder/a13bfb89) or just the id. Does what CELLO_AGENT does, and wins over it; a flag keeps the command starting with `cello`, which Claude Code's " +
         "allow rule Bash(cello:*) needs.",
     ),
   ),
@@ -173,7 +125,7 @@ const callerEnv = Effect.gen(function* () {
   const agent = yield* AgentFlag
   if (Option.isNone(agent)) return env
   if (parseAgent(agent.value) === null) {
-    return yield* new CliFailure({ message: "--agent needs the name SubagentStart gave you, as <type>/<id> (cello-builder/a13bfb89) or just the id." })
+    return yield* new CliFailure({ message: "--agent needs the subagent's name, as <type>/<id> (cello-builder/a13bfb89) or just the id." })
   }
   return { ...env, CELLO_AGENT: agent.value.trim() }
 })
@@ -181,19 +133,19 @@ const callerEnv = Effect.gen(function* () {
 // ── running a call ──────────────────────────────────────────────────────────────────────────────
 
 /**
- * Runs `use` with a client connected as this environment's caller (or as `headers`, for the hook);
+ * Runs `use` with a client connected as this environment's caller;
  * any failure becomes a CliFailure. `whenDown` runs instead when no server answers on CELLO_PORT;
  * without it, that's a failure too.
  */
 const withClient = <A, E, B = never>(
   use: (client: CelloClient["Service"]) => Effect.Effect<A, E | CliFailure, CelloClient>,
-  options: { readonly headers?: Readonly<Record<string, string>>; readonly whenDown?: Effect.Effect<B, unknown, CliEnv> } = {},
+  options: { readonly whenDown?: Effect.Effect<B, unknown, CliEnv> } = {},
 ) =>
   Effect.gen(function* () {
     const { env, cwd, now } = yield* CliEnv
     const port = portOf(env)
     const socket = BunSocket.layerWebSocket(`ws://127.0.0.1:${port}/rpc`)
-    const headers = options.headers ?? identityHeaders(yield* callerEnv, cwd)
+    const headers = identityHeaders(yield* callerEnv, cwd)
     return yield* Effect.flatMap(Effect.service(CelloClient), use).pipe(
       Effect.provide(makeClientLayer(socket, headers)),
       Effect.catch((error): Effect.Effect<A | B, unknown, CliEnv> =>
@@ -393,7 +345,7 @@ const context = Command.make("context", { project, json }, (input) =>
       `Project   ${ctx.project.key} · ${ctx.project.name}${ctx.project.repoPath ? ` · ${ctx.project.repoPath}` : ""}`,
       `You       ${
         ctx.session
-          ? `${sessionName(ctx.session)}${origin(ctx.session, now)}${ctx.session.orchestrating ? " · orchestrating" : ""}`
+          ? `${sessionName(ctx.session)}${origin(ctx.session)}`
           : `${ctx.actor.name} (human)`
       }`,
       `Statuses  ${visible.join(" · ")}${hidden.length ? ` (hidden: ${hidden.join(", ")})` : ""}`,
@@ -418,7 +370,7 @@ const context = Command.make("context", { project, json }, (input) =>
         "",
         `${onlyComments ? "New comments for you" : "New for you"} (${ctx.inbox.length})`,
         ...indent(inboxEntries(ctx.inbox, now, undefined, yield* saveScreenshots(inboxScreenshots(ctx.inbox)))),
-        `  ${toAnswer ? `Answer on the card: \`cello task comment ${toAnswer.taskKey} "…"\`. ` : ""}They stay new until the hook or \`cello inbox\` hands them over.`,
+        `  ${toAnswer ? `Answer on the card: \`cello task comment ${toAnswer.taskKey} "…"\`. ` : ""}They stay new until \`cello inbox\` hands them over.`,
         ...(sentBack ? [`  Sent back: fix it, then hand it in again with \`cello task submit ${sentBack.taskKey}\`.`] : []),
         ...(answered ? [`  Answered: ${answered.taskKey} is back in progress; carry on with the answers.`] : []),
         ...(ended ? [`  Claim ended: stop working on ${ended.taskKey}; see where it stands with \`cello task get ${ended.taskKey}\`.`] : []),
@@ -445,8 +397,8 @@ const context = Command.make("context", { project, json }, (input) =>
   })).pipe(Command.withDescription("Start here: the project, its statuses, labels and open milestones, new comments for you, your claims and recent activity."))
 
 /** " (Terminal · WezTerm)": where a session runs (CEL-137), when it's known. */
-const origin = (session: AgentSession, now: number) => {
-  const text = originText(session, now)
+const origin = (session: AgentSession) => {
+  const text = originText(session)
   return text ? ` (${text})` : ""
 }
 
@@ -988,7 +940,7 @@ const humanName = (actors: ReadonlyArray<Actor>) => actors.find((a) => a.kind ==
  * Waits for the task's latest ask to close, then prints the answers (screenshots saved as files) or why
  * there are none. Rides out a server restart (CEL-78): a closed ask is just read again, and every try
  * sends the same command id, so a reply lost to the restart still gets this wait's answers. When the
- * hook or `cello inbox` took them while it was reconnecting, it says so in one line instead of printing
+ * `cello inbox` took them while it was reconnecting, it says so in one line instead of printing
  * them a second time.
  */
 const waitAndPrint = (key: string, json: boolean) =>
@@ -1093,13 +1045,13 @@ const ask = Command.make("ask", {
         `  ${human} answers at http://127.0.0.1:${portOf(env)}/review?open=${task.key}`,
         input.wait
           ? "  Waiting for the answers…"
-          : `  The answers reach this session through the hook, or run \`cello wait ${task.key}\`.`,
+          : `  The answers reach this session through \`cello inbox\`, or run \`cello wait ${task.key}\`.`,
       ].join("\n"))
     }
     if (input.wait) yield* waitAndPrint(task.key, input.json)
   })).pipe(Command.withDescription(
     "Ask the human to decide something, on the card: questions with options (one recommended, with a reason) and evidence. " +
-      "The task moves to Needs input until they answer; then it's back in In Progress and the answers reach you (hook, --wait or `cello wait`).",
+      "The task moves to Needs input until they answer; then it's back in In Progress and the answers reach you (`cello inbox`, --wait or `cello wait`).",
   ))
 
 const answers = Command.make("answers", {
@@ -1121,7 +1073,7 @@ const answers = Command.make("answers", {
 const waitCommand = Command.make("wait", { key, json }, (input) => waitAndPrint(input.key, input.json)).pipe(
   Command.withDescription(
     "Wait for the human to answer the task's open ask (after a restart, say), then print the answers. Returns at once when it's already answered. " +
-      "When the answers already reached this session (the hook, `cello inbox` or an earlier wait took them), it says so in one line instead. " +
+      "When the answers already reached this session (`cello inbox` or an earlier wait took them), it says so in one line instead. " +
       "Rides out a server restart; exits 1 if the server stays away for 2 minutes.",
   ),
 )
@@ -1887,7 +1839,7 @@ const ownerGone = (env: Env) => {
 const inbox = Command.make("inbox", {
   onlyNew: Flag.Boolean("new").pipe(
     Flag.withDefault(false),
-    Flag.withDescription("Only new comments, and print nothing (exit 0) when there are none. For scripts and hooks."),
+    Flag.withDescription("Only new comments, and print nothing (exit 0) when there are none. For scripts."),
   ),
   wait: Flag.Boolean("wait").pipe(
     Flag.withDefault(false),
@@ -1908,7 +1860,7 @@ const inbox = Command.make("inbox", {
 }, (input) =>
   Effect.gen(function* () {
     if (input.wait) return yield* waitForInbox(input.json)
-    // One call takes the new comments and marks them read, so nothing else (the hook) gets them again.
+    // One call takes the new comments and marks them read, so nothing else gets them again.
     const taken = yield* withClient((client) => client["inbox.take"](input.onlyNew ? { unreadOnly: true } : {}))
     if (input.json) return yield* printJson(taken)
     const now = (yield* CliEnv).now()
@@ -1920,244 +1872,9 @@ const inbox = Command.make("inbox", {
     yield* print(lines.join("\n"))
   })).pipe(Command.withDescription(
     "Show the comments the human left on tasks this session claimed (Send back notes, answers to your asks, and word that a change of theirs ended your claim too) and mark them read; each one arrives once. " +
-      "Use it when `cello context` lists new ones, or to reread what they said. With `cello install claude` they arrive by themselves while you work; " +
+      "Use it when `cello context` lists new ones, or to reread what they said; " +
       "`--wait` in the background wakes you with them when you've ended your turn. " +
       "Not from a subagent: it shares its parent's session and would take the parent's comments.",
-  ))
-
-/** Tells the board what a hook saw the caller do (CEL-133, CEL-134). A nicety: if it fails, the hook carries on. */
-const reportActivity = (report: ActivityReport, headers: Record<string, string>) =>
-  withClient((client) => client["activity.report"]({ report }), { headers }).pipe(Effect.catch(() => Effect.void))
-
-/**
- * The tool-call hooks that only follow test runs (CEL-134): PreToolUse on a Bash test command (a run
- * starts) and PostToolUseFailure (a foreground run failed). Silent: they print nothing.
- */
-const followTests = (input: HookInput, event: "pre-tool-use" | "post-tool-use-failure") =>
-  Effect.gen(function* () {
-    const { env, cwd } = yield* CliEnv
-    const report = testReport(input, event)
-    if (report === null || hookSession(input, env) === null) return
-    yield* reportActivity(report, identityHeaders(hookIdentity(input, env), input.cwd ?? cwd))
-  })
-
-/** What the comment hooks do: take the new comments for the session on stdin and print them for Claude Code. */
-const deliverToClaude = (event: DeliveryEvent) =>
-  Effect.gen(function* () {
-    const { env, cwd, now, readStdin } = yield* CliEnv
-    const hook = parseHookInput(yield* Effect.promise(readStdin))
-    const action = hookAction(hook, env)
-    if (action === "nothing") return
-    // Inside a subagent the call is that agent's (CEL-55): the server checks it in under the session.
-    const headers = identityHeaders(hookIdentity(hook, env), hook.cwd ?? cwd)
-    // The Agent tool just launched a subagent: the board learns it, and the task its launch names.
-    const launched = hook.launched
-    if (launched !== null) {
-      // Its transcript sits next to the session's (CEL-106), so its log opens before its own first hook.
-      const transcriptPath = hook.transcriptPath === null ? null : subagentTranscript(hook.transcriptPath, launched.agentId)
-      yield* withClient((client) =>
-        client["agent.report"]({
-          agentId: launched.agentId,
-          agentType: launched.agentType,
-          state: "launched",
-          ...(launched.description ? { description: launched.description } : {}),
-          ...(launched.prompt ? { prompt: launched.prompt } : {}),
-          ...(transcriptPath ? { transcriptPath } : {}),
-        }), { headers }).pipe(
-        // Telling the board is a nicety: if it fails, the comments below are still handed over.
-        Effect.catch(() => Effect.void),
-      )
-    }
-    // The call started background work (CEL-133): remembered, so a stop while it runs means waiting, not finished.
-    const started = hook.startedBackground
-    if (started !== null) yield* reportActivity({ kind: "background", id: started.id, label: started.label, toolUseId: hook.toolUseId, waits: started.waits }, headers)
-    // A foreground test run ended with its call (CEL-134); the main conversation's turn ended, and with it its foreground run.
-    const tests = event === "post-tool-use" ? testReport(hook, "post-tool-use") : turnEndedReport(hook)
-    if (tests !== null) yield* reportActivity(tests, headers)
-    // A subagent's tool calls carry its parent's session: check it in (any call does) and leave the
-    // comments for the main conversation.
-    if (action === "check-in") {
-      if (launched === null && started === null && tests === null) yield* withClient((client) => client["whoami"]({ project: {} }), { headers })
-      return
-    }
-    // Taken and marked read in one step: a comment is handed over once, even to hooks running at the
-    // same time, and a Stop hook can't loop on it (stop_hook_active needs no special case).
-    const { items, claimed, human } = yield* withClient((client) => client["inbox.take"]({ unreadOnly: true, via: "hook" }), { headers })
-    // On Stop the session may be going idle: if it holds a claim and nothing waits for it, it's asked
-    // to start `cello inbox --wait` (CEL-74), by a line after what's handed over, or else by a nudge.
-    const lock = waiterLockFile(waiterLockDir(env), { port: String(portOf(env)), session: hookSession(hook, env)! })
-    const facts = event === "stop"
-      ? { claimed: claimed ?? [], waiter: readWaiter(lock).state, human: human ?? items[0]?.author ?? "the human", woken: env[WOKEN_VARIABLE] === "1" }
-      : null
-    if (items.length) {
-      const delivery = deliveryText(items, now(), yield* saveScreenshots(inboxScreenshots(items)))
-      const hint = facts && waitHint(hook, facts)
-      return yield* print(JSON.stringify(hookResponse(event, hint ? `${delivery}\n\n${hint}` : delivery)))
-    }
-    const nudge = facts && stopNudge(hook, facts)
-    if (nudge) yield* print(JSON.stringify(nudge))
-  })
-
-/** The asks whose answers are among these inbox items. */
-
-/**
- * What the claim guard does (CEL-61): an edit inside this repo from a session that holds no open task
- * in its project is denied. Any doubt (no repo, no project, no server, an error) lets the edit through.
- */
-const guardClaims = (hook: HookInput) =>
-  Effect.gen(function* () {
-    const { env, cwd, now } = yield* CliEnv
-    const check = claimCheck(hook, env, cwd)
-    if (check === null) return
-    const repoPath = repoRootFor(check.cwd)
-    if (repoPath === null || !insideAny(check.file, [repoPath, checkoutRootFor(check.cwd)])) return
-    const cache = claimCache(claimCacheDir(env), { port: String(portOf(env)), repoPath, session: check.session })
-    if (cache.fresh(now())) return
-    const headers = identityHeaders({ ...env, CELLO_SESSION: undefined, CLAUDE_CODE_SESSION_ID: check.session }, check.cwd)
-    // Todo, In Progress, Needs input and In Review: the open tasks the session holds in the project.
-    const held = yield* withClient((client) => client["task.list"]({ project: { repoPath }, mine: true }), { headers })
-    const answer = claimAnswer({ projectKey: held.project.key, claimed: held.tasks.length })
-    if (answer) return yield* print(JSON.stringify(answer))
-    cache.remember(now())
-  })
-
-/**
- * What the AskUserQuestion guard does (CEL-124): denied in a subagent or a woken run without asking
- * anyone; otherwise denied only while the session is orchestrating, which the server says (`whoami`,
- * every time, so `off` counts at once). Any doubt (no repo, not a Cello project, no server, an error)
- * lets the dialog through.
- */
-const guardAskUser = (hook: HookInput) =>
-  Effect.gen(function* () {
-    const { env, cwd: ownCwd } = yield* CliEnv
-    const check = askUserCheck(hook, env)
-    if (check === null) return
-    if (check === "deny") return yield* print(JSON.stringify(askUserDeny()))
-    const cwd = hook.cwd ?? ownCwd
-    const repoPath = repoRootFor(cwd)
-    if (repoPath === null) return
-    const headers = identityHeaders({ ...env, CELLO_SESSION: undefined, CLAUDE_CODE_SESSION_ID: hookSession(hook, env) ?? undefined }, cwd)
-    const who = yield* withClient((client) => client["whoami"]({ project: { repoPath } }), { headers })
-    if (who.project === null) return
-    const answer = askUserAnswer({ orchestrating: who.session?.orchestrating === true })
-    if (answer) yield* print(JSON.stringify(answer))
-  })
-
-/**
- * The PreToolUse hook: an Artifact call goes to the artifact guard (CEL-57: denies a publish, pointing
- * to `cello doc publish`; no server needed), AskUserQuestion to its guard (CEL-124: denied where nobody
- * watches the window, pointing to `cello task ask`), an edit to the claim guard (CEL-61).
- */
-const guardToolUse = Effect.gen(function* () {
-  const { env, readStdin } = yield* CliEnv
-  const input = parseHookInput(yield* Effect.promise(readStdin))
-  const answer = artifactGuard(input, env)
-  if (answer) return yield* print(JSON.stringify(answer))
-  if (input.toolName === "AskUserQuestion") return yield* guardAskUser(input)
-  // A Bash call about to run tests (CEL-134): its agent is Running tests. Never blocks the call.
-  if (input.toolName === "Bash") return yield* followTests(input, "pre-tool-use")
-  yield* guardClaims(input)
-})
-
-/** PostToolUseFailure (CEL-134): a Bash test command that failed ends its foreground run, failed. */
-const toolFailed = Effect.gen(function* () {
-  const { readStdin } = yield* CliEnv
-  yield* followTests(parseHookInput(yield* Effect.promise(readStdin)), "post-tool-use-failure")
-})
-
-/** How much of a subagent's last reply a stop sends: the verdict leads it (CEL-160). */
-const LAST_MESSAGE_CHARS = 500
-
-/**
- * SubagentStart and SubagentStop (CEL-55): a subagent of the session started (or was resumed) or
- * finished. Start first prints the context that tells it its --agent (no server needed), then
- * both tell the board, as the session. A stop also says which background work the session still runs
- * (CEL-133): a subagent whose own work is among it is waiting on it, not finished, and the start of its
- * last reply (CEL-160), where a reviewer's verdict is read.
- */
-const subagentHook = (state: "started" | "stopped") =>
-  Effect.gen(function* () {
-    const { env, cwd, readStdin } = yield* CliEnv
-    const hook = parseHookInput(yield* Effect.promise(readStdin))
-    const agent = hook.agent
-    if (agent === null) return
-    if (state === "started") yield* print(JSON.stringify(subagentContext(agent)))
-    const session = hookIdentity({ ...hook, agent: null }, env)
-    if (!session.CLAUDE_CODE_SESSION_ID) return
-    // The subagent's own transcript (CEL-106): its log on the Agents page.
-    const transcriptPath = transcriptOf(hook)
-    const running = state === "stopped" && hook.backgroundTasks !== null ? hook.backgroundTasks.map((task) => task.id) : null
-    // The start of its last reply (CEL-160): the server reads a reviewer's verdict from it and keeps only the word.
-    const lastMessage = state === "stopped" ? hook.lastMessage?.slice(0, LAST_MESSAGE_CHARS) ?? null : null
-    yield* withClient((client) =>
-      client["agent.report"]({
-        agentId: agent.id,
-        agentType: agent.type,
-        state,
-        ...(transcriptPath ? { transcriptPath } : {}),
-        ...(running ? { running } : {}),
-        ...(lastMessage ? { lastMessage } : {}),
-      }), {
-      headers: identityHeaders(session, hook.cwd ?? cwd),
-    })
-  })
-
-const HOOK_WORK = {
-  "stop": deliverToClaude("stop"),
-  "post-tool-use": deliverToClaude("post-tool-use"),
-  "pre-tool-use": guardToolUse,
-  "post-tool-use-failure": toolFailed,
-  "subagent-start": subagentHook("started"),
-  "subagent-stop": subagentHook("stopped"),
-} as const
-
-const hookClaude = Command.make("claude", {
-  // Any word, not a fixed list: an event this cello doesn't know (a settings file written by a newer or
-  // older `cello install claude`) must exit 0 silently, never show Claude Code a hook error.
-  event: Argument.String("event").pipe(
-    Argument.withDescription(
-      "The hook event Claude Code runs it for: stop (Stop), post-tool-use (PostToolUse), pre-tool-use (PreToolUse: the artifact, AskUserQuestion and claim guards, " +
-        "and a Bash test run starting), post-tool-use-failure (PostToolUseFailure: a Bash test run failed), subagent-start (SubagentStart) or subagent-stop (SubagentStop). " +
-        "Any other event does nothing and exits 0.",
-    ),
-  ),
-}, (input) =>
-  Effect.gen(function* () {
-    const { env, exit } = yield* CliEnv
-    const known = (HOOK_EVENTS as ReadonlyArray<string>).includes(input.event)
-    const work = known ? HOOK_WORK[input.event as HookEvent] : Effect.void
-    // It must never break or stall the session: a slow or missing server, bad input, anything, is silence and exit 0.
-    yield* work.pipe(Effect.timeout(hookDeadline(env)), Effect.catchCause(() => Effect.void))
-    // An explicit end: a stdin that never closes would otherwise keep the process alive.
-    exit?.(0)
-  })).pipe(Command.withDescription(
-    "Run by the hooks `cello install claude` adds, not by hand: reads Claude Code's hook JSON on stdin. stop and post-tool-use hand " +
-      "new comments for its session back to the agent as context (on Stop it keeps the agent going); every run checks the session in, so the board shows it working; they print nothing " +
-      "when there are none, inside a subagent (which only checks in), or when the server doesn't answer within 2 seconds. With nothing new, stop keeps a session that " +
-      "holds a claim going once to start `cello inbox --wait` in the background, unless one is running for it (its lock file, or Claude Code's background_tasks) " +
-      "or Claude is already continuing because of a Stop hook (stop_hook_active), and never in a run Cello woke (CELLO_WOKEN=1). Every run passes the session's " +
-      "permission_mode on to the server, so a run Cello wakes uses the same mode, and its Claude Code transcript_path (inside a subagent, the subagent's own " +
-      "file) with, after a tool call, that call in one line (Claude's description of a command: \"Bash · Run the tests\"), so the Agents page shows its live log and current step. pre-tool-use turns a Claude artifact publish " +
-      "away with a pointer to `cello doc publish`, and lets every other Artifact call through (all of them with CELLO_ALLOW_ARTIFACTS=1); " +
-      "this artifact guard needs no server. It denies AskUserQuestion (Claude's own question dialog, which blocks the session) where " +
-      "nobody watches the window, with a pointer to `cello task ask`, and to `cello task create` when no open task the session holds fits: " +
-      "inside a subagent or a run Cello woke (CELLO_WOKEN=1) at once, and in a session in orchestrate mode (`cello sessions orchestrate on`) " +
-      "after asking the server, uncached; a session chatting with the human keeps the dialog, and so does every session when the server " +
-      `doesn't answer, the repo isn't a Cello project, or ${ALLOW_ASK_USER_VARIABLE}=1. ` +
-      "For Edit, Write and NotebookEdit on a file inside this repo, pre-tool-use asks the server and " +
-      "denies the edit while the session holds no open task in the repo's project, saying to create or claim one; this claim guard lets the " +
-      "edit through when the server doesn't answer, the repo isn't a Cello project, or CELLO_ALLOW_UNTRACKED=1, and remembers a claim for a " +
-      "minute. Subagents (they share the session): inside one, every run checks that agent in under the session, so the board names it; " +
-      "post-tool-use on the Agent tool tells the board which subagent was launched and the task its description names; subagent-start " +
-      "prints context telling the new subagent to give its cello commands --agent <type>/<id>, and subagent-stop marks it finished, or " +
-      "waiting on background work while a test command it ran with run_in_background or a Monitor it started is still among Claude Code's " +
-      "background_tasks (post-tool-use remembers the background work each call starts); subagent-stop also sends the first 500 characters of " +
-      "the subagent's last reply (Claude Code's last_assistant_message), from which the server reads a reviewer's verdict (merge, fix first, ask) " +
-      "and keeps only that word. " +
-      "Test runs: pre-tool-use on a Bash command that runs tests (bun run test, test:e2e, test:docker*, scripts/test-in-docker.ts, " +
-      "vitest, playwright test, …) marks its agent Running tests; its post-tool-use ends a foreground run passed, post-tool-use-failure " +
-      "failed, and stop ends a run the main conversation's turn leaves behind unless it runs in the background. " +
-      "Always exits 0.",
   ))
 
 // ── test runs (CEL-134) ─────────────────────────────────────────────────────────────────────────
@@ -2192,214 +1909,6 @@ const test = Command.make("test").pipe(
   Command.withDescription("Test runs on the board (CEL-134): `cello test progress` is what a test runner calls as it goes."),
   Command.withSubcommands([testProgress]),
 )
-
-const hook = Command.make("hook").pipe(
-  Command.withDescription("Hooks for agent hosts; `cello hook claude <event>` is what `cello install claude` puts in Claude Code's settings."),
-  Command.withSubcommands([hookClaude]),
-)
-
-const SCOPES = {
-  local: "this machine only",
-  shared: "shared: committed with the repo",
-  user: "every project",
-} as const
-
-/** This project's root (the main checkout, also from a linked worktree; else the folder) and the settings files. */
-const claudeSettings = Effect.gen(function* () {
-  const { env, cwd } = yield* CliEnv
-  const projectRoot = repoRootFor(cwd)
-  return { projectRoot, paths: settingsPaths({ projectRoot: projectRoot ?? cwd, home: env.HOME }) }
-})
-
-/** Reads a settings file and works out `change` without writing anything, so a refusal comes before any file is touched. */
-const planSettings = <M extends Merged>(file: string, change: (settings: unknown) => M) =>
-  Effect.gen(function* () {
-    const refused = (e: unknown) => new CliFailure({ message: `Can't update ${file}: ${(e as Error).message}. Fix it first; Cello won't overwrite it.` })
-    const current = yield* Effect.try({ try: () => readSettingsFile(file), catch: refused })
-    const merged = yield* Effect.try({ try: () => change(current.settings), catch: refused })
-    return { file, merged, format: current.format }
-  })
-
-/** Writes a planned change, if it changes anything, atomically (old bytes in .bak). */
-const writeSettings = <M extends Merged>(plan: Effect.Success<ReturnType<typeof planSettings<M>>>) =>
-  Effect.gen(function* () {
-    const { file, merged, format } = plan
-    if (!merged.changed) return { merged, backup: null }
-    const written = yield* Effect.try({
-      try: () => writeFileAtomically(file, formatSettings(merged.settings, format)),
-      catch: (e) => new CliFailure({ message: `Can't write ${file}: ${(e as Error).message}.` }),
-    })
-    return { merged, backup: written.backup }
-  })
-
-/** Reads a settings file, changes it with `change`, and replaces it atomically (old bytes in .bak) if anything changed. */
-const updateSettings = <M extends Merged>(file: string, change: (settings: unknown) => M) =>
-  Effect.flatMap(planSettings(file, change), writeSettings)
-
-/** What git runs with when it checks ignores: HOME (and XDG_CONFIG_HOME) decide the user's global excludes. */
-const gitEnv = (env: Env) =>
-  Object.fromEntries(Object.entries({ PATH: process.env.PATH, HOME: env.HOME, XDG_CONFIG_HOME: env.XDG_CONFIG_HOME }).filter(([, v]) => v !== undefined))
-
-/** What the plugin gives a session, said after installing or updating it. */
-const PLUGIN_GIVES =
-  "The plugin gives new sessions /cello:orchestrate (run tasks the way the project's LIFECYCLE.md says, through builder and reviewer agents) and the cello skill."
-
-/**
- * `cello install claude`'s work, also run by `cello init --hooks`: writes Cello's Claude Code plugin to
- * its folder (pluginFolder), then merges Cello's hooks and the plugin's two settings into the scope's
- * settings file and, for this machine's file, tells git to ignore it. With --shared the marketplace (a
- * folder on this machine) goes into this machine's file instead, and only the enabling is committed.
- * Returns what it did and the lines that say so.
- */
-const installHooks = (scope: keyof typeof SCOPES) =>
-  Effect.gen(function* () {
-    const { env } = yield* CliEnv
-    const { projectRoot, paths } = yield* claudeSettings
-    const file = paths[scope]
-    const folder = pluginFolder(env)
-    if (file === null || folder === null) return yield* new CliFailure({ message: "HOME isn't set, so there's no ~/.claude/settings.json to write." })
-    if (insideAny(folder, [dataDirOf(env)])) {
-      return yield* new CliFailure({ message: `The plugin's folder ${folder} is inside Cello's data folder; set XDG_DATA_HOME to somewhere else.` })
-    }
-    // The artifact guard is for Cello projects, so the user's settings (every project) don't get it.
-    const wanted = celloHooksFor(scope === "user" ? "user" : "project")
-    // Both settings files are read and checked before anything is written: with --shared, a refusal on
-    // this machine's file must not leave the committed one enabling cello@cello.
-    const mainPlan = yield* planSettings(file, (settings) =>
-      installCello(settings, { hooks: wanted, plugin: { folder, declare: scope !== "shared", enable: true }, permission: true }))
-    const localPlan = scope === "shared"
-      ? yield* planSettings(paths.local, (settings) =>
-        installCello(settings, { hooks: [], plugin: { folder, declare: true, enable: false }, permission: false }))
-      : null
-    // Then the plugin's files, so the settings never point at a folder that isn't there; then the
-    // marketplace before the file that enables it.
-    const files = yield* Effect.try({
-      try: () => writePluginFolder(folder, CLAUDE_PLUGIN_FILES),
-      catch: (e) => new CliFailure({ message: `Can't write Cello's Claude Code plugin to ${folder}: ${(e as Error).message}.` }),
-    })
-    const local = localPlan === null ? null : yield* writeSettings(localPlan)
-    const main = yield* writeSettings(mainPlan)
-    const { hooks: hooksChanged, plugin: enabled, permission: allowed, off } = main.merged
-    const pluginChanged = !off && (enabled || files.changed || (local?.merged.changed ?? false))
-    const ignored = (scope === "local" || local !== null) && projectRoot !== null
-      ? ensureGitIgnored(projectRoot, ".claude/settings.local.json", gitEnv(env))
-      : null
-    const lines = [
-      ...(hooksChanged
-        ? [`Installed Cello's Claude Code hooks in ${file} (${SCOPES[scope]}):`, ...indent(columns(wanted.map((h) => [h.event, h.command])))]
-        : [`Cello's Claude Code hooks are already in ${file}.`]),
-      off
-        ? `Cello's Claude Code plugin is turned off in ${file} ("cello@cello": false), so Cello left it off; its files in ${folder} are ` +
-          `${files.changed ? "updated" : "current"}. Set it to true, or delete that line, to turn it on.`
-        : enabled
-        ? `Enabled Cello's Claude Code plugin in ${file}; its files are in ${folder}.`
-        : pluginChanged
-        ? `Updated Cello's Claude Code plugin in ${folder}; it's already enabled in ${file}.`
-        : `Cello's Claude Code plugin is already enabled in ${file}, and its files in ${folder} are current.`,
-      allowed
-        ? `Allowed \`cello\` commands in ${file} ("${CELLO_PERMISSION}" in permissions.allow), so Claude Code runs them without a permission check: ` +
-          "agents reach the board only through `cello`, and a check that fails can't cut them off it."
-        : `\`cello\` commands are already allowed in ${file}.`,
-      ...(local?.merged.changed
-        ? [
-          `Its marketplace is a folder on this machine, so it's declared in ${paths.local}, which isn't committed: ` +
-          "others who clone the repo get the plugin once they run `cello install claude` themselves.",
-        ]
-        : []),
-      ...(ignored ? [`Added .claude/settings.local.json to ${ignored}, so it stays on this machine.`] : []),
-      ...[main.backup, local?.backup].flatMap((backup) => (backup ? [`Kept the old file as ${backup}.`] : [])),
-      ...(hooksChanged
-        ? [
-          "Your comments and Send back notes on a task an agent session claimed now reach that session: when it stops, and after each tool call.",
-          "The board names each subagent working under a session (a builder, a reviewer) and the task it was launched on: it hears them start, work and finish.",
-          ...(wanted.some((h) => h.projectOnly)
-            ? [
-              "Agents here can't publish Claude artifacts: they're told to publish a Cello page instead. " +
-              `Start Claude Code with ${ALLOW_ARTIFACTS_VARIABLE}=1 when you want one.`,
-              "Orchestrating sessions, subagents and runs Cello woke can't ask you questions in Claude's own window, where nobody watches: " +
-              "they're told to ask on the card, where the task waits in Needs input. A session you chat with keeps the dialog. " +
-              `"/cello:orchestrate off" gives an orchestrating session it back; ${ALLOW_ASK_USER_VARIABLE}=1 lets every session use it.`,
-              "Agents here can't edit files in the repo until their session has claimed a Cello task: they're told to create or claim one first. " +
-              `Start Claude Code with ${ALLOW_UNTRACKED_VARIABLE}=1 to turn that off.`,
-            ]
-            : []),
-        ]
-        : []),
-      ...(pluginChanged ? [PLUGIN_GIVES] : []),
-      ...(hooksChanged || pluginChanged || allowed ? ["New Claude Code sessions pick them up."] : []),
-    ]
-    if (hooksChanged && Bun.which("cello", { PATH: env.PATH ?? "" }) === null) {
-      lines.push(
-        "`cello` isn't on your PATH, so Claude Code can't run the hooks. Put the cello binary on the PATH Claude Code starts with (e.g. ~/.local/bin).",
-      )
-    }
-    return { file, changed: main.merged.changed || pluginChanged, pluginFolder: folder, lines }
-  })
-
-const installClaude = Command.make("claude", {
-  user: Flag.Boolean("user").pipe(
-    Flag.withDefault(false),
-    Flag.withDescription("Write ~/.claude/settings.json instead: every project on this machine gets the comment hooks (not the guards) and the plugin."),
-  ),
-  shared: Flag.Boolean("shared").pipe(
-    Flag.withDefault(false),
-    Flag.withDescription(
-      "Write this project's .claude/settings.json instead, committed with the repo: everyone who clones it gets the hooks and needs cello. " +
-        "The plugin is enabled there too; its marketplace, a folder on this machine, goes into .claude/settings.local.json.",
-    ),
-  ),
-}, (input) =>
-  Effect.gen(function* () {
-    if (input.user && input.shared) {
-      return yield* new CliFailure({
-        message: "Pick one: --user (every project) or --shared (this project, committed). Without either it's this project on this machine.",
-      })
-    }
-    const { lines } = yield* installHooks(input.user ? "user" : input.shared ? "shared" : "local")
-    yield* print(lines.join("\n"))
-  })).pipe(Command.withDescription(
-    "Connect Claude Code to Cello. Adds hooks that deliver new comments into the agent session holding the task (Stop and PostToolUse), " +
-      "and one that turns Claude artifact publishes away in favour of Cello pages, AskUserQuestion away in favour of `cello task ask` on the card " +
-      "where nobody watches the window (orchestrating sessions, subagents, woken runs), " +
-      "and edits away until the session has claimed a task " +
-      "(PreToolUse on Artifact, AskUserQuestion, Edit, Write and NotebookEdit; not with --user), all running `cello hook claude`. Installs Cello's " +
-      "Claude Code plugin too (/cello:orchestrate, the cello skill, and builder and reviewer agents): writes its files to " +
-      "$XDG_DATA_HOME/cello/claude-plugin (default ~/.local/share/cello/claude-plugin), rewritten on every run so a new Cello " +
-      `updates it, and enables it. Adds ${CELLO_PERMISSION} to permissions.allow, so \`cello\` commands run without Claude Code's ` +
-      "permission check and a check that fails can't cut agents off the board. Writes this project's .claude/settings.local.json (this machine, git-ignored; from a worktree, " +
-      "the main checkout's), merged with what's already there; running it again changes nothing. The old file is kept as .bak.",
-  ))
-
-const uninstallClaude = Command.make("claude", {}, () =>
-  Effect.gen(function* () {
-    const { env } = yield* CliEnv
-    const { paths } = yield* claudeSettings
-    const files = [...new Set([paths.local, paths.shared, paths.user].filter((f): f is string => f !== null))]
-    const lines: string[] = []
-    const folder = pluginFolder(env)
-    let plugin = false
-    let permission = false
-    for (const file of files) {
-      const { merged } = yield* updateSettings(file, (settings) => uninstallCello(settings, folder))
-      if (!merged.changed) continue
-      plugin ||= merged.plugin
-      permission ||= merged.permission
-      const removed = [...(merged.hooks ? ["hooks"] : []), ...(merged.plugin ? ["plugin"] : []), ...(merged.permission ? [`${CELLO_PERMISSION} rule`] : [])]
-      lines.push(`Removed Cello's Claude Code ${andList(removed)} from ${file}.`)
-    }
-    // Cello can't tell its rule from the same text added by hand (as Lucas did before CEL-90).
-    if (permission) lines.push(`If you added the ${CELLO_PERMISSION} rule yourself, put it back.`)
-    // Other projects' settings may still enable the plugin from this folder, so it stays.
-    if (plugin && folder !== null && fs.existsSync(folder)) {
-      lines.push(`The plugin's files stay in ${folder}, for other projects that still enable it; delete that folder when none do.`)
-    }
-    if (lines.length) return yield* print(lines.join("\n"))
-    yield* print(`No Cello hooks, plugin or ${CELLO_PERMISSION} rule in ${files.slice(0, -1).join(", ")}${files.length > 1 ? " or " : ""}${files.at(-1)}.`)
-  })).pipe(Command.withDescription(
-    `Take Cello's hooks, plugin and ${CELLO_PERMISSION} rule out of Claude Code's settings: this project's .claude/settings.local.json and ` +
-      ".claude/settings.json, and ~/.claude/settings.json. Every other hook, plugin, permission rule and setting stays as it was. " +
-      "The plugin's files stay in their folder, since other projects may still enable it.",
-  ))
 
 // ── the testing profile (CEL-89) ────────────────────────────────────────────────────────────────
 
@@ -2524,12 +2033,6 @@ const init = Command.make("init", {
     Flag.withDescription("Its task key: 2 to 10 letters or digits, starting with a letter (THAI gives THAI-1, THAI-2…). Default: one made from the name that no project has."),
   ),
   workspace: Flag.String("workspace").pipe(Flag.optional, Flag.withDescription("The workspace to put it in, by name. Default: the first one.")),
-  hooks: Flag.Boolean("hooks").pipe(
-    Flag.withDefault(false),
-    Flag.withDescription(
-      `Also install the Claude Code hooks and plugin for this machine, and allow \`cello\` commands (${CELLO_PERMISSION}), as \`cello install claude\` does.`,
-    ),
-  ),
   agentsMd: Flag.Boolean("agents-md").pipe(
     Flag.withDefault(false),
     Flag.withDescription(
@@ -2551,9 +2054,9 @@ const init = Command.make("init", {
     Flag.withDefault(false),
     Flag.withDescription(
       "Print JSON: created, project, url, testing ({ detection: { stack, packageManager, tools, fields, unresolved ([{ field, why }]: found but not settled, so not written), readiness }, written, kept, cleared (detected fields this run didn't find, so removed) }), " +
-        "profile (the testing profile after it), hooks ({ file, changed, pluginFolder }) and agentsMd ({ file, changed, change: added, " +
+        "profile (the testing profile after it) and agentsMd ({ file, changed, change: added, " +
         "updated, replaced, unchanged, customised or foreign, backup, diff }), each null when not asked for or not reached, and error " +
-        "when detection, --hooks or --agents-md failed.",
+        "when detection or --agents-md failed.",
     ),
   ),
 }, (input) =>
@@ -2597,7 +2100,7 @@ const init = Command.make("init", {
     )
     const url = boardUrl(env, project.key)
     const ignored = (["key", "name", "workspace"] as const).filter((flag) => Option.isSome(input[flag])).map((flag) => `--${flag}`)
-    // Said first, so a failing --hooks or --agents-md still leaves the project's state on screen.
+    // Said first, so a failing --agents-md still leaves the project's state on screen.
     if (!input.json) {
       yield* print([
         created
@@ -2611,9 +2114,8 @@ const init = Command.make("init", {
     const done: {
       testing: { detection: Detection; written: ReadonlyArray<string>; kept: ReadonlyArray<string>; cleared: ReadonlyArray<string> } | null
       profile: ProfileWrite["profile"] | null
-      hooks: Effect.Success<ReturnType<typeof installHooks>> | null
       agentsMd: ReturnType<typeof addAgentsSection> | null
-    } = { testing: null, profile: null, hooks: null, agentsMd: null }
+    } = { testing: null, profile: null, agentsMd: null }
     const failure = yield* Effect.gen(function* () {
       // CEL-89: what this checkout tests with, as a first draft of the profile. Detected values only fill
       // fields that are empty or were detected before; the server keeps what an agent or the human set.
@@ -2631,7 +2133,6 @@ const init = Command.make("init", {
         done.profile = result.profile
         if (!input.json) yield* print([...readinessLines(detection), ...wroteLines({ ...result, found: Object.keys(detection.fields).length, profile: result.profile.fields.length })].join("\n"))
       }
-      if (input.hooks) done.hooks = yield* installHooks("local")
       if (input.agentsMd) {
         done.agentsMd = yield* Effect.try({
           try: () => addAgentsSection(checkout, GUIDE, project.key, { replace: input.replace }),
@@ -2642,7 +2143,7 @@ const init = Command.make("init", {
       Effect.as(null),
       Effect.catch((e) => Effect.succeed(new CliFailure({ message: `Project ${project.key} is set up, but the next step failed: ${e.message}` }))),
     )
-    const { hooks, agentsMd } = done
+    const { agentsMd } = done
     if (input.json) {
       yield* printJson({
         created,
@@ -2650,16 +2151,11 @@ const init = Command.make("init", {
         url,
         testing: done.testing,
         profile: done.profile,
-        hooks: hooks && { file: hooks.file, changed: hooks.changed, pluginFolder: hooks.pluginFolder },
         agentsMd,
         ...(failure ? { error: failure.message } : {}),
       })
     } else {
-      const lines = [
-        ...(hooks?.lines ?? []),
-        ...(agentsMd === null ? [] : agentsMdLines(agentsMd)),
-      ]
-      if (lines.length) yield* print(lines.join("\n"))
+      if (agentsMd !== null) yield* print(agentsMdLines(agentsMd).join("\n"))
     }
     if (failure) return yield* failure
   })).pipe(Command.withDescription(
@@ -2668,87 +2164,8 @@ const init = Command.make("init", {
       "project it says which one and changes nothing. Then it inspects the repo (test runner, typecheck, e2e tool, how to start the app, " +
       "and ffmpeg, Docker and Playwright's browsers on this machine), prints a readiness report per kind of evidence with what to do " +
       "about what's missing, and writes what it found into the project's testing profile where a field is empty or was detected " +
-      "before, clearing detected values it no longer finds. --hooks and --agents-md do the rest of the setup; each is safe to run again.",
+      "before, clearing detected values it no longer finds. --agents-md does the rest of the setup; it is safe to run again.",
   ))
-
-const install = Command.make("install").pipe(
-  Command.withDescription("Connect an agent host to Cello: `cello install claude` adds the Claude Code hooks and the cello plugin."),
-  Command.withSubcommands([installClaude]),
-)
-
-const uninstall = Command.make("uninstall").pipe(
-  Command.withDescription("Undo `cello install`: `cello uninstall claude` removes the Claude Code hooks and the cello plugin."),
-  Command.withSubcommands([uninstallClaude]),
-)
-
-// ── waking sessions (CEL-92) ───────────────────────────────────────────────────────────────────
-
-const sessionsWake = Command.make("wake", {
-  target: Argument.String("session-or-key").pipe(
-    Argument.withDescription(
-      "The session to wake: a task key (CEL-92) wakes the session holding its claim; otherwise a session id, or its first 8 characters (c14ca1fa).",
-    ),
-  ),
-  json,
-}, (input) =>
-  Effect.gen(function* () {
-    const target = input.target.trim()
-    const result = yield* withClient((client) =>
-      Effect.gen(function* () {
-        const written = yield* client["session.wake"]({ commandId: newCommandId(), ...(isTaskKey(target) ? { key: target } : { session: target }) })
-        const listed = yield* client["session.runs"]({ session: written.result.sessionId })
-        return { written, listed }
-      })
-    )
-    if (input.json) return yield* printJson(result.written)
-    const log = result.listed.runs.find((r) => r.run.id === result.written.result.id)?.log ?? null
-    yield* print(wokeText(result.listed.session, result.written.result, log))
-  })).pipe(Command.withDescription(
-    "Wake an agent session now: Cello continues its conversation headless in its repo folder (`claude -p --resume`), as it does by itself " +
-      "30 s after the human comments on a task the session claimed and its process is gone. The same checks apply: waking on for the project, " +
-      "under the cap, its process gone, nothing listening; when one fails it says why and exits 1. For the human or an orchestrator, never for yourself.",
-  ))
-
-const sessionsRuns = Command.make("runs", {
-  session: Argument.String("session").pipe(Argument.withDescription("A session id, or its first 8 characters (c14ca1fa).")),
-  json,
-}, (input) =>
-  Effect.gen(function* () {
-    const listed = yield* withClient((client) => client["session.runs"]({ session: input.session }))
-    if (input.json) return yield* printJson(listed)
-    yield* print(runsText(listed.session, listed.runs))
-  })).pipe(Command.withDescription("List the times Cello woke a session (newest first): why, the permission mode, how each run ended, and its log file."))
-
-const sessionsOrchestrate = Command.make("orchestrate", {
-  mode: Argument.Literals("mode", ["on", "off"] as const).pipe(
-    Argument.withDescription("on: this session runs work through agents, with nobody watching its window; off: it's back to a normal session."),
-  ),
-  project,
-  json,
-}, (input) =>
-  Effect.gen(function* () {
-    const ref = yield* projectRef(input.project)
-    const written = yield* withClient((client) => client["session.orchestrate"]({ commandId: newCommandId(), project: ref, on: input.mode === "on" }))
-    if (input.json) return yield* printJson(written)
-    yield* print(
-      written.result.orchestrating
-        ? `This session is orchestrating (${sessionName(written.result)}). Claude's question dialog is turned away here: questions go on the card ` +
-          "(`cello task ask`). `cello sessions orchestrate off`, or /cello:orchestrate off, ends it."
-        : `This session stopped orchestrating (${sessionName(written.result)}). Claude's question dialog works here again.`,
-    )
-  })).pipe(Command.withDescription(
-    "Put your agent session in orchestrate mode, or take it out (CEL-124). /cello:orchestrate runs `on` first, and `/cello:orchestrate off` runs `off`. " +
-      "While it's on, the Claude Code hook turns your AskUserQuestion away, since nobody watches an orchestrator's window: questions go on the " +
-      "card with `cello task ask`. A session chatting with the human stays off and keeps the dialog. Running it again changes nothing; " +
-      "`cello context` shows the mode. The human has no session to put in it, and a subagent can't change its session's mode.",
-  ))
-
-const sessions = Command.make("sessions").pipe(
-  Command.withDescription(
-    "Agent sessions: put yours in orchestrate mode or take it out (CEL-124); wake one now, or list its woken runs and their logs (CEL-92).",
-  ),
-  Command.withSubcommands([sessionsOrchestrate, sessionsWake, sessionsRuns]),
-)
 
 // ── agents and their logs (CEL-107) ─────────────────────────────────────────────────────────────
 
@@ -3019,7 +2436,7 @@ const service = Command.make("service").pipe(
 
 export const cello = Command.make("cello").pipe(
   Command.withDescription("A local task board for you and your coding agents."),
-  Command.withSubcommands([context, init, profile, task, label, milestone, waitCommand, inbox, sessions, agents, doc, openCommand, searchCommand, whoami, guide, install, uninstall, hook, test, startCommand, service, backup, restoreCommand, buildsCommand]),
+  Command.withSubcommands([context, init, profile, task, label, milestone, waitCommand, inbox, agents, doc, openCommand, searchCommand, whoami, guide, test, startCommand, service, backup, restoreCommand, buildsCommand]),
   Command.withGlobalFlags([AgentFlag]),
 )
 

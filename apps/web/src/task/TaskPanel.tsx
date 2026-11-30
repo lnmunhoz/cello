@@ -31,7 +31,6 @@ import { withoutViewer } from "../viewer/search.ts"
 import { useViewerItem } from "../viewer/store.ts"
 import { PanelBack } from "../viewer/ViewerPanel.tsx"
 import { PanelWork, ProvenanceRows } from "../presence/Presence.tsx"
-import { WakeRow } from "./WakeRow.tsx"
 import { TaskLink } from "./TaskKey.tsx"
 import { Comments } from "./Comments.tsx"
 import { COPY_KEY_SHORTCUT, taskForAgent } from "./copy.ts"
@@ -476,7 +475,6 @@ function Properties({ board, project, task }: { board: BoardState; project: Proj
         />
       </dd>
       <ProvenanceRows task={task} board={board} />
-      <WakeRow task={task} board={board} />
     </dl>
   )
 }

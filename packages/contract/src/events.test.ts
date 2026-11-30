@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema"
 import { describe, expect, it } from "vitest"
-import { CelloEvent, decodeEvent, StreamedEvent, UnknownSchemaVersion } from "./events.ts"
+import { CelloEvent, decodeEvent, LEGACY_EVENT_TYPES, StreamedEvent, UnknownSchemaVersion } from "./events.ts"
 
 const envelope = {
   seq: 7,
@@ -231,6 +231,15 @@ describe("decodeEvent", () => {
     )
   })
 
+  // CEL-231 removed waking and orchestrate mode; their rows stay in the events table and must still load.
+  it("decodes an event of a type Cello no longer writes, dropping its payload", () => {
+    const event = decodeEvent({
+      ...envelope, schemaVersion: 1, type: "session.not_woken", session: "s-1", taskId: "t-1", why: "comment", reason: "disabled",
+    })
+    expect(event).toEqual({ ...envelope, schemaVersion: 1, type: "session.not_woken" })
+    for (const type of LEGACY_EVENT_TYPES) expect(decodeEvent({ ...envelope, schemaVersion: 1, type }).type).toBe(type)
+  })
+
   it("rejects a payload that doesn't match its type", () => {
     expect(() => decodeEvent({ ...envelope, schemaVersion: 1, type: "task.archived" })).toThrow()
   })
@@ -256,8 +265,8 @@ describe("StreamedEvent", () => {
 
   it("reads a known type in a shape this build can't read, or a newer schema version, as unreadable too", () => {
     expect(decode({ ...envelope, schemaVersion: 1, type: "task.archived" })).toEqual(unreadable("task.archived"))
-    expect(decode({ ...envelope, schemaVersion: 1, type: "session.orchestrating", session: "s-1", on: true }))
-      .toEqual(unreadable("session.orchestrating"))
+    expect(decode({ ...envelope, schemaVersion: 1, type: "session.waiting", session: "s-1", on: true }))
+      .toEqual(unreadable("session.waiting"))
     expect(decode({ ...archived, schemaVersion: 2 })).toEqual(unreadable("task.archived"))
   })
 

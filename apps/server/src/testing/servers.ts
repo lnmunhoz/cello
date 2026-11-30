@@ -15,7 +15,7 @@ export const HUMAN = "Lucas"
  * daily backup; it stops when the scope closes. Returns its port. Agents' transcripts are read from
  * `<dataDir>/claude/projects` unless `claudeProjectsDir` says otherwise, never the real Claude Code folder (CEL-106).
  */
-export const startServer = (dataDir: string, options: Partial<Pick<Server.ServerOptions, "web" | "autoBackup" | "commit" | "checkout" | "port" | "wake" | "claudeProjectsDir">> = {}) =>
+export const startServer = (dataDir: string, options: Partial<Pick<Server.ServerOptions, "web" | "autoBackup" | "commit" | "checkout" | "port" | "claudeProjectsDir">> = {}) =>
   Effect.gen(function* () {
     const context = yield* Layer.build(Server.layer({
       dataDir,

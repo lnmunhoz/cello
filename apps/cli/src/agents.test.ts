@@ -219,15 +219,10 @@ describe("agentsText: what `cello agents` prints", () => {
     ])
   })
 
-  it("says where each session runs (CEL-137): its terminal app, Woken by Cello during a woken run, and when Cello last woke it", () => {
+  it("says where each session runs (CEL-137): its terminal app or the Claude app", () => {
     const rows = (s: AgentSession) => agentsText({ working: [{ session: s, presence: "active" as const, tasks: [task("CEL-7")], agents: [] }], finished: [], all: false, now }).split("\n")[1]
     expect(rows(session("2fd0505c", { terminal: "WezTerm" }))).toBe("  Claude Code session 2fd0505c  session  active now  Terminal · WezTerm  holds CEL-7")
-    expect(rows(session("2fd0505c", { entrypoint: "claude-desktop", lastRun: { id: "r1", startedAt: now - 2 * MIN, endedAt: null } }))).toBe(
-      "  Claude Code session 2fd0505c  session  active now  Woken by Cello  holds CEL-7",
-    )
-    expect(rows(session("2fd0505c", { entrypoint: "claude-desktop", lastRun: { id: "r1", startedAt: now - 9 * MIN, endedAt: now - 5 * MIN } }))).toBe(
-      "  Claude Code session 2fd0505c  session  active now  Claude desktop · last woken by Cello 5m ago  holds CEL-7",
-    )
+    expect(rows(session("2fd0505c", { entrypoint: "claude-desktop" }))).toBe("  Claude Code session 2fd0505c  session  active now  Claude desktop  holds CEL-7")
   })
 
   it("--all lists the ones that finished today, newest first", () => {

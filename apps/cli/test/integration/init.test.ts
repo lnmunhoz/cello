@@ -1,7 +1,6 @@
 // CEL-41: `cello init` makes the git repo it runs in a Cello project, against a real server and temp
 // repos: the main checkout's path (also from a linked worktree), a name from the folder and a free key
-// unless given, nothing changed when the repo is already linked. --hooks installs the Claude Code hooks
-// (temp HOME, never the real ~/.claude); --agents-md appends docs/cli.md's section between markers and
+// unless given, nothing changed when the repo is already linked. --agents-md appends docs/cli.md's section between markers and
 // brings it up to date on later runs, an old unmarked Cello section included (CEL-61).
 import * as fs from "node:fs"
 import * as path from "node:path"
@@ -25,19 +24,16 @@ const git = (cwd: string, ...args: string[]) => {
   if (result.exitCode !== 0) throw new Error(result.stderr.toString())
 }
 
-/** A server with nothing in it but its first workspace, a temp HOME, and a fake `cello` on PATH for the hooks. */
+/** A server with nothing in it but its first workspace, and a temp HOME. */
 const setup = Effect.gen(function* () {
   const dataDir = yield* tempDataDir
   const { port } = yield* startServer(dataDir)
   const human = yield* connect(port)
   const home = path.join(dataDir, "home")
-  const bin = path.join(dataDir, "bin")
-  fs.mkdirSync(bin)
-  fs.writeFileSync(path.join(bin, "cello"), "#!/bin/sh\n", { mode: 0o755 })
   // The testing report (CEL-89) has its own tests (profile.test.ts); here `init` runs without it, so the
   // output is the project and the setup steps only.
   const agent = (cwd: string) => {
-    const run = cello({ port, env: { ...claude, HOME: home, PATH: bin }, cwd })
+    const run = cello({ port, env: { ...claude, HOME: home }, cwd })
     return (...args: string[]) => run(...args, ...(args[0] === "init" ? ["--skip-detect"] : []))
   }
   const projects = Effect.map(human["snapshot.get"]({}), (s) => s.projects)
@@ -66,7 +62,6 @@ describe("cello init", () => {
       expect(JSON.parse(printed.out)).toMatchObject({
         created: true,
         project: { key: "THAI", name: "Thai Lookup", repoPath: repo },
-        hooks: null,
         agentsMd: null,
       })
     }).pipe(Effect.scoped))
@@ -173,80 +168,25 @@ describe("cello init", () => {
       expect(yield* projects).toEqual([])
     }).pipe(Effect.scoped))
 
-  it.live("--hooks also installs the Claude Code hooks and plugin, in the main checkout's settings.local.json", () =>
-    Effect.gen(function* () {
-      const { dataDir, home, agent, url } = yield* setup
-      const repo = gitRepo(dataDir, "cello")
-      const file = path.join(repo, ".claude", "settings.local.json")
-      const folder = path.join(home, ".local", "share", "cello", "claude-plugin")
-      expect(yield* agent(repo)("init", "--hooks")).toEqual({
-        out: [
-          `Created project CEL · cello for ${repo} (tasks CEL-1, CEL-2, …)`,
-          url("CEL"),
-          `Installed Cello's Claude Code hooks in ${file} (this machine only):`,
-          "  Stop                cello hook claude stop",
-          "  PostToolUse         cello hook claude post-tool-use",
-          "  PreToolUse          cello hook claude pre-tool-use",
-          "  PostToolUseFailure  cello hook claude post-tool-use-failure",
-          "  SubagentStart       cello hook claude subagent-start",
-          "  SubagentStop        cello hook claude subagent-stop",
-          `Enabled Cello's Claude Code plugin in ${file}; its files are in ${folder}.`,
-          `Allowed \`cello\` commands in ${file} ("Bash(cello:*)" in permissions.allow), so Claude Code runs them without a permission check: ` +
-          "agents reach the board only through `cello`, and a check that fails can't cut them off it.",
-          `Added .claude/settings.local.json to ${path.join(repo, ".gitignore")}, so it stays on this machine.`,
-          "Your comments and Send back notes on a task an agent session claimed now reach that session: when it stops, and after each tool call.",
-          "The board names each subagent working under a session (a builder, a reviewer) and the task it was launched on: it hears them start, work and finish.",
-          "Agents here can't publish Claude artifacts: they're told to publish a Cello page instead. Start Claude Code with CELLO_ALLOW_ARTIFACTS=1 when you want one.",
-          "Orchestrating sessions, subagents and runs Cello woke can't ask you questions in Claude's own window, where nobody watches: they're told to ask on the card, where the task waits in Needs input. A session you chat with keeps the dialog. \"/cello:orchestrate off\" gives an orchestrating session it back; CELLO_ALLOW_ASK_USER=1 lets every session use it.",
-          "Agents here can't edit files in the repo until their session has claimed a Cello task: they're told to create or claim one first. Start Claude Code with CELLO_ALLOW_UNTRACKED=1 to turn that off.",
-          "The plugin gives new sessions /cello:orchestrate (run tasks the way the project's LIFECYCLE.md says, through builder and reviewer agents) and the cello skill.",
-          "New Claude Code sessions pick them up.",
-        ].join("\n"),
-        failure: null,
-      })
-      const settings = JSON.parse(fs.readFileSync(file, "utf8"))
-      expect(settings.hooks.Stop[0].hooks[0].command).toBe("cello hook claude stop")
-      // The artifact guard (CEL-57) and the claim guard (CEL-61) come with it.
-      expect(settings.hooks.PreToolUse).toEqual([{ matcher: "Artifact|AskUserQuestion|Edit|Write|NotebookEdit|Bash", hooks: [{ type: "command", command: "cello hook claude pre-tool-use", timeout: 10 }] }])
-      // And the plugin (CEL-64).
-      expect(settings.enabledPlugins).toEqual({ "cello@cello": true })
-      // And the rule that lets `cello` skip Claude Code's permission check (CEL-90).
-      expect(settings.permissions).toEqual({ allow: ["Bash(cello:*)"] })
-      // Already linked and already installed: both say so.
-      expect((yield* agent(repo)("init", "--hooks")).out).toBe([
-        `This repo is already project CEL · cello (${repo}); the project itself is unchanged.`,
-        url("CEL"),
-        `Cello's Claude Code hooks are already in ${file}.`,
-        `Cello's Claude Code plugin is already enabled in ${file}, and its files in ${folder} are current.`,
-        `\`cello\` commands are already allowed in ${file}.`,
-      ].join("\n"))
-      expect(JSON.parse((yield* agent(repo)("init", "--hooks", "--json")).out).hooks).toEqual({ file, changed: false, pluginFolder: folder })
-    }).pipe(Effect.scoped))
-
-  it.live("when --hooks fails after the project was created, the output still says the project exists", () =>
+  it.live("when --agents-md fails after the project was created, the output still says the project exists", () =>
     Effect.gen(function* () {
       const { dataDir, agent, url } = yield* setup
       const repo = gitRepo(dataDir, "cello")
-      const file = path.join(repo, ".claude", "settings.local.json")
-      fs.mkdirSync(path.dirname(file))
-      fs.writeFileSync(file, "{ not json")
-      expect(yield* agent(repo)("init", "--hooks")).toEqual({
-        out: [`Created project CEL · cello for ${repo} (tasks CEL-1, CEL-2, …)`, url("CEL")].join("\n"),
-        failure: `Project CEL is set up, but the next step failed: Can't update ${file}: it isn't valid JSON. Fix it first; Cello won't overwrite it.`,
-      })
-      expect(fs.readFileSync(file, "utf8")).toBe("{ not json")
+      // A folder where the file should be: reading it fails.
+      fs.mkdirSync(path.join(repo, "AGENTS.md"))
+      const text = yield* agent(repo)("init", "--agents-md")
+      expect(text.out).toBe([`Created project CEL · cello for ${repo} (tasks CEL-1, CEL-2, …)`, url("CEL")].join("\n"))
+      expect(text.failure).toMatch(new RegExp(`^Project CEL is set up, but the next step failed: Can't add the Cello section to ${path.join(repo, "AGENTS.md")}: `))
 
       // With --json the project still comes back, with the failure as `error`.
-      const json = yield* agent(repo)("init", "--hooks", "--agents-md", "--json")
-      const message = `Project CEL is set up, but the next step failed: Can't update ${file}: it isn't valid JSON. Fix it first; Cello won't overwrite it.`
-      expect(json.failure).toBe(message)
+      const json = yield* agent(repo)("init", "--agents-md", "--json")
+      expect(json.failure).toMatch(/^Project CEL is set up, but the next step failed: /)
       expect(JSON.parse(json.out)).toMatchObject({
         created: false,
         project: { key: "CEL", repoPath: repo },
         url: url("CEL"),
-        hooks: null,
         agentsMd: null,
-        error: message,
+        error: json.failure,
       })
     }).pipe(Effect.scoped))
 

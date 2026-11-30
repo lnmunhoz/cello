@@ -91,7 +91,7 @@ export const agentsText = (input: {
       w.agents.length > 0 ? "orchestrator" : "session",
       presenceWords(w.session, input.now),
       // Where it runs (CEL-137): "Terminal · WezTerm", "Woken by Cello".
-      originText(w.session, input.now) ?? "",
+      originText(w.session) ?? "",
       w.tasks.length > 0 ? `holds ${keys(w.tasks)}` : "",
       doingNowOf({ presence: w.presence, session: w.session, agent: null }, input.now) ?? "",
     ],

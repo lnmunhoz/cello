@@ -280,8 +280,9 @@ describe("addAgentsSection", () => {
     const current = agentsSection(GUIDE, "THAI")
     expect(old).not.toContain("testing profile")
     const added = current.split("\n").filter((line) => !old.split("\n").includes(line))
-    // Three lines are new since: the testing profile's (CEL-96), the human's verdict in chat (CEL-169) and how to show a change (CEL-176).
-    expect(added).toHaveLength(3)
+    // Six lines are new since: the testing profile's (CEL-96), the human's verdict in chat (CEL-169), how to show a change (CEL-176),
+    // and three that lost their sentence about the Claude Code hooks (CEL-231).
+    expect(added).toHaveLength(6)
     const profile = added.find((line) => line.includes("testing profile"))!
     expect(added.find((line) => line.includes("`cello task approve THAI-n --quote"))).toBeDefined()
     // The snippet has no triple backticks (a fence inside a fence), so it says "a code block marked `diff`".
@@ -293,7 +294,8 @@ describe("addAgentsSection", () => {
     const file = path.join(checkout, "AGENTS.md")
     fs.writeFileSync(file, `# Repo\n\n${agentsBlock(old)}\n\n## Ours\n`)
     const updated = addAgentsSection(checkout, GUIDE, "THAI")
-    expect(updated).toMatchObject({ file, changed: true, change: "updated", backup: null, diff: added.map((line) => `+ ${line}`) })
+    expect(updated).toMatchObject({ file, changed: true, change: "updated", backup: null })
+    expect(updated.diff.filter((line) => line.startsWith("+ "))).toEqual(added.map((line) => `+ ${line}`))
     expect(fs.readFileSync(file, "utf8")).toBe(`# Repo\n\n${agentsBlock(current)}\n\n## Ours\n`)
 
     // Without markers (copied by hand): every line is one Cello's snippet had, so it's replaced, with a .bak.

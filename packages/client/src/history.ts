@@ -2,7 +2,6 @@
 import type { BoardState } from "./sync/applyEvents.ts"
 import { isReadable, type StreamedEvent } from "@cello/contract/events"
 import { stageInfo } from "@cello/contract/stages"
-import { NOT_WOKEN_TEXT, RUN_END_TEXT, runLength, WAKE_WHY_TEXT } from "@cello/contract/wake"
 import { testRunWords } from "@cello/domain/testRun"
 import { andList } from "@cello/domain/words"
 
@@ -155,29 +154,22 @@ export const describeEvent = (e: StreamedEvent, state: HistoryNames, name?: stri
       }
       return `${who} changed the testing profile: ${e.changes.map((c) => `${verb(c)} ${c.field}`).join(", ")}`
     }
-    // Waking sessions (CEL-92): written as the session, about Cello's doing.
-    case "session.wake_scheduled":
-      return `Cello will wake ${plain} (${WAKE_WHY_TEXT[e.why]})`
-    case "session.not_woken":
-      return `Cello didn't wake ${plain}: ${NOT_WOKEN_TEXT[e.reason]}`
-    case "session.run_started":
-      return `Cello woke ${plain} (${WAKE_WHY_TEXT[e.run.why]}, mode ${e.run.mode})`
-    case "session.run_ended": {
-      const length = e.run.endedAt === null ? "" : ` ${runLength(e.run.endedAt - e.run.startedAt)}`
-      return `${plain}'s woken run ${RUN_END_TEXT[e.run.outcome]}${length}${e.run.error ? `: ${e.run.error}` : ""}`
-    }
     // A test run that ended on the task (CEL-181): the same words as the Agents page, with the spec files.
     case "tests.finished":
       return `${who} ran ${e.run.label}: ${testRunWords(e.run, e.run.endedAt ?? e.ts, { targets: true }).slice(e.run.label.length + 1)}`
+    // Waking and orchestrate mode, which Cello no longer has (CEL-231): old rows keep a plain line, written as the session.
+    case "session.wake_scheduled":
+      return `Cello scheduled a wake of ${plain}`
+    case "session.not_woken":
+      return `Cello didn't wake ${plain}`
+    case "session.run_started":
+      return `Cello woke ${plain}`
+    case "session.run_ended":
+      return `${plain}'s woken run ended`
     case "session.orchestrating":
-      return e.orchestrating ? `${who} started orchestrating` : `${who} stopped orchestrating`
-    case "wake.settings_changed": {
-      const parts = [
-        ...(e.after.enabled === undefined ? [] : [e.after.enabled ? "turned waking agent sessions on" : "turned waking agent sessions off"]),
-        ...(e.after.capPerHour === undefined ? [] : [`set the wake limit to ${e.after.capPerHour} per task per hour`]),
-      ]
-      return `${who} ${parts.join(" and ")}`
-    }
+      return `${who} changed orchestrate mode`
+    case "wake.settings_changed":
+      return `${who} changed the wake settings`
     default:
       return `${who} changed it`
   }

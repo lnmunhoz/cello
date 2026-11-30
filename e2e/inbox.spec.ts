@@ -1,6 +1,6 @@
 // CEL-15: what Lucas writes in the browser reaches the agent session that claimed the task. A comment
-// typed in the task panel shows up in that session's `cello inbox --new`, once; a Send back on the
-// Review page comes back through the Claude Code Stop hook (`cello hook claude stop`), once. The
+// typed in the task panel shows up in that session's `cello inbox --new`, once; so does a Send back on
+// the Review page. The
 // agent's terminal output is drawn on the page so the video shows both sides; stills go to e2e/videos/.
 import * as fs from "node:fs"
 import * as os from "node:os"
@@ -69,27 +69,19 @@ test("CEL-15: a comment typed in the task panel and a Send back on the Review pa
   await projectLink(page, key).click()
   await expect(column(page, "In Progress").locator(`[data-task-key="${task}"]`)).toBeVisible()
 
-  await caption(page, "When the agent stops, its Stop hook hands the note back as feedback and keeps it working")
-  const stdin = JSON.stringify({ session_id: SESSION, hook_event_name: "Stop", stop_hook_active: false, last_assistant_message: "Submitted." })
-  const hook = celloAs(null, { stdin })("hook", "claude", "stop")
-  const { hookSpecificOutput: feedback } = JSON.parse(hook) as { hookSpecificOutput: { hookEventName: string; additionalContext: string } }
-  await showTerminal(
-    page,
-    "cello hook claude stop   # stdin: Claude Code's Stop JSON",
-    `{"hookSpecificOutput": {"hookEventName": "${feedback.hookEventName}", "additionalContext": (below)}}\n\n${feedback.additionalContext}`,
-  )
-  expect(feedback.hookEventName).toBe("Stop")
-  expect(feedback.additionalContext).toMatch(new RegExp(`${task}  Comments reach agents\n  .+ sent it back, just now\n    The empty state still shows a spinner first\\.`))
-  expect(feedback.additionalContext).toContain(`hand it in again with \`cello task submit ${task}\``)
+  await caption(page, "In the agent's session: `cello inbox --new` hands the note over")
+  const note = agent("inbox", "--new")
+  await showTerminal(page, "cello inbox --new", note)
+  expect(note).toMatch(new RegExp(`${task}  Comments reach agents\n  .+ sent it back, just now\n    The empty state still shows a spinner first\\.`))
+  expect(note).toContain(`hand it in again with \`cello task submit ${task}\``)
   await expect(page.getByLabel("Agent terminal")).toContainText("sent it back")
 
-  await caption(page, "The next stop goes through: nothing new")
-  // The stop Claude makes after the hook kept it going (with nothing new and no waiter, a first stop would ask for `cello inbox --wait`, CEL-74).
-  const quiet = celloAs(null, { stdin: JSON.stringify({ ...JSON.parse(stdin), stop_hook_active: true }) })("hook", "claude", "stop")
-  await showTerminal(page, "cello hook claude stop", quiet)
+  await caption(page, "Asked again, nothing new")
+  const quiet = agent("inbox", "--new")
+  await showTerminal(page, "cello inbox --new", quiet)
   expect(quiet).toBe("")
   await expect(page.getByLabel("Agent terminal")).toContainText("(prints nothing)")
   await caption(page, "Both reached the agent's session, once each")
-  await page.screenshot({ path: path.join(SHOTS, "cel-15-send-back-through-stop-hook.png") })
+  await page.screenshot({ path: path.join(SHOTS, "cel-15-send-back-reaches-inbox.png") })
   fs.rmSync(dir, { recursive: true, force: true })
 })

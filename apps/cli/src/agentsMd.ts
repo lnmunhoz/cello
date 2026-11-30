@@ -13,7 +13,7 @@
 import * as fs from "node:fs"
 import * as path from "node:path"
 import { PAST_SNIPPET_LINES } from "./agentsMdHistory.ts"
-import { writeFileAtomically } from "./claudeSettings.ts"
+import { writeFileAtomically } from "./atomicWrite.ts"
 
 const START = "<!-- agents-md:start -->"
 const END = "<!-- agents-md:end -->"

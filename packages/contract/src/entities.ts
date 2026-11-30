@@ -128,12 +128,6 @@ export const AgentSession = Schema.Struct({
    */
   model: Schema.optionalKey(Schema.NullOr(Schema.String)),
   effort: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  /**
-   * In orchestrate mode (CEL-124): `cello sessions orchestrate on`, which /cello:orchestrate runs, until
-   * `off`. It runs work through agents with nobody watching its window, so the Claude Code hook turns its
-   * AskUserQuestion away. Absent (events stored before CEL-124) means false.
-   */
-  orchestrating: Schema.optionalKey(Schema.Boolean),
   /** Its test run, running or the last one (CEL-134). Null or absent: none seen. */
   tests: Schema.optionalKey(Schema.NullOr(TestRun)),
   /**
@@ -147,13 +141,6 @@ export const AgentSession = Schema.Struct({
    * `WezTerm`, `iTerm.app`, `vscode`), as its first calls reported it. Null or absent when unknown.
    */
   terminal: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  /**
-   * Its latest woken run (CEL-92, CEL-137): going while `endedAt` is null, when the board says "Woken by
-   * Cello" and counts the session as active. Null when Cello never woke it; absent where the server
-   * didn't look (presence events from a sweep, events stored before CEL-137), which keeps what a board
-   * knew.
-   */
-  lastRun: Schema.optionalKey(Schema.NullOr(Schema.Struct({ id: Id, startedAt: Millis, endedAt: Schema.NullOr(Millis) }))),
 })
 export type AgentSession = typeof AgentSession.Type
 
@@ -220,114 +207,6 @@ export const SessionAgent = Schema.Struct({
   cwd: Schema.optionalKey(Schema.NullOr(Schema.String)),
 })
 export type SessionAgent = typeof SessionAgent.Type
-
-// ── Waking sessions (CEL-92) ────────────────────────────────────────────────────────────────────
-// When Lucas acts on a task an agent session claimed and nothing of that session is running, Cello
-// continues the same conversation itself, headless: a woken run.
-
-/**
- * What started a wake: one of Lucas's actions on the task (`approved`: his Approve in a project that merges
- * after approval, CEL-143), or `cello sessions wake` (`manual`).
- */
-const WAKE_WHYS = ["comment", "answers", "send_back", "reaction", "approved", "manual"] as const
-export const WakeWhy = Schema.Literals(WAKE_WHYS)
-export type WakeWhy = typeof WakeWhy.Type
-/** A wake reason as a board reads it from a snapshot or a run: an unknown one (a newer server's) is `other`. */
-export const WakeWhySeen = orOther(WAKE_WHYS)
-export type WakeWhySeen = typeof WakeWhySeen.Type
-
-/**
- * Why Cello didn't wake a session. `taken`: it took the comment itself before the wake was due;
- * `cancelled`: Lucas pressed "Don't wake". The rest are the checks (WakeService has them in order).
- */
-const NOT_WOKEN_REASONS = [
-  "listening",
-  "process_alive",
-  "recent_check_in",
-  "no_pid",
-  "disabled",
-  "cap",
-  "bypass_mode",
-  "unknown_mode",
-  "no_conversation",
-  "no_folder",
-  "not_installed",
-  "running",
-  "taken",
-  "cancelled",
-] as const
-export const NotWokenReason = Schema.Literals(NOT_WOKEN_REASONS)
-export type NotWokenReason = typeof NotWokenReason.Type
-/** A not-woken reason as a board reads it from a snapshot: an unknown one (a newer server's) is `other`. */
-export const NotWokenReasonSeen = orOther(NOT_WOKEN_REASONS)
-export type NotWokenReasonSeen = typeof NotWokenReasonSeen.Type
-
-/** Cello's own permission modes, which each agent CLI maps to its own (`bypass` is never used for a woken run). */
-export const CelloMode = Schema.Literals(["ask", "edits", "auto", "plan", "bypass"])
-export type CelloMode = typeof CelloMode.Type
-
-/** How a woken run ended: its turn finished, it failed (or couldn't start), or it was stopped (Stop, or the server stopping). */
-export const RunOutcome = Schema.Literals(["running", "completed", "failed", "stopped"])
-export type RunOutcome = typeof RunOutcome.Type
-
-/** One woken run of an agent session: what started it, the mode it ran in, and its log. */
-export const SessionRun = Schema.Struct({
-  id: Id,
-  sessionId: Id,
-  /** The task whose action woke it (the latest, when several were batched); null for none. */
-  taskId: Schema.NullOr(Id),
-  why: WakeWhySeen,
-  /** Which adapter ran it (`claude-code`). */
-  agentKind: Schema.String,
-  /** The CLI's own permission mode it ran with (`auto`, `acceptEdits`…), and that mode in Cello's words. */
-  mode: Schema.String,
-  celloMode: CelloMode,
-  pid: Schema.NullOr(Schema.Number),
-  startedAt: Millis,
-  endedAt: Schema.NullOr(Millis),
-  exitCode: Schema.NullOr(Schema.Number),
-  outcome: RunOutcome,
-  /** What went wrong, when it failed or couldn't start: one line. */
-  error: Schema.NullOr(Schema.String),
-})
-export type SessionRun = typeof SessionRun.Type
-
-/**
- * Where a task's wake stands, for its card: due (`scheduled`, at `at`), not done and why (`not_woken`),
- * or a run going or ended. Only the latest wake of a task counts.
- */
-export const TaskWake = Schema.Struct({
-  taskId: Id,
-  sessionId: Id,
-  state: Schema.Literals(["scheduled", "not_woken", "running", "ended"]),
-  why: WakeWhySeen,
-  /** When it happened (the event's time). */
-  ts: Millis,
-  /** scheduled: when the wake is due. */
-  at: Schema.NullOr(Millis),
-  /** not_woken: why. */
-  reason: Schema.NullOr(NotWokenReasonSeen),
-  /** running and ended: the run. */
-  run: Schema.NullOr(SessionRun),
-})
-export type TaskWake = typeof TaskWake.Type
-
-/** A project's wake settings (CEL-92): off until Lucas turns it on; at most `capPerHour` wakes per task per hour. */
-export const WakeSettings = Schema.Struct({
-  projectId: Id,
-  enabled: Schema.Boolean,
-  capPerHour: Schema.Number,
-  /**
-   * How long Cello waits after Lucas's last action before it wakes (30 s), so the comment box can say it
-   * beforehand (CEL-136). A server's own, the same for every project.
-   */
-  batchMs: Schema.optionalKey(Schema.Number),
-  /** Woken runs bill ANTHROPIC_API_KEY when it's in the server's environment, not the subscription. */
-  apiKeySet: Schema.Boolean,
-  /** The agent CLIs Cello can wake sessions of, and whether each is installed here. */
-  agents: Schema.Array(Schema.Struct({ kind: Schema.String, name: Schema.String, installed: Schema.Boolean })),
-})
-export type WakeSettings = typeof WakeSettings.Type
 
 /** One agent's key in maps and lookups: its session and its id. */
 export const agentKey = (sessionId: string, agentId: string): string => `${sessionId}/${agentId}`
@@ -979,10 +858,5 @@ export const Snapshot = Schema.Struct({
   asks: Schema.Array(Ask),
   /** Documents of the projects in scope, archived ones included, without their bodies. */
   documents: Schema.Array(DocumentSummary),
-  /**
-   * The latest wake of each task in scope that has one (CEL-92), for the Working on it row; the
-   * `session.*` wake events keep them current. The server always sends it; left out means none.
-   */
-  wakes: Schema.optionalKey(Schema.Array(TaskWake)),
 })
 export type Snapshot = typeof Snapshot.Type

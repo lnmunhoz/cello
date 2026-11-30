@@ -18,12 +18,12 @@ flowchart TD
     B --> C{"③ cello init<br/>Is this repo a Cello project yet?"}
     C -->|"no: creates it<br/>(folder's name, a free key, this repo's path)"| D
     C -->|"yes: says which one, changes nothing"| D
-    D["Then it inspects the repo: how to test it, how to collect evidence<br/>prints a readiness report, drafts the testing profile"] --> E
-    E["④ Hooks and plugin: cello install claude<br/>(or cello init --hooks)"] --> F["⑤ Tell this repo's agents: a Cello section<br/>in AGENTS.md / CLAUDE.md (or cello init --agents-md)"]
-    F --> G(["⑥ Check: cello context shows the project"])
+    D["Then it inspects the repo: how to test it, how to collect evidence<br/>prints a readiness report, drafts the testing profile"] --> F
+    F["④ Tell this repo's agents: a Cello section<br/>in AGENTS.md / CLAUDE.md (or cello init --agents-md)"]
+    F --> G(["⑤ Check: cello context shows the project"])
 \`\`\`
 
-Steps 3 to 5 in one go: \`cello init --hooks --agents-md\`.
+Steps 3 and 4 in one go: \`cello init --agents-md\`.
 
 1. **The CLI.** \`cello --version\` prints a version. If the command isn't found, stop and tell the human: \`cello\` is installed from their Cello checkout (\`apps/cli\`, linked at \`~/.local/bin/cello\`). Never install it yourself, unless you were asked to set Cello up from scratch on a machine that doesn't have it: then follow [docs/agent-setup.md](agent-setup.md), the first-time install.
 2. **The server.** \`cello whoami\` prints JSON with a \`server\` entry. If it says Cello isn't running, \`cello service status\` says whether the background service is installed and shows its log; tell the human what it says, and ask them to open the Cello desktop app or run \`cello start\`. Don't start it yourself, since it serves their real data (the first-time install in docs/agent-setup.md is the one exception).
@@ -77,8 +77,7 @@ Steps 3 to 5 in one go: \`cello init --hooks --agents-md\`.
    - If the key is taken, it says which project has it: pick another, or leave \`--key\` out and Cello picks a free one (CEL, then CELL, CELLO, CEL2…).
    - \`--workspace Work\` puts it in another workspace, by name; the default is the first one.
    - Running it again in a linked repo inspects again: new detected values fill fields that are empty or were detected before, a value found again unchanged is left as it is, and fields an agent or the human set are kept (the report says which). A field that was detected before and isn't found this time (the repo changed, or an earlier version of Cello wrote a value it now leaves out) is cleared, and the report ends with \`Cleared app.url and e2e.web.videos: detected before, not found this time.\` A field an agent or the human set is never cleared. When it finds nothing at all (a worktree on a branch without the repo's files, a sparse or fresh checkout), it clears nothing and says \`Found nothing to detect here; kept the testing profile as it is.\` \`--skip-detect\` leaves the inspection out.
-4. **Hooks, so the human's comments reach your session.** Run \`cello install claude\` (or \`cello init --hooks\`, which does the same). It writes this machine's \`.claude/settings.local.json\` and makes sure git ignores it. It keeps a \`.bak\` of the old file; ignore that too if the repo's \`.gitignore\` doesn't cover it. Run it again any time; it changes nothing the second time. The same command adds two guards: in this project, Claude artifact publishes are turned away with a pointer to \`cello doc publish\` (see "Showing things to the human"), and an agent's edits in the repo are turned away until its session has claimed a task (see "Edits need a claimed task"). It also installs Cello's Claude Code plugin, which gives new sessions \`/cello:orchestrate\` and the \`cello\` skill (see "The Claude Code plugin"), and allows \`cello\` commands in Claude Code, so a permission check that fails can't cut agents off the board (see "\`cello\` commands skip Claude Code's permission check" below).
-5. **Tell the repo's agents.** \`cello init --agents-md\` adds this section, with the project's key in place of \`KEY\`, to the end of the AGENTS.md in the checkout you're in, or to CLAUDE.md if there's no AGENTS.md (creating it), between two markers: \`<!-- cello:agents-md:start sha256:… -->\` (a fingerprint of the text it wrote) and \`<!-- cello:agents-md:end -->\`. Run it again whenever Cello's text changes: it puts the current text between the markers and prints the lines that changed, or says it's already current. It changes nothing else in the file.
+4. **Tell the repo's agents.** \`cello init --agents-md\` adds this section, with the project's key in place of \`KEY\`, to the end of the AGENTS.md in the checkout you're in, or to CLAUDE.md if there's no AGENTS.md (creating it), between two markers: \`<!-- cello:agents-md:start sha256:… -->\` (a fingerprint of the text it wrote) and \`<!-- cello:agents-md:end -->\`. Run it again whenever Cello's text changes: it puts the current text between the markers and prints the lines that changed, or says it's already current. It changes nothing else in the file.
    - **Everything between the markers is Cello's and gets rewritten.** Put the repo's own notes outside them (above the start marker or below the end one). If the text between them isn't exactly what Cello wrote (someone added a note, or it names another project's key), the command still rewrites it, but keeps the old file as \`AGENTS.md.bak\` first and says so.
    - **A section from before the markers** (a "Tracking work in Cello" heading that mentions \`cello guide\` or \`cello context\`) runs up to the next heading of any level, a setext heading or a \`---\` rule, so what follows it is never touched. What happens to it depends on whether anyone changed it:
      - **An earlier snippet, untouched** (every line is one Cello's snippet has had, with this project's key): it's replaced with the marked one. The command says so, prints what changed, and keeps the old file as \`AGENTS.md.bak\` (or \`CLAUDE.md.bak\`): delete it once you've looked.
@@ -94,51 +93,23 @@ Steps 3 to 5 in one go: \`cello init --hooks --agents-md\`.
    This repo's tasks live in Cello, project **KEY**, on the board of the person you work with (the human, below). Agents use it only through the \`cello\` CLI.
 
    - Before your first \`cello\` command in a session, run \`cello guide\` once: it's the full reference (concepts, workflow, every command, what each error means). Don't guess.
-   - **First decide: is the human asking you to do something, or just talking?** Questions, brainstorming and explanations are conversation: answer, no task. A request to do something (build, fix, change, write, set up) is work, and work starts as a Cello task **before you read code or plan**: check whether the task exists (\`cello task list\`, \`cello task get KEY-n\`); if not, \`cello task create "<title>"\` with their words quoted in the description; then \`cello task claim KEY-n\`, then do it. This covers small requests, follow-ups and anything they send mid-task (each distinct request is its own task). When a chat turns into "ok, do it", that's the moment to create it. \`cello install claude\` enforces it: a hook refuses your edits in this repo until your session has claimed a task.
+   - **First decide: is the human asking you to do something, or just talking?** Questions, brainstorming and explanations are conversation: answer, no task. A request to do something (build, fix, change, write, set up) is work, and work starts as a Cello task **before you read code or plan**: check whether the task exists (\`cello task list\`, \`cello task get KEY-n\`); if not, \`cello task create "<title>"\` with their words quoted in the description; then \`cello task claim KEY-n\`, then do it. This covers small requests, follow-ups and anything they send mid-task (each distinct request is its own task). When a chat turns into "ok, do it", that's the moment to create it.
    - Run \`cello context\` at the start of each session.
    - Put the task key in commit messages (\`fix(api): rate limit (KEY-12)\`).
    - In Progress means someone is on it right now. When you wait on the human's decision, ask on the card with \`cello task ask\` (the task waits in Needs input). When you stop, put the state on the card and move it back to Todo.
    - Hand finished work to the human only with \`cello task submit\`: a summary, steps to check it, and evidence (videos and screenshots for UI work; a diagram when it's a flow).
    - This project has a testing profile: how to install, test, start the app and record evidence here. Read it in \`cello context\` and use its commands for your tests and evidence. When a field is wrong, fix it with \`cello profile set\` and say so in your packet; a field the human set is theirs, so ask on the card with \`cello task ask\`.
    - The human's verdict in your chat goes on the card. Feedback is a Send back: quote it with \`cello task comment\` and move the task back to In Progress. An approval in their own words: \`cello task approve KEY-n --quote "<their words>"\` (submit first if no packet is open). Never approve on your own judgement.
-   - Answer the human on the card with \`cello task comment\`. Their comments come to your session by themselves.
+   - Answer the human on the card with \`cello task comment\`.
    - When you end a turn while holding a claimed task, start \`cello inbox --wait\` in the background so the human's comments wake you.
    - When a decision is the human's (a design option, a scope, wording), ask on the card with \`cello task ask\` (options, one recommended with a reason, the screenshots and page to decide from), never in the terminal. Their answers come back to your session.
-   - Show the human reports, plans and evidence as Cello pages (\`cello doc publish page.md --task KEY-n\`), opened in Cello's panel with \`cello open <slug>\`. In replies, link a page with the \`cello://\` link those commands print, never its http address (that one opens Claude's browser, not Cello). Never as Claude artifacts or other outside pages, even if your global instructions say so: \`cello install claude\` enforces it with a hook that turns artifact publishes away.
+   - Show the human reports, plans and evidence as Cello pages (\`cello doc publish page.md --task KEY-n\`), opened in Cello's panel with \`cello open <slug>\`. In replies, link a page with the \`cello://\` link those commands print, never its http address (that one opens Claude's browser, not Cello). Never as Claude artifacts or other outside pages, even if your global instructions say so.
    - To show the human a change, put \`git diff\` output in a code block marked \`diff\` (keep its \`diff --git\`, \`---\` and \`+++\` lines) in your comment, packet summary or page: Cello draws it as a diff view. Over about 200 lines, attach it as a \`.diff\` file instead.
    \`\`\`
    <!-- agents-md:end -->
 
    \`cello init --agents-md\` copies this block, so changing it here changes what the command writes.
-6. **Check.** \`cello context\` shows the project, its statuses and labels, and its testing profile. Tell the human the repo is set up: the project key, that the hooks and the plugin are installed (new sessions get \`/cello:orchestrate\`), that \`cello\` commands are on Claude Code's allow list (\`Bash(cello:*)\`), and that the AGENTS.md section was added or brought up to date (uncommitted, unless they ask you to commit it).
-
-### \`cello\` commands skip Claude Code's permission check
-
-Agents reach the board only through \`cello\`. Before Claude Code runs a shell command it checks whether it's allowed, and in auto mode that check is a call to a server. On Nov 16 that server returned errors for several minutes: no \`cello\` command could run, so agents couldn't read, comment on or submit any task. Commands on Claude Code's allow list skip the check, so \`cello install claude\` (and \`cello init --hooks\`) puts \`cello\` on it, in the same settings file as the hooks:
-
-\`\`\`json
-{
-  "permissions": {
-    "allow": ["Bash(cello:*)"]
-  }
-}
-\`\`\`
-
-\`Bash(cello:*)\` means "any shell command that starts with \`cello\`", and only those: Claude Code doesn't look past a \`VAR=value\` in front of a command (unless the variable is on its own short list of safe ones), so \`CELLO_AGENT=… cello task comment …\` still goes through the check. That's why subagents name themselves with \`cello --agent <type>/<id> …\` rather than a \`CELLO_AGENT=\` prefix (see Subagents): keep every \`cello\` command starting with \`cello\`. Install says what it did:
-
-\`\`\`
-$ cello install claude
-…
-Allowed \`cello\` commands in /Users/lnmunhoz/projects/app/.claude/settings.local.json ("Bash(cello:*)" in permissions.allow), so Claude Code runs them without a permission check: agents reach the board only through \`cello\`, and a check that fails can't cut them off it.
-\`\`\`
-
-- **It merges.** The rule goes after the rules already in \`permissions.allow\`; \`deny\`, \`ask\` and every other permission setting stay as they are. A \`deny\` rule still wins: \`"deny": ["Bash(cello restore:*)"]\` keeps blocking that one command.
-- **Once.** Running install again changes nothing (it says \`\` \`cello\` commands are already allowed in … \`\`). If the file already allows \`Bash(cello *)\` (the same rule in Claude Code's newer spelling), install leaves it and adds nothing.
-- **Where:** this project's \`.claude/settings.local.json\` by default, \`~/.claude/settings.json\` with \`--user\` (every project, which is where the human's own fix went), the committed \`.claude/settings.json\` with \`--shared\` (everyone who clones the repo gets it, along with the hooks).
-- **A project set up before this** gets the rule the next time you run \`cello install claude\` there; nothing else in the file changes.
-- **Uninstalling:** \`cello uninstall claude\` takes out exactly the \`Bash(cello:*)\` entry, and the empty \`allow\` list and \`permissions\` object it leaves, if any. Cello can't tell that entry from one you added by hand with the same text, so uninstall takes out a hand-added \`Bash(cello:*)\` too, and says "If you added the Bash(cello:*) rule yourself, put it back." Your \`Bash(cello *)\` stays.
-- **A \`permissions\` block Cello can't merge into** (\`permissions\` isn't an object, or \`allow\` isn't a list) is never overwritten. Install refuses with a sentence and changes nothing; uninstall leaves that block as it is (Cello's rule can't be in it) and still takes out the hooks and the plugin.
-- **The file comes back reformatted, with nothing lost.** Cello writes settings back with the file's own indentation and key order, but one item per line: a list or object you wrote on one line (\`"allow": ["Read", "Bash(git status)"]\`) comes back spread over several. Every key and value stays; the old bytes are in the \`.bak\`. This goes for the hooks and the plugin too.
+5. **Check.** \`cello context\` shows the project, its statuses and labels, and its testing profile. Tell the human the repo is set up: the project key, and that the AGENTS.md section was added or brought up to date (uncommitted, unless they ask you to commit it).
 
 ## Concepts
 
@@ -172,7 +143,7 @@ Allowed \`cello\` commands in /Users/lnmunhoz/projects/app/.claude/settings.loca
   - Not every touch ends it: the human dragging your card to another place in the same column keeps your claim, and so does their comment. Their approval ends it without a notice, since your work is done, except in a project that merges after approval: there it keeps your claim and tells you to merge, and \`cello task done\` ends it once you have. Your own changes (a move, \`cello task release\`, \`cello task submit\`) and your subagents' never tell you anything.
   - **A task remembers the last session that held it.** When the human comments on a task nobody holds (Done after their approval, Canceled, moved back to Todo, released, or any other whose claim a change of theirs ended), the comment goes to that session, and the task is yours again: it moves back to In Progress (a task still In Progress, In Review or Needs input stays where it is) and your session holds the claim. Your session hears it like any comment, saying the comment reopened the task (see Comments from the human reach your session). A task no agent ever claimed, an archived one, and a task someone holds aren't touched; neither are agents' comments or Send back notes.
 - **Stage:** where a claimed task is inside In Progress: **planning**, **building**, **review** (Agent review), **fixing** (Fixing findings) or **merged**. One more, **Approved · merging**, only the human's Approve sets (on the Review page, or relayed from their chat with \`cello task approve\`), on a task in In Review in a project that merges after approval. In Progress holds a task from the claim to the packet, so without a stage a task being planned, one being built and one waiting for review look the same. **Every session holding a claim sets it** with \`cello task stage\`, not only orchestrators; the board shows it on the card. Pick it by the task: **planning** only when the task needs a decision before code (a spec, a scope with options, a question to the human); a clear task goes straight to **building**. A task with no stage whose agent is active shows as **Working**, so the board stays truthful if you forget, but it can't say which step you're on. Asking the human keeps it through Needs input; any other move out of In Progress, or submitting it, clears it. See Stages.
-- **Presence:** the board shows whether the session holding a claim is working right now: **active now** (it called Cello in the last 5 minutes), **seen 2h ago** (quiet, its process still running) or **ended** (its process exited). Every \`cello\` command and every hook run counts as a check-in; with the hooks installed that's every tool call, a subagent's included. A subagent checks in as itself too, so the card names the subagent working on it ("cello-builder · a13bfb89 active now") rather than its session. The board hears about each at most once a minute, which keeps "active now" steady without filling the history; each one plays a short motion on the card, and while you're working the card has a thin edge in your colour. You don't do anything for it.
+- **Presence:** the board shows whether the session holding a claim is working right now: **active now** (it called Cello in the last 5 minutes), **seen 2h ago** (quiet, its process still running) or **ended** (its process exited). Every \`cello\` command counts as a check-in. A subagent checks in as itself too (with \`--agent\`), so the card names the subagent working on it ("cello-builder · a13bfb89 active now") rather than its session. The board hears about each at most once a minute, which keeps "active now" steady without filling the history; each one plays a short motion on the card, and while you're working the card has a thin edge in your colour. You don't do anything for it.
 - **Review packet:** how finished work reaches the human. It holds a summary, how-to-check steps and evidence (videos, screenshots, test output, links). \`cello task submit\` creates it and moves the task to In Review. Then the human decides:
   - **Approve:** the task moves to Done and your claim ends. Nothing reaches your session for it: the work is done. A note they typed with it shows under Reviews in \`cello task get\` (\`Note: …\`). If they comment on the task later, it comes back to your session, reopened (see Claim above).
   - **Approve, in your chat:** when they approve in your conversation ("Approved, commit"), you pass it on with \`cello task approve CEL-12 --quote "Approved, commit"\`. It does what their Approve button does (Done, or Approved · merging, as below), and the card shows it as theirs, relayed by your session, with their words. See Approval in chat, under Merge after I approve.
@@ -224,7 +195,7 @@ New comments for you (1)
   CEL-22  Review page: collapsed rows, one packet open at a time
     Ana Souza commented, 5m ago
       Use the same row height as the list layout.
-  Answer on the card: \`cello task comment CEL-22 "…"\`. They stay new until the hook or \`cello inbox\` hands them over.
+  Answer on the card: \`cello task comment CEL-22 "…"\`. They stay new until \`cello inbox\` hands them over.
 
 Claimed by you
   CEL-22  In Progress  Review page: collapsed rows, one packet open at a time
@@ -281,14 +252,14 @@ The fields:
 ## The workflow
 
 1. **Find the work, or make it.** When the human asks for something that will change code, docs or anything else, it becomes a task **before you read code or plan**: \`cello task list\` to check it isn't there already, else \`cello task create\` with their words. \`cello task list\` shows Todo and In Progress; \`cello task get CEL-12\` reads one task in full, including the human's notes on earlier packets and every comment.
-2. **Claim it.** \`cello task claim CEL-12\`. If it says another session holds the task, pick another one. Don't work on a task someone else holds. With the hooks installed, an edit in the repo is refused until you hold one (see "Edits need a claimed task" below).
+2. **Claim it.** \`cello task claim CEL-12\`. If it says another session holds the task, pick another one. Don't work on a task someone else holds.
 3. **Work, test first, and put the key in every commit:** \`feat(web): collapsed review rows (CEL-22)\`.
 4. **Comment** progress and decisions on the card (\`cello task comment\`). The human reads them there.
    - **When a decision is theirs** (which design, which scope, what wording), ask on the card with \`cello task ask\` and wait for their answers (see Questions for the human). Never ask them in the terminal.
 5. **Hand it over** with \`cello task submit\` and evidence they can look at (see Review packets). The task moves to In Review. When you merge depends on the project (\`cello context\` says "Merge after approval  on" or "off"):
    - **off:** merge (and deploy) first, then submit. Their Approve moves the task to Done.
    - **on:** submit first, with the PR link (\`--link\`) when the project's rules use PRs, and keep your claim. Their Approve reaches your session like a comment; then merge and deploy, and finish with \`cello task done CEL-12\` (see Merge after I approve). Start \`cello inbox --wait\` in the background when you end your turn, so the approval wakes you.
-6. **If it's sent back,** their note comes to your session (by the hook, or \`cello inbox\`), and \`cello task get CEL-12\` shows it under Reviews. Fix it, then submit again.
+6. **If it's sent back,** their note comes to your session (\`cello inbox\`, or a running \`cello inbox --wait\`), and \`cello task get CEL-12\` shows it under Reviews. Fix it, then submit again.
    **The human's feedback in chat counts as a Send back.** When they review a task in your conversation instead of on the card (a screenshot, "this should be…", "I don't like…"), do both of these before you start fixing:
    - put their words on the card as a comment, quoted as they said them and marked as theirs (\`**<their name>, in chat (review):** "…"\`), so the review lives with the task;
    - if the task is In Review, move it back with \`cello task move CEL-12 "In Progress"\`, so the board shows it's being worked on again. The move withdraws the open packet, so it leaves the human's Review page.
@@ -301,7 +272,7 @@ The fields:
    - when the card already shows Approved · merging (they pressed Approve first), there's nothing to pass on: merge it, then \`cello task done\`.
 7. **Mark each step with \`cello task stage\`** (see Stages), so the card says where the work is. Every session holding a claim does this, not only orchestrators:
    - **Working by yourself:** \`planning\` only when the task needs a decision before code: a spec to write, a scope with options for the human to pick, or a question to ask them. It stays in \`planning\` until that's settled. A clear task (you know what to build) goes straight to \`building\`. Then \`building\` while you write the code, and \`merged\` once it's merged, just before you submit. If building runs into a design question, go back to \`planning\` until it's answered.
-   - **Running a feature through builder and reviewer agents** (the orchestrator): \`building\`, \`review\`, \`fixing\`, \`merged\` at each step. \`/cello:orchestrate APP-12 APP-14\` sets a Claude Code session up for this (see "The Claude Code plugin").
+   - **Running a feature through builder and reviewer agents** (the orchestrator): \`building\`, \`review\`, \`fixing\`, \`merged\` at each step.
 8. **In Progress means someone is working on it right now.** When work stops before you submit, don't leave the card there: the board would show it as being built when nobody is on it.
    - **Waiting on the human** (a scope's options, a design choice, any decision that's theirs): ask on the card with \`cello task ask\` (see Questions for the human). The task moves to Needs input, your claim stays, and it comes back to In Progress when they answer.
    - **Stopping or pausing:** comment where it stands, move it back to Todo, and \`cello task release CEL-12\`.
@@ -309,21 +280,6 @@ The fields:
    - \`cello task release\` alone keeps the status, so only use it on its own when another session takes over the work straight away.
 
 Never move a task to Done or Canceled yourself: the human decides. Passing on their approval from your chat with \`cello task approve\` is their decision, not yours.
-
-### Edits need a claimed task
-
-\`cello install claude\` (and \`cello init --hooks\`) puts a PreToolUse hook on Claude Code's \`Edit\`, \`Write\` and \`NotebookEdit\` into the project's settings. Before one of them changes a file **inside this repo**, the hook asks the server whether your session holds an open task (Todo, In Progress, Needs input or In Review) in this repo's project. When it holds none, Claude Code blocks the edit and shows you this reason (with the project's key):
-
-\`\`\`
-Cello: this session hasn't claimed a task in KEY. Before editing for a request, check it exists (\`cello task list\`), else \`cello task create "<title>"\` with the human's words, then \`cello task claim KEY-n\`.
-\`\`\`
-
-- Do what it says, then make the edit again. Once you've claimed, the next edit goes through.
-- **Only edits inside the repo** (the checkout you're in, or the main checkout) are checked. Files in your scratchpad, a temp folder or anywhere else outside the repo go through. Reading, searching and running commands are never checked.
-- **Subagents share your session,** so a builder subagent working in a worktree of the repo edits under the task you claimed.
-- **It never stops work it can't be sure about:** when the server is down or doesn't answer within 2 seconds, the repo isn't a Cello project, or the hook's input is broken, the edit goes through silently.
-- A claim it saw is remembered for a minute (a small file under the system's temp folder), so a run of edits doesn't ask the server each time. A refusal isn't remembered: right after you claim, the edit goes through.
-- **\`CELLO_ALLOW_UNTRACKED=1\`** in Claude Code's environment turns the check off. It's the human's switch, for when they want to work without tasks (\`CELLO_ALLOW_UNTRACKED=1 claude\`). Agents never set it on their own, nor work around the hook another way (writing files through Bash to dodge it, say).
 
 ## Creating tasks
 
@@ -588,7 +544,7 @@ cello task comment CEL-12 "The empty state, built" --attach empty-state.png --at
 # Commented on CEL-12 with 2 images
 \`\`\`
 
-Comments are GitHub-flavored markdown, rendered on the card: tables, task lists (\`- [x] done\`), ~~strikethrough~~ and bare addresses work, as they do in task descriptions, review packet summaries, asks' intros and pages, and so does a \`\`\`\` \`\`\`diff \`\`\`\` block, which shows as a diff view (see Showing a change). Links in them can be clicked. Task keys (e.g. CEL-12) link to the task, with its live status; keys of unknown tasks, and keys in backticks or code blocks, stay plain. Answer the human's comments and Send back notes on the card, so the conversation stays with the task. Their comments come to your session by themselves (next section).
+Comments are GitHub-flavored markdown, rendered on the card: tables, task lists (\`- [x] done\`), ~~strikethrough~~ and bare addresses work, as they do in task descriptions, review packet summaries, asks' intros and pages, and so does a \`\`\`\` \`\`\`diff \`\`\`\` block, which shows as a diff view (see Showing a change). Links in them can be clicked. Task keys (e.g. CEL-12) link to the task, with its live status; keys of unknown tasks, and keys in backticks or code blocks, stay plain. Answer the human's comments and Send back notes on the card, so the conversation stays with the task. Their comments come to your session through \`cello inbox\` (next section).
 
 **Screenshots in comments.** \`--attach\` takes an image (PNG, JPEG, GIF, WebP or AVIF, up to 50 MB), relative to the folder you run it in; repeat it for more. A comment with screenshots needs no text. Anything else is refused ("notes.txt isn't an image (PNG, JPEG, GIF, WebP or AVIF)"): test output and videos go in a review packet. The human pastes (⌘V) or drops screenshots into the comment box in the task panel and on the Review page; they reach you as files (next section). \`cello task get CEL-12\` saves every comment's screenshots to temp files and prints their paths under the comment's text (\`Screenshot: /var/folders/…/T/cello-comments/<comment id>/1.png\`); \`--json\` has them as each comment's \`attachments\`.
 
@@ -615,7 +571,7 @@ cello task react CEL-12 last 👍 --remove     # take it back
 
 The human's comments on a task you've claimed, their Send back notes, their answers to your asks (see Questions for the human), their reactions to your comments and, in a project that merges after approval, their approval (see Merge after I approve) are addressed to your session: the one holding the claim (for a reaction, the one that wrote the comment). Your own comments and other agents' never come back to you, and nothing does once another session or the human holds the claim. Two exceptions: a Send back note still reaches the session that handed in the packet, and a comment on a task nobody holds reaches the session that held it last, which holds it again (below).
 
-**A comment on a task you worked on, after your claim ended, reopens it for you.** Once the human approves your packet the task is Done and nobody holds it; the same goes after you release it, or after a change of theirs ended your claim (a move to Canceled or Todo, say). The comment reopens it from any of these: Done, Canceled, Todo, or released. If they then comment on it ("Let's add the video to the readme"), the comment's own change gives the task back to you: it moves to In Progress (unless it's still In Progress, In Review or Needs input, where it stays), your session holds its claim again, and the history says "Ana Souza's comment reopened it for Claude Code session 2fd0505c". Before they send it, the comment box tells them so ("Commenting reopens CEL-94 and sends it to Claude Code session 2fd0505c"), and the receipt then shows it delivered as usual. The comment reaches you the same ways as any other (the hooks, \`cello inbox\`, \`cello inbox --wait\`, a woken run when your process is gone and waking is on), and says the task was reopened:
+**A comment on a task you worked on, after your claim ended, reopens it for you.** Once the human approves your packet the task is Done and nobody holds it; the same goes after you release it, or after a change of theirs ended your claim (a move to Canceled or Todo, say). The comment reopens it from any of these: Done, Canceled, Todo, or released. If they then comment on it ("Let's add the video to the readme"), the comment's own change gives the task back to you: it moves to In Progress (unless it's still In Progress, In Review or Needs input, where it stays), your session holds its claim again, and the history says "Ana Souza's comment reopened it for Claude Code session 2fd0505c". Before they send it, the comment box tells them so ("Commenting reopens CEL-94 and sends it to Claude Code session 2fd0505c"), and the receipt then shows it delivered as usual. The comment reaches you the same ways as any other (\`cello inbox\`, \`cello inbox --wait\`), and says the task was reopened:
 
 \`\`\`
 New Cello comment on a task you worked on before, now yours again:
@@ -630,7 +586,7 @@ CEL-94 was Done: Ana Souza's comment reopened it and gave it back to you. It's i
 
 Treat it as your task again: set its stage, do the work, answer on the card, and submit a new packet. On a task that stayed where it was (you released it while it was In Progress), the line says the comment gave it back to you instead. The task goes to the last agent session that held its claim, never to a subagent (they share your session) and never to the human. A task no agent ever claimed, an archived task and a task someone holds aren't reopened, agents' comments never reopen anything, and a Send back works as before.
 
-**So does word that the human ended your claim.** When a change the human makes to a task you hold ends your claim (they move the card to another status, edit it, change its labels, archive it, claim it themselves or release your claim), your session gets one notice, the same way as a comment: the hooks, \`cello inbox\`, \`cello inbox --wait\`, and listed (not taken) by \`cello context\`. It says what they did and where the card is now. Stop working on the task when it arrives; if you think the work should go on, say so on the card and let them decide. Your own changes and your subagents' never send one, and neither does their approval (the work is done) or their reordering your card within its column (your claim stays). When they move a card out of Needs input, the withdrawn ask is the notice (see Questions for the human), not a second one:
+**So does word that the human ended your claim.** When a change the human makes to a task you hold ends your claim (they move the card to another status, edit it, change its labels, archive it, claim it themselves or release your claim), your session gets one notice, the same way as a comment: \`cello inbox\`, \`cello inbox --wait\`, and listed (not taken) by \`cello context\`. It says what they did and where the card is now. Stop working on the task when it arrives; if you think the work should go on, say so on the card and let them decide. Your own changes and your subagents' never send one, and neither does their approval (the work is done) or their reordering your card within its column (your claim stays). When they move a card out of Needs input, the withdrawn ask is the notice (see Questions for the human), not a second one:
 
 \`\`\`
 Ana Souza ended your claim on a task in Cello:
@@ -642,25 +598,7 @@ CEL-40  Board filters
 Stop working on CEL-40: your claim on it ended. See where it stands with \`cello task get CEL-40\`. If you think the work should go on, say so on the card (\`cello task comment CEL-40 "…"\`) and leave the decision to Ana Souza.
 \`\`\`
 
-**With the hooks (the usual way),** they arrive by themselves:
-
-\`\`\`bash
-cello install claude            # this project, this machine: .claude/settings.local.json (git-ignored)
-cello install claude --user     # every project on this machine: ~/.claude/settings.json
-cello install claude --shared   # .claude/settings.json, committed: everyone who clones the repo gets them
-cello uninstall claude          # takes them out of all three
-\`\`\`
-
-- **Once per project** (or once with \`--user\`). From inside a worktree it writes the main checkout's settings.
-- **It merges** with the hooks already there, and running it again changes nothing. The old file is kept as \`<file>.bak\`.
-- **The same command installs the Claude Code plugin** in the same settings file (see "The Claude Code plugin" below), and allows \`cello\` commands there (\`Bash(cello:*)\`, see "\`cello\` commands skip Claude Code's permission check"); \`cello uninstall claude\` takes both out with the hooks.
-- **What runs:** Claude Code runs \`cello hook claude stop\` when you finish a turn, and \`cello hook claude post-tool-use\` after each tool call. New comments come in as context. If you were about to stop, they keep you going: the transcript shows them as "Stop hook feedback". With nothing new, a stop while you hold a claim and nothing waits for you asks you once to start \`cello inbox --wait\` (below).
-- **A third hook, the guards:** \`cello hook claude pre-tool-use\` runs before each call to Claude Code's \`Artifact\`, \`AskUserQuestion\`, \`Edit\`, \`Write\` and \`NotebookEdit\` tools. It turns artifact publishes away (see "Showing things to the human"), \`AskUserQuestion\` where nobody watches the window: an orchestrating session, a subagent, a woken run (see "Never in Claude's own question window" under Questions for the human), and edits in the repo from a session that hasn't claimed a task (see "Edits need a claimed task"). It goes into the project's settings (\`.claude/settings.local.json\`, or \`.claude/settings.json\` with \`--shared\`), never into \`~/.claude/settings.json\` with \`--user\`, since not every project is a Cello project. Running \`cello install claude\` again in a project set up before a guard existed adds it (it replaces the older install's matcher).
-- **Two more, for subagents:** \`cello hook claude subagent-start\` and \`cello hook claude subagent-stop\` run when a subagent starts and finishes (see Subagents). The start hook only goes into the project's settings, like the guards; the stop hook goes everywhere. Running \`cello install claude\` again in a project set up before them adds them.
-- **Test runs follow Bash:** the same \`pre-tool-use\` hook also runs before each \`Bash\` call, and \`cello hook claude post-tool-use-failure\` after one that failed, so the board can show a test run (see "The board shows your test runs"). For any other command it does nothing and doesn't ask the server. Both go into the project's settings only.
-- **\`cello\` must be on the PATH** Claude Code starts with (\`~/.local/bin\`). When the server is down, the hook stays silent and your session carries on.
-
-**Without the hooks:**
+**How they reach you:**
 
 \`\`\`bash
 cello context            # lists new comments and leaves them new
@@ -670,12 +608,12 @@ cello inbox --wait       # blocks until a new one arrives, then hands it over (b
 cello inbox --json
 \`\`\`
 
-**Each comment arrives once.** Whichever gets it first (the Stop hook, the PostToolUse hook, \`cello inbox\` or \`cello inbox --wait\`) marks it read, so it never comes a second time, even when parallel tool calls run the hook at the same moment. \`cello context\` only shows them.
+**Each comment arrives once.** Whichever gets it first (\`cello inbox\` or \`cello inbox --wait\`) marks it read, so it never comes a second time. \`cello context\` only shows them.
 
 **The human sees each comment's receipt**, like a messenger's ticks, under their comment on the card:
 
 - **Sent** while it waits in your inbox.
-- **✓ Delivered to 2fd0505c · Claude desktop · 12s** once your session takes it (the hook, \`cello inbox\` or \`--wait\`), with where your session runs ("Woken by Cello" when a run Cello woke took it). Showing it with \`cello context\` doesn't count.
+- **✓ Delivered to 2fd0505c · Claude desktop · 12s** once your session takes it (\`cello inbox\` or \`--wait\`), with where your session runs. Showing it with \`cello context\` doesn't count.
 - **✓✓ Answered** once your session, or one of its subagents, comments on the task after it or reacts to it. So answer on the card, even with just a 👍.
 - **Not delivered** when no session held the claim as they wrote it, and no agent had ever held it either (otherwise the comment reopened the task for the last one, above).
 
@@ -684,9 +622,7 @@ Under their latest comment, until you answer it, a status row in the thread (wit
 - you're working and haven't taken it yet: "2fd0505c gets this at its next step"
 - a \`cello inbox --wait\` of yours is running: "2fd0505c is waiting for you: it gets this in about a second"
 - you're idle with no waiter: "2fd0505c is idle: it gets this when it next works"
-- your session has ended: "2fd0505c ended: it gets this if the session is resumed", with "(waking is off for this project)" when that's why Cello won't wake you
-- your session has ended and Cello will wake you (see "When your process is gone, Cello can wake you"): "Waking 2fd0505c in 30 s · more comments join this wake", counting down, with a **Wake now** button that skips the wait; then "Waking 2fd0505c… starting Claude Code", with your mark already thinking, until you take the comment
-- Cello can't wake you: "Not waking 2fd0505c:" and why ("the limit of wakes for this task in the last hour is reached…"), as soon as the human comments
+- your session has ended: "2fd0505c ended: it gets this if the session is resumed"
 - you took it and are working: "2fd0505c got your comment and is working on it…", with your mark thinking (it sways). Taking it through \`cello inbox --wait\` counts as waking up: the row says this from that moment, not from your next check-in
 - nobody holds the claim and no agent ever did: "No agent holds this task: nobody will get this"
 
@@ -705,7 +641,7 @@ Act on it now, then answer on the card: \`cello task comment CEL-22 "…"\` (or 
 For a task Ana Souza sent back, fix what the note asks, then hand it in again with \`cello task submit CEL-22\`.
 \`\`\`
 
-**Screenshots come as files.** When the human pastes screenshots into a comment or a Send back note, the hook, \`cello inbox\` and \`cello context\` save each one to a temp file and print its path under the text, so you can open it (Claude Code's Read tool shows images):
+**Screenshots come as files.** When the human pastes screenshots into a comment or a Send back note, \`cello inbox\` and \`cello context\` save each one to a temp file and print its path under the text, so you can open it (Claude Code's Read tool shows images):
 
 \`\`\`
 CEL-22  Review page: collapsed rows, one packet open at a time
@@ -718,7 +654,7 @@ Act on it now (its screenshots are files you can open), then answer on the card:
 
 One that can't be fetched (the server stopped in between) shows the path the server serves it at instead (\`Screenshot: /attachments/<id>\`).
 
-**The human's reactions come the same way.** When they react to a comment your session wrote (a 👍 under "Shall I merge it?"), it reaches your session once, through the hooks, \`cello inbox\` or \`cello inbox --wait\`, even if you no longer hold the task's claim. Once your session has ended it goes to whoever holds the claim instead, and to no one when nobody does. If they take the reaction back before it reaches you, it never arrives. It quotes the start of your comment:
+**The human's reactions come the same way.** When they react to a comment your session wrote (a 👍 under "Shall I merge it?"), it reaches your session once, through \`cello inbox\` or \`cello inbox --wait\`, even if you no longer hold the task's claim. Once your session has ended it goes to whoever holds the claim instead, and to no one when nobody does. If they take the reaction back before it reaches you, it never arrives. It quotes the start of your comment:
 
 \`\`\`
 Ana Souza reacted to your comment in Cello:
@@ -730,35 +666,25 @@ CEL-22  Review page: collapsed rows, one packet open at a time
 A reaction is Ana Souza's quick answer to your comment: take it as their reply; there's no need to answer it on the card.
 \`\`\`
 
-**When you end a turn while holding a claimed task, start \`cello inbox --wait\` in the background so the human's comments wake you.** The hooks only fire while you work: after a tool call, or when you stop. Once your turn has ended and the session sits waiting for its human, nothing fires, and a comment the human leaves then stays unread until someone types to you. \`cello inbox --wait\` closes that gap:
+**When you end a turn while holding a claimed task, start \`cello inbox --wait\` in the background so the human's comments wake you.** Once your turn has ended and the session sits waiting for its human, a comment the human leaves then stays unread until someone types to you. \`cello inbox --wait\` closes that gap:
 
 \`\`\`bash
 cello inbox --wait          # in Claude Code: the Bash tool with run_in_background: true
 cello inbox --wait --json   # the same as JSON: items, claimed
 \`\`\`
 
-- **It blocks until something new arrives for your session** (a comment, a Send back note, answers to your ask, an ask withdrawn, a reaction, word that the human ended your claim, their approval to merge), then takes it the way \`cello inbox --new\` does (marked read, each item once) and prints it. Run in the background, its end wakes you with the text, as if the hook had delivered it. It returns at once when something is already waiting.
+- **It blocks until something new arrives for your session** (a comment, a Send back note, answers to your ask, an ask withdrawn, a reaction, word that the human ended your claim, their approval to merge), then takes it the way \`cello inbox --new\` does (marked read, each item once) and prints it. Run in the background, its end wakes you with the text. It returns at once when something is already waiting.
 - **It doesn't poll the board:** it listens on the server's event stream. When the server restarts (every deploy does), it says so on stderr, "The Cello server on port 4747 went away; reconnecting for up to 2 minutes…", reconnects and carries on; nothing is taken twice. If the server stays away for 2 minutes, it exits 1 with "The Cello server on port 4747 went away and didn't come back within 2 minutes, so this stopped waiting." Start it (\`cello start\`) and run \`--wait\` again. \`cello wait\` and \`cello task ask --wait\` ride out a restart the same way (Questions for the human).
 - **One per session.** While it waits it holds a lock file (\`$TMPDIR/cello-inbox-wait/<hash of port and session>\`, holding its pid and when it started) and says so on stderr: \`Waiting for new comments, Send back notes, answers and ended claims for this session (pid 4242)…\`. A second \`cello inbox --wait\` for the same session leaves at once, saying on stderr \`\`Already waiting: a \`cello inbox --wait\` (pid 4242) is running for this session, and it wakes you when something new arrives.\`\` (with \`--json\`: \`{"waiting": true, "pid": 4242}\`). The lock goes when it ends, however it ends.
 - **It never outlives your session.** It stops, taking nothing, once the Claude Code that started it is gone (it checks \`CLAUDE_PID\` every second), and after a day with nothing new it stops and says so: "Nothing new for this session in 24 hours, so \`cello inbox --wait\` stopped. If you still hold a claim, start it again in the background." A lock whose pid is dead, or that's older than a day (its pid may belong to another process by then), is ignored.
-- **It shares nicely:** the hooks and \`cello inbox\` take from the same inbox, so whichever gets an item first hands it over and the others never see it. Answers a \`cello task ask --wait\` (or \`cello wait\`) is waiting for stay with that command; if a server restart lets the hook take them first, that command says they already arrived instead of printing them again.
+- **It shares nicely:** it and \`cello inbox\` take from the same inbox, so whichever gets an item first hands it over and the other never sees it. Answers a \`cello task ask --wait\` (or \`cello wait\`) is waiting for stay with that command; if a server restart lets \`cello inbox\` take them first, that command says they already arrived instead of printing them again.
 - **Start it again after it wakes you,** when you end that turn too: it hands over one batch and exits.
-
-**The Stop hook asks for it.** When you stop with nothing new, while you hold a claimed task and no waiter is running for your session, the Stop hook keeps you going once with:
-
-\`\`\`
-Cello: you hold a claim on CEL-22, and nothing is waiting for Ana Souza's comments, so once this turn ends Ana Souza can't reach you. Start \`cello inbox --wait\` in the background now (the Bash tool with run_in_background: true), then end your turn. It wakes you when Ana Souza comments, sends a task back or answers your questions.
-\`\`\`
-
-- **"A waiter is running"** means one of Claude Code's background shells runs \`cello inbox --wait\` (the hook reads the list Claude Code sends it), or, when Claude Code sends no list, the session's lock is held by a live process. When the list is there and has no waiter, a lock doesn't count: it belongs to a waiter that outlived its session.
-- **When the stop hands comments over,** the same advice comes as a last line under them, since the stop you make after acting on them won't be nudged: "When you end this turn, start \`cello inbox --wait\` in the background first (the Bash tool with run_in_background: true), so Ana Souza's next comment wakes you."
-- **It never loops:** the stop you make right after a nudge goes through whatever you did, and so does any stop it can't judge (no server, a lock it can't read, past its 2-second deadline).
 
 **Answer on the card.** Act on the comment, then reply with \`cello task comment CEL-22 "…"\` (\`--body-file -\` for markdown), so the conversation stays with the task and the human sees it there.
 
 **When a task is sent back,** it's in In Progress again and still yours. The note arrives the same way, marked "sent it back" (\`cello task get\` also shows it under Reviews). Fix what it asks, test, then hand the task in again with \`cello task submit CEL-22\` and new evidence.
 
-**Subagents share your session.** A subagent's \`CLAUDE_CODE_SESSION_ID\` is its parent's. Inside a subagent the hook hands nothing over, so comments reach the main conversation; it only checks the subagent in, under your session, so the board shows who is working on your task while it runs. Don't run \`cello inbox\` (or \`cello inbox --wait\`) from a subagent: it would take the parent's comments. \`cello context\` is safe anywhere, since it takes nothing.
+**Subagents share your session.** A subagent's \`CLAUDE_CODE_SESSION_ID\` is its parent's, so comments are for the main conversation. Don't run \`cello inbox\` (or \`cello inbox --wait\`) from a subagent: it would take the parent's comments. \`cello context\` is safe anywhere, since it takes nothing.
 
 
 ### When the session is closed
@@ -767,119 +693,37 @@ Closing the terminal (or the Claude Code thread) ends the session. Nothing is lo
 
 1. **The waiter stops with it.** \`cello inbox --wait\` exits within a second once its Claude Code is gone, taking nothing.
 2. **The human's comments wait in that session's inbox.** On the card, the status row under their latest comment says the session ended and gets it if resumed, and the presence turns grey "ended" within about 30 seconds.
-3. **Resuming the session** (\`claude --resume\`, or reopening the thread) hands everything over at its first hook: its first tool call, or its first stop.
+3. **Resuming the session** (\`claude --resume\`, or reopening the thread) gets everything at its next \`cello inbox\`.
 4. **A new session that claims the task instead** doesn't receive what was sent to the old one; it reads it in the task's history (\`cello task get CEL-12\` shows every comment). New comments from then on go to the new session, and once it lets go, a comment reopens the task for it, not for the old one: the task goes to the last session that held it.
-
-### When your process is gone, Cello can wake you
-
-A session doesn't die with its process: Claude Code keeps the conversation on disk. When the human comments on a task you claimed (or on one you worked on before, which their comment reopens for you), answers your ask, sends it back or reacts to your comment, and nothing of your session is running, Cello can continue your conversation itself, headless, in the folder you started Claude Code in (where it keeps the conversation). That's a **woken run**. It's off until the human turns it on for the project (the project's Settings tab → "Wake agent sessions when you comment").
-
-What happens:
-
-1. The human comments on CEL-12, which you claimed. Your \`cello inbox --wait\` isn't running, your Claude process has exited, and you haven't checked in for 2 minutes.
-2. Cello waits 30 seconds (each new comment restarts the wait, so three quick comments make one wake), then runs, in your repo folder:
-
-   \`\`\`bash
-   claude -p --resume <your session id> --permission-mode <your mode> \\
-     --output-format stream-json --verbose --max-turns 40 -- \\
-     "Ana Souza acted on CEL-12, which you claimed: run \`cello inbox\` and act on it, then answer on the card. Cello woke this session because its process had ended."
-   \`\`\`
-
-3. You're the same session, with your claim and your memory of the task. Run \`cello inbox\` as the prompt says, act on what it hands you, and answer on the card with \`cello task comment\`. Then end your turn: the run exits and the claim stays. The next comment wakes you again.
-
-How a woken run differs from a normal turn:
-
-- **You run with a clean environment:** Cello leaves out \`CELLO_SESSION\`, \`CELLO_AGENT\` and every other Claude Code session's variables, so your \`cello\` commands are yours.
-- **\`CELLO_WOKEN=1\` is in your environment.** The Stop hook then never asks you to start \`cello inbox --wait\`: a waiter would keep the run alive for nothing, and Cello wakes you again when the human next acts. Don't start one yourself.
-- **The board says "Woken by Cello"** on your row and card while the run goes, and you count as working from the moment it starts, before your first command. Your session keeps saying where you were started (\`Terminal · WezTerm\`, \`Claude desktop\`): a woken run's commands don't send \`CLAUDE_CODE_ENTRYPOINT\` or \`TERM_PROGRAM\`.
-- **Nobody is watching.** You run in the permission mode your session last had (Cello's hooks record it on every event), never \`bypassPermissions\`. A tool the mode doesn't allow is refused; say on the card what you couldn't do ("couldn't run \`bun install\`: not allowed in this mode") so the human can answer or open the chat.
-- **One turn, at most 40 agentic steps.** Do what the comment asks, answer, and stop. Big follow-up work waits for the human.
-- **Your output is logged** to \`<data folder>/runs/<session>/<time>.jsonl\` (the newest 20 per session; backups leave them out). The card links it, with a Stop button while the run goes.
-
-Cello doesn't wake a session when its \`cello inbox --wait\` is running (it hears the comment by itself), when its process is still open (two processes on one conversation would corrupt it; the comment arrives with its next hook), when it checked in less than 2 minutes ago, when waking is off for the project, past the cap (3 wakes per task per hour unless the human changes it), when it ran with \`bypassPermissions\` (or a mode Claude Code doesn't have), when its folder isn't a folder on this machine, or when its conversation isn't there. A batched wake for several of your tasks counts toward each one's cap. The card then says why, and the comment waits in the inbox as before. When your process is gone, the reasons that won't change by themselves (waking off, the cap, the mode, the folder, the conversation, the CLI) show as soon as the human comments; the others when the 30 seconds are up. Before they send, the comment box says when a comment will wake you: "Commenting wakes 2fd0505c (30 s after your last comment)" (not while the task's last wake hit the cap within the hour).
-
-An orchestrator (or the human) can wake a session now, with the same checks, and list its runs:
-
-\`\`\`bash
-cello sessions wake CEL-12      # the session holding CEL-12's claim
-cello sessions wake c14ca1fa    # a session, by the start of its id
-# Woke session c14ca1fa (mode auto). It runs \`cello inbox\`, acts, answers on the card, then exits.
-# Log: /Users/ana/.cello/runs/c14ca1fa-…/2026-11-16T15-58-12-123Z.jsonl
-cello sessions runs c14ca1fa
-# Woken runs of session c14ca1fa, newest first:
-#   2026-11-16 15:58  a comment  auto  completed in 1 min
-#     /Users/ana/.cello/runs/c14ca1fa-…/2026-11-16T15-58-12-123Z.jsonl
-\`\`\`
-
-When a wake is already due for that task (the 30 seconds after the human's comment), \`cello sessions wake\` runs that wake now instead, exactly as it would have run when the wait was up: for what the human did (the prompt is the comment one, not "asked Cello to wake"), with every task batched in it. The board's **Wake now** button under the comment does the same. If a check fails at that moment, it refuses with the reason, and the due wake is off; if the session took the comment itself in the meantime, it refuses with "it took your comment itself" and starts nothing. While Cello is already running the session (the wait ended a moment before), it hands back that run instead of an error.
-
-Never wake your own session: you're already running.
 
 ## Subagents
 
 When you run builders and reviewers with Claude Code's Agent tool, they all carry your \`CLAUDE_CODE_SESSION_ID\`. Cello still tells them apart: each is a **subagent** of your session, named by its type and the first 8 characters of its id ("cello-builder · a13bfb89", "general-purpose · add98dec"). The card it works on says "cello-builder · a13bfb89 active now", with your session in the hover and in the task panel; its comments and changes name it; and "Agents working" in the sidebar counts each working subagent and opens the Agents page, which lists them under your session, each with its task.
 
-**How Cello learns about them (with the hooks installed):**
-
-- **The launch names the task.** When the Agent tool returns, the PostToolUse hook in your conversation tells Cello the subagent's id and type, and the task the launch's **description** (else its prompt) names: of the keys there that are real tasks, the one your session has claimed, else the first. A foreground subagent's launch arrives after it finished; it links the task and leaves the subagent finished. So put the task key first in the description: \`"CEL-55 which agent is on each card"\`. A launch that names no task leaves the subagent under your session with no task.
-- **Its tool calls check it in.** Every tool call inside the subagent runs the PostToolUse hook, which checks it in as itself, under your session.
-- **SubagentStart hands it its name.** A subagent's shell can't see its own id, so \`cello hook claude subagent-start\` tells it, as context: "give every \`cello\` command you run \`--agent cello-builder/a13bfb89\`".
-- **Each subagent keeps its own folder.** The folder a \`cello\` call runs in is kept for whoever made it: a subagent's calls (with \`--agent\`, or from its hooks) set the subagent's own folder, which the Agents page shows under Folder (a builder's worktree, not another builder's), and never change the session's. Your own calls, with no \`--agent\`, set the session's folder, which is where Cello continues your conversation when it wakes you (see "When your process is gone, Cello can wake you"). A subagent seen before this existed, or that never ran \`cello\` from a folder, shows its session's.
-- **SubagentStop marks it finished,** so it leaves "Agents working" for "Finished today" at the bottom of the Agents page (and \`cello agents --all\`), where its log still opens while Claude Code keeps the transcript. A resumed subagent comes back: its next hook (a SubagentStart, or any tool call) has it working again, and the board hears it at once.
-- **A reviewer's verdict shows on the task by itself.** SubagentStop carries the subagent's last reply (\`last_assistant_message\`); \`cello hook claude subagent-stop\` sends its first 500 characters, and the server reads a verdict from the start of it, for agent types ending in \`reviewer\` only (\`cello-code-reviewer\`, \`cello-data-reviewer\`, \`cello:reviewer\`). A reviewer starts its reply with one line, \`Verdict: merge\`, \`Verdict: fix first\` or \`Verdict: ask\` (to ask the person a design question; the reviewer definitions say so); it may use markdown around it ("**Verdict: fix first** — two blockers"), but prose like "I'll merge this" isn't one. Only the word is kept, never the reply. \`cello task get\` prints it after a finished reviewer ("finished 4m ago · verdict: fix first"), the comment thread shows it as a chip, and a resumed reviewer's verdict clears until it finishes again. You don't run anything. A comment on what the findings were and what you did about them is still welcome: the verdict says how the review ended, not why.
-- **Unless work it waits for is still running.** A subagent that ends its turn while a test command it started with \`run_in_background\` (a Docker e2e run, say) or a Monitor is still going isn't done: Claude Code resumes it when that work ends. Only those two count: other background work, like a dev server it left running (\`bun run dev\`), may never end, so it would never finish. The PostToolUse hook remembers each piece of background work a subagent starts, and SubagentStop compares it with Claude Code's \`background_tasks\`. While some of it runs, the subagent is **waiting on background work**, not finished: the Agents page keeps it under Working with what it waits on ("Waiting on background work · Bash · bun run test:e2e -- e2e/agents-page.spec.ts"), and \`cello task get\` says "waiting on its background work (…)". The stop after that work ended finishes it. Nothing to do for this beyond \`cello install claude\`; background work your conversation or another subagent started doesn't count.
-
-**Inside a subagent,** give each \`cello\` command the \`--agent\` you were given, right after \`cello\`, so the board credits it to you rather than to the main conversation:
+**Inside a subagent,** give each \`cello\` command \`--agent <type>/<id>\` (your agent type and id, as your orchestrator gave them to you), right after \`cello\`, so the board credits it to you rather than to the main conversation:
 
 \`\`\`bash
 cello --agent cello-code-reviewer/b77d0e11aa22bb33 task comment CEL-55 "Review: two findings, see below"
 cello --agent cello-code-reviewer/b77d0e11aa22bb33 whoami     # "x-cello-agent" and the server's "agent" say who you are
 \`\`\`
 
-**Why a flag and not \`CELLO_AGENT=… cello …\`:** the \`CELLO_AGENT\` variable does the same thing and still works, but a command with a variable in front doesn't start with \`cello\`, so Claude Code's allow rule \`Bash(cello:*)\` doesn't match it and the command goes through the permission check (see "\`cello\` commands skip Claude Code's permission check"). Given both, \`--agent\` wins.
+**Why a flag and not \`CELLO_AGENT=… cello …\`:** the \`CELLO_AGENT\` variable does the same thing and still works, but a command with a variable in front doesn't start with \`cello\`, so Claude Code's allow rule \`Bash(cello:*)\` doesn't match it and the command goes through the permission check. Given both, \`--agent\` wins.
 
-A command without it is credited to the session, as before. So a subagent's comments and changes are credited to it **only where \`subagent-start\` is installed** (a project's settings: \`cello install claude\` or \`--shared\`, not \`--user\`) **and only when the subagent follows that instruction**: it's context the model reads, not something Cello enforces. Its presence and the task it was launched on don't depend on either: the PostToolUse hook reports them. Nothing else changes: **claims and the human's comments stay with the session.** A subagent's claim is the session's claim, the main conversation keeps holding it, and comments are delivered there (never \`cello inbox\` from a subagent).
-
-### The board shows your test runs
-
-Long test runs used to look like nothing was happening. With the hooks installed, the board says when you run tests and how far they are:
-
-- **A test command marks you Running tests.** When a Bash call of yours runs tests (\`bun run test\`, \`bun run test:e2e\`, \`bun run test:docker*\`, \`scripts/test-in-docker.ts\`, which are also Cello's testing profile commands, and elsewhere \`vitest\`, \`playwright test\`, \`jest\`, \`pytest\`, \`npm test\`, \`cargo test\`, \`go test\`), the PreToolUse hook says a run started. It ends with the call (passed, or failed when the command failed), or, run with \`run_in_background\`, when the runner's last report arrives or a stop no longer lists it among Claude Code's \`background_tasks\`. A command that only mentions one (\`grep 'bun run test'\`, \`echo\`) doesn't count.
-- **The Docker runner reports where it is.** \`scripts/test-in-docker.ts\` writes \`progress.json\` in its run folder as the output streams (the stage, tests passed and failed of the total, the spec it's on, each failure by spec and title), and runs \`cello test progress --file <run folder>/progress.json\` as it goes when an agent session runs it: at once for a failure, else at most every 3 seconds, and once at the end. It never waits on it: without \`cello\` or a server, the tests run as before.
-- **Where it shows:** the Agents page row ("Running tests · web e2e 7 of 13 · 1 failed · 3m12s", with a bar; the open row lists each failure and, once done, the run's \`summary.txt\`), the card's stage line ("🔨 Building · 7/13 · 1 failed", the whole run in its hover) and the task panel's ("🔨 Building · running web e2e 7/13"), \`cello agents\` and \`cello task get\` ("running tests (web e2e 7 of 13 · 3m12s)").
-- **A run is kept on its task, and shows live in the comment thread.** Nothing to run by hand: the hooks you already have do it.
-  - **Which task:** picked when the run starts. A subagent launched on a task (its launch named one) runs for that task. Otherwise the session's claims: the only one, or, of several, the one your session itself touched last (its own comments on it and its own changes to it; a subagent's or the human's don't count). No claim, no task: the run shows on the Agents page and the top bar only, as before.
-  - **While it runs,** the task's comment thread shows a live row where it started, right under the comment that announced it ("Running web e2e · e2e/pages.spec.ts · 7 of 13 · 1 failed · 3m12s"). It turns into the outcome in place.
-  - **When it ends,** the outcome stays on the task: passed, failed (with each failure in the hover), or ended (your turn or subagent stopped, or your session's process was gone, before the run reported its own end). It's an event on the task's History, written in the same command that ends the run, and it doesn't change the task (its version, last change and claim stay). Repeated runs of one kind with nothing else between them show as one line ("unit tests passed · 6 runs"), and a fold in the thread keeps its test results showing. \`cello task get\` lists it under History, e.g. \`cello-builder … ran web e2e: passed · e2e/pages.spec.ts · 3 of 3 · 1m44s\`.
-- **Which run a report is for:** the runner's shell carries your session but not which subagent you are, so the server works it out from the runner's folder, its run folder and its stage:
-  - **A run sticks to its run folder.** The first report a run takes binds it to that report's run folder (\`test-results/docker/<time>-<label>-<pid>\`). From then on it takes only that folder's reports, and that folder's reports go only to it, even after it ended: a late report from a finished run changes nothing and never lands on another run, not even one started since in the same folder. An agent keeps its last 4 runs: the live ones, then the newest ended ones that took a run folder.
-  - **A new run folder** goes to a running run that isn't bound yet: started from the runner's folder exactly, else from the deepest folder holding it or inside it (the orchestrator at the repo root and a builder in a worktree inside it each get their own), else the session's only such run.
-  - **Two runs from the same folder** are told apart by the stage the runner is on: a \`web-e2e\` report is the web e2e run's, a \`desktop-e2e\` one the desktop e2e run's, \`unit\` and \`typecheck\` the full Docker run's. While both could still be it (every Docker run starts with \`install\`), the report waits for a stage that tells them apart, unless it's the run's last. Runs nothing tells apart (the same command twice) take reports oldest first.
-  - A report nobody's run takes changes nothing. An agent can have more than one run going: a unit run started while its background Docker run goes on never replaces it; the board shows the newest running one.
-
-  For example, a builder starts \`bun run test:docker:desktop\` and, 3 seconds later, \`bun run test:docker:e2e\`, both in the background from its worktree. Both runners report \`install\` first, which waits; the desktop runner's first \`desktop-e2e\` report binds the desktop run to \`…_125519-desktop-24400\`, the web runner's first \`web-e2e\` report binds the web run to \`…_125522-e2e-24427\`. When the desktop run passes, the web run goes on showing "web e2e 8 of 13".
-
-Nothing to do for this beyond \`cello install claude\` (run it again in a project set up before CEL-134: it adds Bash to the PreToolUse hook and a PostToolUseFailure hook). You don't run \`cello test progress\` yourself; another test runner can call it the same way:
-
-\`\`\`bash
-cello test progress --file test-results/docker/latest/progress.json   # "Reported.", or "No test run of this session is running here, so nothing took it."
-\`\`\`
+A command without it is credited to the session. Nothing else changes: **claims and the human's comments stay with the session.** A subagent's claim is the session's claim, the main conversation keeps holding it, and comments are delivered there (never \`cello inbox\` from a subagent).
 
 ### The human can follow your log
 
 The Agents page opens each agent's **live log**: what it says, each tool it calls with the result (✓ or ✗ and how long it took), the subagents it launches, and, behind a "Thinking" switch, its thinking. It opens on **Story**: your prompts and messages, with the tool calls between two messages folded into one row ("Ran 9 commands, read 3 files", with the time they took; a click opens them), the call running right now as its own live row, and, once your turn ended, all its work folded under "Worked for 4 min 12 s" with your final answer left open. **Everything** lists every call, **Errors** only the failed ones. Cello reads it from Claude Code's own transcript on this machine; agents don't report anything new for it, and nothing of it is stored in Cello.
 
-- **The hooks say where the transcript is.** Every hook run passes on Claude Code's \`transcript_path\`: in your conversation, your session's file (\`~/.claude/projects/<repo>/<session>.jsonl\`); inside a subagent, the subagent's own file next to it (\`<session>/subagents/agent-<id>.jsonl\`). SubagentStart, SubagentStop and the Agent tool's launch report the subagent's file too, so its log opens before its first tool call.
-- **After each tool call, the step in one line** ("Bash · Run the tests", "Edit · FacetPanel.tsx") is the agent's current step on the Agents page.
+- **It needs the transcript's path.** A session's file is \`~/.claude/projects/<repo>/<session>.jsonl\`; a subagent's is its own file next to it (\`<session>/subagents/agent-<id>.jsonl\`). The Claude Code hooks that reported it were removed (CEL-231), so a session that hasn't reported one shows no log.
 - **Give each Bash call a short description.** Claude Code's Bash tool takes a \`description\` (what the command does, in a few words: "Show working tree status"). The human reads that in the log and as your current step instead of the command, which they only see when they open the call. A call without one shows its command.
 - **Thinking needs a setting.** Claude Code saves your thinking to the transcript empty unless \`showThinkingSummaries\` is on in \`~/.claude/settings.json\`; the Thinking switch then says so ("Claude Code didn't save this agent's thinking…"). Sessions started after the setting is on save a summary of each thought, and the switch shows them.
-- **Only those files, only there.** The server reads a transcript only when a hook reported that exact path and it's a \`.jsonl\` inside Claude Code's \`projects/\` folder (\`$CLAUDE_CONFIG_DIR/projects\`, else \`~/.claude/projects\`), symlinks resolved. A log Claude Code has cleaned up shows "no longer on disk".
+- **Only those files, only there.** The server reads a transcript only when its agent reported that exact path and it's a \`.jsonl\` inside Claude Code's \`projects/\` folder (\`$CLAUDE_CONFIG_DIR/projects\`, else \`~/.claude/projects\`), symlinks resolved. A log Claude Code has cleaned up shows "no longer on disk".
 - **Keys and tokens are masked** (\`sk-…\`, \`ghp_…\`, \`AKIA…\`, \`API_TOKEN=…\`, \`password=…\`, \`--token …\`, \`Bearer …\`, the password in \`https://user:password@host\`, long random strings) before the log or the current step leaves the server; the human can ask to see them. Still: don't print secrets you don't need.
   - Also masked: a secret-named setting with a value of letters and digits (\`password: hunter2hunter2\`, \`token = abcd1234efgh5678\`, \`apikey abc123def456\`), the \`X-Api-Key:\`, \`Authorization: Basic …\` and \`Cookie:\` headers, \`curl -u user:password\` and \`mysql -ppassword\`. The name stays, so \`password: hunter2hunter2\` reads \`password: ••••••••\`.
   - Code stays readable: \`const token = getToken()\`, \`token: string\` and \`"input_tokens": 12345678\` are left alone, and so are \`docker run -u 1000:1000\` and \`ssh -p2222\`.
-- **A run Cello woke** (see "When your process is gone, Cello can wake you") also shows its run log there.
 
-Nothing to do for this beyond \`cello install claude\`; without the hooks, the Agents page lists you but has no log. For example, the human sees a builder's log as:
+For example, the human sees a builder's log as:
 
 \`\`\`
 Prompt  Build the pancake timer, CLO-7. Read AGENTS.md first.
@@ -907,9 +751,9 @@ Comments (2)
 
 Every comment, history line and Agents page row an agent writes says whether it came from the **main session** (your conversation, which may run subagents) or a **subagent** of it, and the **model and effort** that wrote it: on the board "Claude Code · Main session · Opus 5.5 · high · 2fd0505c", "cello-builder · Subagent of 2fd0505c · Sonnet 5.5 · medium"; in the CLI "Claude Code session 2fd0505c (Opus 5.5, high)", "cello-builder · a13bfb89 (Sonnet 5.5, medium; under Claude Code session 2fd0505c)".
 
-- **Nothing to report.** Claude Code writes the model and effort of each reply to its transcript. As each \`cello\` command reaches the server, it reads the end of *your* transcript, the one the hooks reported (the session's, or with \`--agent\` the subagent's own), and takes the newest reply's. So a subagent is credited with its own model, not its parent's, as long as it gives \`--agent\`.
+- **Nothing to report.** Claude Code writes the model and effort of each reply to its transcript. As each \`cello\` command reaches the server, it reads the end of *your* transcript, the one your agent reported (the session's, or with \`--agent\` the subagent's own), and takes the newest reply's. So a subagent is credited with its own model, not its parent's, as long as it gives \`--agent\`.
 - **Kept with what you wrote.** A comment and a history line keep the model they were written with. After \`/model\`, your next comments show the new one; older ones keep theirs.
-- **Unknown stays unknown.** Without the hooks (no transcript), before your first reply, for agents that aren't Claude Code, and for anything written before this existed, only the role shows: no model is guessed.
+- **Unknown stays unknown.** Without a transcript, before your first reply, for agents that aren't Claude Code, and for anything written before this existed, only the role shows: no model is guessed.
 - **\`cello agents\`** shows the model each agent is on now, after its id.
 
 ### Checking on your builders from the terminal
@@ -942,76 +786,13 @@ cello agents log cello-builder/a13bfb89 --full
 #             …
 \`\`\`
 
-- **Where each session runs** comes after its presence: \`Terminal\` (with the terminal app when it's known: \`Terminal · WezTerm\`, \`Terminal · iTerm\`, \`Terminal · VS Code\`), \`Claude desktop\`, \`IDE · VS Code\`, \`Agent SDK app\`, \`Headless (claude -p)\`, or the raw \`CLAUDE_CODE_ENTRYPOINT\` when Cello doesn't know it. While Cello runs a session it woke, it says \`Woken by Cello\`, and that session counts as working even before its first check-in; afterwards it says when, after where the session was started: \`Claude desktop · last woken by Cello 5m ago\`. The board's Agents page, the task panel's Working on it line and comment receipts show the same words. \`cello context\` shows yours after your name, in brackets. A run Cello woke never changes where the session says it runs (see "When your process is gone, Cello can wake you").
+- **Where each session runs** comes after its presence: \`Terminal\` (with the terminal app when it's known: \`Terminal · WezTerm\`, \`Terminal · iTerm\`, \`Terminal · VS Code\`), \`Claude desktop\`, \`IDE · VS Code\`, \`Agent SDK app\`, \`Headless (claude -p)\`, or the raw \`CLAUDE_CODE_ENTRYPOINT\` when Cello doesn't know it. The board's Agents page, the task panel's Working on it line and comment receipts show the same words. \`cello context\` shows yours after your name, in brackets.
 - **Which agent:** a session by the start of its id (\`2fd0505c\`), a subagent by the start of its id with its type in front or not (\`cello-builder/a13bfb89\`, or \`a13bfb89\`), as \`cello agents\` prints them. An id that starts more than one says which, so you can give more of it. \`--all\` adds the agents that finished today; their logs still print while Claude Code keeps the transcript.
 - **What each line is:** the time, then \`Prompt\` (what the agent was told), \`Said\` (what it wrote), or a tool call with ✓ (it worked), ✗ (it failed) or ▸ (still running) and how long it took. A Bash call reads as Claude's description of the command (\`Bash · Run the tests\`), or the command itself when it gave none. A result shows its first 3 lines; \`--full\` prints it whole, and puts each command's whole text above its result (\`$ bun run test\`). Every step is printed: there's no Story view here. A subagent the agent launched shows its id after \`→\`. Thinking is left out unless you pass \`--thinking\`, which says once if Claude Code didn't save it (\`showThinkingSummaries\` is off).
 - **\`--follow\` (or \`-f\`)** keeps printing steps as they're written, until Ctrl-C: a running call prints when it starts and again with its result when it ends. It rides out a server restart the way \`cello inbox --wait\` does: it says on stderr that the server went away, reconnects for up to 2 minutes, and carries on without printing a step twice. A log that isn't on disk yet (a subagent that just started) says so on stderr and prints once Claude Code writes it.
 - **Keys and tokens stay masked** for agents. \`--show-secrets\` shows them only when the human runs it.
 - **\`--json\`** prints the steps as JSON (\`{ steps, skipped, older }\`); with \`--follow\`, each update the server sends, one JSON line at a time (a step sent again replaces the one with its \`id\`).
-- **When there's no log,** it says why and exits 1: the agent's hooks never said where its transcript is (\`cello install claude\` adds them), Claude Code cleaned the file up, or it's outside Claude Code's projects folder.
-
-## The Claude Code plugin
-
-\`cello install claude\` (and \`cello init --hooks\`) also installs a Claude Code plugin called \`cello\`. It teaches Claude Code how to work with the board, so a session doesn't have to work it out from this page each time. New sessions get:
-
-| What | How you use it | What it does |
-| --- | --- | --- |
-| \`/cello:orchestrate [task keys, or a goal]\` | You type it at the start of a thread; \`/cello:orchestrate off\` to stop | Makes this thread the **orchestrator**: it puts the session in orchestrate mode (\`cello sessions orchestrate on\`, so Claude's question dialog is turned away and questions go on the card; \`off\` gives it back), reads the repo's \`LIFECYCLE.md\` (below), claims the tasks (or creates them from a goal), then runs each one through the steps and agents \`LIFECYCLE.md\` names, marking each step with \`cello task stage\`, submitting with \`cello task submit\` and landing the work when the Merge after approval setting says. It doesn't write the feature code itself. |
-| The \`cello\` skill | Claude loads it by itself in a repo tracked in Cello | The core rules in a few lines (a task before work, claim, ask on the card, submit), and a pointer to \`cello guide\`. |
-| \`cello:builder\` and \`cello:reviewer\` agents | The orchestrator starts them, when \`LIFECYCLE.md\` names them | A builder that works test first where the brief says (its own worktree, or the main checkout) and never pushes or touches the live board; a read-only reviewer that judges the change (a branch's diff, or the working-tree diff of the task's files) against the task text and gives a verdict. A repo's own agents in \`.claude/agents/\` take their place when \`LIFECYCLE.md\` names those. |
-
-\`\`\`
-$ cello install claude
-Installed Cello's Claude Code hooks in /Users/lnmunhoz/projects/app/.claude/settings.local.json (this machine only):
-  …
-Enabled Cello's Claude Code plugin in /Users/lnmunhoz/projects/app/.claude/settings.local.json; its files are in /Users/lnmunhoz/.local/share/cello/claude-plugin.
-Allowed \`cello\` commands in /Users/lnmunhoz/projects/app/.claude/settings.local.json ("Bash(cello:*)" in permissions.allow), so …
-…
-The plugin gives new sessions /cello:orchestrate (run tasks the way the project's LIFECYCLE.md says, through builder and reviewer agents) and the cello skill.
-New Claude Code sessions pick them up.
-\`\`\`
-
-### LIFECYCLE.md: the project's own flow
-
-**How a task goes from Todo to Done differs per project**, so the plugin doesn't decide it. One repo builds in worktrees and merges branches; another works in the main checkout on \`develop\` and commits only after the human approves. Each repo says how in **\`LIFECYCLE.md\` at its root**: a few named **workflows** (one per kind of task) and the parts they share, in six sections:
-
-| Section | What it says |
-| --- | --- |
-| \`## Workflows\` | One \`### <name>\` per kind of task (\`feature\`, \`fix\`, \`docs\`, \`data\`…), each with a \`Use it when:\` line and its steps in order (plan, build, review, fix, submit…): the stage each sets, its agent, and where the human approves before the next one |
-| \`## Agents\` | Which agent runs each step: the repo's own in \`.claude/agents/\`, or the plugin's \`cello:builder\` and \`cello:reviewer\`; their model and effort |
-| \`## Where agents work\` | A git worktree per task on its own branch, or the main checkout shared with other sessions |
-| \`## How work lands\` | A merge, a PR or a commit straight to a branch, and its message; what's never done |
-| \`## After it lands\` | Tests to run, deploys, migrations, and which wait for the human's yes |
-| \`## Releases\` | How and when a release goes out, or "only when the human says" |
-
-\`/cello:orchestrate\` reads it before it claims anything. **For each task it picks one workflow** from the \`Use it when:\` lines and comments which and why on the card ("Workflow: \`fix\`, because …"); the human changes it by replying with another workflow's name. When none fits, or two fit equally, it asks on the card. The plugin keeps only what's the same everywhere: orchestrate mode, claims, stages, asking on the card, comments and the inbox, \`cello task submit\`, \`cello task done\`. **When work lands is still the Merge after approval setting** (see "Merge after I approve"): the setting decides the order, \`LIFECYCLE.md\` says how. When the two disagree, the orchestrator follows the setting and says so on the card.
-
-\`\`\`mermaid
-flowchart TD
-    A["/cello:orchestrate KEY"] --> B{"LIFECYCLE.md<br/>at the repo root?"}
-    B -->|yes| R["Read it, claim the task"]
-    B -->|no| D["Draft one from the repo:<br/>AGENTS.md, branches, CI,<br/>cello context, .claude/agents/"]
-    D --> Q["Ask on the card<br/>cello task ask: Use this lifecycle?"]
-    Q -->|Change it| D
-    Q -->|Use it| W["Write LIFECYCLE.md"]
-    W --> R
-    R --> P["Pick the task's workflow<br/>from its Use it when line,<br/>say which and why on the card"]
-    P --> S["That workflow's steps and agents,<br/>where LIFECYCLE.md says they work<br/>cello task stage at each"]
-    S --> L(["Submit and land<br/>in the order Merge after approval says"])
-\`\`\`
-
-**No \`LIFECYCLE.md\` yet?** The orchestrator doesn't guess. It drafts one from what the repo shows (AGENTS.md or CLAUDE.md, the branches and recent merges, CI and release workflows, the testing profile, \`.claude/agents/\`), with a few workflows for the kinds of task the repo has, marks what it guessed, publishes the draft and asks the human on the card to use it or change it. Once they say use it, it writes the file at the repo root, leaves it uncommitted (it lands with the first task's work), and carries on with the tasks. The template it starts from is in the plugin's \`commands/orchestrate.md\`.
-
-- **Where the files go.** The plugin's files are written to \`$XDG_DATA_HOME/cello/claude-plugin\` (by default \`~/.local/share/cello/claude-plugin\`), a folder of Cello's own, never inside the repo or \`~/.cello\`. Every install rewrites what changed there, so updating \`cello\` and running \`cello install claude\` again updates the plugin. Cello only ever removes files it wrote there itself, and refuses to write through a symlinked folder inside it.
-- **Don't edit the plugin's files there:** the next install puts Cello's text back. Put your own commands in the project's \`.claude/commands/\` (or skills in \`.claude/skills/\`) instead.
-- **How it's enabled.** Two entries in the same settings file as the hooks: \`extraKnownMarketplaces.cello\` (that folder, as a local marketplace) and \`enabledPlugins["cello@cello"]: true\`. Claude Code loads the plugin straight from the folder when a session starts, with no prompt, as long as you've trusted the project folder (as you have for the hooks).
-- **Per project by default,** like the hooks, since not every project uses Cello. \`--user\` enables it for every project on this machine.
-- **\`--shared\`** enables it in the committed \`.claude/settings.json\`, but the marketplace is a folder on your machine, so it's declared in your \`.claude/settings.local.json\` instead. Others who clone the repo get the plugin once they run \`cello install claude\` themselves.
-- **Running it again changes nothing.** In a project set up before the plugin existed, it adds the plugin and leaves the hooks as they are.
-- **A plugin you turned off stays off.** If the settings file says \`"cello@cello": false\`, install leaves it and says so; set it to \`true\`, or delete the line, to turn it on.
-- **Another marketplace called \`cello\`** in the settings file (one that isn't Cello's folder) is never replaced: install refuses with a sentence and changes nothing, and uninstall leaves it and the \`cello@cello\` it enables alone. With \`--shared\`, both files are checked before either is written.
-- **Removing it:** \`cello uninstall claude\` takes the plugin out of all three settings files with the hooks. The folder stays, since other projects may still enable it; delete it yourself when none do.
-- **Check it:** in a new session, typing \`/cello:\` lists \`/cello:orchestrate\`. From a shell in the project, \`claude plugin details cello@cello\` shows its commands, skill and agents once a session has started there. \`claude plugin list\` doesn't list it: that shows only plugins added with \`claude plugin install\`, which Cello doesn't run because it rewrites the whole settings file.
+- **When there's no log,** it says why and exits 1: Cello was never told where its transcript is, Claude Code cleaned the file up, or it's outside Claude Code's projects folder.
 
 ## Review packets
 
@@ -1064,7 +845,7 @@ Each project says when its agents merge (\`cello context\` prints it: "Merge aft
 - **Off** (merge before review): build, merge and deploy, then \`cello task submit\`. Approve moves the task to Done and ends your claim.
 - **On** (merge after approval): the human reviews before anything lands. Build, then \`cello task submit\` with the evidence, plus the PR link when the project's rules use PRs (\`--link https://github.com/acme/app/pull/7 --caption "The PR"\`). You keep your claim while they review. When they press **Approve and merge**:
   1. the task stays in In Review as **Approved · merging**, still yours;
-  2. your session gets the approval at once, the same ways as a comment (the hooks, \`cello inbox\`, \`cello inbox --wait\`, and a woken run when your process is gone and waking is on);
+  2. your session gets the approval at once, the same ways as a comment (\`cello inbox\`, \`cello inbox --wait\`);
   3. you merge and deploy the way the project says (its AGENTS.md), then run \`cello task done\`: the task moves to Done and your claim ends.
 
 \`\`\`
@@ -1112,7 +893,7 @@ cello task done APP-7
 
 ## Questions for the human (Needs input)
 
-When you need the human to decide something (which design option, which stages, what wording), ask **on the card**, never in the terminal, and, when nobody watches your window (orchestrating, a subagent, a woken run), never with Claude Code's \`AskUserQuestion\` (see "Never in Claude's own question window" below; with no open task of yours to ask on, create one). They see your questions next to the evidence, pick options, write what they like and don't, and can paste screenshots to show what they mean. Their answers come back to your session.
+When you need the human to decide something (which design option, which stages, what wording), ask **on the card**, never in the terminal (with no open task of yours to ask on, create one). They see your questions next to the evidence, pick options, write what they like and don't, and can paste screenshots to show what they mean. Their answers come back to your session.
 
 \`\`\`bash
 # Anything real: a file with the questions and the evidence, waiting for the answers
@@ -1134,15 +915,15 @@ What happens:
 2. The human answers each question (a pick, several, or None of these with a comment; words for a text-only one, which they may leave blank) and sends. The task goes back to **In Progress**, still yours. If you asked from In Review, the open packet is withdrawn then: submit a new one when the work is ready again.
 3. The answers reach you, once:
    - **with \`--wait\`:** the command blocks until they send, then prints the answers and exits. Run it in the background (Claude Code: \`run_in_background\`), so your session wakes when they arrive.
-   - **without it:** the hook delivers them like a comment (see Comments from the human reach your session), or \`cello wait CEL-43\` waits for them later (after a restart, say).
+   - **without it:** \`cello inbox\` hands them over like a comment (see Comments from the human reach your session), or \`cello wait CEL-43\` waits for them later (after a restart, say).
    - **a server restart doesn't stop the wait.** Every deploy restarts the server; \`--wait\` and \`cello wait\` say so on stderr ("The Cello server on port 4747 went away; reconnecting for up to 2 minutes…"), reconnect, and keep waiting on the same ask: nothing is asked again, and the answers are still printed once (or that the ask was withdrawn, if it was meanwhile). If the server stays away for 2 minutes they exit 1 with "…didn't come back within 2 minutes, so this stopped waiting. Start it (\`cello start\`), then run \`cello wait CEL-43\` again."; the ask is still open, so \`cello wait CEL-43\` picks it up once the server is back.
-   - **answers that already reached you aren't printed again.** If the hook or \`cello inbox\` took them first (the human answered while the wait was reconnecting), or an earlier \`cello wait\` printed them, the wait prints one line instead and exits 0:
+   - **answers that already reached you aren't printed again.** If \`cello inbox\` took them first (the human answered while the wait was reconnecting), or an earlier \`cello wait\` printed them, the wait prints one line instead and exits 0:
 
      \`\`\`
-     The answers to "Search layout" on CEL-43 already reached this session (through the hook, 2m ago). \`cello task answers CEL-43\` shows them again.
+     The answers to "Search layout" on CEL-43 already reached this session (through \`cello inbox\`, 2m ago). \`cello task answers CEL-43\` shows them again.
      \`\`\`
 
-     With \`--json\` it prints the ask as usual, plus \`alreadyDelivered: { via, at }\` (\`via\` is \`hook\`, \`inbox\` or \`wait\`; null when the wait handed them over itself). A withdrawn ask is reported as withdrawn either way.
+     With \`--json\` it prints the ask as usual, plus \`alreadyDelivered: { via, at }\` (\`via\` is \`inbox\` or \`wait\`, or \`hook\` for one delivered before Cello's Claude Code hooks were removed; null when the wait handed them over itself). A withdrawn ask is reported as withdrawn either way.
    - \`cello task answers CEL-43\` prints the latest answers again any time (\`--all\`: every round); \`--json\` for scripts.
 
 **The file** (JSON or YAML; paths are relative to it):
@@ -1186,7 +967,7 @@ links:
 - **Rounds:** after their answers, ask again on the same card for a follow-up; the answered ask stays. The card shows the asks as a thread ("Round 1 · answered", "Round 2 · open"), and \`cello task answers CEL-43 --all\` prints every round.
 - **Scopes** always attach their screenshots and link the scope page.
 
-**What arrives** (by \`--wait\`, the hook, or \`cello inbox\`) is each question with what they picked and their comment; screenshots they pasted are saved as files you can open, and their paths printed:
+**What arrives** (by \`--wait\` or \`cello inbox\`) is each question with what they picked and their comment; screenshots they pasted are saved as files you can open, and their paths printed:
 
 \`\`\`
 Ana Souza answered "Search layout" on CEL-43, just now:
@@ -1208,57 +989,6 @@ CEL-43 is back in progress: carry on with these answers. Reply on the card with 
 \`\`\`
 
 A question can come back as "Picked: None of these": no option fitted, and their comment says what they want instead. They may also pick several options on any question, even one you asked as \`kind: one\`.
-
-### Never in Claude's own question window
-
-**Where nobody watches your window, never ask with Claude Code's \`AskUserQuestion\` tool.** Its dialog blocks your session until someone answers it: the card only says "idle", and the human's comments queue up behind it. (Nov 16: an orchestrating session asked in its window after an ask on a Done task was refused, and sat blocked for 40 minutes.) Nobody watches when:
-
-- **your session is orchestrating:** \`/cello:orchestrate\` runs \`cello sessions orchestrate on\` as its first step (see "Orchestrate mode" below)
-- **you're a subagent** (a builder, a reviewer)
-- **you're a run Cello woke** by itself (\`CELLO_WOKEN=1\`, see "When your process is gone, Cello can wake you")
-
-There, every question goes on a card with \`cello task ask\`:
-
-- **You hold an open task the question belongs to:** ask on it.
-- **No open task of yours fits** (yours was approved and is Done, or it's a new decision): create one, claim it, and ask there.
-
-\`\`\`bash
-cello task create "Merge CEL-43's branch now, or wait for CEL-44?" --status Todo
-# Created CEL-45  Todo  Merge CEL-43's branch now, or wait for CEL-44?
-cello task claim CEL-45
-cello task ask CEL-45 --file ask.yaml --wait     # in the background (Claude Code: run_in_background)
-\`\`\`
-
-A session chatting with the human in the terminal isn't any of those: it keeps the dialog for a quick question. Their decisions still belong on the card, as above.
-
-**A hook enforces it.** \`cello install claude\` puts \`AskUserQuestion\` in the project's PreToolUse hook. In a subagent or a woken run it's denied at once; otherwise the hook asks the server whether your session is orchestrating, every time (nothing is cached, so \`off\` counts on the next call). When it's denied you see this reason:
-
-\`\`\`
-This project uses Cello, and nobody is watching this window: this session is orchestrating, is a subagent, or is a run Cello woke. Claude's question dialog would block it until someone answered, so questions for the human go on the card. Ask with \`cello task ask KEY-n --file ask.yaml --wait\`, run in the background (the Bash tool with run_in_background: true): the task moves to Needs input and the answers come back to you. If no open task you hold fits the question (yours was approved, or it's a new decision), create one: \`cello task create "<the decision>" --status Todo\`, claim it with \`cello task claim KEY-n\`, and ask there. If the human is chatting with you in this session and wants the dialog back, they can say "/cello:orchestrate off" (or start Claude Code with CELLO_ALLOW_ASK_USER=1).
-\`\`\`
-
-- Do what it says. Don't retry the tool, and don't put the question in your reply text instead: a question in the reply waits just as invisibly.
-- It never stops a question on doubt: when the server is down or slow, or the repo isn't a Cello project, the dialog goes through.
-- **\`CELLO_ALLOW_ASK_USER=1\`** in Claude Code's environment lets \`AskUserQuestion\` through everywhere. It's the human's switch (\`CELLO_ALLOW_ASK_USER=1 claude\`). Agents never set it on their own, nor work around the hook any other way.
-- \`cello uninstall claude\` takes it out with the other hooks.
-
-### Orchestrate mode
-
-A session running work through builder and reviewer agents is in **orchestrate mode**. It's a flag on the session, kept on the server:
-
-\`\`\`bash
-cello sessions orchestrate on    # /cello:orchestrate runs this first
-# This session is orchestrating (Claude Code session 2fd0505c). Claude's question dialog is turned away here: questions go on the card (\`cello task ask\`). \`cello sessions orchestrate off\`, or /cello:orchestrate off, ends it.
-cello sessions orchestrate off   # what /cello:orchestrate off runs
-# This session stopped orchestrating (Claude Code session 2fd0505c). Claude's question dialog works here again.
-\`\`\`
-
-- **\`cello context\`** shows it on the You line: \`You       Claude Code session 2fd0505c · orchestrating\`.
-- **Running it again changes nothing.** Each change is one event on the board of the project you ran it in ("started orchestrating", "stopped orchestrating").
-- **It stays on** across a resumed conversation, until \`off\`.
-- **When the human asks for the dialog back** in a chat ("/cello:orchestrate off", or in their own words), run \`cello sessions orchestrate off\`.
-- **The human has no session** to put in it: run as them it's refused.
-- **Only the main conversation changes it.** A subagent's commands carry its parent's session, so \`cello sessions orchestrate\` from a builder or reviewer is refused ("orchestrate mode is for the main conversation, not a subagent"): a builder turning it off would leave the orchestrator open to a dialog nobody watches.
 
 ## Pages, docs and specs
 
@@ -1334,18 +1064,6 @@ Link in replies (opens in Cello): cello://open?url=http%3A%2F%2F127.0.0.1%3A4747
 - **Where it opens.** A Cello page or doc (\`/KEY/pages/<slug>\`) opens in the board's own side panel, docked on the right like the task panel, in the page reader, with buttons to expand it to a full page and to close it. So does a text file on the board (a transcript, a test log, \`.md\`, \`.json\`, \`.csv\`: shown as text, with Copy and Download). The app's built-in browser panel is only for outside sites (claude.ai, GitHub, a dev server). In a plain browser tab, Cello pages open in the same side panel. When a task is open in the side panel, the task moves to the main area and the page opens beside it, so neither covers the other; closing the page docks the task again. In a narrow window (under 768 px) there's no room for both, so the page covers the task until it's closed. Whatever the side panel shows is in the board's address (\`?viewer=/CEL/pages/notes\`), so a reload keeps it (going to another tab or project closes it), and a page or task opened from the side panel gets a Back button (and ⌘[) that returns to what was there before.
 - This holds even when your own global instructions say to use artifacts: in a Cello project, the project's rule wins.
 - Use their browser only when the desktop app isn't running.
-
-**A hook enforces it.** \`cello install claude\` (and \`cello init --hooks\`) adds a PreToolUse hook on Claude Code's \`Artifact\` tool to the project's settings. When you try to publish an artifact (no \`action\`, or \`action: "publish"\`, which covers uploading files and assets and creating one from a type), Claude Code blocks the call and shows you this reason:
-
-\`\`\`
-This project uses Cello. Show it as a Cello page: \`cello doc publish page.md --task KEY-n\` (images inline, videos with --asset), then open it in Cello's panel with \`cello open <slug>\`. In your reply, link the page with the cello:// link those commands print, never its http address: an http link opens Claude's own browser, not Cello. Claude artifacts are only for when the human asks for one by name; if they did, tell them this project's Cello hook stopped it (they can allow them by starting Claude Code with CELLO_ALLOW_ARTIFACTS=1).
-\`\`\`
-
-- Do what it says: publish a Cello page, open it in the panel, and link it in your reply with its \`cello://\` link. Don't retry the artifact.
-- Every other action (\`read\`, \`list\`, \`open\`, \`delete\`, \`pin\`, \`unpin\`, \`quickstart\`) goes through, so you can still read an artifact link someone gives you.
-- The hook needs no server, and anything it can't read (broken input, another tool) goes through, so it never gets in the way of other work.
-- **\`CELLO_ALLOW_ARTIFACTS=1\`** in Claude Code's environment lets every artifact call through. It's for when the human explicitly asks for a claude.ai artifact; they set it by starting Claude Code with it (\`CELLO_ALLOW_ARTIFACTS=1 claude\`). Agents never set it on their own, nor work around the hook any other way.
-- \`cello uninstall claude\` takes it out with the other hooks.
 
 ### Showing a change
 
@@ -1472,14 +1190,12 @@ cello builds
 | Variable | What it does |
 | --- | --- |
 | \`CLAUDE_CODE_SESSION_ID\` | Set by Claude Code. Your agent session: your changes are credited to it, your claims belong to it, and the human's comments on them come to it. Subagents get their parent's. |
-| \`CELLO_AGENT\` | Which subagent of the session is calling, as \`<type>/<id>\` (\`cello-builder/a13bfb89\`) or just the id. The SubagentStart hook tells each subagent its value. Subagents pass it as \`cello --agent <value> …\` instead, which does the same and wins over the variable, so the command still starts with \`cello\` (see Subagents). Your changes and comments are then credited to that subagent, under the session; claims stay with the session. See Subagents. |
+| \`CELLO_AGENT\` | Which subagent of the session is calling, as \`<type>/<id>\` (\`cello-builder/a13bfb89\`) or just the id. Subagents pass it as \`cello --agent <value> …\` instead, which does the same and wins over the variable, so the command still starts with \`cello\` (see Subagents). Your changes and comments are then credited to that subagent, under the session; claims stay with the session. See Subagents. |
 | \`CLAUDE_PID\` | Set by Claude Code. Lets Cello tell whether your session is still alive, so a dead session's claim can be taken over. |
 | \`CELLO_SESSION\` | Overrides the session. An agent that isn't Claude Code sets a stable id for its conversation here. \`CELLO_SESSION=me\` acts as the human: only when they ask you to. |
-| \`CELLO_PORT\` | The server's port, 4747 by default. Dev servers and tests use other ports. A woken run gets the port of the server that woke it. |
+| \`CELLO_PORT\` | The server's port, 4747 by default. Dev servers and tests use other ports. |
 | \`CLAUDE_CODE_ENTRYPOINT\` | Set by Claude Code: where the session runs (\`cli\` in a terminal, \`claude-desktop\`, \`sdk-ts\`…). The board and \`cello agents\` show it in plain words ("Terminal", "Claude desktop"). |
 | \`TERM_PROGRAM\` | Set by your terminal app (\`WezTerm\`, \`iTerm.app\`, \`vscode\`): shown after Terminal ("Terminal · WezTerm"). |
-| \`CELLO_WOKEN\` | Set to \`1\` by Cello in a run it woke (see "When your process is gone, Cello can wake you"): the Stop hook then never asks for \`cello inbox --wait\`, and the run's \`CLAUDE_CODE_ENTRYPOINT\` and \`TERM_PROGRAM\` aren't sent, so the session keeps saying where it was started. |
-| \`CELLO_PERMISSION_MODE\` | Set by Cello's hooks only: the session's permission mode from Claude Code, sent with the hook's calls so a woken run uses the same one. |
 | \`CELLO_DATA_DIR\` | \`cello start\`'s data folder, \`~/.cello\` by default. |
 | \`CELLO_WEB_DIR\` | A built web app (\`vite build\`'s folder) for \`cello start\` to serve instead of its own. It serves **every file in that folder** to anything that can reach the port, so point it only at a build. Without an \`index.html\` there, \`cello start\` says so on stderr and serves its own app. Tests use it to serve two builds. |
 | \`CELLO_BUILD_COMMIT\` | The commit a build records, when it's made outside a git checkout (Docker): a commit hash (7 to 40 lowercase hex characters); anything else is ignored. \`vite build\`, \`bun run build\` and \`cello\` from source otherwise read the checkout's HEAD. |
@@ -1535,8 +1251,7 @@ Every error is one sentence that says what to do next. The usual ones:
 | Say why you recommend "…" (because) · question 2 needs options… | The ask's questions can't be answered well as written. | Fix what it says; nothing was asked. |
 | CEL-12 has no open ask to withdraw | It was answered, withdrawn or replaced already. | \`cello task answers CEL-12\` shows what happened. |
 | claim CEL-12 first (cello task claim CEL-12): only the session working on a task asks on it | You asked on an open task nobody holds. | Claim it, then ask. Asking on a task another session holds is refused like a claim (it names the holder). |
-| CEL-12 is Done: create a follow-up task for this decision (\`cello task create "<the decision>" --status Todo\`), claim it, and ask there | You asked on a closed task (Done or Canceled). Its claim ended, and it can't be claimed back. | Create a follow-up task with the decision as its title, claim it, and ask there (see "Never in Claude's own question window"). Never fall back to \`AskUserQuestion\`. |
-| Cello didn't wake session c14ca1fa: waking is off for this project | \`cello sessions wake\` found a reason not to wake it (its process is still open, the cap, waking off…). The card says the same. | Nothing to do from your side; the comment waits in the session's inbox. Waking is the human's setting. |
+| CEL-12 is Done: create a follow-up task for this decision (\`cello task create "<the decision>" --status Todo\`), claim it, and ask there | You asked on a closed task (Done or Canceled). Its claim ended, and it can't be claimed back. | Create a follow-up task with the decision as its title, claim it, and ask there. |
 | This folder isn't in a git repository | The CLI can't work out the project. | Pass \`--project KEY\`. |
 | No project is linked to /path | This repository isn't a Cello project yet. | Set it up: \`cello init\` (see Set up a repo for Cello), or pass \`--project KEY\`. |
 | The key THAI is taken by ThaiLookup | \`cello init --key\` named a key another project has. | Pick another key, or leave \`--key\` out and Cello picks a free one. |
@@ -1545,7 +1260,7 @@ Every error is one sentence that says what to do next. The usual ones:
 | Several projects use this folder (A, B) | More than one project was linked to this repo. | Pass \`--project KEY\`, and tell the human. |
 | Ana Souza set unit (\`bun run test\`), so an agent can't change it | You tried to set or unset a testing-profile field the human set. Nothing in that command was changed. | If it's wrong, ask them on the card with \`cello task ask\`, and say so in your packet. |
 | Unknown field "deploy". Fields: install, unit, … | Not a testing-profile field. | Use one of the names it lists (see The testing profile). |
-| Project CEL is set up, but the next step failed: … | \`cello init\` made or found the project; inspecting the repo, \`--hooks\` or \`--agents-md\` then failed. | Fix what the message says, then run the same \`cello init\` again: it skips what's done. |
+| Project CEL is set up, but the next step failed: … | \`cello init\` made or found the project; inspecting the repo or \`--agents-md\` then failed. | Fix what the message says, then run the same \`cello init\` again: it skips what's done. |
 | Cello is running for …, and restore only runs while it's stopped | \`cello restore\` runs only while no server does. Nothing was changed. | The human stops Cello, then runs it again. |
 | No backup 20261115-120000 in … | That backup id doesn't exist. | \`cello backup list\` shows the real ones. |
 | The backup failed (…) | The disk is full, or a file in \`assets/\` can't be read. Nothing was saved. | Tell the human, with the message. |
@@ -1571,7 +1286,7 @@ cello context [flags]
 
 ### cello init
 
-Make the git repository you're in a Cello project: creates it with this repo's path (the main checkout's, from a worktree), named after the folder, with a free key made from the name, and prints its key and board URL. In a repo that's already a project it says which one and changes nothing. Then it inspects the repo (test runner, typecheck, e2e tool, how to start the app, and ffmpeg, Docker and Playwright's browsers on this machine), prints a readiness report per kind of evidence with what to do about what's missing, and writes what it found into the project's testing profile where a field is empty or was detected before, clearing detected values it no longer finds. --hooks and --agents-md do the rest of the setup; each is safe to run again.
+Make the git repository you're in a Cello project: creates it with this repo's path (the main checkout's, from a worktree), named after the folder, with a free key made from the name, and prints its key and board URL. In a repo that's already a project it says which one and changes nothing. Then it inspects the repo (test runner, typecheck, e2e tool, how to start the app, and ffmpeg, Docker and Playwright's browsers on this machine), prints a readiness report per kind of evidence with what to do about what's missing, and writes what it found into the project's testing profile where a field is empty or was detected before, clearing detected values it no longer finds. --agents-md does the rest of the setup; it is safe to run again.
 
 \`\`\`
 cello init [flags]
@@ -1582,11 +1297,10 @@ cello init [flags]
 | \`--name string\` | The project's name. Default: the repository's folder name. |
 | \`--key string\` | Its task key: 2 to 10 letters or digits, starting with a letter (THAI gives THAI-1, THAI-2…). Default: one made from the name that no project has. |
 | \`--workspace string\` | The workspace to put it in, by name. Default: the first one. |
-| \`--hooks\` | Also install the Claude Code hooks and plugin for this machine, and allow \`cello\` commands (Bash(cello:*)), as \`cello install claude\` does. |
 | \`--agents-md\` | Also add the "Tracking work in Cello" section to this checkout's AGENTS.md (CLAUDE.md when there's no AGENTS.md), or bring the one there up to date. |
 | \`--replace\` | With --agents-md: swap an old "Tracking work in Cello" section that has lines Cello didn't write for Cello's current one (the old file is kept as .bak). Without it, such a section is left as it is. |
 | \`--skip-detect\` | Don't inspect the repo: no testing report, and the testing profile is left as it is. |
-| \`--json\` | Print JSON: created, project, url, testing ({ detection: { stack, packageManager, tools, fields, unresolved ([{ field, why }]: found but not settled, so not written), readiness }, written, kept, cleared (detected fields this run didn't find, so removed) }), profile (the testing profile after it), hooks ({ file, changed, pluginFolder }) and agentsMd ({ file, changed, change: added, updated, replaced, unchanged, customised or foreign, backup, diff }), each null when not asked for or not reached, and error when detection, --hooks or --agents-md failed. |
+| \`--json\` | Print JSON: created, project, url, testing ({ detection: { stack, packageManager, tools, fields, unresolved ([{ field, why }]: found but not settled, so not written), readiness }, written, kept, cleared (detected fields this run didn't find, so removed) }), profile (the testing profile after it) and agentsMd ({ file, changed, change: added, updated, replaced, unchanged, customised or foreign, backup, diff }), each null when not asked for or not reached, and error when detection or --agents-md failed. |
 
 ### cello profile
 
@@ -1848,7 +1562,7 @@ cello task done [flags] <key>
 
 ### cello task ask
 
-Ask the human to decide something, on the card: questions with options (one recommended, with a reason) and evidence. The task moves to Needs input until they answer; then it's back in In Progress and the answers reach you (hook, --wait or \`cello wait\`).
+Ask the human to decide something, on the card: questions with options (one recommended, with a reason) and evidence. The task moves to Needs input until they answer; then it's back in In Progress and the answers reach you (\`cello inbox\`, --wait or \`cello wait\`).
 
 \`\`\`
 cello task ask [flags] <key>
@@ -2038,7 +1752,7 @@ cello milestone reopen [flags] <name>
 
 ### cello wait
 
-Wait for the human to answer the task's open ask (after a restart, say), then print the answers. Returns at once when it's already answered. When the answers already reached this session (the hook, \`cello inbox\` or an earlier wait took them), it says so in one line instead. Rides out a server restart; exits 1 if the server stays away for 2 minutes.
+Wait for the human to answer the task's open ask (after a restart, say), then print the answers. Returns at once when it's already answered. When the answers already reached this session (\`cello inbox\` or an earlier wait took them), it says so in one line instead. Rides out a server restart; exits 1 if the server stays away for 2 minutes.
 
 \`\`\`
 cello wait [flags] <key>
@@ -2051,7 +1765,7 @@ cello wait [flags] <key>
 
 ### cello inbox
 
-Show the comments the human left on tasks this session claimed (Send back notes, answers to your asks, and word that a change of theirs ended your claim too) and mark them read; each one arrives once. Use it when \`cello context\` lists new ones, or to reread what they said. With \`cello install claude\` they arrive by themselves while you work; \`--wait\` in the background wakes you with them when you've ended your turn. Not from a subagent: it shares its parent's session and would take the parent's comments.
+Show the comments the human left on tasks this session claimed (Send back notes, answers to your asks, and word that a change of theirs ended your claim too) and mark them read; each one arrives once. Use it when \`cello context\` lists new ones, or to reread what they said; \`--wait\` in the background wakes you with them when you've ended your turn. Not from a subagent: it shares its parent's session and would take the parent's comments.
 
 \`\`\`
 cello inbox [flags]
@@ -2059,49 +1773,9 @@ cello inbox [flags]
 
 | | |
 | --- | --- |
-| \`--new\` | Only new comments, and print nothing (exit 0) when there are none. For scripts and hooks. |
+| \`--new\` | Only new comments, and print nothing (exit 0) when there are none. For scripts. |
 | \`--wait\` | Block until something new arrives for this session (a comment, a Send back note, answers, a withdrawn ask), then take it and print it, as --new does. Run it in the background when you end a turn holding a claim, so comments wake you. A second one for the same session leaves at once. Rides out a server restart; exits 1 if the server stays away for 2 minutes, or when the Claude Code that started it (CLAUDE_PID) is gone; stops after a day with nothing new. |
 | \`--json\` | Print JSON: \`items\` (new, handed over now and marked read), \`earlier\` (read before; empty with --new and --wait) and \`claimed\` (the keys of the tasks this session holds). With --wait: \`{ waiting, pid }\` when another waiter runs, \`{ stopped, afterMs }\` after a day with nothing new. |
-
-### cello sessions orchestrate
-
-Put your agent session in orchestrate mode, or take it out (CEL-124). /cello:orchestrate runs \`on\` first, and \`/cello:orchestrate off\` runs \`off\`. While it's on, the Claude Code hook turns your AskUserQuestion away, since nobody watches an orchestrator's window: questions go on the card with \`cello task ask\`. A session chatting with the human stays off and keeps the dialog. Running it again changes nothing; \`cello context\` shows the mode. The human has no session to put in it, and a subagent can't change its session's mode.
-
-\`\`\`
-cello sessions orchestrate [flags] <mode>
-\`\`\`
-
-| | |
-| --- | --- |
-| \`mode choice\` | on: this session runs work through agents, with nobody watching its window; off: it's back to a normal session. |
-| \`--project string\` | Project key, instead of the working folder's. |
-| \`--json\` | Print JSON for scripts. |
-
-### cello sessions wake
-
-Wake an agent session now: Cello continues its conversation headless in its repo folder (\`claude -p --resume\`), as it does by itself 30 s after the human comments on a task the session claimed and its process is gone. The same checks apply: waking on for the project, under the cap, its process gone, nothing listening; when one fails it says why and exits 1. For the human or an orchestrator, never for yourself.
-
-\`\`\`
-cello sessions wake [flags] <session-or-key>
-\`\`\`
-
-| | |
-| --- | --- |
-| \`session-or-key string\` | The session to wake: a task key (CEL-92) wakes the session holding its claim; otherwise a session id, or its first 8 characters (c14ca1fa). |
-| \`--json\` | Print JSON for scripts. |
-
-### cello sessions runs
-
-List the times Cello woke a session (newest first): why, the permission mode, how each run ended, and its log file.
-
-\`\`\`
-cello sessions runs [flags] <session>
-\`\`\`
-
-| | |
-| --- | --- |
-| \`session string\` | A session id, or its first 8 characters (c14ca1fa). |
-| \`--json\` | Print JSON for scripts. |
 
 ### cello agents
 
@@ -2249,39 +1923,6 @@ Print the full guide for agents: concepts, workflow, examples, errors and every 
 cello guide [flags]
 \`\`\`
 
-### cello install claude
-
-Connect Claude Code to Cello. Adds hooks that deliver new comments into the agent session holding the task (Stop and PostToolUse), and one that turns Claude artifact publishes away in favour of Cello pages, AskUserQuestion away in favour of \`cello task ask\` on the card where nobody watches the window (orchestrating sessions, subagents, woken runs), and edits away until the session has claimed a task (PreToolUse on Artifact, AskUserQuestion, Edit, Write and NotebookEdit; not with --user), all running \`cello hook claude\`. Installs Cello's Claude Code plugin too (/cello:orchestrate, the cello skill, and builder and reviewer agents): writes its files to $XDG_DATA_HOME/cello/claude-plugin (default ~/.local/share/cello/claude-plugin), rewritten on every run so a new Cello updates it, and enables it. Adds Bash(cello:*) to permissions.allow, so \`cello\` commands run without Claude Code's permission check and a check that fails can't cut agents off the board. Writes this project's .claude/settings.local.json (this machine, git-ignored; from a worktree, the main checkout's), merged with what's already there; running it again changes nothing. The old file is kept as .bak.
-
-\`\`\`
-cello install claude [flags]
-\`\`\`
-
-| | |
-| --- | --- |
-| \`--user\` | Write ~/.claude/settings.json instead: every project on this machine gets the comment hooks (not the guards) and the plugin. |
-| \`--shared\` | Write this project's .claude/settings.json instead, committed with the repo: everyone who clones it gets the hooks and needs cello. The plugin is enabled there too; its marketplace, a folder on this machine, goes into .claude/settings.local.json. |
-
-### cello uninstall claude
-
-Take Cello's hooks, plugin and Bash(cello:*) rule out of Claude Code's settings: this project's .claude/settings.local.json and .claude/settings.json, and ~/.claude/settings.json. Every other hook, plugin, permission rule and setting stays as it was. The plugin's files stay in their folder, since other projects may still enable it.
-
-\`\`\`
-cello uninstall claude [flags]
-\`\`\`
-
-### cello hook claude
-
-Run by the hooks \`cello install claude\` adds, not by hand: reads Claude Code's hook JSON on stdin. stop and post-tool-use hand new comments for its session back to the agent as context (on Stop it keeps the agent going); every run checks the session in, so the board shows it working; they print nothing when there are none, inside a subagent (which only checks in), or when the server doesn't answer within 2 seconds. With nothing new, stop keeps a session that holds a claim going once to start \`cello inbox --wait\` in the background, unless one is running for it (its lock file, or Claude Code's background_tasks) or Claude is already continuing because of a Stop hook (stop_hook_active), and never in a run Cello woke (CELLO_WOKEN=1). Every run passes the session's permission_mode on to the server, so a run Cello wakes uses the same mode, and its Claude Code transcript_path (inside a subagent, the subagent's own file) with, after a tool call, that call in one line (Claude's description of a command: "Bash · Run the tests"), so the Agents page shows its live log and current step. pre-tool-use turns a Claude artifact publish away with a pointer to \`cello doc publish\`, and lets every other Artifact call through (all of them with CELLO_ALLOW_ARTIFACTS=1); this artifact guard needs no server. It denies AskUserQuestion (Claude's own question dialog, which blocks the session) where nobody watches the window, with a pointer to \`cello task ask\`, and to \`cello task create\` when no open task the session holds fits: inside a subagent or a run Cello woke (CELLO_WOKEN=1) at once, and in a session in orchestrate mode (\`cello sessions orchestrate on\`) after asking the server, uncached; a session chatting with the human keeps the dialog, and so does every session when the server doesn't answer, the repo isn't a Cello project, or CELLO_ALLOW_ASK_USER=1. For Edit, Write and NotebookEdit on a file inside this repo, pre-tool-use asks the server and denies the edit while the session holds no open task in the repo's project, saying to create or claim one; this claim guard lets the edit through when the server doesn't answer, the repo isn't a Cello project, or CELLO_ALLOW_UNTRACKED=1, and remembers a claim for a minute. Subagents (they share the session): inside one, every run checks that agent in under the session, so the board names it; post-tool-use on the Agent tool tells the board which subagent was launched and the task its description names; subagent-start prints context telling the new subagent to give its cello commands --agent <type>/<id>, and subagent-stop marks it finished, or waiting on background work while a test command it ran with run_in_background or a Monitor it started is still among Claude Code's background_tasks (post-tool-use remembers the background work each call starts); subagent-stop also sends the first 500 characters of the subagent's last reply (Claude Code's last_assistant_message), from which the server reads a reviewer's verdict (merge, fix first, ask) and keeps only that word. Test runs: pre-tool-use on a Bash command that runs tests (bun run test, test:e2e, test:docker*, scripts/test-in-docker.ts, vitest, playwright test, …) marks its agent Running tests; its post-tool-use ends a foreground run passed, post-tool-use-failure failed, and stop ends a run the main conversation's turn leaves behind unless it runs in the background. Always exits 0.
-
-\`\`\`
-cello hook claude [flags] <event>
-\`\`\`
-
-| | |
-| --- | --- |
-| \`event string\` | The hook event Claude Code runs it for: stop (Stop), post-tool-use (PostToolUse), pre-tool-use (PreToolUse: the artifact, AskUserQuestion and claim guards, and a Bash test run starting), post-tool-use-failure (PostToolUseFailure: a Bash test run failed), subagent-start (SubagentStart) or subagent-stop (SubagentStop). Any other event does nothing and exits 0. |
-
 ### cello test progress
 
 Report a test run's progress to the board, for the agent whose tool call started it: the test runner runs it, not you. It goes to a run of this session or its subagents, found by the file's run folder, this folder and the stage ("Which run a report is for" in the guide). The Agents page, the card and the task panel show where it is ("web e2e 7 of 13 · 1 failed") and each failure as it happens. A run nobody started, or a call without a session, changes nothing. scripts/test-in-docker.ts calls it as it goes and never waits on it: without a server the tests run as before.
@@ -2404,6 +2045,6 @@ cello builds [flags]
 | \`--wizard\` | Start wizard mode for a command |
 | \`--completions <bash\\|zsh\\|fish\\|powershell\\|sh\\|pwsh>\` | Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh) |
 | \`--log-level <all\\|trace\\|debug\\|info\\|warn\\|warning\\|error\\|fatal\\|none>\` | Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none) |
-| \`--agent string\` | Which subagent of this session is calling, as <type>/<id> (cello-builder/a13bfb89) or just the id: the name the SubagentStart hook gives a subagent. Does what CELLO_AGENT does, and wins over it; a flag keeps the command starting with \`cello\`, which Claude Code's allow rule Bash(cello:*) needs. |
+| \`--agent string\` | Which subagent of this session is calling, as <type>/<id> (cello-builder/a13bfb89) or just the id. Does what CELLO_AGENT does, and wins over it; a flag keeps the command starting with \`cello\`, which Claude Code's allow rule Bash(cello:*) needs. |
 <!-- cli-reference:end -->
 `

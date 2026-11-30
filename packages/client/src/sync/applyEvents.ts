@@ -1,7 +1,6 @@
 // Pure reducer from events to client state. Shared by the web app and any other client.
-import { type Actor, type AgentSession, agentKey, type Ask, type DocumentSummary, type Label, type Milestone, type Project, type Review, type SessionAgent, type Snapshot, type Status, type Task, type TaskWake, type Workspace } from "@cello/contract/entities"
+import { type Actor, type AgentSession, agentKey, type Ask, type DocumentSummary, type Label, type Milestone, type Project, type Review, type SessionAgent, type Snapshot, type Status, type Task, type Workspace } from "@cello/contract/entities"
 import type { CelloEvent } from "@cello/contract/events"
-import { wakeOf } from "@cello/contract/wake"
 import { colorFromSeed } from "@cello/domain/color"
 
 type ById<T> = Readonly<Record<string, T>>
@@ -26,8 +25,6 @@ export interface BoardState {
   readonly asks: ById<Ask>
   /** Documents without their bodies, archived ones included (the reader loads a body). */
   readonly documents: ById<DocumentSummary>
-  /** Each task's latest wake (CEL-92), by task id, kept current by the `session.*` wake events. */
-  readonly wakes: ById<TaskWake>
   /**
    * When each task's latest test run finished (CEL-181), by task id, kept current by `tests.finished`. It's
    * on the task's history and is no change to the task (its version stays), so this is how an open history
@@ -53,7 +50,6 @@ export const fromSnapshot = (s: Snapshot): BoardState => ({
   reviews: byId(s.reviews),
   asks: byId(s.asks),
   documents: byId(s.documents),
-  wakes: Object.fromEntries((s.wakes ?? []).map((w) => [w.taskId, w])),
   testOutcomes: {},
 })
 
@@ -168,18 +164,13 @@ const apply = (d: Draft, e: CelloEvent) => {
           createdAt: e.ts,
         })
       }
-      // Its latest woken run (CEL-137) comes with it only where the server looked; else what's known stays.
-      return d.set("sessions", e.session.id, "lastRun" in e.session ? e.session : { ...e.session, lastRun: d.get("sessions")[e.session.id]?.lastRun ?? null })
+      return d.set("sessions", e.session.id, e.session)
     case "agent.seen":
       return d.set("agents", agentKey(e.agent.sessionId, e.agent.agentId), e.agent)
     // A session's `cello inbox --wait` opened or closed (CEL-76): a comment reaches it at once while it waits.
     case "session.waiting":
       if (!(e.session in d.get("sessions"))) return
       return d.update("sessions", e.session, (s) => ({ ...s, waiting: e.waiting }))
-    // `cello sessions orchestrate on|off` (CEL-124).
-    case "session.orchestrating":
-      if (!(e.session in d.get("sessions"))) return
-      return d.update("sessions", e.session, (s) => ({ ...s, orchestrating: e.orchestrating }))
     // Comments load per task; the board keeps each task's count and latest comment time. A comment is
     // activity: the server set the task's last change and bumped its version in the same command.
     case "comment.added":
@@ -222,21 +213,14 @@ const apply = (d: Draft, e: CelloEvent) => {
     case "reaction.added":
     case "reaction.removed":
       return // reactions load with a task's comments (sync/comments.ts); they're no activity on the task
-    case "session.run_started":
-    case "session.run_ended": {
-      // The session's latest woken run (CEL-137): it's Woken by Cello, and active, while it goes.
-      const { id, sessionId, startedAt, endedAt } = e.run
-      if (sessionId in d.get("sessions")) d.update("sessions", sessionId, (s) => ({ ...s, lastRun: { id, startedAt, endedAt } }))
-      const wake = wakeOf(e)
-      return wake === null ? undefined : d.set("wakes", wake.taskId, wake)
-    }
+    // Types Cello no longer writes (CEL-231): old rows still decode, and change nothing on the board.
+    case "session.orchestrating":
     case "session.wake_scheduled":
-    case "session.not_woken": {
-      const wake = wakeOf(e)
-      return wake === null ? undefined : d.set("wakes", wake.taskId, wake)
-    }
+    case "session.not_woken":
+    case "session.run_started":
+    case "session.run_ended":
     case "wake.settings_changed":
-      return // wake settings load in Settings, not in board state
+      return
     // A test run finished on a task (CEL-181): part of its history, no change to the task, so only the time is kept.
     case "tests.finished":
       return d.set("testOutcomes", e.taskId, { taskId: e.taskId, ts: e.ts })

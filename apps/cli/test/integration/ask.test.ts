@@ -1,7 +1,7 @@
 // Needs input (CEL-47) against a real server: an agent asks with `cello task ask` (from a file or
 // inline flags), the task moves to Needs input, Lucas answers through the RPC (with a screenshot he
-// pasted, uploaded over HTTP), and the agent gets the answers: `--wait` returns, or the hook delivers
-// them once, with the screenshots saved as files it can open. Withdrawing, and Lucas moving the card
+// pasted, uploaded over HTTP), and the agent gets the answers: `--wait` returns, or `cello inbox` hands
+// them over once, with the screenshots saved as files it can open. Withdrawing, and Lucas moving the card
 // himself, take the ask back. An existing board gets the Needs input column when the server upgrades.
 import * as fs from "node:fs"
 import * as path from "node:path"
@@ -16,7 +16,6 @@ import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import * as Stream from "effect/Stream"
 import { connect } from "../../../server/test/integration/harness.ts"
-import { WAIT_NUDGE } from "../../src/claudeHook.ts"
 import { cello, gitRepo } from "./cli.ts"
 
 const X = "2fd0505c-417a-4167-acfe-2d66080fcae0"
@@ -53,7 +52,6 @@ const setup = Effect.gen(function* () {
     x,
     nextAsk,
     statusId: (name: string) => snapshot.statuses.find((s) => s.name === name)!.id,
-    hook: (event: string) => cello({ port, env: {}, cwd: repo, stdin: JSON.stringify({ session_id: X, cwd: repo }) })("hook", "claude", event),
   }
 })
 
@@ -99,7 +97,7 @@ describe("cello task ask", () => {
         out: [
           "Asked Lucas on CEL-1: \"Search layout\" (2 questions)  In Progress → Needs input",
           `  Lucas answers at http://127.0.0.1:${port}/review?open=CEL-1`,
-          "  The answers reach this session through the hook, or run `cello wait CEL-1`.",
+          "  The answers reach this session through `cello inbox`, or run `cello wait CEL-1`.",
         ].join("\n"),
         failure: null,
       })
@@ -177,16 +175,15 @@ describe("cello task ask", () => {
       expect((yield* x("task", "answers", "CEL-1")).out).toContain("   Picked: Peek (your recommendation)")
     }).pipe(Effect.scoped))
 
-  it.live("without --wait, the hook delivers the answers once, screenshots as files", () =>
+  it.live("without --wait, `cello inbox` hands the answers over once, screenshots as files", () =>
     Effect.gen(function* () {
-      const { x, human, port, repo, hook } = yield* setup
+      const { x, human, port, repo } = yield* setup
       fs.writeFileSync(path.join(repo, "ask.json"), JSON.stringify(ASK_FILE))
       const { result } = JSON.parse((yield* x("task", "ask", "CEL-1", "--file", "ask.json", "--json")).out) as { result: { ask: Ask } }
       const upload = yield* paste(port, result.ask.id, new Uint8Array(fs.readFileSync(writePng(repo, "pasted.png"))))
       yield* human["ask.answer"](answer(result.ask, upload.body.id))
 
-      const delivered = yield* hook("stop")
-      const context = JSON.parse(delivered.out).hookSpecificOutput.additionalContext as string
+      const context = (yield* x("inbox", "--new")).out
       expect(context.split("\n").slice(0, 5)).toEqual([
         "New in Cello for you: answers to the questions you asked:",
         "",
@@ -196,9 +193,7 @@ describe("cello task ask", () => {
       ])
       const saved = context.split("\n").find((l) => l.includes("Screenshot: "))!.split("Screenshot: ")[1]!
       expect(fs.existsSync(saved)).toBe(true)
-      expect(yield* hook("post-tool-use")).toEqual({ out: "", failure: null })
-      // Not again: the stop only asks for a waiter, since the session still holds CEL-1 (CEL-74).
-      expect(JSON.parse((yield* hook("stop")).out).hookSpecificOutput.additionalContext).toBe(WAIT_NUDGE(["CEL-1"], "Lucas"))
+      expect(yield* x("inbox", "--new")).toEqual({ out: "", failure: null })
     }).pipe(Effect.scoped))
 
   it.live("--withdraw takes the ask back; a waiting agent hears it was withdrawn", () =>
@@ -219,7 +214,7 @@ describe("cello task ask", () => {
 
   it.live("Lucas moving the card out of Needs input withdraws the ask; an agent can't move a task into it by hand", () =>
     Effect.gen(function* () {
-      const { x, human, repo, statusId, hook } = yield* setup
+      const { x, human, repo, statusId } = yield* setup
       expect((yield* x("task", "move", "CEL-1", "Needs input")).failure).toBe(
         "CEL-1 goes to Needs input only with questions for the human. Ask them instead: " +
           "`cello task ask CEL-1 --title \"what to decide\" --question \"…\" --option \"A\" --option \"B\"` (or --file ask.json). See `cello guide`.",
@@ -229,9 +224,9 @@ describe("cello task ask", () => {
       const { task } = JSON.parse((yield* x("task", "get", "CEL-1", "--json")).out)
       yield* human["task.move"]({ commandId: newCommandId(), id: task.id, statusId: statusId("Todo") })
       // The session that asked hears it, once.
-      const context = JSON.parse((yield* hook("stop")).out).hookSpecificOutput.additionalContext as string
+      const context = (yield* x("inbox", "--new")).out
       expect(context).toContain("CEL-1  Search layout\n  Lucas moved it out of Needs input, just now\n    Lucas moved CEL-1 to Todo; your ask \"Search layout\" was withdrawn.")
-      expect(yield* hook("stop")).toEqual({ out: "", failure: null })
+      expect(yield* x("inbox", "--new")).toEqual({ out: "", failure: null })
       expect((yield* x("task", "answers", "CEL-1")).out).toMatch(/^CEL-1's questions "Search layout" were withdrawn/)
       // The claim ended, as with any move Lucas makes; the questions stay in the task's history.
       expect((yield* x("context")).out).toContain("CEL-1  ended when Lucas changed it")

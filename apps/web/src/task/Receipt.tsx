@@ -1,17 +1,13 @@
 // Delivery receipts on comments (CEL-76): ticks under each of Lucas's comments (Sent, ✓ Delivered to
 // 2fd0505c · Claude desktop · 12s, ✓✓ Answered), and, under his latest until it's answered, a status row
 // with the agent's mark, like a chat's typing indicator ("2fd0505c got your comment and is working on
-// it…"). While Cello wakes the session (CEL-136) the row says so: "Waking 0ee027f0 in 30 s", counting
-// down, with Wake now; then "starting Claude Code", the mark at work. The model is ./receipts.ts; both
-// follow the board live (comment.delivered, session.waiting, presence, the task's wake).
+// it…"). The model is ./receipts.ts; both follow the board live (comment.delivered, session.waiting,
+// presence).
 import type { BoardState } from "@cello/client/sync/applyEvents"
 import type { Comment, Task } from "@cello/contract/entities"
-import { useAtomSet } from "@effect/atom-react"
 import { CheckCheckIcon, CheckIcon, CircleSlashIcon, ClockIcon } from "lucide-react"
 import { AgentMark } from "../components/ui/AgentMark.tsx"
-import { Button } from "../components/ui/Button.tsx"
-import { commands } from "../lib/cello.ts"
-import { useCountdownNow, useNow } from "../presence/useNow.ts"
+import { useNow } from "../presence/useNow.ts"
 import { type CommentStatus, commentStatus, durationShort, receiptOf, receiptTitle, sentWords, unsentTone } from "./receipts.ts"
 
 /** The ticks under one of Lucas's comments; nothing under an agent's. */
@@ -74,32 +70,22 @@ const TONE = { ok: "text-muted", idle: "text-idle", warn: "text-danger" } as con
 
 /**
  * In the thread, under Lucas's latest comment until it's answered: where it stands, with the agent's
- * mark. A wake that's due counts down each second until it runs, with Wake now beside it.
+ * mark.
  */
 export function CommentStatusRow({ board, task, comment, comments }: { board: BoardState; task: Task; comment: Comment; comments: ReadonlyArray<Comment> }) {
-  // A wake that's due ticks each second until it runs; anything else moves with the board's clock.
-  const slow = useNow()
-  const due = commentStatus(comment, comments, task, board, slow)?.due ?? null
-  const now = useCountdownNow(due)
+  const now = useNow()
   const status = commentStatus(comment, comments, task, board, now)
-  const wakeNow = useAtomSet(commands.wakeNow)
   if (status === null) return null
   return (
     <li
       className={`flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-1 text-xs leading-4 ${TONE[status.tone]}`}
       data-comment-status={status.tone}
-      data-wake-status={status.wake}
       aria-live="polite"
     >
       <StatusMark status={status} />
       <span className="min-w-0 tabular-nums" data-status-text>
         {status.text}
       </span>
-      {status.due !== undefined ? (
-        <Button variant="secondary" size="sm" onClick={() => wakeNow({ key: task.key })}>
-          Wake now
-        </Button>
-      ) : null}
     </li>
   )
 }

@@ -458,7 +458,7 @@ function AgentQueueRow({ board, row, rows, ...state }: QueueRowState & { board: 
             </div>
           ) : null}
         </div>
-        <AgentLog board={board} row={row} />
+        <AgentLog row={row} />
       </div>
     </QueueRow>
   )
@@ -522,7 +522,7 @@ function Facts({ board, row }: { board: BoardState; row: AgentRow }) {
   const folder = agentFolder(row)?.split("/").filter(Boolean).at(-1)
   const run = testRunOf(row.session, row.agent)
   // Where its session runs, and when Cello last woke it (CEL-137).
-  const origin = originText(row.session, now)
+  const origin = originText(row.session)
   const fact = "grid grid-cols-[96px_1fr] gap-2 text-[13px]"
   return (
     <dl className="flex flex-col gap-1.5" data-agent-facts>

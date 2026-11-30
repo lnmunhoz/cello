@@ -42,7 +42,7 @@ const state: BoardState = {
   sessions: {}, agents: {},
   reviews: {},
   asks: {},
-  documents: {}, wakes: {}, testOutcomes: {}, milestones: {},
+  documents: {}, testOutcomes: {}, milestones: {},
 }
 
 describe("listGroups", () => {

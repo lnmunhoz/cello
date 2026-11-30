@@ -27,13 +27,11 @@ import {
   Review,
   Scope,
   SessionAgent,
-  SessionRun,
   TestProgress,
   Snapshot,
   Status,
   Task,
   TestingProfile,
-  WakeSettings,
   Workspace,
 } from "./entities.ts"
 import {
@@ -44,7 +42,6 @@ import {
   NotFound,
   ProfileFieldLocked,
   ReviewRequired,
-  SessionNotWoken,
   SnapshotRequired,
   TaskClaimed,
   VersionConflict,
@@ -471,16 +468,14 @@ export const CelloRpcs = RpcGroup.make(
   // `matched` says whether a run took it. The human, or no running run, changes nothing.
   Rpc.make("tests.progress", { payload: { cwd: Schema.String, progress: TestProgress }, success: Schema.Struct({ matched: Schema.Boolean }) }),
 
-  // An agent's live log (CEL-106): the session's own transcript, one of its subagents' (`agentId`), or one
-  // of its woken runs' logs (`runId`, CEL-92), as steps, then new steps as they're written, while the
-  // stream is open. Read only from a path a hook reported (transcripts: inside Claude Code's projects/
-  // folder; runs: inside the runs folder); never stored. Keys and tokens are masked unless the human asks
+  // An agent's live log (CEL-106): the session's own transcript, or one of its subagents' (`agentId`), as
+  // steps, then new steps as they're written, while the stream is open. Read only from a path a hook
+  // reported, inside Claude Code's projects/ folder; never stored. Keys and tokens are masked unless the human asks
   // with `reveal` (an agent's `reveal` is ignored).
   Rpc.make("agent.log", {
     payload: {
       sessionId: Id,
       agentId: Schema.optionalKey(Schema.String),
-      runId: Schema.optionalKey(Id),
       reveal: Schema.optionalKey(Schema.Boolean),
     },
     success: LogUpdate,
@@ -655,40 +650,6 @@ export const CelloRpcs = RpcGroup.make(
       limit: Schema.optionalKey(Schema.Number),
     },
     success: SearchResults,
-    error: Schema.Union([NotFound, Invalid]),
-  }),
-
-  // Waking sessions (CEL-92). A project's settings: waking on or off (off by default) and the cap of
-  // wakes per task per hour; only the human changes them.
-  Rpc.make("wake.settings", { payload: { project: ProjectRef }, success: WakeSettings, error: Schema.Union([NotFound, Invalid]) }),
-  Rpc.make("wake.setSettings", {
-    payload: { commandId, project: ProjectRef, enabled: Schema.optionalKey(Schema.Boolean), capPerHour: Schema.optionalKey(Schema.Number) },
-    success: write(WakeSettings),
-    error: Schema.Union([NotFound, Invalid, HumanOnly]),
-  }),
-  // `cello sessions wake <session|KEY-n>`: wakes the session now (for a key, the task's claim holder) with
-  // the same checks as a wake one of Lucas's actions starts, minus the 30 s wait. SessionNotWoken says why not.
-  // A wake already due for the task runs now instead, for what Lucas did (the board's Wake now, CEL-136).
-  Rpc.make("session.wake", {
-    payload: { commandId, session: Schema.optionalKey(Schema.String), key: Schema.optionalKey(Schema.String) },
-    success: write(SessionRun),
-    error: Schema.Union([NotFound, Invalid, SessionNotWoken]),
-  }),
-  // Lucas's "Don't wake" on a wake that's due: it's called off (`session.not_woken`, cancelled). False when none was due.
-  Rpc.make("session.cancelWake", { payload: { commandId, taskId: Id }, success: write(Schema.Boolean), error: NotFound }),
-  // The card's Stop: ends a woken run (SIGTERM to its process group). False when it had already ended.
-  Rpc.make("session.stopRun", { payload: { commandId, runId: Id }, success: write(Schema.Boolean), error: NotFound }),
-  // `cello sessions orchestrate on|off` (CEL-124): the calling agent session goes into orchestrate mode or
-  // out of it; the event goes to `project`'s board. The human has no session to put in it (Invalid).
-  Rpc.make("session.orchestrate", {
-    payload: { commandId, project: ProjectRef, on: Schema.Boolean },
-    success: write(AgentSession),
-    error: Schema.Union([NotFound, Invalid]),
-  }),
-  // A session's woken runs, newest first, each with its log file (`cello sessions runs`).
-  Rpc.make("session.runs", {
-    payload: { session: Schema.String },
-    success: Schema.Struct({ session: Schema.String, runs: Schema.Array(Schema.Struct({ run: SessionRun, log: Schema.String })) }),
     error: Schema.Union([NotFound, Invalid]),
   }),
 

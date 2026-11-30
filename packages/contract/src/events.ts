@@ -14,7 +14,6 @@ import {
   LabelGroup,
   Milestone,
   Millis,
-  NotWokenReason,
   Priority,
   ProfileField,
   Project,
@@ -23,11 +22,9 @@ import {
   ReviewAuthor,
   ReviewDecision,
   SessionAgent,
-  SessionRun,
   Status,
   Task,
   TestRun,
-  WakeWhy,
   Workspace,
 } from "./entities.ts"
 import { TaskStage } from "./stages.ts"
@@ -71,13 +68,27 @@ export const TaskPatch = patch({
   parentId: Schema.NullOr(Id),
 })
 export const CommentPatch = patch({ body: Schema.String })
-export const WakeSettingsPatch = patch({ enabled: Schema.Boolean, capPerHour: Schema.Number })
 const Place = Schema.Struct({ statusId: Id, position: Schema.String })
 /** Who held a claim: an agent session, or the human (sessionId null). */
 export const ClaimHolder = Schema.Struct({ actorId: Id, sessionId: Schema.NullOr(Id) })
 /** `agent`: `cello task ask --withdraw`; `moved`: Lucas moved the card out of Needs input; `superseded`: a newer ask replaced it. */
 export const AskWithdrawReason = Schema.Literals(["agent", "moved", "superseded"])
 export type AskWithdrawReason = typeof AskWithdrawReason.Type
+
+/**
+ * Event types Cello no longer writes (CEL-231 removed waking and orchestrate mode). Rows of them stay in
+ * the events table, so they still decode, with their payload dropped: a task's history shows them as a
+ * plain line. Nothing may emit them (EventBody leaves them out).
+ */
+export const LEGACY_EVENT_TYPES = [
+  "session.orchestrating",
+  "session.wake_scheduled",
+  "session.not_woken",
+  "session.run_started",
+  "session.run_ended",
+  "wake.settings_changed",
+] as const
+export type LegacyEventType = (typeof LEGACY_EVENT_TYPES)[number]
 
 export const CelloEvent = Schema.Union([
   event("workspace.created", { workspace: Workspace }),
@@ -148,24 +159,11 @@ export const CelloEvent = Schema.Union([
   // and close, so boards can say a comment reaches it at once. Sent when the first opens and the last
   // closes (at most twice a turn). Workspace-level like session.seen: one per workspace it holds claims in.
   event("session.waiting", { session: Id, waiting: Schema.Boolean }),
-  // A session went into orchestrate mode or out of it (CEL-124, `cello sessions orchestrate on|off`).
-  // Written as the session itself, in the project it ran the command in; running it again changes nothing.
-  event("session.orchestrating", { session: Id, orchestrating: Schema.Boolean }),
-  // Waking sessions (CEL-92). Lucas acted on a task the session claimed while nothing of it was
-  // running: a wake is due `at` (30 s after his last action, reset by each new one); or it won't happen
-  // and why; or a woken run started or ended (its row in session_runs is written in the same command).
-  // Written as the session itself, in the task's project; each names the task, so they're its history.
-  event("session.wake_scheduled", { session: Id, taskId: Id, why: WakeWhy, at: Millis }),
-  event("session.not_woken", { session: Id, taskId: Id, why: WakeWhy, reason: NotWokenReason }),
-  event("session.run_started", { run: SessionRun }),
-  event("session.run_ended", { run: SessionRun }),
   // An agent's test run ended on a task (CEL-181): passed, failed, or ended without either. Written in the
   // same command that ends the run on its agent's row, as that agent (the envelope's session and agent),
   // in the task's project. It's part of the task's history (entity `tests`, id the task) and is not a
   // change to the task: its version, last change and claim stay. Named `tests.*`, never `task.*`, for that.
   event("tests.finished", { taskId: Id, run: TestRun }),
-  // A project's wake settings changed (CEL-92): `project` is its id, the same as the envelope's projectId.
-  event("wake.settings_changed", { project: Id, before: WakeSettingsPatch, after: WakeSettingsPatch }),
   // A comment is activity on its task: the same command sets the task's last change and version (no
   // task event). Edits and deletes name their task so a board can follow; ones stored before don't. A
   // delete carries the task's new `lastCommentAt` (the latest remaining comment, or null).
@@ -210,6 +208,7 @@ export const CelloEvent = Schema.Union([
   // A server started on a build it hadn't run before (CEL-50). Builds belong to no workspace, so the
   // same event goes to every workspace, for each one's subscribers. `liveUntil` is null in it.
   event("build.recorded", { build: BuildRecord }),
+  Schema.Struct({ ...envelope, type: Schema.Literals(LEGACY_EVENT_TYPES) }),
 ])
 export type CelloEvent = typeof CelloEvent.Type
 
@@ -245,8 +244,8 @@ export const isReadable = (event: StreamedEvent): event is CelloEvent => event.t
 export type CelloEventType = CelloEvent["type"]
 export type EventOf<T extends CelloEventType> = Extract<CelloEvent, { type: T }>
 
-/** Body of an event before the store assigns its envelope. */
-export type EventBody = CelloEvent extends infer E
+/** Body of an event before the store assigns its envelope; never a legacy one. */
+export type EventBody = Exclude<CelloEvent, { type: LegacyEventType }> extends infer E
   ? E extends CelloEvent ? Omit<E, keyof typeof envelope> : never
   : never
 

@@ -93,44 +93,6 @@ export const gitRepo = (dir: string, name: string) => {
 
 const BIN = path.resolve(import.meta.dirname, "../../src/bin.ts")
 
-/** `cello hook claude <event>` as a real process, as Claude Code runs it: its exit code, stdout and stderr. `stdin: null` leaves stdin open. */
-export const hookProcess = (event: string, env: Record<string, string>, stdin: string | null) =>
-  Effect.promise(async () => {
-    const proc = Bun.spawn(["bun", BIN, "hook", "claude", event], {
-      env: { PATH: process.env.PATH, ...env },
-      stdin: stdin === null ? "pipe" : new Blob([stdin]),
-      stdout: "pipe",
-      stderr: "pipe",
-    })
-    const [exitCode, stdout, stderr] = await Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()])
-    return { exitCode, stdout, stderr }
-  })
-
-/**
- * `cello hook claude <event>` in this process, answering in `hookProcess`'s shape. For tests of what the
- * hook decides: a process loads the whole CLI each time (about 0.2 s of CPU idle, over a second on a
- * loaded machine), so a test that runs the hook a few times as processes outlasts Vitest's 5 s (CEL-121).
- * Keep `hookProcess` for what only a process shows: stdin, the exit code, the environment it's given.
- */
-export const hookInProcess = (event: string, options: { readonly port: number; readonly env: Env; readonly cwd: string }, stdin: string) =>
-  Effect.map(cello({ ...options, stdin })("hook", "claude", event), (output) => ({
-    exitCode: output.failure === null ? 0 : 1,
-    stdout: output.out === "" ? "" : `${output.out}\n`,
-    stderr: [output.err, output.failure].filter((text) => text != null).join("\n"),
-  }))
-
-/** For `cello install claude` tests: a temp HOME, a fake `cello` on PATH, and a git repo "app" inside a temp `dir`. */
-export const installSetup = Effect.gen(function* () {
-  const dir = yield* tempDataDir
-  const repo = gitRepo(dir, "app")
-  const home = path.join(dir, "home")
-  const bin = path.join(dir, "bin")
-  fs.mkdirSync(bin)
-  fs.writeFileSync(path.join(bin, "cello"), "#!/bin/sh\n", { mode: 0o755 })
-  const run = (cwd: string, PATH = bin, env: Env = {}) => cello({ port: 1, env: { HOME: home, PATH, ...env }, cwd })
-  return { dir, repo, home, run }
-})
-
 // ── `cello start` as its own process ───────────────────────────────────────────────────────────
 
 

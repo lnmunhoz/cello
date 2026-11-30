@@ -56,7 +56,7 @@ const state: BoardState = {
   sessions: {}, agents: {},
   reviews: {},
   asks: {},
-  documents: {}, wakes: {}, testOutcomes: {},
+  documents: {}, testOutcomes: {},
 }
 
 describe("milestone patches (CEL-113)", () => {

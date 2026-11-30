@@ -19,7 +19,7 @@ import { stageInfo, type TaskStage } from "@cello/contract/stages"
 import type { AgentRun, TaskTimeline } from "@cello/contract/views"
 import { modelLabel } from "@cello/domain/model"
 import { isRunning, testRunKey, testRunWords } from "@cello/domain/testRun"
-import { runLength } from "@cello/contract/wake"
+import { runLength } from "@cello/domain/words"
 
 /** Who did what a history line says: the actor, its session, and the subagent when it was one (CEL-55). */
 export interface LineDoer {

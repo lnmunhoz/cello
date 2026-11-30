@@ -1,14 +1,12 @@
 // `cello inbox --wait` (CEL-74): an agent session runs it in the background when it ends a turn, so a
-// comment from its human wakes it even while it's idle (the hooks only fire while it works). While it runs
-// it holds a lock file, one per server and session, holding its pid: the Stop hook reads it to tell
-// whether the session is already waiting, and a second `--wait` for the same session leaves instead
-// of piling up. A lock whose pid is dead (the waiter was killed with -9) counts as absent, and so does
+// comment from its human wakes it even while it's idle. While it runs it holds a lock file, one per
+// server and session, holding its pid: a second `--wait` for the same session leaves instead of piling up. A lock whose pid is dead (the waiter was killed with -9) counts as absent, and so does
 // one older than a waiter can live (MAX_WAIT_MS), so a reused pid can't hold it for long. A waiter also
 // stops when the Claude Code that started it is gone (CLAUDE_PID), so it never outlives its session.
 // How it rides out a server restart is in reconnect.ts, shared with `cello wait` (CEL-78).
 //
-// Reading or writing the lock never throws: trouble reading it says "unknown" (the hook then lets the
-// stop through), and trouble writing it means the waiter carries on without a lock.
+// Reading or writing the lock never throws: trouble reading it says "unknown", and trouble writing it
+// means the waiter carries on without a lock.
 import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
