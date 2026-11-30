@@ -7,7 +7,7 @@ import * as os from "node:os"
 import * as path from "node:path"
 import type { Browser, Page } from "@playwright/test"
 import { caption, captionWithUrl, card, column, createProject, expect, taskPanel, test, uniqueKey } from "./fixtures.ts"
-import { cello, SHOTS, WEB_URL } from "./packets.ts"
+import { cello, SHOTS, WEB_URL } from "./cli.ts"
 
 const viewerOf = (page: Page) => page.getByRole("complementary", { name: "Viewer" })
 

@@ -40,6 +40,7 @@ import agentVerdict from "./migrations/0028_agent_verdict.ts"
 import reviewRelayed from "./migrations/0029_review_relayed.ts"
 import agentCwd from "./migrations/0030_agent_cwd.ts"
 import links from "./migrations/0031_links.ts"
+import eventSource from "./migrations/0032_event_source.ts"
 
 /** Every migration by id. Tests of one migration run the ones before it from here. */
 export const records = {
@@ -74,6 +75,7 @@ export const records = {
   "0029_review_relayed": reviewRelayed,
   "0030_agent_cwd": agentCwd,
   "0031_links": links,
+  "0032_event_source": eventSource,
 }
 
 export const migrations = SqliteMigrator.fromRecord(records)

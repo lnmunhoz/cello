@@ -6,17 +6,13 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as SqlClient from "effect/sql/SqlClient"
 import type * as Statement from "effect/sql/Statement"
-import { AgentService } from "../session/AgentService.ts"
-import { SessionService } from "../session/SessionService.ts"
 import * as EventStore from "../events/EventStore.ts"
 import {
   selectActors,
-  selectAsks,
   selectDocuments,
   selectLabels,
   selectMilestones,
   selectProjects,
-  selectReviews,
   selectStatuses,
   selectTasks,
   selectWorkspaces,
@@ -34,8 +30,6 @@ export class SnapshotService extends Context.Service<SnapshotService, {
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient
   const store = yield* EventStore.EventStore
-  const sessions = yield* SessionService
-  const agents = yield* AgentService
 
   const get = Effect.fn("SnapshotService.get")(function* (scope?: Scope) {
     return yield* sql.withTransaction(Effect.gen(function* () {
@@ -59,14 +53,6 @@ const make = Effect.gen(function* () {
         projectFilter = sql`p.id = ${scope.projectId}`
       }
       const tasks = yield* selectTasks(sql, projectFilter)
-      // The last holder (CEL-110) too: the comment box names who a comment on a task nobody holds reopens it for.
-      const sessionIds = tasks.flatMap((t) => [t.createdBySessionId, t.assigneeSessionId, t.lastHolderSessionId ?? null, t.updatedBySessionId].filter((id) => id !== null))
-      // Subagents (CEL-55): the ones on these tasks, the ones that changed them last, and the live ones
-      // of their sessions; their sessions come along, so a card can name the parent.
-      const onBoard = yield* agents.forBoard(tasks.map((t) => t.id), sessionIds)
-      const lastChanged = yield* agents.byRefs(tasks.flatMap((t) =>
-        t.updatedBySessionId !== null && t.updatedByAgentId ? [{ sessionId: t.updatedBySessionId, agentId: t.updatedByAgentId }] : []))
-      const boardAgents = [...onBoard, ...lastChanged.filter((a) => !onBoard.some((b) => b.sessionId === a.sessionId && b.agentId === a.agentId))]
       return {
         seq: yield* store.latestSeq,
         actors: yield* selectActors(sql),
@@ -78,10 +64,6 @@ const make = Effect.gen(function* () {
         // Milestones (CEL-113), closed ones too: a task may still be in one.
         milestones: yield* selectMilestones(sql, sql`m.project_id IN (SELECT p.id FROM projects p WHERE ${projectFilter})`),
         tasks,
-        sessions: yield* sessions.byIds([...sessionIds, ...boardAgents.map((a) => a.sessionId)]),
-        agents: boardAgents,
-        reviews: yield* selectReviews(sql, sql`r.decided_at IS NULL AND ${projectFilter}`),
-        asks: yield* selectAsks(sql, sql`a.state = 'open' AND ${projectFilter}`),
         documents: yield* selectDocuments(sql, projectFilter),
       } satisfies Snapshot
     }))

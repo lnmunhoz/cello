@@ -31,7 +31,7 @@ export const milestoneListText = (list: MilestoneList, now: number): string => {
   })).join("\n")
 }
 
-/** "6 of 11 done · 55%: 1 in review, 2 in progress, 1 to do, 1 in Backlog (2 canceled, not counted)". */
+/** "6 of 11 done · 55%: 3 in progress, 1 to do, 1 in Backlog (2 canceled, not counted)". */
 export const progressDetail = (p: MilestoneProgress): string => {
   const left = progressParts(p)
   const canceled = p.canceled ? ` (${p.canceled} canceled, not counted)` : ""

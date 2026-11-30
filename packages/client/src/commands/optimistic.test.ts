@@ -18,13 +18,9 @@ const task = (id: string, overrides: Partial<Task> = {}): Task => ({
   dueDate: null,
   parentId: null,
   labelIds: [],
-  assigneeActorId: null,
-  assigneeSessionId: null,
   createdByActorId: "me",
-  createdBySessionId: null,
   updatedByActorId: null,
-  updatedBySessionId: null,
-  stage: null, commentCount: 0, lastCommentAt: null,
+  commentCount: 0, lastCommentAt: null,
   version: 1,
   createdAt: 1,
   updatedAt: 1,
@@ -40,10 +36,7 @@ const state = (seq: number, tasks: Task[]): BoardState => ({
   statuses: {},
   labels: {},
   tasks: Object.fromEntries(tasks.map((t) => [t.id, t])),
-  sessions: {}, agents: {},
-  reviews: {},
-  asks: {},
-  documents: {}, testOutcomes: {}, milestones: {},
+  documents: {}, milestones: {},
 })
 
 const synced = (seq: number, tasks: Task[], extra: Partial<Synced> = {}): Synced => ({

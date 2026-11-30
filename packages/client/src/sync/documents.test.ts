@@ -5,8 +5,7 @@ import { documentBySlug, documentsOf, documentsOfTask } from "./documents.ts"
 
 const doc = (id: string, updatedAt: number, extra: Partial<DocumentSummary> = {}): DocumentSummary => ({
   id, workspaceId: "w1", projectId: "p1", kind: "page", slug: id, title: id, summary: "", version: 1, tasks: [],
-  createdByActorId: "a1", createdBySessionId: null, updatedByActorId: "a1", updatedBySessionId: null,
-  updatedBy: { name: "Lucas", color: "#5E6AD2", session: null }, createdAt: 1, updatedAt, archivedAt: null, ...extra,
+  createdByActorId: "a1", updatedByActorId: "a1", updatedBy: { name: "Lucas", color: "#5E6AD2" }, createdAt: 1, updatedAt, archivedAt: null, ...extra,
 })
 
 const state = {

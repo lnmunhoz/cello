@@ -16,7 +16,7 @@ import {
   test,
   uniqueKey,
 } from "./fixtures.ts"
-import { expectLeftAligned } from "./packets.ts"
+import { expectLeftAligned } from "./cli.ts"
 
 const statusRows = (page: Page) => page.getByRole("list", { name: "Statuses" }).locator("[data-status-row]")
 const columnHeadings = (page: Page) => page.locator("section[data-column] h2")
@@ -28,17 +28,17 @@ test("settings: rename, reorder and hide a status; the board's columns follow", 
   await createProjectHere(page, "Status test", key)
   await sidebarSettings(page).click()
 
-  await caption(page, "Rename In Review to Reviewing")
-  const name = page.getByLabel("In Review name")
-  await name.fill("Reviewing")
+  await caption(page, "Rename Done to Shipped")
+  const name = page.getByLabel("Done name")
+  await name.fill("Shipped")
   await name.press("Enter")
-  await expect(statusRows(page).nth(4)).toHaveAttribute("data-status-row", "Reviewing")
+  await expect(statusRows(page).nth(3)).toHaveAttribute("data-status-row", "Shipped")
 
-  await caption(page, "Move Reviewing up twice, above In Progress")
-  await page.getByRole("button", { name: "Move Reviewing up" }).click()
-  await expect(statusRows(page).nth(3)).toHaveAttribute("data-status-row", "Reviewing")
-  await page.getByRole("button", { name: "Move Reviewing up" }).click()
-  const order = ["Backlog", "Todo", "Reviewing", "In Progress", "Needs input", "Done", "Canceled"]
+  await caption(page, "Move Shipped up twice, above Todo")
+  await page.getByRole("button", { name: "Move Shipped up" }).click()
+  await expect(statusRows(page).nth(2)).toHaveAttribute("data-status-row", "Shipped")
+  await page.getByRole("button", { name: "Move Shipped up" }).click()
+  const order = ["Backlog", "Shipped", "Todo", "In Progress", "Canceled"]
   await expect(statusRows(page)).toHaveCount(order.length)
   for (const [i, status] of order.entries()) await expect(statusRows(page).nth(i)).toHaveAttribute("data-status-row", status)
 
@@ -46,9 +46,9 @@ test("settings: rename, reorder and hide a status; the board's columns follow", 
   await page.getByRole("button", { name: "Hide Todo" }).click()
   await expect(page.locator('[data-status-row="Todo"]')).toContainText("Hidden")
 
-  await caption(page, "The board shows Reviewing, In Progress and Done, in that order (Needs input is a column only when Display turns it on)")
+  await caption(page, "The board shows Shipped and In Progress, in that order")
   await projectLink(page, key).click()
-  await expect(columnHeadings(page)).toHaveText(["Reviewing", "In Progress", "Done"])
+  await expect(columnHeadings(page)).toHaveText(["Shipped", "In Progress"])
 })
 
 test("hidden columns: hide a status in settings; it folds into the strip, and a click shows it again", async ({ page }) => {
@@ -56,28 +56,28 @@ test("hidden columns: hide a status in settings; it folds into the strip, and a 
   await page.goto("/")
   await openNewWorkspace(page, `Hidden ${key}`)
   await createProjectHere(page, "Hidden columns test", key)
-  await addTasks(page, "In Review", ["Check the release notes"])
+  await addTasks(page, "In Progress", ["Check the release notes"])
 
-  await caption(page, "Hide In Review in settings")
+  await caption(page, "Hide In Progress in settings")
   await sidebarSettings(page).click()
-  await page.getByRole("button", { name: "Hide In Review" }).click()
-  await expect(page.locator('[data-status-row="In Review"]')).toContainText("Hidden")
+  await page.getByRole("button", { name: "Hide In Progress" }).click()
+  await expect(page.locator('[data-status-row="In Progress"]')).toContainText("Hidden")
 
-  await caption(page, "In Review folds into the strip on the right, with its count")
+  await caption(page, "In Progress folds into the strip on the right, with its count")
   await projectLink(page, key).click()
   const strip = page.getByRole("complementary", { name: "Hidden columns" })
-  await expect(column(page, "In Review")).toHaveCount(0)
-  await expect(strip.getByRole("button", { name: /In Review/ })).toContainText("1")
+  await expect(column(page, "In Progress")).toHaveCount(0)
+  await expect(strip.getByRole("button", { name: /In Progress/ })).toContainText("1")
 
   await caption(page, "Click it: the column opens with its card")
-  await strip.getByRole("button", { name: /In Review/ }).click()
-  await expect(column(page, "In Review").locator(`[data-task-key="${key}-1"]`)).toBeVisible()
-  await expect(strip.getByRole("button", { name: /In Review/ })).toHaveCount(0)
+  await strip.getByRole("button", { name: /In Progress/ }).click()
+  await expect(column(page, "In Progress").locator(`[data-task-key="${key}-1"]`)).toBeVisible()
+  await expect(strip.getByRole("button", { name: /In Progress/ })).toHaveCount(0)
 
   await caption(page, "Fold it again")
-  await page.getByRole("button", { name: "Fold In Review" }).click()
-  await expect(column(page, "In Review")).toHaveCount(0)
-  await expect(strip.getByRole("button", { name: /In Review/ })).toBeVisible()
+  await page.getByRole("button", { name: "Fold In Progress" }).click()
+  await expect(column(page, "In Progress")).toHaveCount(0)
+  await expect(strip.getByRole("button", { name: /In Progress/ })).toBeVisible()
 })
 
 test("CEL-164: the main Settings has only global things", async ({ page }) => {
@@ -85,7 +85,7 @@ test("CEL-164: the main Settings has only global things", async ({ page }) => {
   await caption(page, "Statuses, Workspaces, Search and Builds: nothing per project")
   for (const name of ["Statuses", "Workspaces", "Search", "Builds"]) await expect(page.getByRole("region", { name, exact: true })).toBeVisible()
   // Each project's own, on its Settings tab (CEL-164).
-  for (const name of ["Labels", "Testing", "Waking agents", "Merging"]) await expect(page.getByRole("region", { name, exact: true })).toHaveCount(0)
+  for (const name of ["Labels", "Testing"]) await expect(page.getByRole("region", { name, exact: true })).toHaveCount(0)
   await expect(page.getByRole("combobox", { name: /of project$/ })).toHaveCount(0)
 })
 

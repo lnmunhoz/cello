@@ -1,4 +1,4 @@
-// Task keys in rendered text (pages, comments, descriptions, review packets): a link to the task with
+// Task keys in rendered text (pages, comments, descriptions): a link to the task with
 // its live status beside it. remarkLinkify (markdown) and Linkified (plain text) find the keys of known
 // projects; each key then reads its own task from the board, so a board change re-renders the keys it
 // touches, never the markdown around them. Hovering or focusing a key shows a card about its task

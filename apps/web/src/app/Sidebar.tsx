@@ -1,13 +1,9 @@
 import { projectsOf, byPosition } from "@cello/client/sync/selectors"
 import { WorkspaceMark } from "./WorkspaceMark.tsx"
-import { needsInputQueue } from "@cello/client/sync/asks"
-import { reviewQueue } from "@cello/client/sync/reviews"
 import { useAtomSet } from "@effect/atom-react"
 import { Link, useNavigate } from "@tanstack/react-router"
 import {
   ChevronDownIcon,
-  ClipboardCheckIcon,
-  MessageCircleQuestionIcon,
   CloudOffIcon,
   MoonIcon,
   PanelLeftCloseIcon,
@@ -32,16 +28,12 @@ import { COMMAND_BAR_SHORTCUT } from "../search/layout.ts"
 import { UpdateFooter } from "../updates/UpdateFooter.tsx"
 import { BuildFooter } from "./BuildFooter.tsx"
 import { ConnectionStatus, useConnectionText } from "./ConnectionStatus.tsx"
-import { AgentsWorking, AgentsWorkingRail, ProjectWorkingBadge, useAgentsWorking } from "../presence/Presence.tsx"
 import { SIDEBAR_SHORTCUT, SIDEBAR_WIDTH, type SidebarMode } from "./sidebarState.ts"
 
 /** The sidebar's mode as shown, for the pieces outside it (the breadcrumb makes room for "Show sidebar"). Null outside the app shell. */
 export const SidebarContext = createContext<SidebarMode | null>(null)
 
-/**
- * A sidebar row, and one that also marks the page it opens as the current one. Needs input opens the
- * Review page too, so only Review is marked there.
- */
+/** A sidebar row, and one that also marks the page it opens as the current one. */
 const rowBase =
   "flex h-7 items-center gap-2 rounded-md px-2 text-[13px] font-medium text-ink outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring"
 const row = `${rowBase} data-[status=active]:bg-selected`
@@ -51,9 +43,6 @@ interface RailHint {
   readonly shortcut?: string | undefined
 }
 type RailTips = ReturnType<typeof createTooltipController<RailHint>>
-
-/** The id of a project link's working badge: the link's aria-describedby names it (the badge is absent at 0, so no description). */
-const projectBadgeId = (projectId: string) => `project-working-${projectId}`
 
 /** A rail item: an icon the size of an icon button, with its tooltip on the right. */
 const railItemBase =
@@ -96,10 +85,6 @@ export function Sidebar({
   const workspaces = board ? byPosition(Object.values(board.workspaces).filter((w) => w.archivedAt === null)) : []
   const workspace = workspaceId && board ? board.workspaces[workspaceId] : undefined
   const projects = board && workspaceId ? projectsOf(board, workspaceId) : []
-  const asked = board && workspaceId ? needsInputQueue(board, workspaceId) : []
-  const waiting = board && workspaceId ? reviewQueue(board, workspaceId).length : 0
-  // The agents working, worked out once: Agents working and each project's badge (CEL-179) read it.
-  const working = useAgentsWorking(board, workspaceId)
   const switchTo = (id: string | number) => {
     setWorkspace(String(id))
     void navigate({ to: "/" })
@@ -115,25 +100,6 @@ export function Sidebar({
       {dark ? <SunIcon className="size-3.5" /> : <MoonIcon className="size-3.5" />}
     </Button>
   )
-  const countBadge = (count: number, data: "data-review-count" | "data-input-count") =>
-    count > 0 ? (
-      <span
-        {...{ [data]: "" }}
-        className={
-          mode === "rail"
-            ? "absolute -top-1 -right-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-[10px] font-semibold tabular-nums text-accent-ink ring-2 ring-canvas"
-            : "ml-auto flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-accent px-1.5 text-[11px] font-semibold tabular-nums text-accent-ink"
-        }
-      >
-        {count}
-        <span className="sr-only"> waiting</span>
-      </span>
-    ) : null
-  const reviewBadge = countBadge(waiting, "data-review-count")
-  const inputBadge = countBadge(asked.length, "data-input-count")
-  // Needs input opens the Review page at the oldest ask, in the group above the packets.
-  const inputSearch = asked[0] ? { open: asked[0].task.key } : {}
-
   if (mode === "rail") {
     return (
       <aside
@@ -173,46 +139,25 @@ export function Sidebar({
           </span>
         )}
 
-        <nav aria-label="Inbox" className="flex flex-col items-center gap-1">
+        <nav aria-label="Search" className="flex flex-col items-center gap-1">
           <RailTip tips={tips} label="Search" shortcut={COMMAND_BAR_SHORTCUT}>
             <button type="button" onClick={onSearch} className={railItemBase} aria-keyshortcuts={searchHint.ariaKeyshortcuts}>
               <SearchIcon aria-hidden className="size-4" />
               <span className="sr-only">Search</span>
             </button>
           </RailTip>
-          <RailTip tips={tips} label={asked.length > 0 ? `Needs input · ${asked.length} waiting` : "Needs input"}>
-            <Link to="/review" search={inputSearch} className={railItemBase}>
-              <MessageCircleQuestionIcon aria-hidden className="size-4" />
-              <span className="sr-only">Needs input</span>
-              {inputBadge}
-            </Link>
-          </RailTip>
-          <RailTip tips={tips} label={waiting > 0 ? `Review · ${waiting} waiting` : "Review"}>
-            <Link to="/review" className={railItem}>
-              <ClipboardCheckIcon aria-hidden className="size-4" />
-              <span className="sr-only">Review</span>
-              {reviewBadge}
-            </Link>
-          </RailTip>
-          {board && workspaceId ? <AgentsWorkingRail working={working} className={railItem} /> : null}
         </nav>
 
         <nav aria-label="Projects" className="flex min-h-0 flex-col items-center gap-1 overflow-y-auto py-0.5">
-          {projects.map((p) => {
-            const here = working.byProject.get(p.id) ?? []
-            // The tooltip says how many are working; the link's name is the project's, and the badge is its description.
-            const label = here.length > 0 ? `${p.name} · ${here.length} working` : p.name
-            return (
-              <RailTip key={p.id} tips={tips} label={label}>
-                <Link to="/$projectKey" params={{ projectKey: p.key }} activeOptions={{ exact: false }} aria-label={p.name} aria-describedby={projectBadgeId(p.id)} className={railItem} data-project-key={p.key}>
-                  <span aria-hidden className="flex size-5 items-center justify-center rounded-md text-[11px] font-semibold text-white" style={{ background: p.color }}>
-                    {p.name.slice(0, 1).toUpperCase()}
-                  </span>
-                  <ProjectWorkingBadge id={projectBadgeId(p.id)} entries={here} now={working.now} variant="rail" ready={board !== null} />
-                </Link>
-              </RailTip>
-            )
-          })}
+          {projects.map((p) => (
+            <RailTip key={p.id} tips={tips} label={p.name}>
+              <Link to="/$projectKey" params={{ projectKey: p.key }} activeOptions={{ exact: false }} aria-label={p.name} className={railItem} data-project-key={p.key}>
+                <span aria-hidden className="flex size-5 items-center justify-center rounded-md text-[11px] font-semibold text-white" style={{ background: p.color }}>
+                  {p.name.slice(0, 1).toUpperCase()}
+                </span>
+              </Link>
+            </RailTip>
+          ))}
           <RailTip tips={tips} label="New project">
             <Button variant="ghost" size="iconMd" aria-label="New project" onClick={onNewProject} disabled={!workspaceId}>
               <PlusIcon className="size-3.5" />
@@ -284,23 +229,12 @@ export function Sidebar({
         </Tooltip>
       </div>
 
-      <nav aria-label="Inbox" className="flex flex-col gap-0.5">
+      <nav aria-label="Search" className="flex flex-col gap-0.5">
         <button type="button" onClick={onSearch} className={`${rowBase} text-muted`} aria-keyshortcuts={searchHint.ariaKeyshortcuts}>
           <SearchIcon aria-hidden className="size-3.5" />
           Search
           <kbd className="ml-auto font-sans text-[11px] font-normal text-faint">{searchHint.text}</kbd>
         </button>
-        <Link to="/review" search={inputSearch} className={rowBase}>
-          <MessageCircleQuestionIcon aria-hidden className="size-3.5 text-muted" />
-          Needs input
-          {inputBadge}
-        </Link>
-        <Link to="/review" className={row}>
-          <ClipboardCheckIcon aria-hidden className="size-3.5 text-muted" />
-          Review
-          {reviewBadge}
-        </Link>
-        {board && workspaceId ? <AgentsWorking working={working} className={row} /> : null}
       </nav>
 
       {/* A long project list scrolls here; Settings stays at the bottom. */}
@@ -312,10 +246,9 @@ export function Sidebar({
           </Button>
         </div>
         {projects.map((p) => (
-          <Link key={p.id} to="/$projectKey" params={{ projectKey: p.key }} aria-describedby={projectBadgeId(p.id)} className={`${row} shrink-0`} activeOptions={{ exact: false }} data-project-key={p.key}>
+          <Link key={p.id} to="/$projectKey" params={{ projectKey: p.key }} className={`${row} shrink-0`} activeOptions={{ exact: false }} data-project-key={p.key}>
             <i className="size-2.5 shrink-0 rounded-[3px]" style={{ background: p.color }} />
             <span className="truncate" data-project-name>{p.name}</span>
-            <ProjectWorkingBadge id={projectBadgeId(p.id)} entries={working.byProject.get(p.id) ?? []} now={working.now} variant="row" ready={board !== null} />
           </Link>
         ))}
         <button

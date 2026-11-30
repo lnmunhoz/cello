@@ -12,7 +12,6 @@ import { CalendarIcon, PencilIcon, TriangleAlertIcon } from "lucide-react"
 import { useRef, useState, type KeyboardEvent } from "react"
 import { Centered } from "../app/Home.tsx"
 import { NotFound } from "../app/NotFound.tsx"
-import { useNeedsInputColumn } from "../board/needsInputColumn.ts"
 import { Button } from "../components/ui/Button.tsx"
 import { Chip } from "../components/ui/Chip.tsx"
 import { Input } from "../components/ui/Input.tsx"
@@ -23,12 +22,12 @@ import { useBoard, useWorkspaceId } from "../lib/hooks.ts"
 import { GroupHeading } from "../list/GroupHeading.tsx"
 import { ListRow } from "../list/ListRow.tsx"
 import { keyChars, nextRow, rowOrder } from "../list/rows.ts"
-import { useNow } from "../presence/useNow.ts"
+import { useNow } from "../lib/useNow.ts"
 import { useTaskPlacement } from "../task/TaskPanel.tsx"
 import { behindTask } from "../task/view.ts"
 import { CloseSuggestion } from "./CloseSuggestion.tsx"
 import { MilestoneDialog } from "./MilestoneDialog.tsx"
-import { closedWords, DueWords, MilestoneAgents, ProgressBar, ProgressNumbers } from "./parts.tsx"
+import { closedWords, DueWords, ProgressBar, ProgressNumbers } from "./parts.tsx"
 
 /** The No milestone page's id in the address (`/CEL/milestones/none`). */
 const NONE = "none"
@@ -61,7 +60,7 @@ function MilestoneView({ board, workspaceId, project, milestone, openNumber }: {
   openNumber: number | undefined
 }) {
   const id = milestone?.id ?? NONE
-  const groups = milestoneGroups(board, workspaceId, project.id, milestone?.id ?? null, { needsInputColumn: useNeedsInputColumn() })
+  const groups = milestoneGroups(board, workspaceId, project.id, milestone?.id ?? null)
   const open = openNumber === undefined ? undefined : taskByKey(board, project.key, openNumber)
   const placement = useTaskPlacement(openNumber !== undefined)
   const navigate = useNavigate()
@@ -147,7 +146,6 @@ function Header({ board, workspaceId, project, milestone: m }: { board: BoardSta
             <span data-milestone-state={m.state}>
               <Chip>{m.state === "open" ? "Open" : closedWords(m, now)}</Chip>
             </span>
-            <MilestoneAgents board={board} workspaceId={workspaceId} milestoneId={m.id} />
           </div>
           <p className="flex items-center gap-1.5 text-xs text-muted">
             <CalendarIcon aria-hidden className="size-3" />

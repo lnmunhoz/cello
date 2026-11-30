@@ -1,4 +1,4 @@
-// An on/off Display option kept on this device ("Show agent cursors", "Needs input column"): read once,
+// An on/off Display option kept on this device ("Show agent cursors", "Milestone on cards"): read once,
 // written on change, and every component showing it re-renders when any of them flips it.
 import { useSyncExternalStore } from "react"
 import { readStored, writeStored } from "./storage.ts"

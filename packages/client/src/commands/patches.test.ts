@@ -16,13 +16,9 @@ const task = (id: string, overrides: Partial<Task> = {}): Task => ({
   dueDate: null,
   parentId: null,
   labelIds: [],
-  assigneeActorId: null,
-  assigneeSessionId: null,
   createdByActorId: "me",
-  createdBySessionId: null,
   updatedByActorId: null,
-  updatedBySessionId: null,
-  stage: null, commentCount: 0, lastCommentAt: null,
+  commentCount: 0, lastCommentAt: null,
   version: 1,
   createdAt: 1,
   updatedAt: 1,
@@ -53,11 +49,7 @@ const state: BoardState = {
   labels: { bug: label },
   milestones: {},
   tasks: { t1: task("t1"), t2: task("t2") },
-  sessions: {}, agents: {},
-  reviews: {},
-  asks: {},
-  documents: {}, testOutcomes: {},
-}
+  documents: {}, }
 
 describe("milestone patches (CEL-113)", () => {
   it("puts a task in a milestone with its version bumped, takes it out, and adds a milestone to a loaded project only", () => {

@@ -173,7 +173,6 @@ function Reader({ board, project, document, pinned, place }: { board: BoardState
             <ul className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[14px] text-muted">
               <li>
                 By <b className="font-medium text-ink">{document.updatedBy.name}</b>
-                {document.updatedBy.session ? <span className="text-faint"> · session {document.updatedBy.session.slice(0, 8)}</span> : null}
               </li>
               <li>
                 {pinned === undefined ? "Updated" : "Saved"} <b className="font-medium text-ink">{relativeTime(document.updatedAt)}</b>

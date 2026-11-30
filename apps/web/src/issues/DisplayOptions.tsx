@@ -8,8 +8,6 @@ import { Select } from "../components/ui/Select.tsx"
 import { Switch } from "../components/ui/Switch.tsx"
 import { showAgentCursors, useAgentCursorsShown } from "../board/cursors/settings.ts"
 import { showCardMilestone, useCardMilestone } from "../board/cardMilestone.ts"
-import { showNeedsInputColumn, useNeedsInputColumn } from "../board/needsInputColumn.ts"
-import { showStageLanes, useStageLanes } from "../board/useStageLanes.ts"
 import { groupingOf, groupSearch, layoutOf, searchFor, type Layout } from "./layout.ts"
 import { useOrdering } from "./useOrdering.ts"
 
@@ -67,8 +65,6 @@ export function DisplayOptions() {
           />
         </DisplayField>
       </DisplayFields>
-      <NeedsInputColumnRow />
-      <StageLanesRow />
       <CardMilestoneRow />
       <AgentCursorsRow />
     </DisplayMenu>
@@ -106,28 +102,6 @@ export function DisplayField({ label, children }: { label: string; children: Rea
       <dt className="text-muted">{label}</dt>
       <dd>{children}</dd>
     </>
-  )
-}
-
-/** Needs input as its own column and list group (CEL-47): off unless turned on on this device. */
-function NeedsInputColumnRow() {
-  const on = useNeedsInputColumn()
-  return (
-    <label className="flex items-center justify-between gap-3 border-t border-line pt-2 text-[13px]">
-      <span className="text-muted">Needs input column</span>
-      <Switch checked={on} onCheckedChange={(next) => showNeedsInputColumn(next)} />
-    </label>
-  )
-}
-
-/** In Progress split into a lane per stage (CEL-35): off unless turned on on this device. */
-function StageLanesRow() {
-  const on = useStageLanes()
-  return (
-    <label className="flex items-center justify-between gap-3 border-t border-line pt-2 text-[13px]">
-      <span className="text-muted">Group In Progress by stage</span>
-      <Switch checked={on} onCheckedChange={(next) => showStageLanes(next)} />
-    </label>
   )
 }
 

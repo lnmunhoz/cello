@@ -12,7 +12,7 @@ import * as ProfileService from "./ProfileService.ts"
 
 const run = <A, E>(effect: Effect.Effect<A, E, any>) => asHuman(effect).pipe(Effect.provide(services())) as Effect.Effect<A, E>
 
-const agent = asAgent({ session: "session-builder", client: "Claude Code", pid: process.pid })
+const agent = asAgent("Claude Code")
 
 const setup = Effect.gen(function* () {
   const profiles = yield* ProfileService.ProfileService
@@ -34,10 +34,9 @@ describe("ProfileService", () => {
       yield* set({ "e2e.web.run": "bun run test:e2e", "unit": "bun run test", "install": "bun install" })
       const { fields } = yield* profiles.get(ref)
       expect(fields.map((f) => f.field)).toEqual(["install", "unit", "e2e.web.run"])
-      expect(fields[1]).toMatchObject({ value: "bun run test", source: "human", sessionId: null, updatedAt: 5000 })
+      expect(fields[1]).toMatchObject({ value: "bun run test", source: "human", updatedAt: 5000 })
       const agentSet = yield* agent(set({ typecheck: "bun run typecheck" }))
       expect(agentSet.result.profile.fields.find((f) => f.field === "typecheck")).toMatchObject({ source: "agent" })
-      expect(agentSet.result.profile.fields.find((f) => f.field === "typecheck")!.sessionId).not.toBeNull()
     })))
 
   it.effect("every change is one profile.changed event with before and after, in display order; unchanged fields aren't in it", () =>

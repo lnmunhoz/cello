@@ -1,7 +1,6 @@
 // Read-only views for the list layout of a project's tasks.
 import type { Label, Status, Task } from "@cello/contract/entities"
 import type { BoardState } from "./applyEvents.ts"
-import { needsInputFold } from "./asks.ts"
 import { boardColumns } from "./selectors.ts"
 
 export interface ListGroup {
@@ -10,25 +9,10 @@ export interface ListGroup {
   readonly tasks: ReadonlyArray<Task>
 }
 
-/**
- * One group per status: the visible ones in status order, then the hidden ones. Empty groups stay, so
- * their `+` works. While the Needs input column is off (the default), its tasks join the first
- * started group (In Progress) after that group's own, and it has no group of its own.
- */
-export const listGroups = (
-  state: BoardState,
-  workspaceId: string,
-  projectId: string,
-  options: { readonly needsInputColumn: boolean } = { needsInputColumn: false },
-): ListGroup[] => {
+/** One group per status: the visible ones in status order, then the hidden ones. Empty groups stay, so their `+` works. */
+export const listGroups = (state: BoardState, workspaceId: string, projectId: string): ListGroup[] => {
   const columns = boardColumns(state, workspaceId, projectId)
-  const all = [...columns.visible, ...columns.hidden]
-  const fold = needsInputFold(all, options.needsInputColumn)
-  return all.flatMap((status) => {
-    if (status.id === fold?.from) return []
-    const tasks = columns.tasks[status.id] ?? []
-    return [{ status, tasks: status.id === fold?.into ? [...tasks, ...(columns.tasks[fold.from] ?? [])] : tasks }]
-  })
+  return [...columns.visible, ...columns.hidden].map((status) => ({ status, tasks: columns.tasks[status.id] ?? [] }))
 }
 
 /** The task's parent for a breadcrumb, while it is loaded and not archived. */

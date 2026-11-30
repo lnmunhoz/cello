@@ -7,36 +7,31 @@ import * as path from "node:path"
 import { newCommandId } from "@cello/client/client"
 import type { Backup } from "@cello/contract/backups"
 import { formatBytes as bytes } from "@cello/text/bytes"
-import { writePng, writeText } from "@cello/server/testing/media"
+import { writePng } from "@cello/server/testing/media"
 import { startServer, tempDataDir } from "@cello/server/testing/servers"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Scope from "effect/Scope"
-import { AGENT_IDENTITY, connect } from "../../../server/test/integration/harness.ts"
+import { AGENT_SOURCE, connect } from "../../../server/test/integration/harness.ts"
 import { localTime } from "../../src/format.ts"
 import { cello, TEST_HOME } from "./cli.ts"
 
-/** A running server (stopped by closing `running`), a project and a review with two files. */
+/** A running server (stopped by closing `running`), a project and a comment with two screenshots. */
 const setup = Effect.gen(function* () {
   const dataDir = yield* tempDataDir
   const running = yield* Scope.make()
   const { port } = yield* startServer(dataDir).pipe(Scope.provide(running))
   const human = yield* connect(port).pipe(Scope.provide(running))
-  const agent = yield* connect(port, AGENT_IDENTITY).pipe(Scope.provide(running))
+  const agent = yield* connect(port, AGENT_SOURCE).pipe(Scope.provide(running))
   const workspaceId = (yield* human["snapshot.get"]({})).workspaces[0]!.id
   const { result: project } = yield* human["project.create"]({ commandId: newCommandId(), workspaceId, name: "Cello", key: "CEL" })
   const { result: task } = yield* agent["task.create"]({ commandId: newCommandId(), projectId: project.id, title: "Backups" })
   const scratch = path.join(dataDir, "scratch")
   fs.mkdirSync(scratch)
-  yield* agent["review.submit"]({
-    commandId: newCommandId(),
-    key: task.key,
-    summary: "Evidence",
-    steps: ["Look"],
-    files: [{ path: writePng(scratch, "board.png") }, { path: writeText(scratch, "vitest.txt", "Tests 12 passed") }],
-    links: [],
-  })
+  const second = writePng(scratch, "after.png")
+  fs.appendFileSync(second, "2") // a different file, so the asset store keeps two
+  yield* agent["comment.add"]({ commandId: newCommandId(), taskId: task.id, body: "Evidence", files: [{ path: writePng(scratch, "board.png") }, { path: second }] })
   const run = cello({ port, cwd: dataDir, env: { CELLO_DATA_DIR: dataDir } })
   const stop = Scope.close(running, Exit.void)
   return { dataDir, port, human, project, task, run, stop }

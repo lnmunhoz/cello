@@ -35,8 +35,7 @@ test("list: switch to List, add tasks from a group's +, open a row's panel, use 
 
   await caption(page, "Groups follow the status order; hidden statuses fold at the end")
   const groups = await list(page).locator("section[data-group]").evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset["group"]))
-  // Needs input folds into In Progress unless Display turns its column on (CEL-47).
-  expect(groups).toEqual(["Todo", "In Progress", "In Review", "Done", "Backlog", "Canceled"])
+  expect(groups).toEqual(["Todo", "In Progress", "Done", "Backlog", "Canceled"])
   await expect(group(page, "Todo").getByRole("button", { name: "Todo", exact: true })).toHaveAttribute("aria-expanded", "true")
   await expect(group(page, "Backlog").getByRole("button", { name: "Backlog", exact: true })).toHaveAttribute("aria-expanded", "false")
 
@@ -106,15 +105,15 @@ test("list: a task added in tab 1 shows in tab 2's list, and a status change mov
   await expect(group(other, "Todo").locator(`[data-task-key="${key}-1"]`)).toBeVisible()
   await caption(other, `Tab 2: ${key}-1 arrived without a reload`)
 
-  await caption(page, "Tab 1: set its status to In Review in the panel")
+  await caption(page, "Tab 1: set its status to In Progress in the panel")
   await row(page, `${key}-1`).click()
   const panel = page.getByRole("complementary", { name: `${key}-1 details` })
   await panel.getByRole("combobox", { name: "Status" }).click()
-  await page.getByRole("option", { name: "In Review" }).click()
-  await expect(group(page, "In Review").locator(`[data-task-key="${key}-1"]`)).toBeVisible()
+  await page.getByRole("option", { name: "In Progress" }).click()
+  await expect(group(page, "In Progress").locator(`[data-task-key="${key}-1"]`)).toBeVisible()
 
-  await expect(group(other, "In Review").locator(`[data-task-key="${key}-1"]`)).toBeVisible()
+  await expect(group(other, "In Progress").locator(`[data-task-key="${key}-1"]`)).toBeVisible()
   await expect(group(other, "Todo").locator(`[data-task-key="${key}-1"]`)).toHaveCount(0)
-  await expect(group(other, "In Review").getByLabel("1 tasks")).toBeVisible()
-  await caption(other, `Tab 2: ${key}-1 moved to In Review`)
+  await expect(group(other, "In Progress").getByLabel("1 tasks")).toBeVisible()
+  await caption(other, `Tab 2: ${key}-1 moved to In Progress`)
 })

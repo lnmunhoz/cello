@@ -11,7 +11,7 @@ import * as TaskService from "./TaskService.ts"
 
 const run = <A, E>(effect: Effect.Effect<A, E, any>) => asHuman(effect).pipe(Effect.provide(services())) as Effect.Effect<A, E>
 
-const agent = asAgent({ session: "session-milestone", client: "Claude Code", pid: process.pid })
+const agent = asAgent("Claude Code")
 
 const setup = Effect.gen(function* () {
   const tasks = yield* TaskService.TaskService
@@ -72,7 +72,7 @@ describe("TaskService.setMilestone", () => {
       expect(yield* Effect.flip(tasks.create({ commandId: cmd(), projectId: project.id, title: "Late", milestoneId: m2.id }))).toMatchObject({ _tag: "Invalid", field: "milestone" })
     })))
 
-  it.effect("create takes a milestone; an agent may assign one, and the human assigning keeps the agent's claim", () =>
+  it.effect("create takes a milestone; and an agent may assign one", () =>
     run(Effect.gen(function* () {
       const { tasks, project, m2, m3 } = yield* setup
       const { result: task, seq } = yield* tasks.create({ commandId: cmd(), projectId: project.id, title: "Milestones", milestoneId: m2.id })
@@ -81,13 +81,8 @@ describe("TaskService.setMilestone", () => {
       const history = yield* tasks.history(task.id)
       expect(history.map((e) => e.type)).toEqual(["task.created"])
 
-      const { result: claimed } = yield* agent(tasks.claim({ commandId: cmd(), key: task.key }))
       const { result: moved } = yield* agent(tasks.setMilestone({ commandId: cmd(), id: task.id, milestoneId: m3.id }))
       expect(moved.milestoneId).toBe(m3.id)
-      expect(moved.updatedBySessionId).toBe(claimed.assigneeSessionId)
-
-      const { result: byHuman } = yield* tasks.setMilestone({ commandId: cmd(), id: task.id, milestoneId: null })
-      expect(byHuman.assigneeSessionId).toBe(claimed.assigneeSessionId)
-      expect((yield* tasks.history(task.id)).map((e) => e.type)).not.toContain("task.claim_ended")
+      expect(moved.updatedByActorId).not.toBe(task.createdByActorId)
     })))
 })

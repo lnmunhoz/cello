@@ -7,7 +7,7 @@ import * as os from "node:os"
 import * as path from "node:path"
 import type { Browser } from "@playwright/test"
 import { caption, captionWithUrl, createProject, expect, test, uniqueKey } from "./fixtures.ts"
-import { celloAs, SHOTS, testVideo, WEB_URL } from "./packets.ts"
+import { celloAs, SHOTS, testVideo, WEB_URL } from "./cli.ts"
 
 const cello = celloAs("e2e0pagelinks-agent-session")
 

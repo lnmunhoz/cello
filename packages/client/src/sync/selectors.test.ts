@@ -8,11 +8,11 @@ const status = (id: string, position: string, hidden = false): Status => ({
 })
 const task = (id: string, statusId: string, position: string, extra: Partial<Task> = {}): Task => ({
   id, projectId: "p1", number: 1, key: "CEL-1", title: id, description: "", statusId, priority: 0, position,
-  dueDate: null, parentId: null, labelIds: [], assigneeActorId: null, assigneeSessionId: null, createdByActorId: "me",
-  createdBySessionId: null, updatedByActorId: null, updatedBySessionId: null, stage: null, commentCount: 0, lastCommentAt: null, version: 1, createdAt: 1, updatedAt: 1, archivedAt: null, ...extra,
+  dueDate: null, parentId: null, labelIds: [], createdByActorId: "me",
+  updatedByActorId: null, commentCount: 0, lastCommentAt: null, version: 1, createdAt: 1, updatedAt: 1, archivedAt: null, ...extra,
 })
 const project = (id: string, key: string, name: string, extra: Partial<Project> = {}): Project => ({
-  id, workspaceId: "w1", name, key, color: "#000", description: "", repoPath: null, mergeAfterApproval: false, createdAt: 1, updatedAt: 1, archivedAt: null, ...extra,
+  id, workspaceId: "w1", name, key, color: "#000", description: "", repoPath: null, createdAt: 1, updatedAt: 1, archivedAt: null, ...extra,
 })
 
 const state: BoardState = {
@@ -29,10 +29,7 @@ const state: BoardState = {
     gone: task("gone", "todo", "a5", { archivedAt: 9 }),
     other: task("other", "todo", "a1", { projectId: "p2", key: "ZED-4", number: 4 }),
   },
-  sessions: {}, agents: {},
-  reviews: {},
-  asks: {},
-  documents: {}, testOutcomes: {}, milestones: {},
+  documents: {}, milestones: {},
 }
 
 describe("selectors", () => {

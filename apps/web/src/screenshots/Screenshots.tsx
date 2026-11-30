@@ -2,7 +2,7 @@
 // an ask (CEL-47). It takes pasted (⌘V) and dropped screenshots and shows them as thumbnails under it,
 // each opening in the image modal and with an × to take it out before sending. The thumbnails alone
 // show a sent comment's or answer's screenshots.
-import { attachmentUrl } from "@cello/client/sync/reviews"
+import { attachmentPath } from "@cello/text/attachment"
 import type { Attachment } from "@cello/contract/entities"
 import { ImagePlusIcon, XIcon } from "lucide-react"
 import { useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from "react"
@@ -33,13 +33,13 @@ export function ScreenshotThumbs({ shots, size, label, onRemove }: ThumbsProps) 
           <button
             type="button"
             aria-label={`Open ${shot.name}`}
-            onClick={(e) => openImageModal(shots.map((s) => ({ url: attachmentUrl(s), title: s.name })), i, e.currentTarget)}
+            onClick={(e) => openImageModal(shots.map((s) => ({ url: attachmentPath(s.id), title: s.name })), i, e.currentTarget)}
             className={`block ${THUMB[size]} cursor-zoom-in overflow-hidden rounded border border-line bg-sunken outline-none hover:border-line-strong focus-visible:ring-2 focus-visible:ring-ring`}
           >
             <img
               data-screenshot=""
               data-pasted-screenshot={onRemove ? "" : undefined}
-              src={attachmentUrl(shot)}
+              src={attachmentPath(shot.id)}
               alt=""
               loading="lazy"
               className="size-full object-cover object-top"

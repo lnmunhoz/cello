@@ -38,7 +38,7 @@ export const speedScale = (waiting: number): number =>
   waiting <= PACING.shrinkAt ? 1 : Math.max(PACING.minScale, PACING.shrinkAt / waiting)
 
 /** What a session did to a card, as the board shows it. */
-export type StepKind = "move" | "create" | "title" | "field" | "comment" | "claim"
+export type StepKind = "move" | "create" | "title" | "field" | "comment"
 
 export type PhaseName =
   | "glide" // the cursor flies to the card (or the column's +)
@@ -48,7 +48,7 @@ export type PhaseName =
   | "appear" // a new card grows in
   | "type" // the title types out
   | "pulse" // the changed card pulses
-  | "bubble" // a speech bubble (a comment, a claim) pops from the card
+  | "bubble" // a speech bubble (a comment) pops from the card
   | "highlight" // reduced motion: the cursor and a ring show at the card, nothing flies
 
 export interface Phase {
@@ -85,10 +85,6 @@ const FULL: Readonly<Record<StepKind, ReadonlyArray<Phase>>> = {
   comment: [
     { name: "glide", ms: PACING.glide },
     { name: "bubble", ms: 900 },
-  ],
-  claim: [
-    { name: "glide", ms: PACING.glide },
-    { name: "bubble", ms: 700 },
   ],
 }
 

@@ -9,7 +9,7 @@ import * as Cause from "effect/Cause"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as TestClock from "effect/testing/TestClock"
-import * as AssetStore from "../review/AssetStore.ts"
+import * as AssetStore from "../attachment/AssetStore.ts"
 import { failingCopy } from "../testing/failures.ts"
 import { database } from "../testing/TestLayers.ts"
 import { tempDataDir } from "../testing/tempDir.ts"
@@ -21,7 +21,7 @@ import { backupId } from "./rules.ts"
 const dataFolder = (options: Pick<BackupService.BackupOptions, "copyFile"> = {}) =>
   Layer.unwrap(Effect.map(tempDataDir, (dir) =>
     BackupService.layer({ dir: path.join(dir, "backups"), ...options }).pipe(
-      Layer.provideMerge(Layer.succeed(AssetStore.AssetStore, AssetStore.make({ dir: path.join(dir, "assets"), ffmpeg: null }))),
+      Layer.provideMerge(Layer.succeed(AssetStore.AssetStore, AssetStore.make({ dir: path.join(dir, "assets") }))),
       Layer.provideMerge(database()),
     )))
 

@@ -5,24 +5,31 @@
 import type { SearchHit, SearchResults } from "@cello/contract/search"
 import { segments } from "@cello/text/search"
 import { describe, expect, it } from "@effect/vitest"
+import { Caller } from "@cello/contract/rpcs"
 import * as Effect from "effect/Effect"
+import * as SqlClient from "effect/sql/SqlClient"
 import * as CommentService from "../comment/CommentService.ts"
 import * as DocumentService from "../document/DocumentService.ts"
 import * as LabelService from "../label/LabelService.ts"
 import * as ProjectService from "../project/ProjectService.ts"
-import * as ReviewService from "../review/ReviewService.ts"
 import * as TaskService from "../task/TaskService.ts"
 import * as WorkspaceService from "../workspace/WorkspaceService.ts"
 import { cmd, setupProject } from "../testing/fixtures.ts"
 import { asAgent, asHuman, services } from "../testing/TestLayers.ts"
 import * as SearchService from "./SearchService.ts"
 
-const run = <A, E>(effect: Effect.Effect<A, E, any>) => asHuman(effect).pipe(Effect.provide(services({ ffmpeg: null })), Effect.scoped) as Effect.Effect<A, E>
+const run = <A, E>(effect: Effect.Effect<A, E, any>) => asHuman(effect).pipe(Effect.provide(services()), Effect.scoped) as Effect.Effect<A, E>
 
-/** Evidence a packet needs. */
-const PR = { url: "https://github.com/lnmunhoz/cello/pull/1" }
+const agent = asAgent("Claude Code")
 
-const agent = asAgent({ session: "session-search", client: "Claude Code", pid: process.pid })
+/** A review packet as an older build stored it: Cello no longer makes them (CEL-233), but old ones stay findable. */
+const oldPacket = (taskId: string, id: string, summary: string, steps: ReadonlyArray<string>, decision: string | null = null, note: string | null = null) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient
+    const { actorId } = yield* agent(Effect.service(Caller))
+    yield* sql`INSERT INTO reviews (id, task_id, summary, steps, actor_id, created_at, decided_at, decision, decision_note)
+      VALUES (${id}, ${taskId}, ${summary}, ${JSON.stringify(steps)}, ${actorId}, 1, NULL, ${decision}, ${note})`
+  }).pipe(Effect.orDie)
 
 /** The seeded workspace, project CEL, and a way to search it and make tasks in it. */
 const setup = Effect.gen(function* () {
@@ -50,10 +57,7 @@ describe("SearchService.query", () => {
       const title = yield* task("Evidence in review packets")
       yield* task("Unrelated", "Nothing to see")
       yield* (yield* CommentService.CommentService).add({ commandId: cmd(), taskId: body.id, body: "The evidence video stops early." })
-      const claimed = yield* agent((yield* TaskService.TaskService).claim({ commandId: cmd(), key: title.key }))
-      yield* agent((yield* ReviewService.ReviewService).submit({
-        commandId: cmd(), key: claimed.result.key, summary: "Evidence plays inline", steps: ["Open the packet"], files: [], links: [PR],
-      }))
+      yield* oldPacket(title.id, "r1", "Evidence plays inline", ["Open the packet"])
       yield* agent((yield* DocumentService.DocumentService).publish({
         commandId: cmd(), project: { key: project.key }, body: "# Evidence videos\n\nHow they're made.", kind: "doc",
       }))
@@ -67,7 +71,7 @@ describe("SearchService.query", () => {
         ["document", 1, ["Evidence videos"]],
       ])
       const [titleHit, bodyHit] = results.groups[0]!.hits
-      expect(titleHit).toMatchObject({ kind: "task", id: title.id, taskId: title.id, projectKey: "CEL", status: "In Review", titleRanges: [[0, 8]] })
+      expect(titleHit).toMatchObject({ kind: "task", id: title.id, taskId: title.id, projectKey: "CEL", status: "Todo", titleRanges: [[0, 8]] })
       expect(bodyHit).toMatchObject({ title: "Record the flow", titleRanges: [], text: "The evidence goes in the packet.", textRanges: [[4, 12]] })
       const comment = results.groups[1]!.hits[0]!
       expect(comment).toMatchObject({ kind: "comment", title: "Record the flow", author: "Lucas", text: "The evidence video stops early." })
@@ -164,17 +168,12 @@ describe("SearchService.query", () => {
       yield* tasks.unarchive({ commandId: cmd(), id: host.id })
       expect(yield* ids("zoom")).toEqual([`comment:${c2.id}`])
 
-      const reviews = yield* ReviewService.ReviewService
+      // Packets older builds made stay findable, but not superseded ones (CEL-233).
       const packetTask = yield* task("Packets")
-      yield* agent(tasks.claim({ commandId: cmd(), key: packetTask.key }))
-      const first = yield* agent(reviews.submit({ commandId: cmd(), key: packetTask.key, summary: "Waveform first try", steps: ["Play it"], files: [], links: [PR] }))
-      expect(yield* ids("waveform")).toEqual([`packet:${first.result.review.id}`])
-      const second = yield* agent(reviews.submit({ commandId: cmd(), key: packetTask.key, summary: "Waveform second try", steps: ["Play it"], files: [], links: [PR] }))
-      // The first was superseded: only the new one is found.
-      expect(yield* ids("waveform")).toEqual([`packet:${second.result.review.id}`])
-      yield* reviews.sendBack({ commandId: cmd(), key: packetTask.key, note: "The spectrogram is clipped" })
-      // The note is on the packet (and Send back also leaves it as a comment).
-      expect(yield* ids("spectrogram")).toContain(`packet:${second.result.review.id}`)
+      yield* oldPacket(packetTask.id, "r-first", "Waveform first try", ["Play it"], "superseded")
+      yield* oldPacket(packetTask.id, "r-second", "Waveform second try", ["Play it"], "sent_back", "The spectrogram is clipped")
+      expect(yield* ids("waveform")).toEqual(["packet:r-second"])
+      expect(yield* ids("spectrogram")).toEqual(["packet:r-second"])
       expect((yield* find("waveform")).groups[0]!.hits[0]!.decision).toBe("sent_back")
 
       const documents = yield* DocumentService.DocumentService

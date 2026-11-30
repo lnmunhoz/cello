@@ -1,4 +1,4 @@
-// Documents: publishing a page records a version as the calling session; the same slug or the same
+// Documents: publishing a page records a version as its caller; the same slug or the same
 // source file updates it (the link never changes); uploaded images are copied into the data folder
 // and the markdown points at them; tasks link by key.
 import * as fs from "node:fs"
@@ -7,20 +7,20 @@ import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as TestClock from "effect/testing/TestClock"
 import * as EventStore from "../events/EventStore.ts"
-import * as AssetStore from "../review/AssetStore.ts"
-import * as ReviewService from "../review/ReviewService.ts"
+import * as AssetStore from "../attachment/AssetStore.ts"
 import * as SnapshotService from "../snapshot/SnapshotService.ts"
 import * as TaskService from "../task/TaskService.ts"
 import { cmd, setupProject } from "../testing/fixtures.ts"
 import { writePng, writeText } from "../testing/media.ts"
 import { tempDataDir } from "../testing/tempDir.ts"
 import { asAgent, asHuman, services } from "../testing/TestLayers.ts"
+import { file } from "../web/Attachments.ts"
 import * as DocumentService from "./DocumentService.ts"
 
 const run = <A, E>(effect: Effect.Effect<A, E, any>) =>
-  asHuman(effect).pipe(Effect.provide(services({ ffmpeg: null })), Effect.scoped) as Effect.Effect<A, E>
+  asHuman(effect).pipe(Effect.provide(services()), Effect.scoped) as Effect.Effect<A, E>
 
-const agent = asAgent({ session: "session-docs", client: "Claude Code", pid: process.pid })
+const agent = asAgent("Claude Code")
 const CEL = { key: "CEL" }
 
 const REPORT = [
@@ -55,7 +55,7 @@ const eventsOf = (commandId: string) =>
   })
 
 describe("DocumentService.publish", () => {
-  it.effect("publishes a page as the calling session: title and summary from the markdown, a slug from the title, version 1", () =>
+  it.effect("publishes a page as its caller: title and summary from the markdown, a slug from the title, version 1", () =>
     run(Effect.gen(function* () {
       const { documents, project, workspace } = yield* setup
       const input = publish({ body: REPORT })
@@ -72,14 +72,13 @@ describe("DocumentService.publish", () => {
         body: REPORT,
         tasks: [],
         archivedAt: null,
-        updatedBy: { name: "Claude Code", session: "session-docs" },
+        updatedBy: { name: "Claude Code" },
       })
-      expect(result.createdBySessionId).not.toBeNull()
-      expect(result.updatedBySessionId).toBe(result.createdBySessionId)
+      expect(result.createdByActorId).toBe(result.updatedByActorId)
 
       const events = yield* eventsOf(input.commandId)
       expect(events.map((e) => e.type)).toEqual(["document.published"])
-      expect(events[0]).toMatchObject({ seq, projectId: project.id, sessionId: result.createdBySessionId })
+      expect(events[0]).toMatchObject({ seq, projectId: project.id, actorId: result.createdByActorId, source: "Claude Code" })
       expect(events[0]).not.toHaveProperty("document.body")
 
       // Boards get the summary in their snapshot; the body comes with `get`.
@@ -98,11 +97,11 @@ describe("DocumentService.publish", () => {
       const { result } = yield* documents.publish(input)
 
       expect(result).toMatchObject({ slug: "billing-audit", version: 2, title: "Billing audit, revised", body: changed })
-      expect(result.updatedBy).toMatchObject({ name: "Lucas", session: null })
+      expect(result.updatedBy).toMatchObject({ name: "Lucas" })
       expect((yield* eventsOf(input.commandId)).map((e) => e.type)).toEqual(["document.updated"])
 
       const first = yield* documents.get({ project: CEL, slug: "billing-audit", version: 1 })
-      expect(first).toMatchObject({ version: 1, title: "Billing audit", body: REPORT, updatedBy: { name: "Claude Code", session: "session-docs" } })
+      expect(first).toMatchObject({ version: 1, title: "Billing audit", body: REPORT, updatedBy: { name: "Claude Code" } })
       const history = yield* documents.history(result.id)
       expect(history.map((v) => [v.version, v.title, v.author.name])).toEqual([
         [2, "Billing audit, revised", "Lucas"],
@@ -165,7 +164,6 @@ describe("DocumentService.publish", () => {
     run(Effect.gen(function* () {
       const { documents, files } = yield* setup
       const assets = yield* AssetStore.AssetStore
-      const reviews = yield* ReviewService.ReviewService
       fs.mkdirSync(path.join(files, "shots"))
       const png = writePng(path.join(files, "shots"), "board.png")
       const log = writeText(files, "vitest.log", "Tests  12 passed")
@@ -176,7 +174,7 @@ describe("DocumentService.publish", () => {
       const ids = [...result.body.matchAll(/\/attachments\/(\w+)/g)].map((m) => m[1]!)
       expect(ids).toHaveLength(2)
       expect(result.body).toBe(`# Shots\n\n![The board](/attachments/${ids[0]})\n\n[The log](/attachments/${ids[1]}) · ![Remote](https://example.com/a.png)`)
-      const image = yield* reviews.file(ids[0]!, "original")
+      const image = yield* file(ids[0]!, "original")
       expect(image).toMatchObject({ mime: "image/png", bytes: fs.statSync(png).size })
       expect(fs.readFileSync(image.path)).toEqual(fs.readFileSync(png))
       expect(path.dirname(image.path)).toBe(path.join(assets.dir, "documents", result.id))
@@ -193,7 +191,7 @@ describe("DocumentService.publish", () => {
       expect(next.result.body).not.toContain(ids[0]!)
       expect(next.result.body).toContain(`/attachments/${ids[1]}`)
       expect((yield* documents.get({ project: CEL, slug: "shots", version: 1 })).body).toContain(ids[0]!)
-      expect((yield* reviews.file(ids[0]!, "original")).bytes).toBe(fs.statSync(png).size - 1)
+      expect((yield* file(ids[0]!, "original")).bytes).toBe(fs.statSync(png).size - 1)
     })))
 
   it.effect("a document carries its files with their kinds, every version's, so the reader can play a linked video (CEL-54)", () =>

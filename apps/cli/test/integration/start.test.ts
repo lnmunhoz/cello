@@ -7,9 +7,7 @@ import * as net from "node:net"
 import * as path from "node:path"
 import * as BunSocket from "@effect/platform-bun/BunSocket"
 import { CelloClient, makeClientLayer, newCommandId } from "@cello/client/client"
-import { isAlive } from "@cello/server/process/isAlive"
 import { LOCK_FILE } from "@cello/host/serverLock"
-import { writeHungFfmpeg } from "@cello/server/testing/media"
 import { startServer, tempDataDir } from "@cello/server/testing/servers"
 import { describe, expect, it } from "@effect/vitest"
 import * as Context from "effect/Context"
@@ -175,28 +173,6 @@ describe("cello start", () => {
       }).pipe(Effect.scoped), TEST_TIMEOUT)
   }
 
-  it.live("SIGTERM stops it while a review submit waits on an ffmpeg that never finishes", () =>
-    Effect.gen(function* () {
-      const dataDir = yield* tempDataDir
-      const bin = path.join(dataDir, "bin")
-      fs.mkdirSync(bin)
-      const ffmpeg = writeHungFfmpeg(bin)
-      const { proc, port } = yield* startProcess(path.join(dataDir, "data"), { PATH: `${bin}:${process.env.PATH ?? ""}` })
-      const { client, task } = yield* connectSubscriber(port)
-      const video = path.join(dataDir, "flow.mp4")
-      fs.writeFileSync(video, "not really a video")
-      yield* Effect.forkScoped(Effect.exit(client["review.submit"]({
-        commandId: newCommandId(),
-        key: task.key,
-        summary: "Stops cleanly",
-        steps: ["Send SIGTERM"],
-        files: [{ path: video }],
-        links: [],
-      })))
-      const pid = yield* Effect.promise(ffmpeg.started)
-      yield* expectStops(proc, path.join(dataDir, "data"), "SIGTERM")
-      expect(isAlive(pid)).toBe(false)
-    }).pipe(Effect.scoped), TEST_TIMEOUT)
   it.live("CEL-37: from source it reports CELLO_BUILD_COMMIT as its commit, and the stamp of the web app it serves", () =>
     Effect.gen(function* () {
       const dataDir = yield* tempDataDir

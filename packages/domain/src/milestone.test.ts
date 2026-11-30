@@ -39,7 +39,7 @@ describe("milestoneProgress", () => {
       ],
       statuses,
     )
-    expect(progress).toEqual({ total: 11, done: 6, inReview: 1, inProgress: 2, todo: 1, backlog: 1, canceled: 1, percent: 55 })
+    expect(progress).toEqual({ total: 11, done: 6, inProgress: 3, todo: 1, backlog: 1, canceled: 1, percent: 55 })
     expect(progressText(progress)).toBe("6 of 11 done · 55%")
   })
 

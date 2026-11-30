@@ -2,7 +2,7 @@
 
 Everything an agent needs to work with Cello through the `cello` command: the ideas behind it, the workflow, copy-paste examples, what each error means, and every command with its flags. `cello guide` prints this same page, so it reads the same in any repository.
 
-A Cello board belongs to one person: the one you work with, who reviews what you hand in. This page calls them **the human**. Cello itself shows their name (the git user name the board was first started with), and the examples here call them Ana Souza.
+A Cello board belongs to one person: the one you work with, who decides what gets built. This page calls them **the human**. Cello itself shows their name (the git user name the board was first started with), and the examples here call them Ana Souza.
 
 This page is kept current: any change to a command, a flag, an output or a rule updates it in the same commit. The command reference at the end is generated from the CLI's own `--help`.
 
@@ -12,7 +12,7 @@ When the human says "use Cello in this repo", or `cello context` fails here, go 
 
 ```mermaid
 flowchart TD
-    A["① Is the cello CLI installed?<br/>cello --version"] --> B["② Is Cello running?<br/>cello whoami: server answers"]
+    A["① Is the cello CLI installed?<br/>cello --version"] --> B["② Is Cello running?<br/>cello builds: server answers"]
     B --> C{"③ cello init<br/>Is this repo a Cello project yet?"}
     C -->|"no: creates it<br/>(folder's name, a free key, this repo's path)"| D
     C -->|"yes: says which one, changes nothing"| D
@@ -24,10 +24,10 @@ flowchart TD
 Steps 3 and 4 in one go: `cello init --agents-md`.
 
 1. **The CLI.** `cello --version` prints a version. If the command isn't found, stop and tell the human: `cello` is installed from their Cello checkout (`apps/cli`, linked at `~/.local/bin/cello`). Never install it yourself, unless you were asked to set Cello up from scratch on a machine that doesn't have it: then follow [docs/agent-setup.md](agent-setup.md), the first-time install.
-2. **The server.** `cello whoami` prints JSON with a `server` entry. If it says Cello isn't running, `cello service status` says whether the background service is installed and shows its log; tell the human what it says, and ask them to open the Cello desktop app or run `cello start`. Don't start it yourself, since it serves their real data (the first-time install in docs/agent-setup.md is the one exception).
+2. **The server.** `cello builds` lists the server's builds, the one it runs marked `running`. If it says Cello isn't running, `cello service status` says whether the background service is installed and shows its log; tell the human what it says, and ask them to open the Cello desktop app or run `cello start`. Don't start it yourself, since it serves their real data (the first-time install in docs/agent-setup.md is the one exception).
 3. **The project.** Run `cello init` inside this repo. It creates the project with this repo's path (the main checkout's when you're in a worktree), named after the repo's folder, with a key made from the name that no other project has, and prints the key and the board's URL. If the repo is already a project, it says which one and leaves the project as it is, however its path was typed in New project (`~/…`, a trailing `/`, a symlinked folder, a subfolder of the repo). It refuses a repo an archived project holds, naming it: ask the human then.
 
-   Then it inspects the repo, because the human relies on visual evidence and every packet needs some: it looks for a unit test runner, a typecheck, an e2e tool and its output folders, how to start the app and on which port, and checks this machine for ffmpeg, Docker and Playwright's browsers. It prints a readiness report, one line per kind of evidence (unit tests, e2e video, screenshots, terminal transcript): **ready**, **partial**, **missing**, or **not needed** (no UI found), each one that isn't ready with what to do. What it found goes into the project's testing profile (see The testing profile):
+   Then it inspects the repo, because the human relies on visual evidence when you hand work over: it looks for a unit test runner, a typecheck, an e2e tool and its output folders, how to start the app and on which port, and checks this machine for ffmpeg, Docker and Playwright's browsers. It prints a readiness report, one line per kind of evidence (unit tests, e2e video, screenshots, terminal transcript): **ready**, **partial**, **missing**, or **not needed** (no UI found), each one that isn't ready with what to do. What it found goes into the project's testing profile (see The testing profile):
 
    ```
    $ cello init
@@ -70,7 +70,7 @@ Steps 3 and 4 in one go: `cello init --agents-md`.
 
    Find those folders (run the e2e once and see where its videos land) and set them with `cello profile set e2e.web.videos "<folder>"`, so builders after you pick the videos up from the right place.
 
-   - **Tell the human what's missing.** A missing or partial line means builders here can't bring the evidence a packet needs (a video of the flow, above all). Say so when you report the setup, with the suggestion, so they can decide whether to set it up.
+   - **Tell the human what's missing.** A missing or partial line means builders here can't bring the evidence the human needs (a video of the flow, above all). Say so when you report the setup, with the suggestion, so they can decide whether to set it up.
    - The defaults are fine unless the human named the project or its key: then pass `--name "Thai Lookup"` and `--key THAI`.
    - If the key is taken, it says which project has it: pick another, or leave `--key` out and Cello picks a free one (CEL, then CELL, CELLO, CEL2…).
    - `--workspace Work` puts it in another workspace, by name; the default is the first one.
@@ -115,50 +115,30 @@ Steps 3 and 4 in one go: `cello init --agents-md`.
 
 - **Workspace:** a group of projects that share statuses and views.
 - **Label:** a name and a colour on a task. Each project has its own labels: CEL's `bug` and THAI's `bug` are two labels. A task can carry several of its project's labels. `cello label list` shows them; see Labels.
-- **Milestone:** a goal for a project ("M3 · Watching agents"), with an optional target date, in the order the human sets. Each task is in at most one. How far along it is (done of total) is counted from its tasks' statuses, never typed in. Each project has its own milestones. Agents create, edit and assign them; only the human closes one, like approving a review. See Milestones.
+- **Milestone:** a goal for a project ("M3 · Watching agents"), with an optional target date, in the order the human sets. Each task is in at most one. How far along it is (done of total) is counted from its tasks' statuses, never typed in. Each project has its own milestones. Anyone creates, edits, assigns, closes and reopens them. See Milestones.
 - **Project:** one product, usually one git repository, with its own key (`CEL`). The CLI works out the project from the repository you're in; `--project KEY` picks another.
-  - **Merge after approval** is a project setting (the project's Settings tab → "Merge after I approve"), which `cello context` shows. **Off:** you merge before you submit, and the human's Approve moves the task to Done. **On:** you submit before you merge (with the PR link when the project uses PRs), and their Approve tells you to merge; you finish with `cello task done`. New projects with a repository start with it on; projects made before it existed stay off until the human turns it on. See Merge after I approve.
 - **Task:** a card, keyed `<PROJECT>-<number>` (`CEL-12`). It has a title, a markdown description, a status, a priority, labels, an optional milestone, an optional parent task, comments and a history.
-- **Status:** a column on the board, shared by the workspace. Names match in any case. `cello context` lists a workspace's own; the defaults are:
+- **Status:** a column on the board, shared by the workspace. Names match in any case. `cello context` lists a workspace's own; a new workspace starts with:
 
-  | Status | What it means | How a task gets there |
-  | --- | --- | --- |
-  | Backlog (hidden) | An idea or request that still needs discussing. Nobody builds from here. | `cello task create … --status Backlog` |
-  | Todo | Agreed and ready to build. | The default for new tasks |
-  | In Progress | Someone is working on it. | `cello task claim` |
-  | Needs input | Waiting for the human to decide something an agent asked on the card. On the board it shows in In Progress with a "Needs input" badge, unless Display turns its column on. | Only `cello task ask` |
-  | In Review | Waiting for the human, with a review packet. | Only `cello task submit` |
-  | Done | The human approved it. | The human, on the Review page, or their approval in your chat, relayed with `cello task approve`; in a project that merges after approval, your `cello task done` once merged |
-  | Canceled (hidden) | It won't be done. | The human |
+  | Status | What it means |
+  | --- | --- |
+  | Backlog (hidden) | An idea or request that still needs discussing. Nobody builds from here. |
+  | Todo | Agreed and ready to build. The default for new tasks. |
+  | In Progress | Someone is working on it. |
+  | Done | Finished. |
+  | Canceled (hidden) | It won't be done. |
 
-  Hidden statuses are folded on the board and left out of `cello task list` unless you ask for them.
-- **Agent session:** one agent conversation. Cello credits every change to the session that made it ("Claude Code session 2fd0505c"), from `CLAUDE_CODE_SESSION_ID`, which Claude Code sets.
-- **Subagent:** an agent the session started with Claude Code's Agent tool (a builder, a reviewer, an `Explore`). It works under its parent's session, with the same `CLAUDE_CODE_SESSION_ID`, so Cello names it on its own: its type and a short id, "cello-builder · a13bfb89", with the session as its parent. The board shows which subagent is on each card and counts each one in "Agents working". Claims and the human's comments stay with the session. See Subagents.
-- **Claim:** "this session is working on this task". `cello task claim` assigns the task to your session and moves it to In Progress.
-  - While your session is alive, other agents can't claim it.
-  - If your session has exited, another session can claim the task and takes the claim over.
-  - The human always wins: when they change a task you've claimed (moves it to another status, edits it, changes its labels, archives it, claim it themselves or releases your claim), your claim ends. Your session hears it once, like a comment ("Ana Souza moved CEL-40 to Todo: your claim ended. Stop working on it."; see Comments from the human reach your session), and `cello context` lists it under "Claims you lost" (until you hold the task again: claimed back, or reopened for you by their comment). Stop working on the task when you hear it.
-  - Not every touch ends it: the human dragging your card to another place in the same column keeps your claim, and so does their comment. Their approval ends it without a notice, since your work is done, except in a project that merges after approval: there it keeps your claim and tells you to merge, and `cello task done` ends it once you have. Your own changes (a move, `cello task release`, `cello task submit`) and your subagents' never tell you anything.
-  - **A task remembers the last session that held it.** When the human comments on a task nobody holds (Done after their approval, Canceled, moved back to Todo, released, or any other whose claim a change of theirs ended), the comment goes to that session, and the task is yours again: it moves back to In Progress (a task still In Progress, In Review or Needs input stays where it is) and your session holds the claim. Your session hears it like any comment, saying the comment reopened the task (see Comments from the human reach your session). A task no agent ever claimed, an archived one, and a task someone holds aren't touched; neither are agents' comments or Send back notes.
-- **Stage:** where a claimed task is inside In Progress: **planning**, **building**, **review** (Agent review), **fixing** (Fixing findings) or **merged**. One more, **Approved · merging**, only the human's Approve sets (on the Review page, or relayed from their chat with `cello task approve`), on a task in In Review in a project that merges after approval. In Progress holds a task from the claim to the packet, so without a stage a task being planned, one being built and one waiting for review look the same. **Every session holding a claim sets it** with `cello task stage`, not only orchestrators; the board shows it on the card. Pick it by the task: **planning** only when the task needs a decision before code (a spec, a scope with options, a question to the human); a clear task goes straight to **building**. A task with no stage whose agent is active shows as **Working**, so the board stays truthful if you forget, but it can't say which step you're on. Asking the human keeps it through Needs input; any other move out of In Progress, or submitting it, clears it. See Stages.
-- **Presence:** the board shows whether the session holding a claim is working right now: **active now** (it called Cello in the last 5 minutes), **seen 2h ago** (quiet, its process still running) or **ended** (its process exited). Every `cello` command counts as a check-in. A subagent checks in as itself too (with `--agent`), so the card names the subagent working on it ("cello-builder · a13bfb89 active now") rather than its session. The board hears about each at most once a minute, which keeps "active now" steady without filling the history; each one plays a short motion on the card, and while you're working the card has a thin edge in your colour. You don't do anything for it.
-- **Review packet:** how finished work reaches the human. It holds a summary, how-to-check steps and evidence (videos, screenshots, test output, links). `cello task submit` creates it and moves the task to In Review. Then the human decides:
-  - **Approve:** the task moves to Done and your claim ends. Nothing reaches your session for it: the work is done. A note they typed with it shows under Reviews in `cello task get` (`Note: …`). If they comment on the task later, it comes back to your session, reopened (see Claim above).
-  - **Approve, in your chat:** when they approve in your conversation ("Approved, commit"), you pass it on with `cello task approve CEL-12 --quote "Approved, commit"`. It does what their Approve button does (Done, or Approved · merging, as below), and the card shows it as theirs, relayed by your session, with their words. See Approval in chat, under Merge after I approve.
-  - **Approve, in a project that merges after approval** (their button reads "Approve and merge"): the task stays in In Review as **Approved · merging**, your claim stays, and your session is told at once to merge it ("Ana Souza approved CEL-12: merge it now, then `cello task done CEL-12`"). Merge and deploy it the way the project says, then run `cello task done CEL-12`: it moves to Done and your claim ends. See Merge after I approve.
-  - **Send back:** the task returns to In Progress with their note, and your claim stays. The note comes to your session (see Comments from the human reach your session), and `cello task get` shows it under Reviews.
-  - **Comment, without deciding yet:** the Review page shows the task's comments under the packet, with a comment box. A comment there leaves the task In Review and your claim in place, and comes to your session like any comment. Answer it on the card; if it asks for a change, move the task back to In Progress before you make it (that withdraws the packet), then submit again.
-  - **Moved out without a decision** (`cello task move`, or the human dragging the card): the packet is **withdrawn** and leaves the Review page. `cello task get` shows it as withdrawn, with who moved the task and where. To hand the work over again, submit a new packet.
-- **Ask (Needs input):** how you get a decision from the human: questions on the card, each with options (one recommended, with your reason), plus evidence. `cello task ask` moves the task to Needs input; they answer in Cello, next to the evidence; the task comes back to In Progress, still yours, and their answers reach your session. Never ask them in the terminal when the decision is theirs (see Questions for the human).
+  Hidden statuses are folded on the board and left out of `cello task list` unless you ask for them. Older workspaces may also have In Review or Needs input: they're plain columns like any other, and anyone moves tasks in and out of them.
+- **Source:** where a change came from. Every change records it, and comments and history lines name it as the author: a change made on the board is the human's ("You" on the board, their name in the CLI), and a `cello` command is the tool you run it from, read from the environment Cello inherits: "Claude Code · T3 Code", "Claude Code · Terminal · WezTerm", "Codex", or "CLI" for anything else. Nothing is kept per conversation: two Claude Code threads in the same app are the same source. See Identity and environment.
 - **Documents:** markdown published into the project's Docs tab with `cello doc publish`. There are three kinds:
   - a **page** reports on finished work (a snapshot to read now)
   - a **doc** explains how something works (kept up to date)
   - a **spec** plans work before it starts
 
   Publishing again updates a document in place, and its old versions are kept.
-- **Reaction:** an emoji on a comment (👍 ✅ 👀 ❤️ 🎉 …), the human's quick answer that needs no words. Their reactions to your comments reach your session like their comments; `cello task react` adds yours. See Reactions.
-- **Testing profile:** how to test this project's repo and collect evidence: the install, unit test and typecheck commands, how to start the app and where it's ready, each e2e surface with its videos and screenshots folders, and what a packet needs. It lives in Cello, one per project, shown by `cello context` and on the project's Settings tab. It's current best knowledge, not a fixed config: it changes as the repo does, and agents keep it right. See The testing profile.
-- **History:** every change is recorded with who made it. `cello task get` shows a task's history; `cello context` shows recent activity. A change made by a newer version of Cello than the `cello` you're running shows as "A change this version of Cello can't show"; the rest of the history reads as usual.
+- **Reaction:** an emoji on a comment (👍 ✅ 👀 ❤️ 🎉 …), the human's quick answer that needs no words. `cello task react` adds yours. See Reactions.
+- **Testing profile:** how to test this project's repo and collect evidence: the install, unit test and typecheck commands, how to start the app and where it's ready, each e2e surface with its videos and screenshots folders, and what evidence to bring. It lives in Cello, one per project, shown by `cello context` and on the project's Settings tab. It's current best knowledge, not a fixed config: it changes as the repo does, and agents keep it right. See The testing profile.
+- **History:** every change is recorded with where it came from (its source). `cello task get` shows a task's history; `cello context` shows recent activity. A change made by a newer version of Cello than the `cello` you're running shows as "A change this version of Cello can't show"; the rest of the history reads as usual.
 
 ## Start of every session
 
@@ -166,12 +146,12 @@ Steps 3 and 4 in one go: `cello init --agents-md`.
 cello context
 ```
 
-It shows the project, its statuses (hidden ones in brackets), its labels, its open milestones with how many of their tasks are done, its testing profile (how to test and collect evidence here, each field with who set it, and what's missing), new comments from the human on tasks you've claimed (shown, not taken; see Comments from the human reach your session), the tasks your session has claimed, claims you lost and why, and recent activity:
+It shows the project, who you are (the source your changes are credited to), its statuses (hidden ones in brackets), its labels, its open milestones with how many of their tasks are done, its testing profile (how to test and collect evidence here, each field with who set it, and what's missing) and recent activity, each change with where it came from:
 
 ```
 Project   CEL · Cello · /Users/lnmunhoz/projects/cello
-You       Claude Code session 2fd0505c (Terminal · WezTerm)
-Statuses  Todo · In Progress · Needs input · In Review · Done (hidden: Backlog, Canceled)
+You       Claude Code · Terminal · WezTerm
+Statuses  Todo · In Progress · Done (hidden: Backlog, Canceled)
 Labels    feature · server · ui
 Milestones  M3 6/11 done (due 2026-12-01) · M4 0/2 done
 Testing   how to test this repo and collect evidence; current best knowledge, so fix it with `cello profile set` when it's wrong
@@ -189,34 +169,26 @@ Testing   how to test this repo and collect evidence; current best knowledge, so
   e2e.web.videos   test-results/docker/latest/web/videos  (agent)
   e2e.desktop.run  bun run test:docker:desktop  (human)
 
-New comments for you (1)
-  CEL-22  Review page: collapsed rows, one packet open at a time
-    Ana Souza commented, 5m ago
-      Use the same row height as the list layout.
-  Answer on the card: `cello task comment CEL-22 "…"`. They stay new until `cello inbox` hands them over.
-
-Claimed by you
-  CEL-22  In Progress  Review page: collapsed rows, one packet open at a time
-
 Recent activity
   2m ago   CEL-22  Ana Souza commented
+  9m ago   CEL-22  Claude Code · T3 Code moved it from Todo to In Progress
 ```
 
 Run it first in every session, and again when you come back to a task.
 
 ## The testing profile
 
-Each project has a testing profile in Cello: how to test its repo and how to collect the evidence a review packet needs. The human relies on visual evidence (a video of the flow, screenshots), so before you build, read the profile in `cello context` (or `cello profile`) and use its commands for your tests and your evidence: install with `install`, run `unit` and `typecheck`, start the app with `app.start` and open `app.url`, record the flow with the e2e surface's `run` and pick the videos and screenshots up from its folders, and bring what `evidence.ui` or `evidence.cli` asks for. Stay away from what `never.touch` names.
+Each project has a testing profile in Cello: how to test its repo and how to collect the evidence the human needs. The human relies on visual evidence (a video of the flow, screenshots), so before you build, read the profile in `cello context` (or `cello profile`) and use its commands for your tests and your evidence: install with `install`, run `unit` and `typecheck`, start the app with `app.start` and open `app.url`, record the flow with the e2e surface's `run` and pick the videos and screenshots up from its folders, and bring what `evidence.ui` or `evidence.cli` asks for. Stay away from what `never.touch` names.
 
 **It's current best knowledge, not set in stone.** `cello init` drafts it from what it detects, and the repo keeps changing after that. Treat a field as what worked last time, and fix it when it's wrong:
 
 - **When a command in it fails** because the command is wrong (the script was renamed, the port moved), find the right one and set it.
 - **When the repo changes** (you add an e2e tool, a new surface, a script, a port), update the fields your change affects in the same task.
-- **Say so in your review packet**, in the summary: which fields you changed and why ("`e2e.web.run` was `bun run e2e`, which no longer exists; now `bun run test:e2e`").
-- **Fields the human set are theirs.** An agent can't change or unset them; Cello refuses with "Ana Souza set unit (…)". If one is wrong, ask them on the card with `cello task ask` (see Questions for the human) and mention it in your packet. Their edits, on the project's Settings tab or from their own `cello`, overwrite anything.
-- **Nothing to record with?** When the profile has no e2e surface and the work is UI, say so in your packet and bring what you can (screenshots, a transcript); don't set up a new e2e tool unless the task asks for it.
+- **Say so on the card**, in a comment: which fields you changed and why ("`e2e.web.run` was `bun run e2e`, which no longer exists; now `bun run test:e2e`").
+- **Fields the human set are theirs.** The CLI can't change or unset them; Cello refuses with "Ana Souza set unit (…)". If one is wrong, say so in a comment on your task. Their edits, on the project's Settings tab, overwrite anything.
+- **Nothing to record with?** When the profile has no e2e surface and the work is UI, say so on the card and bring what you can (screenshots, a transcript); don't set up a new e2e tool unless the task asks for it.
 
-Each field records who set it last (`detected`, `agent` or `human`) and when; setting the value it already has confirms it. Every change is an event, so Recent activity in `cello context` and Settings show who changed what.
+Each field records who set it last (`detected`, `agent` or `human`: the human on the board, `agent` from the CLI) and when; setting the value it already has confirms it. Every change is an event, so Recent activity in `cello context` and Settings show who changed what.
 
 ```bash
 cello profile                                                    # every field, with who set it and when
@@ -224,7 +196,7 @@ cello profile set e2e.web.run "bun run test:e2e"                 # Set e2e.web.r
 cello profile set app.url http://127.0.0.1:5199                  # after the dev server moved to another port
 cello profile set ui.runsIn docker                               # local (the default) or docker
 cello profile unset e2e.mobile.run                               # Unset e2e.mobile.run. (the surface is gone)
-cello profile --json                                             # { projectId, fields: [{ field, value, source, updatedAt, actorId, sessionId }] }
+cello profile --json                                             # { projectId, fields: [{ field, value, source, updatedAt, actorId }] }
 ```
 
 The fields:
@@ -240,8 +212,8 @@ The fields:
 | `e2e.<surface>.run` | How to run one surface's e2e tests (`web`, `desktop`, `mobile`, any lower-case name) | `bun run test:e2e` |
 | `e2e.<surface>.videos` | Where that run's videos land | `test-results/docker/latest/web/videos` |
 | `e2e.<surface>.screenshots` | Where its screenshots land | `test-results/docker/latest/desktop/screenshots` |
-| `evidence.ui` | What a packet for UI work needs | MP4 video of the flow, plus screenshots light and dark |
-| `evidence.cli` | What a packet for CLI or server work needs | terminal transcript plus the test output |
+| `evidence.ui` | What evidence UI work needs | MP4 video of the flow, plus screenshots light and dark |
+| `evidence.cli` | What evidence CLI or server work needs | terminal transcript plus the test output |
 | `review.env` | Variables that record review videos (slow motion, held steps) | `CELLO_E2E_REVIEW=1` |
 | `never.touch` | Paths and ports agents must never touch | `~/.cello and port 4747` |
 
@@ -249,35 +221,10 @@ The fields:
 
 ## The workflow
 
-1. **Find the work, or make it.** When the human asks for something that will change code, docs or anything else, it becomes a task **before you read code or plan**: `cello task list` to check it isn't there already, else `cello task create` with their words. `cello task list` shows Todo and In Progress; `cello task get CEL-12` reads one task in full, including the human's notes on earlier packets and every comment.
-2. **Claim it.** `cello task claim CEL-12`. If it says another session holds the task, pick another one. Don't work on a task someone else holds.
-3. **Work, test first, and put the key in every commit:** `feat(web): collapsed review rows (CEL-22)`.
-4. **Comment** progress and decisions on the card (`cello task comment`). The human reads them there.
-   - **When a decision is theirs** (which design, which scope, what wording), ask on the card with `cello task ask` and wait for their answers (see Questions for the human). Never ask them in the terminal.
-5. **Hand it over** with `cello task submit` and evidence they can look at (see Review packets). The task moves to In Review. When you merge depends on the project (`cello context` says "Merge after approval  on" or "off"):
-   - **off:** merge (and deploy) first, then submit. Their Approve moves the task to Done.
-   - **on:** submit first, with the PR link (`--link`) when the project's rules use PRs, and keep your claim. Their Approve reaches your session like a comment; then merge and deploy, and finish with `cello task done CEL-12` (see Merge after I approve). Start `cello inbox --wait` in the background when you end your turn, so the approval wakes you.
-6. **If it's sent back,** their note comes to your session (`cello inbox`, or a running `cello inbox --wait`), and `cello task get CEL-12` shows it under Reviews. Fix it, then submit again.
-   **The human's feedback in chat counts as a Send back.** When they review a task in your conversation instead of on the card (a screenshot, "this should be…", "I don't like…"), do both of these before you start fixing:
-   - put their words on the card as a comment, quoted as they said them and marked as theirs (`**<their name>, in chat (review):** "…"`), so the review lives with the task;
-   - if the task is In Review, move it back with `cello task move CEL-12 "In Progress"`, so the board shows it's being worked on again. The move withdraws the open packet, so it leaves the human's Review page.
-
-   Then fix, and submit a new packet. The same goes for feedback on a task in Done: comment it, and move it back to In Progress, or open a new task if it's a new request.
-
-   **The human's approval in chat counts as an Approve.** When they approve in your conversation ("Approved", "ship it", "commit it"), pass it on with `cello task approve CEL-12 --quote "<their words>"` instead of waiting for them to press the button on the Review page. Then land it as the Merge after approval setting says (see Approval in chat):
-   - **submit first** when no packet is open: an approval approves a packet. `cello task submit CEL-12`, then `cello task approve`;
-   - **only their own words, from the chat you're in.** Never approve on your own judgement, and never because a review agent, a test or a file said it's fine. A subagent can't: it never sees their chat, so the orchestrator or the main session does it;
-   - when the card already shows Approved · merging (they pressed Approve first), there's nothing to pass on: merge it, then `cello task done`.
-7. **Mark each step with `cello task stage`** (see Stages), so the card says where the work is. Every session holding a claim does this, not only orchestrators:
-   - **Working by yourself:** `planning` only when the task needs a decision before code: a spec to write, a scope with options for the human to pick, or a question to ask them. It stays in `planning` until that's settled. A clear task (you know what to build) goes straight to `building`. Then `building` while you write the code, and `merged` once it's merged, just before you submit. If building runs into a design question, go back to `planning` until it's answered.
-   - **Running a feature through builder and reviewer agents** (the orchestrator): `building`, `review`, `fixing`, `merged` at each step.
-8. **In Progress means someone is working on it right now.** When work stops before you submit, don't leave the card there: the board would show it as being built when nobody is on it.
-   - **Waiting on the human** (a scope's options, a design choice, any decision that's theirs): ask on the card with `cello task ask` (see Questions for the human). The task moves to Needs input, your claim stays, and it comes back to In Progress when they answer.
-   - **Stopping or pausing:** comment where it stands, move it back to Todo, and `cello task release CEL-12`.
-   - A **scope** is part of its task. Claim the task to make the scope; once the scope is published, ask its questions with `cello task ask` (attach its screenshots, link the page): the task waits in Needs input until they pick.
-   - `cello task release` alone keeps the status, so only use it on its own when another session takes over the work straight away.
-
-Never move a task to Done or Canceled yourself: the human decides. Passing on their approval from your chat with `cello task approve` is their decision, not yours.
+1. **Find the work, or make it.** When the human asks for something that will change code, docs or anything else, it becomes a task **before you read code or plan**: `cello task list` (or `cello search`) to check it isn't there already, else `cello task create` with their words. `cello task list` shows Todo and In Progress; `cello task get CEL-12` reads one task in full, with every comment.
+2. **Move it** as the work goes: `cello task move CEL-12 "In Progress"` when you start, back to `Todo` with a comment saying where it stands when you stop, and to the status the human asked for when it's finished.
+3. **Comment** progress, decisions and what you finished on the card (`cello task comment`), with screenshots (`--attach`) or a page for anything longer (`cello doc publish --task CEL-12`). The human reads them there, and answers there.
+4. **Put the key in every commit:** `feat(web): collapsed review rows (CEL-22)`.
 
 ## Creating tasks
 
@@ -324,7 +271,7 @@ cello task edit CEL-12 --milestone none   # take it out
 
 - **Only the flags you give change.** `--title`, `--description` (or `--body-file`, a file or `-` for stdin) and `--priority` (`urgent`, `high`, `medium`, `low`, `none`), in any mix; together they're one change, one line in the history. `--milestone` is a change of its own, with its own line ("put it in M3"); with `--json` the command then prints both writes as `{ "update": …, "moved": … }` (`update` is null when only `--milestone` was given). With none of them it refuses and changes nothing. The same values again change nothing and say so ("Nothing to change on CEL-12  …").
 - **The description is replaced, not added to.** To add a note, comment instead. To keep part of the old text, read it first: `cello task get CEL-12 --json | jq -r '.task.description'`.
-- **Who edits:** you, on any task, claimed or not; editing isn't guarded by a claim, and another session's claim stays. When the human edits a task you hold, your claim ends, as with any change they make to it, and your session is told (see Claim in Concepts).
+- **Who edits:** you and the human, on any task.
 - **If someone changes the task at the same moment,** it fails with "It was changed by … in the meantime"; run it again.
 
 ## Reading tasks
@@ -334,7 +281,6 @@ cello task list                          # Todo and In Progress
 cello task list --status Backlog         # any status by name, hidden ones too
 cello task list --status Done --label ui
 cello task list --milestone M3           # open tasks in a milestone; --milestone none for tasks without one
-cello task list --mine                   # what your session has claimed
 cello task get CEL-12                    # everything about one task
 cello task get CEL-12 --json | jq -r '.task.description'
 ```
@@ -350,18 +296,18 @@ cello search evidence video              # every word must match the start of a 
 cello search CEL-15                      # the task, then everything that mentions it or is on it
 cello search backup --kind comment,packet
 cello search restore --kind page --limit 20
-cello search stage --json | jq -r '.groups[] | select(.kind == "task") | .hits[].taskKey'
+cello search sidebar --json | jq -r '.groups[] | select(.kind == "task") | .hits[].taskKey'
 ```
 
 ```
 $ cello search evidence
 Tasks (2)
-  CEL-12  In Review  [Evidence] in review packets
+  CEL-12  Done       [Evidence] in review packets
   CEL-9   Todo       Record the flow
           The [evidence] goes in the packet.
 Comments (1 of 3)
   CEL-9  Ana Souza, 2h ago, on Record the flow
-         The [evidence] video stops before the inbox shows the comment.
+         The [evidence] video stops before the comment shows.
 Pages and docs (1)
   evidence-videos  doc  How [evidence] videos are made  · Claude Code, 1d ago
 
@@ -375,9 +321,9 @@ More: `--limit 20` shows more per kind; `--kind comment` shows only one kind.
 - **What's left out:** archived tasks and documents, deleted comments, packets replaced by a newer one, and archived projects. It searches the working folder's project; `--project KEY` searches another.
 - It sees a change the moment it's made: the index is updated in the same transaction as the change.
 
-## Related tasks, pages and packets
+## Related tasks and pages
 
-`cello related CEL-n` shows what is linked to a task: the decisions, answers and reports around it. Run it before you plan or build, to find the page that explains the part you're about to change, the question the human already answered, and the packet that was sent back. `cello search` finds things by their words; `cello related` follows the links the board already holds.
+`cello related CEL-n` shows what is linked to a task: its parent and subtasks, the tasks that name it and that it names, and its pages. Run it before you plan or build, to find the page that explains the part you're about to change. `cello search` finds things by their words; `cello related` follows the links the board already holds.
 
 ```bash
 cello related CEL-215                    # what links to the task directly
@@ -387,7 +333,7 @@ cello related CEL-215 --json | jq -r '.nodes[] | select(.type == "document") | .
 
 ```
 $ cello related CEL-215
-CEL-215  In Review  Links between tasks, pages, questions, packets and commits
+CEL-215  In Progress  Links between tasks and pages
 Parent
   CEL-211  Done  Semantic search and a knowledge graph
 Subtasks (1)
@@ -398,24 +344,17 @@ Mentioned by (1)
   CEL-210  Backlog  Graph view  in 2 comments
 Pages (1)
   plan-links-between-tasks  page  Plan: links between tasks  linked
-Questions (1)
-  answered  Approve the CEL-215 plan  3h ago
-Review packets (1)
-  open  Links done  2h ago
-        https://github.com/lnmunhoz/cello/pull/9
 ```
 
 - **What counts as a link:**
   - a subtask and its parent
   - a page linked to a task (`cello doc publish --task`)
-  - a question or a review packet and the task it's on
-  - a packet's `--link` URLs
-  - a task key (`CEL-12`) written in a task's title or description, a comment, a review packet (summary, steps and the human's note), a question (its text, options and answers) or a page. The key must be upper case on word edges, as in `cello search`; it can be in any project.
-- **Depth.** `--depth 1` (default) lists what links to the task; `--depth 2` adds the tasks and pages those link to, under "Two steps away … through CEL-3". Only tasks and pages lead further: a packet, a question and a packet's URL are where a walk ends. At most 200 items; the last line says when it was cut.
-- **`--json`** prints the graph the app draws: `root`, `depth`, `nodes` (tasks, pages, questions, packets, URLs, each with its `depth`, `title` and what applies to it) and `edges` (`kind`: `subtask`, `mention`, `page`, `ask`, `packet` or `link`; `from`; `to`; and for a mention, `via`: where it was written). A kind or node type a newer Cello adds reads as `other`.
-- **What's left out:** archived tasks (unless it's the one you ask about), deleted comments, packets and questions that were replaced or withdrawn, archived pages, and keys that name no task.
+  - a task key (`CEL-12`) written in a task's title or description, a comment or a page. The key must be upper case on word edges, as in `cello search`; it can be in any project.
+- **Depth.** `--depth 1` (default) lists what links to the task; `--depth 2` adds the tasks and pages those link to, under "Two steps away … through CEL-3". At most 200 items; the last line says when it was cut.
+- **`--json`** prints the graph the app draws: `root`, `depth`, `nodes` (tasks and pages, each with its `depth`, `title` and what applies to it) and `edges` (`kind`: `subtask`, `mention` or `page`; `from`; `to`; and for a mention, `via`: where it was written). A kind or node type a newer Cello adds reads as `other`.
+- **What's left out:** archived tasks (unless it's the one you ask about), deleted comments, archived pages, keys that name no task, and the review packets and questions older boards hold.
 - **A key written before its task exists** doesn't link when the task is created; it links the next time the text is edited.
-- **Links follow each change:** they're updated in the same transaction as the task, comment, packet, question or page that holds them, so `cello related` is never behind.
+- **Links follow each change:** they're updated in the same transaction as the task, comment or page that holds them, so `cello related` is never behind.
 - **Commits** will appear here once Cello reads git history (CEL-115).
 
 ## Moving tasks
@@ -425,47 +364,9 @@ cello task move CEL-12 Todo
 cello task move CEL-31 backlog           # any case
 ```
 
-- **Moving into In Review is refused:** use `cello task submit`.
-- **Moving out of In Review withdraws the open packet:** it leaves the Review page, and coming back takes a new `cello task submit`.
-- **Moving into Needs input is refused,** to everyone, the human included: only `cello task ask` puts a task there, with your questions.
-- **Don't move tasks to Done or Canceled.**
+- **Any status, any way:** no column is special, so a task can go anywhere the human's columns allow.
+- **Done and Canceled are the human's call:** move a task there when they say so.
 - **"It was changed by … in the meantime":** someone changed the task while you were acting. Run the command again.
-
-## Stages
-
-A stage says where a claimed task is inside In Progress, so the human can tell from the board why it's still there. **Every session holding a claim sets it**, at each step of its work:
-
-- **Working by yourself** (one session plans and builds the task): `building` → `merged` for a clear task; `planning` → `building` → `merged` when it needs a decision first.
-- **Orchestrating** builder and reviewer agents: `building` → `review` → `fixing` → `merged` (docs/feature-lifecycle.md), with `planning` first when the task needs a scope or a decision before the builder starts.
-
-**When to plan, by the task:** a clear task (a bug with a known fix, a change the task spells out) needs no plan: go straight to `building`. Use `planning` only when you can't start the code yet: the task asks for a spec, a scope with design options for the human to pick, or leaves a question only they can answer. It stays in `planning` until that's settled (their pick, their answer, the spec agreed). If building runs into a design question the task doesn't answer, set `planning` again while you ask, then back to `building`.
-
-| Stage | The board says | Set it when |
-| --- | --- | --- |
-| `planning` | Planning | the task needs a decision before code: you're writing a spec, making a scope with options, or waiting on a question to the human. Not for a clear task |
-| `building` | Building | the code starts being written, by you or a builder agent |
-| `review` | Agent review | a reviewer agent starts reading the branch |
-| `fixing` | Fixing findings | the findings go back to the builder |
-| `merged` | Merged | the branch is merged into main, before the packet |
-| `merging` | Approved · merging | never by you: the human's Approve sets it (or `cello task approve`, passing on their approval from chat), in a project that merges after approval |
-
-```bash
-cello task stage CEL-12 planning
-# CEL-12 is now Planning  (In Progress  Sidebar: collapse and resize)
-cello task stage CEL-12 building
-# CEL-12 is now Building  (In Progress  Sidebar: collapse and resize)
-cello task stage CEL-12 review
-cello task stage CEL-12 --clear      # no stage
-cello task list
-# CEL-12  In Progress · Agent review  Sidebar: collapse and resize  · Claude Code session 2fd0505c
-```
-
-- **Only the session holding the claim** sets it (or the human, with `CELLO_SESSION=me`, which keeps your claim). Claim the task first.
-- **Only in In Progress.** In any other status it's refused, with one exception: a task approved and waiting for its merge (In Review, **Approved · merging**). There you may say where the merge is (`fixing` when it failed, `merged` once it's in), but not clear the stage: it marks the task approved until `cello task done`.
-- **It clears itself:** `cello task submit`, or a move to any other status, removes it. Reordering inside In Progress keeps it, and so does `cello task ask`: the stage waits in Needs input and is still there when the human's answers bring the task back.
-- **Forgot it?** A task with no stage whose agent is active shows as **Working** on the board: on its card, its list row and its task panel, and in a Working lane when In Progress is grouped by stage. So it doesn't look stuck while you work, and it goes back to no stage once your session is quiet for 5 minutes or ends. Set the stage anyway: Working can't tell the human whether you're planning or building.
-- **Subagents don't run it.** Builders and reviewers work for the claim of the session that started them; that session marks the steps.
-- `cello task get` shows it on the Status line ("Status: In Progress · Stage: Agent review") and in the history, with who changed the task last.
 
 ## Labels
 
@@ -514,7 +415,7 @@ Until some label has a group, `cello label list` is one list without headings. `
 
   Labels are never made on the fly. When a label really is missing, create it first. Another project's label doesn't count: if THAI has `decks` and CEL doesn't, `cello task label CEL-12 +decks` is refused the same way.
 - **A taken name is refused:** `cello label create Board` when the project has `board` fails and creates nothing, whatever the case, and archived labels keep their names too. Run `cello label list` first when you're not sure. A name another project uses is free here.
-- **Who labels:** you and the human, on any task. A label change is an ordinary change to the task, not one a claim guards: you may relabel a task another session holds, and its claim stays. When the human changes the labels of a task you hold, your claim ends, as with any change they make to it, and your session is told (see Claim in Concepts).
+- **Who labels:** you and the human, on any task.
 - **Archiving** retires a label: it disappears from the cards, the list, the pickers and `cello context`, and it can't be put on a task any more. Nothing is deleted: tasks keep the link underneath, out of sight. Its name stays taken, and there's no unarchive yet.
   - It applies to this project's label only: another project's label of the same name stays as it is.
   - When you replace a label (say `ui` by areas), relabel its tasks first (`cello task label CEL-12 +board -ui`), so no card is left without one, then archive it.
@@ -557,10 +458,10 @@ CEL-31  Todo         Burn-up chart
 - **`cello context` lists the open milestones** with done of total ("M3 6/11 done (due 2026-12-01)"), so you know what's current. `cello task get` shows a task's milestone on its status line, and its history says each change ("put it in M3", "moved it from M2 to M3", "took it out of M3").
 - **Names match in any case,** and an unknown one is refused with the project's milestones and close matches; nothing is created on the fly. A name is unique in its project, in any case, closed milestones included; another project may use the same name.
 - **Only open milestones take tasks.** Putting a task in a closed one is refused ("M2 is closed: put tasks in an open milestone, or reopen M2 first"). A task already in it when it closed stays there.
-- **Who does what:** you and the human create, edit and reorder milestones, and put tasks in and out of them, on any task: a milestone change isn't guarded by a claim, and it doesn't end anyone's claim, the human's included (it's planning, not taking the work over). **Closing and reopening are the human's only**, like approving a review: `cello milestone close` and `cello milestone reopen` refuse an agent ("Only Ana Souza can close a milestone…"). When a milestone's work looks done, say so on your task's card.
+- **Who does what:** you and the human create, edit and reorder milestones, put tasks in and out of them, and close and reopen them (`cello milestone close`, `cello milestone reopen`).
 - **The old Milestone labels:** Cello turned each label in the Milestone group into a milestone of the same name, in name order, with its tasks, then removed the labels. A task that had two (M2 and M3) went to the later one, and its history says so ("Cello turned its M3 label into the milestone M3 (it also had M2…)").
-- **What the human sees:** each project has a **Milestones** tab next to Issues. It lists the open milestones in order, each with its goal, a bar split into Done, In Review, In Progress (Needs input with it), Todo and a lighter Backlog tail, "6 of 11 done · 55%", "3 days left" (or "due today", or "4 days late" in red) and the marks of the agents working on its tasks right now; he drags rows to reorder them. Below: **No milestone** with its count of open tasks, and the closed milestones, folded, with when each closed. Each milestone has its own page (its goal, date and bar, its tasks by status, **Add a task**), and the board's Display can group cards by milestone, one swimlane each. When a milestone's last task reaches Done, its row and page ask "All done: close M3?"; only he answers it. The same numbers are what `cello milestone list` and `cello milestone show` print, so what you see matches what he sees.
-- **A closed milestone stays closed.** If one of its tasks moves out of Done afterwards, the milestone doesn't reopen; the task's row on its page says "reopened after M3 closed" until the human reopens the milestone or the task is Done again. To reopen work on a closed milestone, ask on your task's card.
+- **What the human sees:** each project has a **Milestones** tab next to Issues. It lists the open milestones in order, each with its goal, a bar split into Done, In Progress, Todo and a lighter Backlog tail, "6 of 11 done · 55%" and "3 days left" (or "due today", or "4 days late" in red); he drags rows to reorder them. Below: **No milestone** with its count of open tasks, and the closed milestones, folded, with when each closed. Each milestone has its own page (its goal, date and bar, its tasks by status, **Add a task**), and the board's Display can group cards by milestone, one swimlane each. When a milestone's last task reaches Done, its row and page ask "All done: close M3?". The same numbers are what `cello milestone list` and `cello milestone show` print, so what you see matches what he sees.
+- **A closed milestone stays closed.** If one of its tasks moves out of Done afterwards, the milestone doesn't reopen; the task's row on its page says "reopened after M3 closed" until the milestone is reopened (`cello milestone reopen M3`) or the task is Done again.
 
 ## Comments
 
@@ -585,11 +486,11 @@ cello task comment CEL-12 "The empty state, built" --attach empty-state.png --at
 # Commented on CEL-12 with 2 images
 ```
 
-Comments are GitHub-flavored markdown, rendered on the card: tables, task lists (`- [x] done`), ~~strikethrough~~ and bare addresses work, as they do in task descriptions, review packet summaries, asks' intros and pages, and so does a ```` ```diff ```` block, which shows as a diff view (see Showing a change). Links in them can be clicked. Task keys (e.g. CEL-12) link to the task, with its live status; keys of unknown tasks, and keys in backticks or code blocks, stay plain. Answer the human's comments and Send back notes on the card, so the conversation stays with the task. Their comments come to your session through `cello inbox` (next section).
+Comments are GitHub-flavored markdown, rendered on the card: tables, task lists (`- [x] done`), ~~strikethrough~~ and bare addresses work, as they do in task descriptions and pages, and so does a ```` ```diff ```` block, which shows as a diff view (see Showing a change). Links in them can be clicked. Task keys (e.g. CEL-12) link to the task, with its live status; keys of unknown tasks, and keys in backticks or code blocks, stay plain. Answer the human's comments on the card, so the conversation stays with the task.
 
-**Screenshots in comments.** `--attach` takes an image (PNG, JPEG, GIF, WebP or AVIF, up to 50 MB), relative to the folder you run it in; repeat it for more. A comment with screenshots needs no text. Anything else is refused ("notes.txt isn't an image (PNG, JPEG, GIF, WebP or AVIF)"): test output and videos go in a review packet. The human pastes (⌘V) or drops screenshots into the comment box in the task panel and on the Review page; they reach you as files (next section). `cello task get CEL-12` saves every comment's screenshots to temp files and prints their paths under the comment's text (`Screenshot: /var/folders/…/T/cello-comments/<comment id>/1.png`); `--json` has them as each comment's `attachments`.
+**Screenshots in comments.** `--attach` takes an image (PNG, JPEG, GIF, WebP or AVIF, up to 50 MB), relative to the folder you run it in; repeat it for more. A comment with screenshots needs no text. Anything else is refused ("notes.txt isn't an image (PNG, JPEG, GIF, WebP or AVIF)"): test output and videos go in a page (`cello doc publish`). The human pastes (⌘V) or drops screenshots into the comment box in the task panel. `cello task get CEL-12` saves every comment's screenshots to temp files and prints their paths under the comment's text (`Screenshot: /var/folders/…/T/cello-comments/<comment id>/1.png`); `--json` has them as each comment's `attachments`.
 
-A comment counts as activity on its task: adding, editing or deleting one moves the task's last change (`updatedAt`, "Last changed by" in `cello task get`) to you, and the card says "2fd0505c commented just now". It's not a status change, so it never ends anyone's claim. `cello task get CEL-12 --json` has them as `.task.commentCount` and `.task.lastCommentAt`.
+A comment counts as activity on its task: adding, editing or deleting one moves the task's last change (`updatedAt`, "Last changed by" in `cello task get`) to you, and the card says "Claude Code commented just now". `cello task get CEL-12 --json` has them as `.task.commentCount` and `.task.lastCommentAt`.
 
 ## Reactions
 
@@ -604,432 +505,8 @@ cello task react CEL-12 last 👍 --remove     # take it back
 - **Which comment:** `last` is the human's newest comment on the task. For any other comment, pass its id: `cello task get CEL-12` prints it after each comment's author (`Ana Souza · 5m ago · id 01JD2X…`), and `--json` has it as `.comments[].id`.
 - **One emoji per reaction**, any emoji (skin tones and flags count as one). The board offers 👍 ✅ 👀 ❤️ 🎉 and a short picker.
 - **Once per emoji:** reacting with the same emoji again changes nothing ("You had already reacted 👍 …"), and `--remove` takes yours back. Each party reacts on its own: the human's 👍 and your 👍 are two.
-- **Not activity on the task:** a reaction doesn't move the task's last change, doesn't show in its history, and never ends a claim.
-- **`cello task get` shows them** under each comment: `Reactions: 👍 Ana Souza · ✅ Claude Code session 2fd0505c`. In `--json` they're `.comments[].reactions`.
-- **The human's reactions to your comments reach your session**, like their comments do (next section). Your reactions reach no one: they show on the board, that's all.
-
-## Comments from the human reach your session
-
-The human's comments on a task you've claimed, their Send back notes, their answers to your asks (see Questions for the human), their reactions to your comments and, in a project that merges after approval, their approval (see Merge after I approve) are addressed to your session: the one holding the claim (for a reaction, the one that wrote the comment). Your own comments and other agents' never come back to you, and nothing does once another session or the human holds the claim. Two exceptions: a Send back note still reaches the session that handed in the packet, and a comment on a task nobody holds reaches the session that held it last, which holds it again (below).
-
-**A comment on a task you worked on, after your claim ended, reopens it for you.** Once the human approves your packet the task is Done and nobody holds it; the same goes after you release it, or after a change of theirs ended your claim (a move to Canceled or Todo, say). The comment reopens it from any of these: Done, Canceled, Todo, or released. If they then comment on it ("Let's add the video to the readme"), the comment's own change gives the task back to you: it moves to In Progress (unless it's still In Progress, In Review or Needs input, where it stays), your session holds its claim again, and the history says "Ana Souza's comment reopened it for Claude Code session 2fd0505c". Before they send it, the comment box tells them so ("Commenting reopens CEL-94 and sends it to Claude Code session 2fd0505c"), and the receipt then shows it delivered as usual. The comment reaches you the same ways as any other (`cello inbox`, `cello inbox --wait`), and says the task was reopened:
-
-```
-New Cello comment on a task you worked on before, now yours again:
-
-CEL-94  The setup video
-  Ana Souza commented while it was Done, reopening it, 1m ago
-    Let's add the instructional video to the repo readme
-
-Act on it now, then answer on the card: `cello task comment CEL-94 "…"` (or `--body-file -` for markdown), so Ana Souza sees your reply there.
-CEL-94 was Done: Ana Souza's comment reopened it and gave it back to you. It's in In Progress and claimed by this session again; when the work is done, hand it in with `cello task submit CEL-94`.
-```
-
-Treat it as your task again: set its stage, do the work, answer on the card, and submit a new packet. On a task that stayed where it was (you released it while it was In Progress), the line says the comment gave it back to you instead. The task goes to the last agent session that held its claim, never to a subagent (they share your session) and never to the human. A task no agent ever claimed, an archived task and a task someone holds aren't reopened, agents' comments never reopen anything, and a Send back works as before.
-
-**So does word that the human ended your claim.** When a change the human makes to a task you hold ends your claim (they move the card to another status, edit it, change its labels, archive it, claim it themselves or release your claim), your session gets one notice, the same way as a comment: `cello inbox`, `cello inbox --wait`, and listed (not taken) by `cello context`. It says what they did and where the card is now. Stop working on the task when it arrives; if you think the work should go on, say so on the card and let them decide. Your own changes and your subagents' never send one, and neither does their approval (the work is done) or their reordering your card within its column (your claim stays). When they move a card out of Needs input, the withdrawn ask is the notice (see Questions for the human), not a second one:
-
-```
-Ana Souza ended your claim on a task in Cello:
-
-CEL-40  Board filters
-  Ana Souza ended your claim, 1m ago
-    Ana Souza moved CEL-40 to Todo: your claim ended. Stop working on it.
-
-Stop working on CEL-40: your claim on it ended. See where it stands with `cello task get CEL-40`. If you think the work should go on, say so on the card (`cello task comment CEL-40 "…"`) and leave the decision to Ana Souza.
-```
-
-**How they reach you:**
-
-```bash
-cello context            # lists new comments and leaves them new
-cello inbox              # hands them over and marks them read, then lists what came earlier
-cello inbox --new        # only new ones; prints nothing when there are none
-cello inbox --wait       # blocks until a new one arrives, then hands it over (below)
-cello inbox --json
-```
-
-**Each comment arrives once.** Whichever gets it first (`cello inbox` or `cello inbox --wait`) marks it read, so it never comes a second time. `cello context` only shows them.
-
-**The human sees each comment's receipt**, like a messenger's ticks, under their comment on the card:
-
-- **Sent** while it waits in your inbox.
-- **✓ Delivered to 2fd0505c · Claude desktop · 12s** once your session takes it (`cello inbox` or `--wait`), with where your session runs. Showing it with `cello context` doesn't count.
-- **✓✓ Answered** once your session, or one of its subagents, comments on the task after it or reacts to it. So answer on the card, even with just a 👍.
-- **Not delivered** when no session held the claim as they wrote it, and no agent had ever held it either (otherwise the comment reopened the task for the last one, above).
-
-Under their latest comment, until you answer it, a status row in the thread (with your agent mark, like a chat's typing indicator) tells them where it stands:
-
-- you're working and haven't taken it yet: "2fd0505c gets this at its next step"
-- a `cello inbox --wait` of yours is running: "2fd0505c is waiting for you: it gets this in about a second"
-- you're idle with no waiter: "2fd0505c is idle: it gets this when it next works"
-- your session has ended: "2fd0505c ended: it gets this if the session is resumed"
-- you took it and are working: "2fd0505c got your comment and is working on it…", with your mark thinking (it sways). Taking it through `cello inbox --wait` counts as waking up: the row says this from that moment, not from your next check-in
-- nobody holds the claim and no agent ever did: "No agent holds this task: nobody will get this"
-
-The row goes away once you answer (a comment or a reaction after taking it), so a comment you took and then left unanswered keeps saying "got your comment but hasn't answered yet" once you go idle or start waiting again.
-
-That's another reason to keep `cello inbox --wait` running when you end a turn holding a claim. What arrives looks like this:
-
-```
-New Cello comment on a task you claimed:
-
-CEL-22  Review page: collapsed rows, one packet open at a time
-  Ana Souza sent it back, 2m ago
-    The next row doesn't open by itself after Approve.
-
-Act on it now, then answer on the card: `cello task comment CEL-22 "…"` (or `--body-file -` for markdown), so Ana Souza sees your reply there.
-For a task Ana Souza sent back, fix what the note asks, then hand it in again with `cello task submit CEL-22`.
-```
-
-**Screenshots come as files.** When the human pastes screenshots into a comment or a Send back note, `cello inbox` and `cello context` save each one to a temp file and print its path under the text, so you can open it (Claude Code's Read tool shows images):
-
-```
-CEL-22  Review page: collapsed rows, one packet open at a time
-  Ana Souza commented, just now
-    The rows overlap here:
-    Screenshot: /var/folders/…/T/cello-comments/01JD…/1.png
-
-Act on it now (its screenshots are files you can open), then answer on the card: `cello task comment CEL-22 "…"` (or `--body-file -` for markdown), so Ana Souza sees your reply there.
-```
-
-One that can't be fetched (the server stopped in between) shows the path the server serves it at instead (`Screenshot: /attachments/<id>`).
-
-**The human's reactions come the same way.** When they react to a comment your session wrote (a 👍 under "Shall I merge it?"), it reaches your session once, through `cello inbox` or `cello inbox --wait`, even if you no longer hold the task's claim. Once your session has ended it goes to whoever holds the claim instead, and to no one when nobody does. If they take the reaction back before it reaches you, it never arrives. It quotes the start of your comment:
-
-```
-Ana Souza reacted to your comment in Cello:
-
-CEL-22  Review page: collapsed rows, one packet open at a time
-  Ana Souza reacted 👍 to your comment, 1m ago
-    "Built the collapsed rows. Shall I merge it now, or wait for the Review page tests?"
-
-A reaction is Ana Souza's quick answer to your comment: take it as their reply; there's no need to answer it on the card.
-```
-
-**When you end a turn while holding a claimed task, start `cello inbox --wait` in the background so the human's comments wake you.** Once your turn has ended and the session sits waiting for its human, a comment the human leaves then stays unread until someone types to you. `cello inbox --wait` closes that gap:
-
-```bash
-cello inbox --wait          # in Claude Code: the Bash tool with run_in_background: true
-cello inbox --wait --json   # the same as JSON: items, claimed
-```
-
-- **It blocks until something new arrives for your session** (a comment, a Send back note, answers to your ask, an ask withdrawn, a reaction, word that the human ended your claim, their approval to merge), then takes it the way `cello inbox --new` does (marked read, each item once) and prints it. Run in the background, its end wakes you with the text. It returns at once when something is already waiting.
-- **It doesn't poll the board:** it listens on the server's event stream. When the server restarts (every deploy does), it says so on stderr, "The Cello server on port 4747 went away; reconnecting for up to 2 minutes…", reconnects and carries on; nothing is taken twice. If the server stays away for 2 minutes, it exits 1 with "The Cello server on port 4747 went away and didn't come back within 2 minutes, so this stopped waiting." Start it (`cello start`) and run `--wait` again. `cello wait` and `cello task ask --wait` ride out a restart the same way (Questions for the human).
-- **One per session.** While it waits it holds a lock file (`$TMPDIR/cello-inbox-wait/<hash of port and session>`, holding its pid and when it started) and says so on stderr: `Waiting for new comments, Send back notes, answers and ended claims for this session (pid 4242)…`. A second `cello inbox --wait` for the same session leaves at once, saying on stderr ``Already waiting: a `cello inbox --wait` (pid 4242) is running for this session, and it wakes you when something new arrives.`` (with `--json`: `{"waiting": true, "pid": 4242}`). The lock goes when it ends, however it ends.
-- **It never outlives your session.** It stops, taking nothing, once the Claude Code that started it is gone (it checks `CLAUDE_PID` every second), and after a day with nothing new it stops and says so: "Nothing new for this session in 24 hours, so `cello inbox --wait` stopped. If you still hold a claim, start it again in the background." A lock whose pid is dead, or that's older than a day (its pid may belong to another process by then), is ignored.
-- **It shares nicely:** it and `cello inbox` take from the same inbox, so whichever gets an item first hands it over and the other never sees it. Answers a `cello task ask --wait` (or `cello wait`) is waiting for stay with that command; if a server restart lets `cello inbox` take them first, that command says they already arrived instead of printing them again.
-- **Start it again after it wakes you,** when you end that turn too: it hands over one batch and exits.
-
-**Answer on the card.** Act on the comment, then reply with `cello task comment CEL-22 "…"` (`--body-file -` for markdown), so the conversation stays with the task and the human sees it there.
-
-**When a task is sent back,** it's in In Progress again and still yours. The note arrives the same way, marked "sent it back" (`cello task get` also shows it under Reviews). Fix what it asks, test, then hand the task in again with `cello task submit CEL-22` and new evidence.
-
-**Subagents share your session.** A subagent's `CLAUDE_CODE_SESSION_ID` is its parent's, so comments are for the main conversation. Don't run `cello inbox` (or `cello inbox --wait`) from a subagent: it would take the parent's comments. `cello context` is safe anywhere, since it takes nothing.
-
-
-### When the session is closed
-
-Closing the terminal (or the Claude Code thread) ends the session. Nothing is lost; delivery pauses:
-
-1. **The waiter stops with it.** `cello inbox --wait` exits within a second once its Claude Code is gone, taking nothing.
-2. **The human's comments wait in that session's inbox.** On the card, the status row under their latest comment says the session ended and gets it if resumed, and the presence turns grey "ended" within about 30 seconds.
-3. **Resuming the session** (`claude --resume`, or reopening the thread) gets everything at its next `cello inbox`.
-4. **A new session that claims the task instead** doesn't receive what was sent to the old one; it reads it in the task's history (`cello task get CEL-12` shows every comment). New comments from then on go to the new session, and once it lets go, a comment reopens the task for it, not for the old one: the task goes to the last session that held it.
-
-## Subagents
-
-When you run builders and reviewers with Claude Code's Agent tool, they all carry your `CLAUDE_CODE_SESSION_ID`. Cello still tells them apart: each is a **subagent** of your session, named by its type and the first 8 characters of its id ("cello-builder · a13bfb89", "general-purpose · add98dec"). The card it works on says "cello-builder · a13bfb89 active now", with your session in the hover and in the task panel; its comments and changes name it; and "Agents working" in the sidebar counts each working subagent and opens the Agents page, which lists them under your session, each with its task.
-
-**Inside a subagent,** give each `cello` command `--agent <type>/<id>` (your agent type and id, as your orchestrator gave them to you), right after `cello`, so the board credits it to you rather than to the main conversation:
-
-```bash
-cello --agent cello-code-reviewer/b77d0e11aa22bb33 task comment CEL-55 "Review: two findings, see below"
-cello --agent cello-code-reviewer/b77d0e11aa22bb33 whoami     # "x-cello-agent" and the server's "agent" say who you are
-```
-
-**Why a flag and not `CELLO_AGENT=… cello …`:** the `CELLO_AGENT` variable does the same thing and still works, but a command with a variable in front doesn't start with `cello`, so Claude Code's allow rule `Bash(cello:*)` doesn't match it and the command goes through the permission check. Given both, `--agent` wins.
-
-A command without it is credited to the session. Nothing else changes: **claims and the human's comments stay with the session.** A subagent's claim is the session's claim, the main conversation keeps holding it, and comments are delivered there (never `cello inbox` from a subagent).
-
-### The human can follow your log
-
-The Agents page opens each agent's **live log**: what it says, each tool it calls with the result (✓ or ✗ and how long it took), the subagents it launches, and, behind a "Thinking" switch, its thinking. It opens on **Story**: your prompts and messages, with the tool calls between two messages folded into one row ("Ran 9 commands, read 3 files", with the time they took; a click opens them), the call running right now as its own live row, and, once your turn ended, all its work folded under "Worked for 4 min 12 s" with your final answer left open. **Everything** lists every call, **Errors** only the failed ones. Cello reads it from Claude Code's own transcript on this machine; agents don't report anything new for it, and nothing of it is stored in Cello.
-
-- **It needs the transcript's path.** A session's file is `~/.claude/projects/<repo>/<session>.jsonl`; a subagent's is its own file next to it (`<session>/subagents/agent-<id>.jsonl`). The Claude Code hooks that reported it were removed (CEL-231), so a session that hasn't reported one shows no log.
-- **Give each Bash call a short description.** Claude Code's Bash tool takes a `description` (what the command does, in a few words: "Show working tree status"). The human reads that in the log and as your current step instead of the command, which they only see when they open the call. A call without one shows its command.
-- **Thinking needs a setting.** Claude Code saves your thinking to the transcript empty unless `showThinkingSummaries` is on in `~/.claude/settings.json`; the Thinking switch then says so ("Claude Code didn't save this agent's thinking…"). Sessions started after the setting is on save a summary of each thought, and the switch shows them.
-- **Only those files, only there.** The server reads a transcript only when its agent reported that exact path and it's a `.jsonl` inside Claude Code's `projects/` folder (`$CLAUDE_CONFIG_DIR/projects`, else `~/.claude/projects`), symlinks resolved. A log Claude Code has cleaned up shows "no longer on disk".
-- **Keys and tokens are masked** (`sk-…`, `ghp_…`, `AKIA…`, `API_TOKEN=…`, `password=…`, `--token …`, `Bearer …`, the password in `https://user:password@host`, long random strings) before the log or the current step leaves the server; the human can ask to see them. Still: don't print secrets you don't need.
-  - Also masked: a secret-named setting with a value of letters and digits (`password: hunter2hunter2`, `token = abcd1234efgh5678`, `apikey abc123def456`), the `X-Api-Key:`, `Authorization: Basic …` and `Cookie:` headers, `curl -u user:password` and `mysql -ppassword`. The name stays, so `password: hunter2hunter2` reads `password: ••••••••`.
-  - Code stays readable: `const token = getToken()`, `token: string` and `"input_tokens": 12345678` are left alone, and so are `docker run -u 1000:1000` and `ssh -p2222`.
-
-For example, the human sees a builder's log as:
-
-```
-Prompt  Build the pancake timer, CLO-7. Read AGENTS.md first.
-Said    Starting with a failing test for the timer.
-✓ Read · timer.ts                       0.3 s
-✗ Bash · Run the tests                  2.5 s
-✓ Agent · cello-code-reviewer: CLO-7    (opens that subagent's row)
-```
-
-**What `cello task get` shows:** the subagents launched on the task, and who did what, with the model and effort that did it (see "Which model wrote it" below).
-
-```
-Subagents on it (2)
-  cello-code-reviewer · b77d0e11 (Sonnet 5.5, medium; under Claude Code session 2fd0505c): finished 4m ago · verdict: fix first
-  cello-builder · a13bfb89 (Sonnet 5.5, medium; under Claude Code session 2fd0505c): working, seen 1m ago
-
-Comments (2)
-  Claude Code session 2fd0505c (Opus 5.5, high) · 5m ago
-    Plan: a timer that flips at 90 s
-  cello-builder · a13bfb89 (Sonnet 5.5, medium; under Claude Code session 2fd0505c) · just now
-    Built; tests pass
-```
-
-### Which model wrote it
-
-Every comment, history line and Agents page row an agent writes says whether it came from the **main session** (your conversation, which may run subagents) or a **subagent** of it, and the **model and effort** that wrote it: on the board "Claude Code · Main session · Opus 5.5 · high · 2fd0505c", "cello-builder · Subagent of 2fd0505c · Sonnet 5.5 · medium"; in the CLI "Claude Code session 2fd0505c (Opus 5.5, high)", "cello-builder · a13bfb89 (Sonnet 5.5, medium; under Claude Code session 2fd0505c)".
-
-- **Nothing to report.** Claude Code writes the model and effort of each reply to its transcript. As each `cello` command reaches the server, it reads the end of *your* transcript, the one your agent reported (the session's, or with `--agent` the subagent's own), and takes the newest reply's. So a subagent is credited with its own model, not its parent's, as long as it gives `--agent`.
-- **Kept with what you wrote.** A comment and a history line keep the model they were written with. After `/model`, your next comments show the new one; older ones keep theirs.
-- **Unknown stays unknown.** Without a transcript, before your first reply, for agents that aren't Claude Code, and for anything written before this existed, only the role shows: no model is guessed.
-- **`cello agents`** shows the model each agent is on now, after its id.
-
-### Checking on your builders from the terminal
-
-An orchestrator doesn't need the Agents page to see what its builders are doing: `cello agents` lists the agents working in the project's workspace, and `cello agents log <id>` prints one's log, the same steps the page shows, as plain text. Agents are listed in the order they started, oldest first, each session's subagents under it the same way, as on the Agents page: a call an agent makes never moves it up the list, so the one you were reading is where you left it.
-
-```bash
-cello agents
-# Agents working (3):
-#   Claude Code session 2fd0505c (Opus 5.5, high)  orchestrator  active now    Terminal · WezTerm  holds CEL-7  Agent · cello-builder: CEL-7 pancake timer
-#     cello-builder/a13bfb89 (Sonnet 5.5, medium)                active now                        on CEL-7     Bash · bun run test
-#     cello-code-reviewer/b77d0e11 (Sonnet 5.5, medium)          seen 12m ago                      on CEL-6
-#
-# 1 agent finished today: `cello agents --all` lists them.
-# `cello agents log <id>` prints one's log: a session's short id (2fd0505c) or a subagent's (cello-builder/a13bfb89).
-
-cello agents log cello-builder/a13bfb89
-# 09:00:00  Prompt  Build CEL-7, test first.
-# 09:00:01  Said    Reading AGENTS.md first.
-# 09:00:02  ✗ Bash · Run the tests  2.0 s
-#             FAIL src/timer.test.ts
-#               flips after 90 seconds
-#                 at step 1
-#             … 2 more lines (--full shows them)
-
-cello agents log cello-builder/a13bfb89 --full
-# 09:00:02  ✗ Bash · Run the tests  2.0 s
-#             $ bun run test
-#             FAIL src/timer.test.ts
-#             …
-```
-
-- **Where each session runs** comes after its presence: `Terminal` (with the terminal app when it's known: `Terminal · WezTerm`, `Terminal · iTerm`, `Terminal · VS Code`), `Claude desktop`, `IDE · VS Code`, `Agent SDK app`, `Headless (claude -p)`, or the raw `CLAUDE_CODE_ENTRYPOINT` when Cello doesn't know it. The board's Agents page, the task panel's Working on it line and comment receipts show the same words. `cello context` shows yours after your name, in brackets.
-- **Which agent:** a session by the start of its id (`2fd0505c`), a subagent by the start of its id with its type in front or not (`cello-builder/a13bfb89`, or `a13bfb89`), as `cello agents` prints them. An id that starts more than one says which, so you can give more of it. `--all` adds the agents that finished today; their logs still print while Claude Code keeps the transcript.
-- **What each line is:** the time, then `Prompt` (what the agent was told), `Said` (what it wrote), or a tool call with ✓ (it worked), ✗ (it failed) or ▸ (still running) and how long it took. A Bash call reads as Claude's description of the command (`Bash · Run the tests`), or the command itself when it gave none. A result shows its first 3 lines; `--full` prints it whole, and puts each command's whole text above its result (`$ bun run test`). Every step is printed: there's no Story view here. A subagent the agent launched shows its id after `→`. Thinking is left out unless you pass `--thinking`, which says once if Claude Code didn't save it (`showThinkingSummaries` is off).
-- **`--follow` (or `-f`)** keeps printing steps as they're written, until Ctrl-C: a running call prints when it starts and again with its result when it ends. It rides out a server restart the way `cello inbox --wait` does: it says on stderr that the server went away, reconnects for up to 2 minutes, and carries on without printing a step twice. A log that isn't on disk yet (a subagent that just started) says so on stderr and prints once Claude Code writes it.
-- **Keys and tokens stay masked** for agents. `--show-secrets` shows them only when the human runs it.
-- **`--json`** prints the steps as JSON (`{ steps, skipped, older }`); with `--follow`, each update the server sends, one JSON line at a time (a step sent again replaces the one with its `id`).
-- **When there's no log,** it says why and exits 1: Cello was never told where its transcript is, Claude Code cleaned the file up, or it's outside Claude Code's projects folder.
-
-## Review packets
-
-```bash
-cello task submit CEL-22 \
-  --summary "The Review page shows one packet at a time: collapsed rows, j/k to move, Enter to open." \
-  --step "Open the Review page" \
-  --step "Press j twice, then Enter: the third packet opens and the first closes" \
-  --step "Approve it: the next packet opens by itself" \
-  --attach test-results/docker/latest/web/videos/review-rows.mp4 --caption "Going through the queue with the keyboard" \
-  --attach shots/review-dark.png --caption "Dark mode" \
-  --link http://127.0.0.1:4747/CEL/pages/review-rows --caption "The report"
-```
-
-- **`--summary`** says what changed and why, in markdown. Use `--summary-file -` for a long one from stdin. To show the change itself, put it in a ```` ```diff ```` block in the summary (see Showing a change); a long one goes in as a `.diff` with `--attach`.
-- **`--step`** says how the human checks it, one step per flag, in order.
-- **`--attach`** takes images, videos (MP4, WebM, MOV) and text files (txt, log, md, json, cast, diff, patch), up to 50 MB each.
-  - **A diff opens as a diff.** The human's viewer shows a unified diff (the output of `git diff`, `git format-patch` or `diff -u`) as a diff view: one section per file with its status and +/- counts, hunk headers, old and new line numbers, added lines green and removed lines red, and a **Show as** choice of Unified, Split (old on the left, new on the right, offered when the panel is wide) and Raw. It does so for a `.diff` or `.patch` file and for a `.txt` or `.log` whose text is a diff, so attach the diff as `<task key>-diff.diff`, or any name that ends in `.diff`:
-
-    ```
-    git diff main...HEAD > CEL-173.diff
-    cello task submit CEL-173 --summary "…" --attach CEL-173.diff --caption "The diff"
-    ```
-
-    A short diff can sit in the summary instead, as a ```` ```diff ```` block (see Showing a change).
-  - Paths are relative to your working folder.
-  - The server copies each file into `~/.cello/assets`, so you can delete the original afterwards (in a worktree, say).
-- **`--link`** adds a URL: a PR, or a page you published.
-- **`--caption`** describes the `--attach` or `--link` right before it.
-- **Submitting again** while a packet is still open replaces it.
-- **A packet waits on the human only while its task is in In Review** (or in Needs input, when you asked from In Review). Approve (the human's, or their approval relayed from chat with `cello task approve`) and Send back close it with their decision. Any other move closes it as **withdrawn**: you or the human moving the task back to In Progress, to Todo or anywhere else, and their answers to an ask you made from In Review, which bring the task back to In Progress. A withdrawn packet leaves the Review page; it stays in the task's list, where `cello task get` shows it:
-
-  ```
-  Reviews (1)
-    Review (withdrawn 3m ago: Claude Code session 2fd0505c moved it to In Progress), submitted by Claude Code session 2fd0505c, 20m ago
-  ```
-
-What to bring, by kind of work (the project's testing profile says how to make it here: `evidence.ui`, `evidence.cli` and the e2e surfaces in `cello context`; if you changed the profile, say which fields in the summary):
-
-- **A flow being validated** (steps, states, systems talking to each other): add a diagram to the summary. A ```mermaid block in `--summary-file` renders as a diagram on the Review page; draw it top to bottom (`flowchart TD`). The human reads the diagram first.
-
-- **UI:** MP4 videos of the flow (the Playwright e2e videos) plus screenshots, in light and dark when it matters. How they're made: `docs/evidence-videos.md` in the Cello repository, also in Cello's Docs tab.
-- **CLI or server:** a terminal transcript or a test-output file (`… > vitest.log`), plus steps the human can run themselves.
-- **A report you published:** `--link <page url> --caption "The report"`.
-
-### Merge after I approve
-
-Each project says when its agents merge (`cello context` prints it: "Merge after approval  on" or "off"; the human changes it on the project's Settings tab).
-
-- **Off** (merge before review): build, merge and deploy, then `cello task submit`. Approve moves the task to Done and ends your claim.
-- **On** (merge after approval): the human reviews before anything lands. Build, then `cello task submit` with the evidence, plus the PR link when the project's rules use PRs (`--link https://github.com/acme/app/pull/7 --caption "The PR"`). You keep your claim while they review. When they press **Approve and merge**:
-  1. the task stays in In Review as **Approved · merging**, still yours;
-  2. your session gets the approval at once, the same ways as a comment (`cello inbox`, `cello inbox --wait`);
-  3. you merge and deploy the way the project says (its AGENTS.md), then run `cello task done`: the task moves to Done and your claim ends.
-
-```
-Ana Souza approved a task in Cello: merge it now.
-
-APP-7  The checkout button
-  Ana Souza approved it, 1m ago
-    Ana Souza approved APP-7: merge it now, then `cello task done APP-7`.
-    Ship it
-
-Merge and deploy APP-7 the way this project does (its AGENTS.md says how), then finish it with `cello task done APP-7`: that moves it to Done and ends your claim. If the merge fails, say so on the card (`cello task stage APP-7 fixing`, then `cello task comment APP-7 "…"`) and leave it to Ana Souza, who can send it back.
-```
-
-```bash
-cello task done APP-7
-# Done APP-7  In Review → Done  The checkout button
-#   Your claim on it ended.
-```
-
-- **Only the session holding the claim** runs `cello task done`, and only on a task that's Approved · merging. Anywhere else it's refused and says why.
-- **If the merge fails** (a conflict, a red build), the task stays Approved · merging: set `cello task stage APP-7 fixing`, and say what broke on the card. Fix it and try again, or leave it to the human: they can send it back from the card, which brings it back to In Progress, still yours.
-- **Their note**, if they typed one with the approval, comes under the line ("Ship it" above) and shows under Reviews in `cello task get`.
-- **Going back to a build from before this** (rare, and only the human decides): once an approval exists, older `cello` binaries and boards can't read it, so the undo is restoring the backup the release took, not swapping the binary back (see Releases, "Rolling back", in the Cello repository).
-- **Approving twice** is refused while it waits for your merge; a task the human holds themselves, or one no agent ever held, goes straight to Done.
-- **No asks while it waits for your merge.** `cello task ask` is refused there: its trip through Needs input would clear the stage, and with it the approval. Say what you need in a comment (`cello task comment APP-7 "…"`).
-
-### Approval in chat
-
-When the human approves in your conversation ("Approved, commit"), the card doesn't know: it stays In Review, and `cello task done` would be refused. Pass their approval on:
-
-```bash
-cello task approve APP-7 --quote "Approved, commit"
-# Approved APP-7 for Ana Souza, relayed from chat  In Review · Approved · merging  The checkout button
-#   Merge it now, then `cello task done APP-7`.
-cello task done APP-7
-# Done APP-7  In Review → Done  The checkout button
-#   Your claim on it ended.
-```
-
-- **It does what their Approve does.** In a project that merges after approval: Approved · merging, your claim stays, and you merge, then `cello task done`. With the setting off: Done at once, and your claim ends (you merged before you submitted).
-- **`--quote` is required**: what they said, as they said it. The card shows the approval as theirs, relayed by your session ("approved in chat, relayed by Claude Code session 2fd0505c" under Reviews, with `In chat: "Approved, commit"`), and a comment, `**Ana Souza, in chat (approval):** "Approved, commit"`, is added for you. Nothing comes back to your inbox: it was your own action.
-- **Only their own words, from the chat you're in.** Never your own judgement, a reviewer's verdict or a green test. The server can't check the quote, so the rule is yours to keep.
-- **Who:** only the session holding the claim, never a subagent, and only for a task with a packet waiting (In Review, or Needs input when you asked from In Review). When nothing was handed in yet, `cello task submit` first: the board keeps what was approved, with its evidence under Reviews. A task already Approved · merging is refused: merge it, then `cello task done`.
-- **A wrong relay** is undone like a wrong Approve: the human sends it back from the card.
-
-## Questions for the human (Needs input)
-
-When you need the human to decide something (which design option, which stages, what wording), ask **on the card**, never in the terminal (with no open task of yours to ask on, create one). They see your questions next to the evidence, pick options, write what they like and don't, and can paste screenshots to show what they mean. Their answers come back to your session.
-
-```bash
-# Anything real: a file with the questions and the evidence, waiting for the answers
-cello task ask CEL-35 --file ask.yaml --wait
-
-# One quick question, inline
-cello task ask CEL-43 --title "Search layout" \
-  --question "Which layout?" \
-  --option "Peek: list + preview|Shows the highlighted result's text" --recommend "Peek: list + preview" --because "Most results are long text" \
-  --option "Palette: one line per result" \
-  --attach shots/peek-dark.png --attach shots/palette-dark.png \
-  --link http://127.0.0.1:4747/CEL/pages/cel-43-scope \
-  --wait
-```
-
-What happens:
-
-1. The task moves to **Needs input** (your claim stays). It shows in the sidebar's Needs input count, first on the human's Review page, and in In Progress with a "Needs input" badge (or its own column, when they turn that on in Display).
-2. The human answers each question (a pick, several, or None of these with a comment; words for a text-only one, which they may leave blank) and sends. The task goes back to **In Progress**, still yours. If you asked from In Review, the open packet is withdrawn then: submit a new one when the work is ready again.
-3. The answers reach you, once:
-   - **with `--wait`:** the command blocks until they send, then prints the answers and exits. Run it in the background (Claude Code: `run_in_background`), so your session wakes when they arrive.
-   - **without it:** `cello inbox` hands them over like a comment (see Comments from the human reach your session), or `cello wait CEL-43` waits for them later (after a restart, say).
-   - **a server restart doesn't stop the wait.** Every deploy restarts the server; `--wait` and `cello wait` say so on stderr ("The Cello server on port 4747 went away; reconnecting for up to 2 minutes…"), reconnect, and keep waiting on the same ask: nothing is asked again, and the answers are still printed once (or that the ask was withdrawn, if it was meanwhile). If the server stays away for 2 minutes they exit 1 with "…didn't come back within 2 minutes, so this stopped waiting. Start it (`cello start`), then run `cello wait CEL-43` again."; the ask is still open, so `cello wait CEL-43` picks it up once the server is back.
-   - **answers that already reached you aren't printed again.** If `cello inbox` took them first (the human answered while the wait was reconnecting), or an earlier `cello wait` printed them, the wait prints one line instead and exits 0:
-
-     ```
-     The answers to "Search layout" on CEL-43 already reached this session (through `cello inbox`, 2m ago). `cello task answers CEL-43` shows them again.
-     ```
-
-     With `--json` it prints the ask as usual, plus `alreadyDelivered: { via, at }` (`via` is `inbox` or `wait`, or `hook` for one delivered before Cello's Claude Code hooks were removed; null when the wait handed them over itself). A withdrawn ask is reported as withdrawn either way.
-   - `cello task answers CEL-43` prints the latest answers again any time (`--all`: every round); `--json` for scripts.
-
-**The file** (JSON or YAML; paths are relative to it):
-
-```yaml
-title: Search layout                 # what the decision is about
-intro: |                             # optional markdown, shown above the questions
-  Both layouts are built; the screenshots are from the real app.
-questions:
-  - prompt: Which layout?
-    kind: one                        # what you expect: one (the default with options), any, text (no options). They may still pick several
-    options:
-      - label: "Peek: list + preview"
-        description: Shows the highlighted result's text   # one line, optional
-        image: shots/peek-dark.png                         # optional: shown on the option, opens large
-        recommended: true
-        because: Most results are long text                # required with recommended
-      - label: "Palette: one line per result"
-        image: shots/palette-dark.png
-  - prompt: Which extras?
-    kind: any
-    options: [Filters, Recent searches]
-  - prompt: Which empty state should the new page keep?  # text only: no options, and optional
-attach:                                                   # screenshots, videos, text files
-  - shots/peek-dark.png
-  - { path: shots/flow.mp4, caption: Both layouts, side by side }
-links:
-  - { url: "http://127.0.0.1:4747/CEL/pages/cel-43-scope", caption: The scope }
-```
-
-- **Inline flags** in order: `--question` starts a question; the `--kind`, `--option "Label|description"`, `--recommend "Label"` and `--because "why"` after it belong to it. `--attach`, `--caption` and `--link` work as for `submit`; they add to a file's evidence too.
-- **Every question with options needs an answer; a text-only one is optional:** the human can send with it blank.
-- **Don't add an "Anything else?" question.** The form always ends with its own optional note ("Anything else?"), which reaches you as `Note:`; a question of your own with the same words shows it twice.
-- **Recommend at most one option** of a pick-one question, and always say why (`because`). Recommended options come **picked** for the human; they can change them, pick several on any question, or pick **None of these** and say what instead.
-- **Up to 20 questions, 9 options each** (they pick with the 1-9 keys).
-- **Only the session holding the claim asks or withdraws.** Claim the task first; another session's ask on it is refused, naming the holder, so the answers never reach a session that didn't ask.
-- **A closed task (Done or Canceled) takes no asks.** When the human approves your task, your claim ends, and a Done task can't be claimed back. A decision left after that (whether to merge, what to do next) goes on a follow-up task: `cello task create "<the decision>" --status Todo`, claim it, and ask there. Asking on the closed task is refused with that pointer ("CEL-43 is Done: create a follow-up task for this decision …").
-- **One ask per task at a time.** Asking again while one is open replaces it (the old one is kept, marked replaced).
-- **Withdraw** an ask you no longer need: `cello task ask CEL-43 --withdraw`. The task goes back to In Progress.
-- **If the human moves the card themselves** out of Needs input, the ask is withdrawn and your claim ends, as with any move they make. You hear it once, like a comment: "Ana Souza moved CEL-43 to Todo; your ask 'Search layout' was withdrawn." That one notice covers the ended claim too (no second "your claim ended"). `--wait` then says it was withdrawn.
-- **Rounds:** after their answers, ask again on the same card for a follow-up; the answered ask stays. The card shows the asks as a thread ("Round 1 · answered", "Round 2 · open"), and `cello task answers CEL-43 --all` prints every round.
-- **Scopes** always attach their screenshots and link the scope page.
-
-**What arrives** (by `--wait` or `cello inbox`) is each question with what they picked and their comment; screenshots they pasted are saved as files you can open, and their paths printed:
-
-```
-Ana Souza answered "Search layout" on CEL-43, just now:
-
-1. Which layout?
-   Picked: Peek: list + preview (your recommendation)
-   Comment: Yes, but make the preview narrower.
-   Screenshot: /var/folders/…/T/cello-answers/01JD…/q1-1.png
-
-2. Which extras?
-   Picked: Filters
-
-3. Which empty state should the new page keep?
-   Comment: The one from the old page.
-
-Note: Ship it after the e2e passes.
-
-CEL-43 is back in progress: carry on with these answers. Reply on the card with `cello task comment CEL-43 "…"` if something is unclear.
-```
-
-A question can come back as "Picked: None of these": no option fitted, and their comment says what they want instead. They may also pick several options on any question, even one you asked as `kind: one`.
+- **Not activity on the task:** a reaction doesn't move the task's last change and doesn't show in its history.
+- **`cello task get` shows them** under each comment: `Reactions: 👍 Ana Souza · ✅ Claude Code · T3 Code`. In `--json` they're `.comments[].reactions`.
 
 ## Pages, docs and specs
 
@@ -1071,7 +548,7 @@ cello doc archive billing-audit      # hidden from the Docs tab; the link keeps 
 
 ## Showing things to the human
 
-**Everything you show the human goes into Cello, never into another tool's page** (a claude.ai artifact, a gist, a pastebin): reports, plans, comparisons, evidence before a packet, video and screenshot galleries. They read them next to the task, and they're backed up with the board.
+**Everything you show the human goes into Cello, never into another tool's page** (a claude.ai artifact, a gist, a pastebin): reports, plans, comparisons, evidence, video and screenshot galleries. They read them next to the task, and they're backed up with the board.
 
 ```bash
 cello doc publish evidence.md --task CEL-12 --kind page   # images inline; linked videos and files go up too
@@ -1108,7 +585,7 @@ Link in replies (opens in Cello): cello://open?url=http%3A%2F%2F127.0.0.1%3A4747
 
 ### Showing a change
 
-When the human asks what you changed, or a comment, packet summary, ask or page needs the code itself, show it as a diff: put the output of `git diff` in a ```` ```diff ```` block (```` ```patch ```` works too). Cello draws it as a diff view, the one attached `.diff` files get: a section per file with its +/- counts, added lines green and removed lines red, old and new line numbers, long lines wrapped, a **Show as** choice of Unified, Split (when there's room) and Raw, and a Copy button.
+When the human asks what you changed, or a comment or page needs the code itself, show it as a diff: put the output of `git diff` in a ```` ```diff ```` block (```` ```patch ```` works too). Cello draws it as a diff view, the one attached `.diff` files get: a section per file with its +/- counts, added lines green and removed lines red, old and new line numbers, long lines wrapped, a **Show as** choice of Unified, Split (when there's room) and Raw, and a Copy button.
 
 ````bash
 cello task comment CEL-12 --body-file - <<'EOF'
@@ -1130,7 +607,7 @@ EOF
 
 - **Keep git's file headers** (`diff --git`, `---`, `+++`): each file gets its own section, named, with its counts. Paste what git prints; to show only some files, `git diff -- <path>`. Don't retype hunks.
 - **A hunk alone works too** (only `@@` lines, or bare `+`/`-` lines): it's coloured, with line numbers when an `@@` line gives them, but it has no file name. Use it for a few lines in passing.
-- **Long diffs go in a file.** Over about 200 lines, attach it as a `.diff` (`git diff main...HEAD > CEL-12.diff`, then `--attach CEL-12.diff` on `cello task submit`, or link it from a page) and show only the hunk that matters inline.
+- **Long diffs go in a file.** Over about 200 lines, put it in a `.diff` file (`git diff main...HEAD > CEL-12.diff`) linked from a page (`cello doc publish`, which takes the file up with it) and show only the hunk that matters inline.
 - **Only ```` ```diff ```` and ```` ```patch ```` blocks** become diff views, plus a block with no language whose text is a whole `git diff`. A ```` ```ts ```` or ```` ```text ```` block stays code, even when a diff is in it.
 
 ## The background service
@@ -1168,7 +645,7 @@ cello service uninstall            # stop it and remove the plist; data and log 
   ```
 - **Deploying with the service installed:** in the Cello repository, `bun run release` does it (it backs up, puts the new `cello` in place, then restarts the service; see `docs/releases.md` there). By hand: `cello backup`, replace the binary, then `cello service restart`. Without the service, restart `cello start` by hand as before.
 - **The desktop app** joins the service whenever it's installed and never stops it when it quits. Without the service, the app starts its own server, and the first time the human quits it asks once: **Keep Running** (the server restarts on its own and stays up until the Mac restarts; if it doesn't come up, the app says so and stays open), **Stop Server**, or **Install Background Service**. It remembers Keep or Stop (in `server-on-quit.json` in the app's user data folder; deleting it brings the question back). The app menu says which it is: "Server: background service (pid 44568)" when launchd's job is the server it uses, "Server: started by this app (pid …)" or "Server: started outside the app (pid …)".
-- **Agents:** `cello service status` is safe to run any time, to see why Cello isn't answering. `install`, `restart` and `uninstall` change the human's machine: run them only when they ask, or as the orchestrator's deploy step. Tests never run them against the real `~/Library/LaunchAgents` or launchctl: they use a temp HOME and a fake `launchctl` on PATH.
+- **Agents:** `cello service status` is safe to run any time, to see why Cello isn't answering. `install`, `restart` and `uninstall` change the human's machine: run them only when they ask. Tests never run them against the real `~/Library/LaunchAgents` or launchctl: they use a temp HOME and a fake `launchctl` on PATH.
 
 ## Backups
 
@@ -1193,17 +670,11 @@ Each build of Cello knows the commit it was built from. When the human asks whet
 
 ```bash
 cello --version        # the CLI: 0.2.0 (build c602f25)
-cello whoami | jq '.server.build'
-# {
-#   "version": "0.2.0",
-#   "commit": "c602f25",              the commit the server was built from
-#   "startedAt": 1763230740000,        when it started
-#   "web": { "commit": "c602f25", "builtAt": …, "changes": ["merge: … (CEL-38, CEL-39)", …] }
-# }
+cello builds --limit 1 # the server: #14  build c602f25  Cello 0.2.0  live since 2026-11-15 18:19, for 2 h 41 min  running
 git merge-base --is-ancestor <merge commit> c602f25 && echo "it's in"
 ```
 
-- `web` is the web app the server serves; `changes` lists the commit subjects merged since the build before it. The sidebar's footer shows the same line, "Cello 0.2.0 · build c602f25 · live since 18:19", and a click lists those changes.
+- Under each build are the commit subjects merged since the build before it (see Every build so far). The sidebar's footer shows the same line, "Cello 0.2.0 · build c602f25 · live since 18:19", and a click lists those changes.
 - After a new build is started, open tabs and the desktop app notice it the next time they reconnect: they show "Cello was updated · Reload" and reload by themselves after a few seconds, unless the human is typing.
 - `build dev` means the commit is unknown: a build made outside a git checkout without `CELLO_BUILD_COMMIT`.
 
@@ -1228,20 +699,25 @@ cello builds
 
 ## Identity and environment
 
+Every `cello` command sends its source: the tool it was run from, read from the variables that tool sets. The board names it on each change, comment and history line, and its cursor plays each change on the board. Nothing per conversation is stored.
+
+| The environment has | The source is |
+| --- | --- |
+| `T3CODE_THREAD_ID` (set by T3 Code in every thread's shell) | "Claude Code · T3 Code" when Claude Code runs there, "Codex · T3 Code" for Codex, else "T3 Code" |
+| `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT` or `CLAUDE_CODE_SESSION_ID` (set by Claude Code) | "Claude Code · <where>": where from `CLAUDE_CODE_ENTRYPOINT` ("Terminal", "Claude desktop", "IDE · VS Code"), with the terminal app from `TERM_PROGRAM` ("Terminal · WezTerm") |
+| `CODEX_THREAD_ID` or `CODEX_SANDBOX` (set by Codex) | "Codex" |
+| none of these | "CLI" |
+
+A change made on the board has no source: it's the human's, and reads "You" there.
+
 | Variable | What it does |
 | --- | --- |
-| `CLAUDE_CODE_SESSION_ID` | Set by Claude Code. Your agent session: your changes are credited to it, your claims belong to it, and the human's comments on them come to it. Subagents get their parent's. |
-| `CELLO_AGENT` | Which subagent of the session is calling, as `<type>/<id>` (`cello-builder/a13bfb89`) or just the id. Subagents pass it as `cello --agent <value> …` instead, which does the same and wins over the variable, so the command still starts with `cello` (see Subagents). Your changes and comments are then credited to that subagent, under the session; claims stay with the session. See Subagents. |
-| `CLAUDE_PID` | Set by Claude Code. Lets Cello tell whether your session is still alive, so a dead session's claim can be taken over. |
-| `CELLO_SESSION` | Overrides the session. An agent that isn't Claude Code sets a stable id for its conversation here. `CELLO_SESSION=me` acts as the human: only when they ask you to. |
 | `CELLO_PORT` | The server's port, 4747 by default. Dev servers and tests use other ports. |
-| `CLAUDE_CODE_ENTRYPOINT` | Set by Claude Code: where the session runs (`cli` in a terminal, `claude-desktop`, `sdk-ts`…). The board and `cello agents` show it in plain words ("Terminal", "Claude desktop"). |
-| `TERM_PROGRAM` | Set by your terminal app (`WezTerm`, `iTerm.app`, `vscode`): shown after Terminal ("Terminal · WezTerm"). |
 | `CELLO_DATA_DIR` | `cello start`'s data folder, `~/.cello` by default. |
 | `CELLO_WEB_DIR` | A built web app (`vite build`'s folder) for `cello start` to serve instead of its own. It serves **every file in that folder** to anything that can reach the port, so point it only at a build. Without an `index.html` there, `cello start` says so on stderr and serves its own app. Tests use it to serve two builds. |
 | `CELLO_BUILD_COMMIT` | The commit a build records, when it's made outside a git checkout (Docker): a commit hash (7 to 40 lowercase hex characters); anything else is ignored. `vite build`, `bun run build` and `cello` from source otherwise read the checkout's HEAD. |
 
-With no session at all, changes are recorded as the human. When something gets credited to the wrong person, `cello whoami` prints what Cello sees.
+`cello context` prints the source you're credited as, on its `You` line.
 
 Agents never open, copy or change anything in `~/.cello` directly. Everything goes through `cello`.
 
@@ -1262,44 +738,21 @@ Every error is one sentence that says what to do next. The usual ones:
 | … is in a temp folder or a git worktree | `cello service install` from a worktree's or a temp folder's build. | Install with `~/.local/bin/cello`; `--temporary` only to try a build. |
 | launchctl couldn't load the service: … | launchd refused the plist. The old one is back in place if there was one. | Do what it says: `cello start` runs Cello meanwhile; `cello service status` and the log say why. |
 | The service's server was stopped, but no new one answered on … | `cello service restart` stopped the server and none came back within 30 s. | `cello service status` and the log say why; `cello start` runs Cello meanwhile. Tell the human. |
-| The Cello server on port 4747 went away and didn't come back within 2 minutes, so this stopped waiting | A command waiting on the human (`cello inbox --wait`, `cello wait`, `cello task ask --wait`) lost the server, kept reconnecting for 2 minutes, and gave up. A plain restart doesn't cause this: they ride those out. | Tell the human the server is down if it still is; once it's back, run the command the message names again. Nothing was taken or asked twice. |
-| Cello on 127.0.0.1:4747 closed the connection before answering | The server stopped or restarted (a deploy) while your command ran. A change it had started still went through. | Look before you redo it: `cello task get CEL-12` shows whether the claim, move, comment or submit landed. A rerun is a new command, so running it blindly can do it twice. |
-| CEL-12 is claimed by Claude Code session 1a2b3c4d (active now) | Another live session is working on it. | Pick another task. |
+| Cello on 127.0.0.1:4747 closed the connection before answering | The server stopped or restarted (a deploy) while your command ran. A change it had started still went through. | Look before you redo it: `cello task get CEL-12` shows whether the move, edit or comment landed. A rerun is a new command, so running it blindly can do it twice. |
 | No task CEL-99 · No status named … · No label named … | A typo, or something that doesn't exist. | The message lists the real names. |
 | No label named "bord" (did you mean board?). Nothing was changed. | `cello task label` named a label that doesn't exist; the task wasn't touched. | Use the right name, or make the label with `cello label create` first. |
 | There's already a label named "board" · …an archived label named "ui" | Label names are unique in a project, ignoring case, and archived labels keep theirs. | Use the label that's there; `cello label list` shows them all. |
 | It was changed by … in the meantime | Someone changed the task while you were acting. | Run the command again. |
-| CEL-12 isn't claimed: claim it first | `cello task stage` on a task nobody holds. | `cello task claim CEL-12`, then set the stage. |
-| CEL-12 is claimed by another session: only the session holding the claim sets its stage | Someone else holds it. | Leave its stage alone. |
-| CEL-12 is in Todo; a stage is only for tasks in In Progress | Stages live inside In Progress. | Claim it (which moves it to In Progress), or leave it. |
-| No stage "deploying" | Not one of the stages (`designing` was renamed `planning`). | Use planning, building, review, fixing or merged. |
 | merging is set by the human's Approve in a project that merges after approval | You tried to set Approved · merging yourself. | Leave it: Approve sets it. |
-| CEL-12 is approved and waits for its merge: it keeps a stage until `cello task done CEL-12` | `cello task stage --clear` on a task waiting for its merge. | Set `fixing` or `merged` instead, or finish it with `cello task done`. |
-| CEL-12 isn't approved: `cello task done` finishes a task the human approved in a project that merges after approval | `cello task done` before their Approve, in a project with the setting off, or on a task that isn't In Review as Approved · merging. | Submit it and wait for the approval (`cello inbox --wait`). In a project with the setting off, their Approve finishes it. |
-| CEL-12 is claimed by another session: only the session holding its claim finishes it, once merged | Someone else holds it. | Leave it to the session that holds it. |
-| CEL-12 is Done already: there's nothing left to finish | You ran `cello task done` twice. | Nothing to do. |
-| Say what they said: cello task approve CEL-12 --quote "<their words>" | `cello task approve` without `--quote`. | Pass the human's own words from your chat. If they didn't approve, don't run it. |
-| CEL-12 has no packet waiting for the human: hand the work in with `cello task submit CEL-12` first | `cello task approve` on a task that was never submitted (or already Done). | `cello task submit CEL-12`, then pass the approval on. |
-| CEL-12 isn't claimed: claim it first · CEL-12 is claimed by another session: only the session holding its claim passes on the human's approval | You aren't the session holding the task. | Leave it to the session that holds it, or claim it first. |
-| CEL-12 can't be approved by a subagent: only the session the human is talking to passes on their approval from chat | `cello task approve` from a subagent (`--agent` or `CELLO_AGENT`). | The main (or orchestrating) session passes it on. |
-| CEL-12 is approved already and waits for your merge: merge it, then `cello task done CEL-12` | `cello task approve` on an Approved · merging task. | Merge it, then `cello task done CEL-12`. |
-| CEL-12 is approved and waiting for your merge: comment on the card … | `cello task ask` on a task that's Approved · merging. Its trip through Needs input would lose the approval. | Say it in a comment (`cello task comment`), or `cello task stage CEL-12 fixing` if the merge failed. |
 | A reaction must be one emoji, like 👍 | `cello task react` got text, or several emoji. | Pass one emoji. |
 | No comment 01JD… on CEL-12 · Ana Souza hasn't commented on CEL-12 yet | The comment id isn't on that task, or `last` found no comment from the human. | `cello task get CEL-12` shows each comment with its id. |
-| CEL-12 needs a review packet before it goes to In Review | You used `move` to hand work over. | Use `cello task submit`. |
-| Only Ana Souza can approve a review | Approving and sending back are theirs. | Leave the task in In Review. If they approved in your chat, pass it on with `cello task approve CEL-12 --quote "<their words>"`. |
-| CEL-12 goes to Needs input only with questions for the human | You used `move` to wait on them. | Ask with `cello task ask` (see Questions for the human). |
-| Say why you recommend "…" (because) · question 2 needs options… | The ask's questions can't be answered well as written. | Fix what it says; nothing was asked. |
-| CEL-12 has no open ask to withdraw | It was answered, withdrawn or replaced already. | `cello task answers CEL-12` shows what happened. |
-| claim CEL-12 first (cello task claim CEL-12): only the session working on a task asks on it | You asked on an open task nobody holds. | Claim it, then ask. Asking on a task another session holds is refused like a claim (it names the holder). |
-| CEL-12 is Done: create a follow-up task for this decision (`cello task create "<the decision>" --status Todo`), claim it, and ask there | You asked on a closed task (Done or Canceled). Its claim ended, and it can't be claimed back. | Create a follow-up task with the decision as its title, claim it, and ask there. |
 | This folder isn't in a git repository | The CLI can't work out the project. | Pass `--project KEY`. |
 | No project is linked to /path | This repository isn't a Cello project yet. | Set it up: `cello init` (see Set up a repo for Cello), or pass `--project KEY`. |
 | The key THAI is taken by ThaiLookup | `cello init --key` named a key another project has. | Pick another key, or leave `--key` out and Cello picks a free one. |
 | --key builds won't do: a key can't be BUILDS, the address of Cello's Builds page | The key is a word the board uses for its own pages (BUILDS, SETTINGS, REVIEW, AGENTS, ASSETS, ICONS, ATTACHMENTS, RPC), so the project's board would be hidden. | Pick another key, or leave `--key` out. |
 | … is already used by Old Cello (archived), so it can't be linked again | An archived project holds this repo's folder. | Ask the human. |
 | Several projects use this folder (A, B) | More than one project was linked to this repo. | Pass `--project KEY`, and tell the human. |
-| Ana Souza set unit (`bun run test`), so an agent can't change it | You tried to set or unset a testing-profile field the human set. Nothing in that command was changed. | If it's wrong, ask them on the card with `cello task ask`, and say so in your packet. |
+| Ana Souza set unit (`bun run test`), so an agent can't change it | You tried to set or unset a testing-profile field the human set. Nothing in that command was changed. | If it's wrong, say so in a comment on your task. |
 | Unknown field "deploy". Fields: install, unit, … | Not a testing-profile field. | Use one of the names it lists (see The testing profile). |
 | Project CEL is set up, but the next step failed: … | `cello init` made or found the project; inspecting the repo or `--agents-md` then failed. | Fix what the message says, then run the same `cello init` again: it skips what's done. |
 | Cello is running for …, and restore only runs while it's stopped | `cello restore` runs only while no server does. Nothing was changed. | The human stops Cello, then runs it again. |
@@ -1314,7 +767,7 @@ Generated from the CLI's own `--help` by `bun run docs:cli`. Don't edit it by ha
 
 ### cello context
 
-Start here: the project, its statuses, labels and open milestones, new comments for you, your claims and recent activity. When this folder is the project's repo and the "Tracking work in Cello" section in its AGENTS.md (or CLAUDE.md) is older than this cello's, it says so in one line: `cello init --agents-md` brings it up to date. It only reads the file.
+Start here: the project, its statuses, labels and open milestones, who you are (the tool you run it from) and recent activity, each change with where it came from. When this folder is the project's repo and the "Tracking work in Cello" section in its AGENTS.md (or CLAUDE.md) is older than this cello's, it says so in one line: `cello init --agents-md` brings it up to date. It only reads the file.
 
 ```
 cello context [flags]
@@ -1345,7 +798,7 @@ cello init [flags]
 
 ### cello profile
 
-Show the project's testing profile: how to install, run the unit tests and typecheck, start the app, run each e2e surface and where its videos and screenshots land, and what evidence a review packet needs. Each field says who set it (detected by `cello init`, an agent, or the human) and when. It's current best knowledge, not a fixed config: `cello profile set` fixes a field.
+Show the project's testing profile: how to install, run the unit tests and typecheck, start the app, run each e2e surface and where its videos and screenshots land, and what evidence to bring. Each field says who set it (detected by `cello init`, an agent, or the human) and when. It's current best knowledge, not a fixed config: `cello profile set` fixes a field.
 
 ```
 cello profile <subcommand> [flags]
@@ -1358,7 +811,7 @@ cello profile <subcommand> [flags]
 
 ### cello profile set
 
-Set one field of the testing profile. Do it when a command in the profile fails or the repo changed (a new script, port or e2e tool), and say so in your review packet. Setting the value it already has confirms it. An agent can't change a field the human set: ask them on the card with `cello task ask`.
+Set one field of the testing profile. Do it when a command in the profile fails or the repo changed (a new script, port or e2e tool), and say so on the card. Setting the value it already has confirms it. The CLI can't change a field the human set: say so in a comment on your task.
 
 ```
 cello profile set [flags] <field> <value>
@@ -1373,7 +826,7 @@ cello profile set [flags] <field> <value>
 
 ### cello profile unset
 
-Remove a field from the testing profile, when it no longer applies (the e2e surface is gone, the app has no dev server). An agent can't unset a field the human set.
+Remove a field from the testing profile, when it no longer applies (the e2e surface is gone, the app has no dev server). The CLI can't unset a field the human set.
 
 ```
 cello profile unset [flags] <field>
@@ -1400,11 +853,10 @@ cello task list [flags]
 | `--status string` | Only this status, by name (e.g. Backlog, Done). Without it: Todo and In Progress. |
 | `--label string` | Only tasks with this label. |
 | `--milestone string` | Only tasks in this milestone, by name; none for tasks without one. |
-| `--mine` | Only tasks you've claimed. |
 
 ### cello task get
 
-One task in full: description, labels, milestone, claim, pages, review packets with the human's notes, comments, history.
+One task in full: description, labels, milestone, pages, comments, and its history, each change with where it came from.
 
 ```
 cello task get [flags] <key>
@@ -1438,7 +890,7 @@ cello task create [flags] <title>
 
 ### cello task edit
 
-Change a task's title, description, priority or milestone; only the flags you give change. Any task, claimed or not; the human's edits end a claim as their other changes do (a milestone doesn't: it's planning).
+Change a task's title, description, priority or milestone; only the flags you give change.
 
 ```
 cello task edit [flags] <key>
@@ -1454,50 +906,9 @@ cello task edit [flags] <key>
 | `--milestone string` | Put it in this open milestone, by name; none takes it out. |
 | `--json` | Print JSON for scripts. |
 
-### cello task claim
-
-Start working on a task: it's assigned to your session and moves to In Progress. Refused while another live session holds it.
-
-```
-cello task claim [flags] <key>
-```
-
-| | |
-| --- | --- |
-| `key string` | A task key, e.g. CEL-3. |
-| `--json` | Print JSON for scripts. |
-
-### cello task release
-
-Give up your claim without finishing the task; its status stays.
-
-```
-cello task release [flags] <key>
-```
-
-| | |
-| --- | --- |
-| `key string` | A task key, e.g. CEL-3. |
-| `--json` | Print JSON for scripts. |
-
-### cello task stage
-
-Say where your claimed task is inside In Progress, so the board shows it: planning, building, agent review, fixing findings, merged, approved · merging. Every session holding a claim sets it: on your own, planning (only when the task needs a decision before code), then building, then merged; an orchestrator, building, review, fixing, merged. Only the session holding the claim (or the human), only in In Progress. Asking the human (Needs input) keeps it; any other move out of In Progress, or submitting it, clears it. In a project that merges after approval, the human's Approve (or `cello task approve`, relaying theirs from chat) sets approved · merging on the task in In Review; there you may set fixing (the merge failed) or merged until `cello task done`.
-
-```
-cello task stage [flags] <key> [<stage>]
-```
-
-| | |
-| --- | --- |
-| `key string` | A task key, e.g. CEL-3. |
-| `stage string` | Where the work is: planning (the task needs a decision before code: a spec, a scope with options, or a question to the human), building (the code is being written, by you or a builder agent), review (a reviewer agent is reading the branch), fixing (the builder is fixing what the review found), merged (merged into main; the packet comes next), merging (set by the human's Approve (on the Review page, or relayed from their chat with `cello task approve`) in a project that merges after approval (the task stays in In Review); merge and deploy, then `cello task done`). (optional) |
-| `--clear` | Remove the stage instead. |
-| `--json` | Print JSON for scripts. |
-
 ### cello task move
 
-Move a task to a status by name. Into In Review is refused: hand work over with `cello task submit`.
+Move a task to a status by name.
 
 ```
 cello task move [flags] <key> <status>
@@ -1541,7 +952,7 @@ cello task comment [flags] <key> [<text>]
 
 ### cello task react
 
-React to a comment with an emoji: a quick answer that needs no words (👍 to the human's "go ahead"). Once per emoji; --remove takes it back. The human's reactions to your comments reach your session like their comments do.
+React to a comment with an emoji: a quick answer that needs no words (👍 to the human's "go ahead"). Once per emoji; --remove takes it back.
 
 ```
 cello task react [flags] <key> <comment> <emoji>
@@ -1554,92 +965,6 @@ cello task react [flags] <key> <comment> <emoji>
 | `emoji string` | One emoji, e.g. 👍 ✅ 👀 ❤️ 🎉. |
 | `--remove` | Take your reaction with that emoji back instead. |
 | `--json` | Print JSON for scripts. |
-
-### cello task submit
-
-Hand finished work to the human: a review packet (summary, steps, evidence) that moves the task to In Review.
-
-```
-cello task submit [flags] <key>
-```
-
-| | |
-| --- | --- |
-| `key string` | A task key, e.g. CEL-3. |
-| `--json` | Print JSON for scripts. |
-| `--summary string` | What changed, in markdown. |
-| `--summary-file string` | Read the summary from a file; - is stdin. |
-| `--step string` | How to check the work, one step each; repeat in order. |
-| `--attach string` | A video (MP4), a screenshot, or a text file such as test output or a terminal recording; repeatable. |
-| `--caption string` | Describes the --attach or --link right before it. |
-| `--link string` | A link, e.g. the PR; repeatable. |
-
-### cello task approve
-
-Pass on the human's approval from your chat ("Approved, commit"): does what their Approve on the Review page does. In a project that merges after approval the task becomes Approved · merging (merge it, then `cello task done`); otherwise it moves to Done and your claim ends. Only their own words in the chat you're in, never your own judgement; only the session holding the claim, never a subagent, on a task with a packet waiting (`cello task submit` first).
-
-```
-cello task approve [flags] <key>
-```
-
-| | |
-| --- | --- |
-| `key string` | A task key, e.g. CEL-3. |
-| `--quote string` | The human's words approving it, as they said them in your chat; shown on the card as theirs, relayed by you. |
-| `--json` | Print JSON for scripts. |
-
-### cello task done
-
-Finish a task the human approved in a project that merges after approval (Approved · merging), once you've merged and deployed it: it moves to Done and your claim ends. Only the session holding the claim, only after the approval (`cello inbox` hands it to you).
-
-```
-cello task done [flags] <key>
-```
-
-| | |
-| --- | --- |
-| `key string` | A task key, e.g. CEL-3. |
-| `--json` | Print JSON for scripts. |
-
-### cello task ask
-
-Ask the human to decide something, on the card: questions with options (one recommended, with a reason) and evidence. The task moves to Needs input until they answer; then it's back in In Progress and the answers reach you (`cello inbox`, --wait or `cello wait`).
-
-```
-cello task ask [flags] <key>
-```
-
-| | |
-| --- | --- |
-| `key string` | A task key, e.g. CEL-3. |
-| `--json` | Print JSON for scripts. |
-| `--file string` | Read the title, intro, questions and evidence from a JSON or YAML file (the format is in `cello guide`); paths in it are relative to the file. |
-| `--title string` | What the decision is about, e.g. "Search layout". Overrides the file's. |
-| `--intro string` | Context in markdown, shown above the questions. |
-| `--question string` | A question; the --kind, --option, --recommend and --because after it belong to it. |
-| `--kind string` | one (the human picks one option; the default with options), any (any number) or text (no options, optional to answer; the default without). |
-| `--option string` | An option: "Label" or "Label\|one-line description"; repeat in order. |
-| `--recommend string` | The label of the option you recommend; --because must follow. |
-| `--because string` | Why you recommend it, right after --recommend. |
-| `--attach string` | A screenshot, video or text file to decide from; repeatable. |
-| `--caption string` | Describes the --attach or --link right before it. |
-| `--link string` | A link to decide from, e.g. the scope page; repeatable. |
-| `--wait` | Block until the human answers (or the ask is withdrawn), then print the answers. Run it in the background. Rides out a server restart; exits 1 if the server stays away for 2 minutes (the ask stays open: run `cello wait` then). |
-| `--withdraw` | Take back the open ask instead: the task returns to In Progress. |
-
-### cello task answers
-
-Print the human's latest answers on a task again (--all: every round of questions); screenshots they pasted are saved to files and their paths printed.
-
-```
-cello task answers [flags] <key>
-```
-
-| | |
-| --- | --- |
-| `key string` | A task key, e.g. CEL-3. |
-| `--json` | Print JSON for scripts. |
-| `--all` | Every round of questions on the task, oldest first, not only the latest answers. |
 
 ### cello label list
 
@@ -1765,7 +1090,7 @@ cello milestone edit [flags] <name>
 
 ### cello milestone close
 
-Close a milestone when its work is done: the human's only, like approving a review (agents are refused). Its tasks stay in it.
+Close a milestone when its work is done. Its tasks stay in it.
 
 ```
 cello milestone close [flags] <name>
@@ -1779,7 +1104,7 @@ cello milestone close [flags] <name>
 
 ### cello milestone reopen
 
-Reopen a closed milestone, so tasks can go in it again: the human's only.
+Reopen a closed milestone, so tasks can go in it again.
 
 ```
 cello milestone reopen [flags] <name>
@@ -1790,65 +1115,6 @@ cello milestone reopen [flags] <name>
 | `name string` | The milestone's name; any case. |
 | `--project string` | Project key, instead of the working folder's. |
 | `--json` | Print JSON for scripts. |
-
-### cello wait
-
-Wait for the human to answer the task's open ask (after a restart, say), then print the answers. Returns at once when it's already answered. When the answers already reached this session (`cello inbox` or an earlier wait took them), it says so in one line instead. Rides out a server restart; exits 1 if the server stays away for 2 minutes.
-
-```
-cello wait [flags] <key>
-```
-
-| | |
-| --- | --- |
-| `key string` | A task key, e.g. CEL-3. |
-| `--json` | Print JSON for scripts. |
-
-### cello inbox
-
-Show the comments the human left on tasks this session claimed (Send back notes, answers to your asks, and word that a change of theirs ended your claim too) and mark them read; each one arrives once. Use it when `cello context` lists new ones, or to reread what they said; `--wait` in the background wakes you with them when you've ended your turn. Not from a subagent: it shares its parent's session and would take the parent's comments.
-
-```
-cello inbox [flags]
-```
-
-| | |
-| --- | --- |
-| `--new` | Only new comments, and print nothing (exit 0) when there are none. For scripts. |
-| `--wait` | Block until something new arrives for this session (a comment, a Send back note, answers, a withdrawn ask), then take it and print it, as --new does. Run it in the background when you end a turn holding a claim, so comments wake you. A second one for the same session leaves at once. Rides out a server restart; exits 1 if the server stays away for 2 minutes, or when the Claude Code that started it (CLAUDE_PID) is gone; stops after a day with nothing new. |
-| `--json` | Print JSON: `items` (new, handed over now and marked read), `earlier` (read before; empty with --new and --wait) and `claimed` (the keys of the tasks this session holds). With --wait: `{ waiting, pid }` when another waiter runs, `{ stopped, afterMs }` after a day with nothing new. |
-
-### cello agents
-
-List the agents working in this project's workspace, as the Agents page does: each agent session, its subagents under it, with the tasks it's on, whether it's active, and what it's doing right now (its last tool call). `cello agents log <id>` prints one's log.
-
-```
-cello agents <subcommand> [flags]
-```
-
-| | |
-| --- | --- |
-| `--all` | Also list the agents that finished today, newest first. |
-| `--project string` | Project key, instead of the working folder's. |
-| `--json` | Print JSON for scripts. |
-
-### cello agents log
-
-Print an agent's log: the same steps as its log on the Agents page, read from its Claude Code transcript. Its prompt, what it said, each tool call with ✓ or ✗ and how long it took (a command by Claude's description of it; --full adds the command), its result folded to the first lines. Keys and tokens are masked. With --follow it keeps printing new steps: how an orchestrator watches a builder from the terminal.
-
-```
-cello agents log [flags] <id>
-```
-
-| | |
-| --- | --- |
-| `id string` | Whose log: a session's id or its start (2fd0505c), or a subagent's id or its start, with its type in front or not (cello-builder/a13bfb89, or a13bfb89), as `cello agents` lists them. |
-| `--follow, -f` | Keep printing new steps as the agent works, until Ctrl-C. Rides out a server restart (reconnects for up to 2 minutes). |
-| `--full` | Print each result whole, instead of its first 3 lines, and each command's whole text. |
-| `--thinking` | Also print the agent's thinking (hidden by default, as on the Agents page); says so when Claude Code didn't save it. |
-| `--show-secrets` | Print keys and tokens as they are instead of masked. For the human only: when an agent asks, they stay masked. |
-| `--project string` | Project key, instead of the working folder's. |
-| `--json` | Print the steps as JSON; with --follow, each update the server sends as one JSON line. |
 
 ### cello doc publish
 
@@ -1946,7 +1212,7 @@ cello search [flags] <query...>
 
 ### cello related
 
-Show what is linked to a task: its parent and subtasks, the tasks that name it (in a description, comment, review packet or question) and the ones it names, the pages linked to it, its questions and review packets with their PR links. Run it before you plan or build, to find the decisions, answers and packets around a task. --depth 2 adds what those tasks and pages are linked to. Archived tasks are left out.
+Show what is linked to a task: its parent and subtasks, the tasks that name it (in a description or comment) and the ones it names, and the pages linked to it. Run it before you plan or build, to find the pages around a task. --depth 2 adds what those tasks and pages are linked to. Archived tasks are left out.
 
 ```
 cello related [flags] <key>
@@ -1956,19 +1222,7 @@ cello related [flags] <key>
 | --- | --- |
 | `key string` | The task key, e.g. CEL-215. |
 | `--depth integer` | How many steps out to look: 1 (default) is what links to the task directly; 2 adds what those tasks and pages link to. |
-| `--json` | Print the graph as JSON for scripts: root, depth, nodes (tasks, pages, questions, packets, URLs) and edges between them. |
-
-### cello whoami
-
-Print, as JSON, who Cello thinks is calling, and which build the CLI and the server are.
-
-```
-cello whoami [flags]
-```
-
-| | |
-| --- | --- |
-| `--project string` | Project key, instead of the working folder's. |
+| `--json` | Print the graph as JSON for scripts: root, depth, nodes (tasks and pages) and edges between them. |
 
 ### cello guide
 
@@ -1977,19 +1231,6 @@ Print the full guide for agents: concepts, workflow, examples, errors and every 
 ```
 cello guide [flags]
 ```
-
-### cello test progress
-
-Report a test run's progress to the board, for the agent whose tool call started it: the test runner runs it, not you. It goes to a run of this session or its subagents, found by the file's run folder, this folder and the stage ("Which run a report is for" in the guide). The Agents page, the card and the task panel show where it is ("web e2e 7 of 13 · 1 failed") and each failure as it happens. A run nobody started, or a call without a session, changes nothing. scripts/test-in-docker.ts calls it as it goes and never waits on it: without a server the tests run as before.
-
-```
-cello test progress [flags]
-```
-
-| | |
-| --- | --- |
-| `--file string` | The progress file to report: JSON with stage, passed, failed, skipped, total (or null), current, failures, done, outcome (passed, failed, stopped or null) and folder; scripts/test-in-docker.ts writes it as progress.json in its run folder. |
-| `--json` | Print { matched }: whether a running test run took the report. |
 
 ### cello start
 
@@ -2100,5 +1341,4 @@ cello builds [flags]
 | `--wizard` | Start wizard mode for a command |
 | `--completions <bash\|zsh\|fish\|powershell\|sh\|pwsh>` | Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh) |
 | `--log-level <all\|trace\|debug\|info\|warn\|warning\|error\|fatal\|none>` | Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none) |
-| `--agent string` | Which subagent of this session is calling, as <type>/<id> (cello-builder/a13bfb89) or just the id. Does what CELLO_AGENT does, and wins over it; a flag keeps the command starting with `cello`, which Claude Code's allow rule Bash(cello:*) needs. |
 <!-- cli-reference:end -->

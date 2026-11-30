@@ -16,8 +16,6 @@ export const describeError = (error: unknown, options: { readonly subject?: stri
       return String(e.reason)
     case "HumanOnly":
       return `Only ${String(e.human)} can ${String(e.action)}`
-    case "ReviewRequired":
-      return `${String(e.key)} needs a review packet before ${String(e.status)}`
     case "RpcClientError":
       return "Can't reach the Cello server"
   }

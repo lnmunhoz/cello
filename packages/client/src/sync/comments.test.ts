@@ -4,10 +4,10 @@ import { describe, expect, it } from "vitest"
 import { applyCommentEvents } from "./comments.ts"
 
 const comment = (id: string, taskId = "t1", body = id): Comment => ({
-  id, taskId, body, actorId: "me", sessionId: null, createdAt: 1, updatedAt: 1, deletedAt: null,
+  id, taskId, body, actorId: "me", createdAt: 1, updatedAt: 1, deletedAt: null,
 })
 const ev = (seq: number, body: EventBody): CelloEvent =>
-  ({ seq, ts: 100 + seq, commandId: `c${seq}`, actorId: "me", sessionId: null, workspaceId: "w1", projectId: "p1", schemaVersion: 1, ...body }) as CelloEvent
+  ({ seq, ts: 100 + seq, commandId: `c${seq}`, actorId: "me", workspaceId: "w1", projectId: "p1", schemaVersion: 1, ...body }) as CelloEvent
 
 describe("applyCommentEvents", () => {
   it("adds this task's comments, edits and deletes by id, and ignores other tasks", () => {
@@ -27,7 +27,7 @@ describe("applyCommentEvents", () => {
   })
 
   it("adds and removes reactions on this task's comments (CEL-77), once each", () => {
-    const thumbs = { id: "r1", commentId: "a", taskId: "t1", emoji: "👍", actorId: "me", sessionId: null, createdAt: 5 }
+    const thumbs = { id: "r1", commentId: "a", taskId: "t1", emoji: "👍", actorId: "me", createdAt: 5 }
     const party = { ...thumbs, id: "r2", emoji: "🎉" }
     const start = [comment("a"), comment("b")]
     const next = applyCommentEvents(start, "t1", [
@@ -38,13 +38,6 @@ describe("applyCommentEvents", () => {
       ev(5, { type: "reaction.removed", reaction: thumbs }),
     ])
     expect(next.map((c) => [c.id, (c.reactions ?? []).map((r) => r.id)])).toEqual([["a", ["r2"]], ["b", []]])
-    expect(next[1]).toBe(start[1])
-  })
-
-  it("fills in a comment's receipt when its session takes it (CEL-76)", () => {
-    const start = [{ ...comment("a"), delivery: { sessionId: "s1", readAt: null, via: null } }, comment("b")]
-    const next = applyCommentEvents(start, "t1", [ev(1, { type: "comment.delivered", commentId: "a", taskId: "t1", session: "s1", via: "hook" })])
-    expect(next[0]!.delivery).toEqual({ sessionId: "s1", readAt: 101, via: "hook" })
     expect(next[1]).toBe(start[1])
   })
 

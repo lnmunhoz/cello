@@ -16,13 +16,9 @@ const task = (id: string, overrides: Partial<Task> = {}): Task => ({
   dueDate: null,
   parentId: null,
   labelIds: [],
-  assigneeActorId: null,
-  assigneeSessionId: null,
   createdByActorId: "me",
-  createdBySessionId: null,
   updatedByActorId: null,
-  updatedBySessionId: null,
-  stage: null, commentCount: 0, lastCommentAt: null,
+  commentCount: 0, lastCommentAt: null,
   version: 1,
   createdAt: 1,
   updatedAt: 1,
@@ -38,9 +34,6 @@ const snapshot = (tasks: Task[], seq = 10): Snapshot => ({
   statuses: [],
   labels: [],
   tasks,
-  sessions: [], agents: [],
-  reviews: [],
-  asks: [],
   documents: [],
 })
 
@@ -50,7 +43,6 @@ const ev = (seq: number, body: EventBody): CelloEvent =>
     ts: seq,
     commandId: `c${seq}`,
     actorId: "me",
-    sessionId: null,
     workspaceId: "w1",
     projectId: "p1",
     schemaVersion: 1,
@@ -124,74 +116,10 @@ describe("applyEvents", () => {
   })
 })
 
-describe("applyEvents: reviews", () => {
-  const review = (id: string, taskId = "t1") => ({
-    id,
-    taskId,
-    summary: "Ready",
-    steps: ["Look"],
-    attachments: [],
-    actorId: "agent",
-    author: { name: "Claude Code", session: null },
-    sessionId: null,
-    createdAt: 1,
-    decidedAt: null,
-    decision: null,
-    decisionNote: null,
-  })
-
-  it("the snapshot's open reviews load by id; a submitted one joins; a decided one leaves", () => {
-    const state = fromSnapshot({ ...snapshot([task("t1")]), reviews: [review("r1")] })
-    expect(Object.keys(state.reviews)).toEqual(["r1"])
-    const next = applyEvents(state, [
-      ev(11, { type: "review.decided", id: "r1", taskId: "t1", decision: "superseded", note: null }),
-      ev(12, { type: "review.submitted", review: review("r2") }),
-    ])
-    expect(Object.keys(next.reviews)).toEqual(["r2"])
-    expect(next.tasks).toBe(state.tasks)
-  })
-
-  it("a packet withdrawn by a move out of In Review leaves too (CEL-71)", () => {
-    const state = fromSnapshot({ ...snapshot([task("t1")]), reviews: [review("r1")] })
-    const next = applyEvents(state, [ev(11, { type: "review.withdrawn", id: "r1", taskId: "t1", to: "s2" })])
-    expect(next.reviews).toEqual({})
-  })
-})
-
-describe("applyEvents: claims", () => {
-  it("claimed, taken and released events replace the task; claim_ended clears the assignee", () => {
-    const state = fromSnapshot(snapshot([task("t1")]))
-    const claimed = task("t1", { assigneeActorId: "a1", assigneeSessionId: "s1", statusId: "doing", version: 2 })
-    const taken = task("t1", { assigneeActorId: "a1", assigneeSessionId: "s2", statusId: "doing", version: 3 })
-    const released = task("t1", { assigneeActorId: null, assigneeSessionId: null, statusId: "doing", version: 4 })
-
-    const afterClaim = applyEvents(state, [ev(11, { type: "task.claimed", id: "t1", version: 2, task: claimed })])
-    expect(afterClaim.tasks["t1"]).toEqual(claimed)
-    const afterTake = applyEvents(afterClaim, [
-      ev(12, { type: "task.claim_taken", id: "t1", version: 3, task: taken, from: { actorId: "a1", sessionId: "s1" }, reason: "holder_exited" }),
-    ])
-    expect(afterTake.tasks["t1"]).toEqual(taken)
-    expect(applyEvents(afterTake, [ev(13, { type: "task.released", id: "t1", version: 4, task: released })]).tasks["t1"]).toEqual(released)
-
-    const ended = applyEvents(afterTake, [
-      ev(13, { type: "task.claim_ended", id: "t1", version: 4, from: { actorId: "a1", sessionId: "s2" }, reason: "human_change" }),
-    ]).tasks["t1"]!
-    expect(ended).toMatchObject({ assigneeActorId: null, assigneeSessionId: null, version: 4 })
-  })
-
-  it("a comment reopening a task (CEL-110) replaces it: claimed by its last session again", () => {
-    const done = task("t1", { statusId: "done", lastHolderSessionId: "s1", version: 5 })
-    const reopened = task("t1", { assigneeActorId: "a1", assigneeSessionId: "s1", lastHolderSessionId: "s1", statusId: "doing", version: 7 })
-    const next = applyEvents(fromSnapshot(snapshot([done])), [ev(11, { type: "task.reopened", id: "t1", version: 7, task: reopened, from: "done", session: "s1" })])
-    expect(next.tasks["t1"]).toEqual(reopened)
-  })
-})
-
 describe("applyEvents: documents", () => {
   const doc = (id: string, version: number, extra: Partial<DocumentSummary> = {}): DocumentSummary => ({
     id, workspaceId: "w1", projectId: "p1", kind: "page", slug: id, title: `Page ${id}`, summary: "", version, tasks: [],
-    createdByActorId: "a1", createdBySessionId: "s1", updatedByActorId: "a1", updatedBySessionId: "s1",
-    updatedBy: { name: "Claude Code", color: "#7C3AED", session: "2fd0505c" }, createdAt: 1, updatedAt: 1, archivedAt: null, ...extra,
+    createdByActorId: "a1", updatedByActorId: "a1", updatedBy: { name: "Claude Code", color: "#7C3AED" }, createdAt: 1, updatedAt: 1, archivedAt: null, ...extra,
   })
 
   it("published and updated documents replace the summary; archived ones keep it with archivedAt", () => {
@@ -207,67 +135,38 @@ describe("applyEvents: documents", () => {
   })
 })
 
-describe("applyEvents: stage, last change and presence (CEL-5, CEL-35)", () => {
-  const agent = (seq: number, body: EventBody): CelloEvent => ({ ...ev(seq, body), actorId: "claude", sessionId: "s1" }) as CelloEvent
-
-  it("a stage change sets the stage and version, and records who changed the task", () => {
-    const state = fromSnapshot(snapshot([task("t1")]))
-    const next = applyEvents(state, [agent(11, { type: "task.stage_changed", id: "t1", version: 2, before: null, after: "review" })])
-    expect(next.tasks["t1"]).toMatchObject({ stage: "review", version: 2, updatedAt: 11, updatedByActorId: "claude", updatedBySessionId: "s1" })
-  })
+describe("applyEvents: last change and sources (CEL-5, CEL-232)", () => {
+  const agent = (seq: number, body: EventBody): CelloEvent => ({ ...ev(seq, body), actorId: "claude", source: "Claude Code · T3 Code" }) as CelloEvent
 
   it("every task change records its author as the last change", () => {
     const state = fromSnapshot(snapshot([task("t1")]))
     const next = applyEvents(state, [
       agent(11, { type: "task.updated", id: "t1", before: { title: "Task t1" }, after: { title: "New" }, version: 2 }),
     ])
-    expect(next.tasks["t1"]).toMatchObject({ updatedByActorId: "claude", updatedBySessionId: "s1" })
+    expect(next.tasks["t1"]).toMatchObject({ updatedByActorId: "claude" })
     const back = applyEvents(next, [ev(12, { type: "task.labels_changed", id: "t1", added: ["bug"], removed: [], version: 3 })])
-    expect(back.tasks["t1"]).toMatchObject({ updatedByActorId: "me", updatedBySessionId: null })
+    expect(back.tasks["t1"]).toMatchObject({ updatedByActorId: "me" })
   })
 
-  it("a session check-in adds or replaces the session; the snapshot's sessions load by id", () => {
-    const session = {
-      id: "s1", actorId: "claude", externalId: "2fd0505c-1", clientName: "Claude Code", entrypoint: null, cwd: null, pid: 1,
-      startedAt: 1, lastSeenAt: 5, endedAt: null,
-    }
-    const state = fromSnapshot({ ...snapshot([task("t1")]), sessions: [session] })
-    expect(state.sessions["s1"]?.lastSeenAt).toBe(5)
-    const next = applyEvents(state, [agent(11, { type: "session.seen", session: { ...session, lastSeenAt: 11 } })])
-    expect(next.sessions["s1"]?.lastSeenAt).toBe(11)
-    expect(next.tasks).toBe(state.tasks)
-  })
-
-  it("a session's waiter opening and closing (CEL-76) says whether it's waiting; a session the board doesn't know is ignored", () => {
-    const session = {
-      id: "s1", actorId: "claude", externalId: "2fd0505c-1", clientName: "Claude Code", entrypoint: null, cwd: null, pid: null,
-      startedAt: 1, lastSeenAt: 5, endedAt: null,
-    }
-    const state = fromSnapshot({ ...snapshot([task("t1")]), sessions: [session] })
-    const waiting = applyEvents(state, [agent(11, { type: "session.waiting", session: "s1", waiting: true })])
-    expect(waiting.sessions["s1"]).toMatchObject({ waiting: true, lastSeenAt: 5 })
-    expect(applyEvents(waiting, [agent(12, { type: "session.waiting", session: "s1", waiting: false })]).sessions["s1"]?.waiting).toBe(false)
-    expect(applyEvents(state, [agent(11, { type: "session.waiting", session: "s9", waiting: true })]).sessions["s9"]).toBeUndefined()
-  })
-
-  it("a session whose agent the board doesn't know yet brings it in, named after its client, so history can name it", () => {
-    const session = {
-      id: "s9", actorId: "codex", externalId: "9f9f9f9f-1", clientName: "Codex", entrypoint: null, cwd: null, pid: null,
-      startedAt: 1, lastSeenAt: 5, endedAt: null,
-    }
-    const next = applyEvents(fromSnapshot(snapshot([])), [agent(11, { type: "session.seen", session })])
-    expect(next.actors["codex"]).toMatchObject({ id: "codex", kind: "agent", name: "Codex", client: "Codex" })
+  it("a source the board doesn't know yet brings its actor in, named after the source; a known actor stays as it is", () => {
+    const next = applyEvents(fromSnapshot(snapshot([task("t1")])), [agent(11, { type: "task.updated", id: "t1", before: {}, after: { title: "New" }, version: 2 })])
+    expect(next.actors["claude"]).toMatchObject({ id: "claude", kind: "agent", name: "Claude Code · T3 Code", client: "Claude Code · T3 Code" })
+    const known = { id: "claude", kind: "agent" as const, name: "Claude Code", client: "Claude Code", color: "#000", createdAt: 1 }
+    const kept = applyEvents(fromSnapshot({ ...snapshot([task("t1")]), actors: [known] }), [agent(11, { type: "task.archived", id: "t1", version: 2 })])
+    expect(kept.actors["claude"]).toEqual(known)
+    // The human's events carry no source and bring in no one.
+    expect(applyEvents(fromSnapshot(snapshot([task("t1")])), [ev(11, { type: "task.archived", id: "t1", version: 2 })]).actors).toEqual({})
   })
 
   const comment = (id: string, at: number) => ({
-    id, taskId: "t1", body: "Hi", actorId: "claude", sessionId: "s1", createdAt: at, updatedAt: at, deletedAt: null,
+    id, taskId: "t1", body: "Hi", actorId: "claude", createdAt: at, updatedAt: at, deletedAt: null,
   })
 
   it("a comment is activity on its task: counted, its time is the last change, by the commenter, with the server's new version", () => {
     const state = fromSnapshot(snapshot([task("t1", { version: 3 })]))
     const added = applyEvents(state, [agent(11, { type: "comment.added", comment: comment("c1", 11) })])
     expect(added.tasks["t1"]).toMatchObject({
-      commentCount: 1, lastCommentAt: 11, updatedAt: 11, updatedByActorId: "claude", updatedBySessionId: "s1", version: 4,
+      commentCount: 1, lastCommentAt: 11, updatedAt: 11, updatedByActorId: "claude", version: 4,
     })
     const edited = applyEvents(added, [ev(12, { type: "comment.edited", id: "c1", taskId: "t1", before: { body: "Hi" }, after: { body: "Hello" } })])
     expect(edited.tasks["t1"]).toMatchObject({ commentCount: 1, lastCommentAt: 12, updatedAt: 12, updatedByActorId: "me", version: 5 })
@@ -287,68 +186,13 @@ describe("applyEvents: stage, last change and presence (CEL-5, CEL-35)", () => {
     const next = applyEvents(state, [ev(12, { type: "comment.deleted", id: "c1" })])
     expect(next.tasks).toBe(state.tasks)
   })
-
-  // CEL-55: subagents under a session.
-  const builder = {
-    sessionId: "s1", agentId: "a13bfb89", agentType: "cello-builder", taskId: "t1", description: "CEL-1 build it",
-    startedAt: 1, lastSeenAt: 5, endedAt: null,
-  }
-  const byBuilder = (seq: number, body: EventBody): CelloEvent => ({ ...agent(seq, body), agentId: "a13bfb89" }) as CelloEvent
-
-  it("the snapshot's agents load by session and id; an agent check-in adds or replaces one, and two of a session both stay", () => {
-    const state = fromSnapshot({ ...snapshot([task("t1")]), agents: [builder] })
-    expect(state.agents["s1/a13bfb89"]?.lastSeenAt).toBe(5)
-    const reviewer = { ...builder, agentId: "b77d0e11", agentType: "cello-code-reviewer", lastSeenAt: 12 }
-    const next = applyEvents(state, [
-      byBuilder(11, { type: "agent.seen", agent: { ...builder, lastSeenAt: 11 } }),
-      agent(12, { type: "agent.seen", agent: reviewer }),
-    ])
-    expect(Object.keys(next.agents)).toEqual(["s1/a13bfb89", "s1/b77d0e11"])
-    expect(next.agents["s1/a13bfb89"]?.lastSeenAt).toBe(11)
-    expect(next.tasks).toBe(state.tasks)
-  })
-
-  it("an agent check-in keeps the agent's own folder (CEL-152), and the session's folder stays the session's", () => {
-    const state = fromSnapshot({ ...snapshot([task("t1")]), agents: [builder] })
-    expect(state.agents["s1/a13bfb89"]?.cwd).toBeUndefined()
-    const next = applyEvents(state, [byBuilder(11, { type: "agent.seen", agent: { ...builder, cwd: "/work/wt-a" } })])
-    expect(next.agents["s1/a13bfb89"]?.cwd).toBe("/work/wt-a")
-    expect(next.sessions).toBe(state.sessions)
-  })
-
-  it("a change or comment by an agent records it as the task's last change; the session's own change clears it", () => {
-    const state = fromSnapshot(snapshot([task("t1", { version: 3 })]))
-    const staged = applyEvents(state, [byBuilder(11, { type: "task.stage_changed", id: "t1", version: 4, before: null, after: "building" })])
-    expect(staged.tasks["t1"]).toMatchObject({ updatedBySessionId: "s1", updatedByAgentId: "a13bfb89" })
-    const commented = applyEvents(state, [byBuilder(11, { type: "comment.added", comment: { ...comment("c1", 11), agentId: "a13bfb89" } })])
-    expect(commented.tasks["t1"]).toMatchObject({ updatedBySessionId: "s1", updatedByAgentId: "a13bfb89", commentCount: 1 })
-    const own = applyEvents(staged, [agent(12, { type: "task.stage_changed", id: "t1", version: 5, before: "building", after: "review" })])
-    expect(own.tasks["t1"]).toMatchObject({ updatedBySessionId: "s1", updatedByAgentId: null })
-  })
 })
 
-// CEL-181: a finished test run is on its task's history, not a change to the task: the board only notes
-// when, so an open history knows to fetch again.
-describe("finished test runs (CEL-181)", () => {
-  const run = { label: "unit tests", command: "bun run test", startedAt: 1_000, endedAt: 9_000, outcome: "passed" as const, background: false, progress: null }
-  const at = (seq: number, body: EventBody): CelloEvent =>
-    ({ seq, ts: seq * 1000, commandId: "c", actorId: "a", sessionId: "s1", workspaceId: "w", projectId: "p1", schemaVersion: 1, ...body }) as CelloEvent
-
-  it("notes when a task's latest run finished and leaves the task as it was", () => {
-    const state = fromSnapshot(snapshot([task("t1")]))
-    expect(state.testOutcomes).toEqual({})
-    const next = applyEvents(state, [at(11, { type: "tests.finished", taskId: "t1", run })])
-    expect(next.testOutcomes["t1"]).toEqual({ taskId: "t1", ts: 11_000 })
-    expect(next.tasks["t1"]).toBe(state.tasks["t1"])
-    expect(applyEvents(next, [at(12, { type: "tests.finished", taskId: "t1", run })]).testOutcomes["t1"]?.ts).toBe(12_000)
-  })
-})
-
-describe("events Cello no longer writes (CEL-231)", () => {
-  it("an old wake or orchestrate event changes nothing on the board", () => {
+describe("events Cello no longer writes (CEL-231/232/233)", () => {
+  it("an old claim, stage, packet, question, session or test run event changes nothing on the board", () => {
     const state = fromSnapshot(snapshot([task("t1")]))
     for (const type of LEGACY_EVENT_TYPES) {
-      const old = { seq: 11, ts: 11_000, commandId: "c", actorId: "a", sessionId: "s1", workspaceId: "w", projectId: "p1", schemaVersion: 1, type } as CelloEvent
+      const old = { seq: 11, ts: 11_000, commandId: "c", actorId: "a", workspaceId: "w", projectId: "p1", schemaVersion: 1, type } as CelloEvent
       expect(applyEvents(state, [old])).toEqual({ ...state, seq: 11 })
     }
   })

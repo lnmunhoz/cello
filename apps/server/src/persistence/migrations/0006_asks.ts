@@ -12,12 +12,34 @@
 //   screenshots to an ask, and `attachments.answer_to` his screenshots to what they answer.
 // - `inbox_items` is rebuilt so an item holds a comment, or an ask's answers or its withdrawal (`detail`:
 //   the status Lucas moved the card to). Nothing references it.
-import { needsInputNeighbors, NEEDS_INPUT_STATUS_NAME } from "@cello/domain/ask"
 import { positionBetween } from "@cello/domain/position"
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as SqlClient from "effect/sql/SqlClient"
 import { newId } from "../ids.ts"
+
+// The rules as they were in @cello/domain/ask when this ran; kept here so the migration never changes (CEL-233).
+const NEEDS_INPUT_STATUS_NAME = "Needs input"
+
+interface StatusLike {
+  readonly name: string
+  readonly category: string
+  readonly position: string
+}
+
+const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
+
+/** The positions Needs input goes between: right before In Review, else after the last started status, else before the first closed one. */
+const needsInputNeighbors = (statuses: ReadonlyArray<StatusLike>): { before: string | null; after: string | null } => {
+  const ordered = [...statuses].sort((a, b) => (a.position < b.position ? -1 : a.position > b.position ? 1 : 0))
+  const between = (index: number) => ({ before: ordered[index - 1]?.position ?? null, after: ordered[index]?.position ?? null })
+  const review = ordered.findIndex((s) => sameName(s.name, "In Review"))
+  if (review !== -1) return between(review)
+  const lastStarted = ordered.findLastIndex((s) => s.category === "started")
+  if (lastStarted !== -1) return between(lastStarted + 1)
+  const firstDone = ordered.findIndex((s) => s.category === "completed" || s.category === "canceled")
+  return between(firstDone === -1 ? ordered.length : firstDone)
+}
 
 /** Matches the defaults (status/defaults.ts). */
 const NEEDS_INPUT_COLOR = "#EC4899"

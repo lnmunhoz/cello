@@ -4,10 +4,10 @@ import { describe, expect, it } from "vitest"
 import { applyProfileEvents } from "./profile.ts"
 
 const field = (name: string, value: string, source: ProfileField["source"] = "detected"): ProfileField =>
-  ({ field: name, value, source, updatedAt: 1, actorId: "a", sessionId: null })
+  ({ field: name, value, source, updatedAt: 1, actorId: "a" })
 
 const changed = (project: string, changes: Array<{ field: string; before: ProfileField | null; after: ProfileField | null }>, seq = 2): CelloEvent =>
-  ({ seq, ts: 2, commandId: "c", actorId: "a", sessionId: null, workspaceId: "w", projectId: project, schemaVersion: 1, type: "profile.changed", project, changes }) as CelloEvent
+  ({ seq, ts: 2, commandId: "c", actorId: "a", workspaceId: "w", projectId: project, schemaVersion: 1, type: "profile.changed", project, changes }) as CelloEvent
 
 describe("a testing profile kept current by events (CEL-89)", () => {
   const profile: TestingProfile = { projectId: "p1", fields: [field("install", "bun install"), field("e2e.web.run", "bun run test:e2e")] }

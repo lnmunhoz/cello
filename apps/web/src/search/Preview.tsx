@@ -101,7 +101,6 @@ function LatestComment({ board, taskId }: { board: BoardState; taskId: string })
 export function Preview({ hit, board }: { hit: SearchHit; board: BoardState }) {
   if (hit.kind === "comment" || hit.kind === "packet") {
     const task = hit.taskId ? board.tasks[hit.taskId] : undefined
-    const open = hit.kind === "packet" && hit.decision === null
     return (
       <div className="flex min-h-full flex-col gap-4 p-5" data-preview={hit.kind}>
         <TaskHeader board={board} taskId={hit.taskId} />
@@ -121,7 +120,7 @@ export function Preview({ hit, board }: { hit: SearchHit; board: BoardState }) {
             <Marked text={hit.text} ranges={hit.textRanges} />
           </p>
         </div>
-        <OpenHint label={open ? "Open on the Review page" : hit.kind === "comment" ? "Open the task at this comment" : "Open the task"} board />
+        <OpenHint label={hit.kind === "comment" ? "Open the task at this comment" : "Open the task"} board />
       </div>
     )
   }

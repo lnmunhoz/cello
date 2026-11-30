@@ -19,14 +19,14 @@ describe("StatusService.update", () => {
       const { byName } = yield* statusNames
       const { result } = yield* statuses.update({
         commandId: cmd(),
-        id: byName["In Review"]!.id,
-        name: "Review",
+        id: byName["Done"]!.id,
+        name: "Shipped",
         hidden: true,
         before: byName["Todo"]!.id,
         after: byName["In Progress"]!.id,
       })
-      expect(result).toMatchObject({ name: "Review", hidden: true })
-      expect((yield* statusNames).names).toEqual(["Backlog", "Todo", "Review", "In Progress", "Needs input", "Done", "Canceled"])
+      expect(result).toMatchObject({ name: "Shipped", hidden: true })
+      expect((yield* statusNames).names).toEqual(["Backlog", "Todo", "Shipped", "In Progress", "Canceled"])
     })))
 
   it.effect("a name used by another status is Invalid; a no-op writes nothing", () =>

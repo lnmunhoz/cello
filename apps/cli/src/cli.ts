@@ -6,31 +6,22 @@ import * as os from "node:os"
 import * as path from "node:path"
 import * as BunSocket from "@effect/platform-bun/BunSocket"
 import { CelloClient, makeClientLayer, newCommandId } from "@cello/client/client"
-import { unavailableWords } from "@cello/client/sync/agentLog"
-import { finishedAgents, startOfDay, workingAgents } from "@cello/client/sync/agents"
-import { type BoardState, fromSnapshot } from "@cello/client/sync/applyEvents"
-import type { LogUnavailable } from "@cello/contract/agentLog"
-import { AGENT_STAGE_IDS, STAGE_IDS, stageInfo, TASK_STAGES } from "@cello/contract/stages"
+import type { HistoryNames } from "@cello/client/history"
 import type { Backup } from "@cello/contract/backups"
-import type { TaskDetail } from "@cello/contract/views"
 import {
   type Actor,
-  type AgentSession,
-  type Ask,
   type DocumentKind,
   type Label,
   LABEL_GROUPS,
   type LabelGroup,
   type Milestone,
   type Priority,
+  type Project,
   type ProjectRef,
-  type Review,
   type Status,
   type Task,
-  TestProgress,
 } from "@cello/contract/entities"
-import { type EventOf, type StreamedEvent } from "@cello/contract/events"
-import { HUMAN_SESSION, IDENTITY_HEADERS, type ProfileWrite } from "@cello/contract/rpcs"
+import type { ProfileWrite } from "@cello/contract/rpcs"
 import { BACKUPS_DIR } from "@cello/server/backup/BackupService"
 import { isAlive } from "@cello/server/process/isAlive"
 import { BackupFailed, backupOffline, listBackups, reasonOf, restore } from "@cello/server/backup/offline"
@@ -38,55 +29,34 @@ import { ACCEPTED } from "@cello/text/attachment"
 import { celloOpenLink } from "@cello/release/celloLink"
 import { pagePath } from "@cello/text/document"
 import { formatBytes } from "@cello/text/bytes"
-import { colorFromSeed } from "@cello/domain/color"
-import { originText } from "@cello/domain/origin"
 import { cleanReaction, groupReactions } from "@cello/domain/reaction"
+import { colorFromSeed } from "@cello/domain/color"
 import { type Detection, detectRepo } from "@cello/host/detect"
 import { findMilestone, progressText } from "@cello/domain/milestone"
 import { missingFields } from "@cello/domain/testingProfile"
-import { isRunning, testRunWords } from "@cello/domain/testRun"
 import { shortCommit } from "@cello/release/build"
-import { sessionLabel } from "@cello/domain/session"
 import { APP_VERSION } from "@cello/release/version"
 import * as Console from "effect/Console"
-import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
-import * as Schema from "effect/Schema"
 import * as Predicate from "effect/Predicate"
-import * as Stream from "effect/Stream"
 import * as Argument from "effect/cli/Argument"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
-import * as GlobalFlag from "effect/cli/GlobalFlag"
-import { agentsText, findAgent, logPrinter } from "./agents.ts"
 import { addAgentsSection, agentsFile, type AgentsResult } from "./agentsMd.ts"
 import { staleAgentsSection } from "./agentsStale.ts"
-import { roundLabel } from "@cello/client/sync/asks"
-import { alreadyDeliveredText, answerLines, askResultText, askSpecFromArgs, askSpecFromFile, roundsText } from "./ask.ts"
 import { buildsText } from "./builds.ts"
+import { commentScreenshots, commentStart, commentText, type ScreenshotFile } from "./comments.ts"
 import { CliEnv, dataDirOf, flavorOf, portOf } from "./env.ts"
 import { CliFailure, explain } from "./errors.ts"
 import { editFields, priorityOf } from "./edit.ts"
-import { evidenceFromArgs } from "./evidence.ts"
-import { agentName, ago, andList, author, columns, eventCells, localTime, lostClaimLine, type Names, plural, sessionName } from "./format.ts"
+import { ago, andList, author, columns, eventCells, localTime, type Names, plural } from "./format.ts"
 import { GUIDE } from "./guide.ts"
-import { type Env, IDENTITY_VARIABLES, identityHeaders, parseAgent } from "./identity.ts"
-import { askScreenshots, commentScreenshots, commentStart, commentText, deliveryText, inboxEntries, inboxScreenshots, type ScreenshotFile } from "./inbox.ts"
-import {
-  acquireWaiter,
-  maxWait,
-  OWNER_CHECK_MS,
-  releaseWaiter,
-  waiterLockDir,
-  waiterLockFile,
-  WAITING,
-} from "./inboxWait.ts"
+import { type Env, identityHeaders } from "./identity.ts"
 import { groupWord, labelArgs, labelListText, labelNames, parseChanges, parseGroup, resolveChanges } from "./labels.ts"
 import { contextMilestones, milestoneHeader, milestoneLine, milestoneListText, parseDue } from "./milestones.ts"
 import { openTarget } from "./open.ts"
 import { pageFiles } from "./pageFiles.ts"
-import { reconnecting, reconnectGrace } from "./reconnect.ts"
 import { contextProfileLines, profileLines, readinessLines, wroteLines } from "./profile.ts"
 import { machineFacts, readRepoFacts } from "./repoFacts.ts"
 import { relatedText } from "./related.ts"
@@ -103,35 +73,6 @@ export const VERSION = APP_VERSION
 /** What `cello --version` prints: "0.2.0 (build c602f25)", "(build dev)" when the commit is unknown. */
 const versionText = (build: CliEnv["Service"]["build"]) => build ? `${VERSION} (build ${shortCommit(build.commit)})` : VERSION
 
-/** The raw arguments, for flags whose order matters (`submit`'s --caption after an --attach). */
-class CliArgs extends Context.Service<CliArgs, ReadonlyArray<string>>()("cello/CliArgs") {}
-
-/**
- * `cello --agent <type>/<id> …` (CEL-90): which subagent of the session is calling, as CELLO_AGENT says
- * (CEL-55). A flag so a subagent's command still starts with `cello`: Claude Code's allow rule
- * Bash(cello:*) doesn't match a command with `CELLO_AGENT=…` in front. Given both, the flag wins.
- */
-const AgentFlag = GlobalFlag.Setting("agent")({
-  flag: Flag.String("agent").pipe(
-    Flag.optional,
-    Flag.withDescription(
-      "Which subagent of this session is calling, as <type>/<id> (cello-builder/a13bfb89) or just the id. Does what CELLO_AGENT does, and wins over it; a flag keeps the command starting with `cello`, which Claude Code's " +
-        "allow rule Bash(cello:*) needs.",
-    ),
-  ),
-})
-
-/** The environment this command calls as: CliEnv's, with --agent as CELLO_AGENT when it's given. */
-const callerEnv = Effect.gen(function* () {
-  const { env } = yield* CliEnv
-  const agent = yield* AgentFlag
-  if (Option.isNone(agent)) return env
-  if (parseAgent(agent.value) === null) {
-    return yield* new CliFailure({ message: "--agent needs the subagent's name, as <type>/<id> (cello-builder/a13bfb89) or just the id." })
-  }
-  return { ...env, CELLO_AGENT: agent.value.trim() }
-})
-
 // ── running a call ──────────────────────────────────────────────────────────────────────────────
 
 /**
@@ -144,42 +85,15 @@ const withClient = <A, E, B = never>(
   options: { readonly whenDown?: Effect.Effect<B, unknown, CliEnv> } = {},
 ) =>
   Effect.gen(function* () {
-    const { env, cwd, now } = yield* CliEnv
+    const { env, now } = yield* CliEnv
     const port = portOf(env)
     const socket = BunSocket.layerWebSocket(`ws://127.0.0.1:${port}/rpc`)
-    const headers = identityHeaders(yield* callerEnv, cwd)
+    const headers = identityHeaders(env)
     return yield* Effect.flatMap(Effect.service(CelloClient), use).pipe(
       Effect.provide(makeClientLayer(socket, headers)),
       Effect.catch((error): Effect.Effect<A | B, unknown, CliEnv> =>
         options.whenDown !== undefined && Predicate.isTagged(error, "RpcClientError") ? options.whenDown : Effect.fail(error)),
       Effect.mapError((error) => error instanceof CliFailure ? error : new CliFailure({ message: explain(error, { port, now: now() }) })),
-    )
-  })
-
-/** "1500 ms", "45 seconds", "2 minutes": the largest unit that says it exactly. */
-const spanText = (ms: number) =>
-  ms % 60_000 === 0 && ms >= 120_000 ? `${ms / 60_000} minutes` : ms % 1_000 === 0 && ms >= 2_000 ? `${ms / 1_000} seconds` : `${ms} ms`
-
-/**
- * `withClient` for a call that waits on Lucas, riding out a server restart (CEL-74, CEL-78): when no
- * server answers, or the connection drops mid-call, it says so on stderr once, reconnects with backoff
- * and calls again (reconnect.ts). After the grace it gives up, saying to run `again` once the server is back.
- */
-const throughRestarts = <A, E>(use: (client: CelloClient["Service"]) => Effect.Effect<A, E | CliFailure, CelloClient>, again: string) =>
-  Effect.gen(function* () {
-    const { env } = yield* CliEnv
-    const port = portOf(env)
-    const grace = reconnectGrace(env)
-    return yield* reconnecting(
-      withClient((client) => Effect.map(use(client), Option.some), { whenDown: Effect.succeed(Option.none<A>()) }),
-      {
-        grace,
-        wentAway: Console.error(`The Cello server on port ${port} went away; reconnecting for up to ${spanText(grace)}…`),
-        gaveUp: Effect.fail(new CliFailure({
-          message: `The Cello server on port ${port} went away and didn't come back within ${spanText(grace)}, so this stopped waiting. ` +
-            `Start it (\`cello start\`), then run \`${again}\` again.`,
-        })),
-      },
     )
   })
 
@@ -225,84 +139,9 @@ const PRIORITY_NAMES = ["None", "Urgent", "High", "Medium", "Low"]
 
 const statusName = (names: Names, id: string) => names.statuses.find((s) => s.id === id)?.name ?? "?"
 
-/** "Claude Code session 2fd0505c", or null when the task has no agent claim. */
-const claimOf = (names: Names, task: Task) => {
-  const session = names.sessions.find((s) => s.id === task.assigneeSessionId)
-  return session ? sessionName(session) : null
-}
+const taskRows = (names: Names, tasks: ReadonlyArray<Task>) => columns(tasks.map((t) => [t.key, statusName(names, t.statusId), t.title]))
 
-/** "In Progress", or "In Progress · Agent review" while the task has a stage (CEL-35). */
-const statusWithStage = (names: Names, task: Task) => {
-  const stage = task.stage === null ? undefined : stageInfo(task.stage)
-  return stage ? `${statusName(names, task.statusId)} · ${stage.label}` : statusName(names, task.statusId)
-}
-
-const taskRows = (names: Names, tasks: ReadonlyArray<Task>) =>
-  columns(tasks.map((t) => {
-    const claim = claimOf(names, t)
-    return [t.key, statusWithStage(names, t), claim ? `${t.title}  · ${claim}` : t.title]
-  }))
-
-const taskLine = (names: Names, task: Task) => `${task.key}  ${statusWithStage(names, task)}  ${task.title}`
-
-const EVIDENCE_WORDS = { video: "video", image: "screenshot", file: "file", link: "link" } as const
-
-/** "2 steps · 1 video · 1 screenshot · 1 link". */
-const packetCounts = (review: Review) =>
-  [
-    plural(review.steps.length, "step"),
-    ...(["video", "image", "file", "link"] as const).flatMap((kind) => {
-      const count = review.attachments.filter((a) => a.kind === kind).length
-      return count ? [plural(count, EVIDENCE_WORDS[kind])] : []
-    }),
-  ].join(" · ")
-
-const DECISIONS = { approved: "approved", sent_back: "sent back", superseded: "superseded by a newer one", withdrawn: "withdrawn" } as const
-
-/**
- * Who withdrew a packet, and where to: the move that closed it, in the same command (same time), as
- * "Claude Code session 2fd0505c moved it to In Progress" (CEL-71).
- */
-const withdrawal = (
-  names: Names & { readonly actors: ReadonlyArray<Actor> },
-  review: Review,
-  history: ReadonlyArray<StreamedEvent>,
-) => {
-  const move = history.find((e): e is EventOf<"task.moved"> =>
-    e.type === "task.moved" && e.ts === review.decidedAt && e.from.statusId !== e.to.statusId)
-  return move ? `: ${author(names, move.actorId, move.sessionId)} moved it to ${statusName(names, move.to.statusId)}` : ""
-}
-
-/** Who passed on an approval from chat: "Claude Code session 2fd0505c", from the sessions the task's detail knows, else from the review. */
-const relayer = (names: Names, relayedBy: { readonly name: string; readonly session: string | null }) => {
-  const known = names.sessions.find((s) => s.externalId === relayedBy.session)
-  return known ? sessionName(known) : sessionLabel(relayedBy.name, relayedBy.session)
-}
-
-/** One review in `task get`: state, who submitted it, summary, steps, evidence and Lucas's note. */
-const reviewLines = (
-  names: Names & { readonly actors: ReadonlyArray<Actor> },
-  review: Review,
-  history: ReadonlyArray<StreamedEvent>,
-  now: number,
-): string[] => {
-  const relayedBy = review.relayedBy ?? null
-  // An approval the human gave in an agent's chat (CEL-169): their words as the note, and who passed them on.
-  const state = review.decision === null
-    ? "open"
-    : relayedBy !== null
-    ? `approved in chat ${ago(review.decidedAt!, now)}, relayed by ${relayer(names, relayedBy)}`
-    : `${DECISIONS[review.decision]} ${ago(review.decidedAt!, now)}${review.decision === "withdrawn" ? withdrawal(names, review, history) : ""}`
-  const indent = (text: string) => text.split("\n").map((l) => `    ${l}`)
-  return [
-    `  Review (${state}), submitted by ${author(names, review.actorId, review.sessionId)}, ${ago(review.createdAt, now)}`,
-    ...(review.decisionNote ? indent(relayedBy !== null ? `In chat: "${review.decisionNote}"` : `Note: ${review.decisionNote}`) : []),
-    ...indent(review.summary.trim()),
-    "    How to check:",
-    ...review.steps.map((step, i) => `    ${i + 1}. ${step}`),
-    ...review.attachments.map((a) => `    ${a.name} (${a.kind})${a.caption ? `: ${a.caption}` : ""}`),
-  ]
-}
+const taskLine = (names: Names, task: Task) => `${task.key}  ${statusName(names, task.statusId)}  ${task.title}`
 
 // ── commands ────────────────────────────────────────────────────────────────────────────────────
 
@@ -310,34 +149,9 @@ const json = Flag.Boolean("json").pipe(Flag.withDefault(false), Flag.withDescrip
 const project = Flag.String("project").pipe(Flag.optional, Flag.withDescription("Project key, instead of the working folder's."))
 const key = Argument.String("key").pipe(Argument.withDescription("A task key, e.g. CEL-3."))
 
-const whoami = Command.make("whoami", { project }, (input) =>
-  Effect.gen(function* () {
-    const { cwd, build } = yield* CliEnv
-    const env = yield* callerEnv
-    const repoRoot = repoRootFor(cwd)
-    const ref: ProjectRef = Option.isSome(input.project) ? { key: input.project.value } : repoRoot ? { repoPath: repoRoot } : {}
-    const server = yield* withClient((client) =>
-      Effect.map(
-        Effect.all([client["whoami"]({ project: ref }), client["server.build"]({})]),
-        ([who, serverBuild]) => ({ ...who, build: serverBuild }),
-      )
-    ).pipe(
-      Effect.catch((failure) => Effect.succeed({ error: failure.message })),
-    )
-    yield* printJson({
-      variables: Object.fromEntries(IDENTITY_VARIABLES.flatMap((name) => (env[name] ? [[name, env[name]]] : []))),
-      headers: identityHeaders(env, cwd),
-      cwd,
-      repoRoot,
-      cli: { version: VERSION, commit: build?.commit ?? null },
-      server,
-    })
-  })).pipe(Command.withDescription("Print, as JSON, who Cello thinks is calling, and which build the CLI and the server are."))
-
 const context = Command.make("context", { project, json }, (input) =>
   Effect.gen(function* () {
     const ref = yield* projectRef(input.project)
-    // New comments are shown, not taken: subagents run this as their parent's session.
     const ctx = yield* withClient((client) => client["context"]({ project: ref }))
     if (input.json) return yield* printJson(ctx)
     const { cwd, now: clock } = yield* CliEnv
@@ -349,114 +163,44 @@ const context = Command.make("context", { project, json }, (input) =>
     const hidden = ctx.statuses.filter((s) => s.hidden).map((s) => s.name)
     const lines = [
       `Project   ${ctx.project.key} · ${ctx.project.name}${ctx.project.repoPath ? ` · ${ctx.project.repoPath}` : ""}`,
-      `You       ${
-        ctx.session
-          ? `${sessionName(ctx.session)}${origin(ctx.session)}`
-          : `${ctx.actor.name} (human)`
-      }`,
+      `You       ${ctx.actor.kind === "human" ? `${ctx.actor.name} (human)` : ctx.actor.name}`,
       `Statuses  ${visible.join(" · ")}${hidden.length ? ` (hidden: ${hidden.join(", ")})` : ""}`,
       `Labels    ${ctx.labels.map((l) => l.name).join(" · ") || "none yet"}`,
       `Milestones  ${contextMilestones(ctx.openMilestones ?? [], ctx.milestones.length)}`,
-      // Whether the agent merges before it submits, or after the human approves (CEL-143).
-      ctx.project.mergeAfterApproval
-        ? "Merge after approval  on: submit before you merge (attach the PR with --link when this project uses PRs); the human's Approve tells you to merge, then `cello task done KEY`"
-        : "Merge after approval  off: merge before you submit; the human's Approve moves the task to Done",
       ...(ctx.profile ? contextProfileLines(ctx.profile) : []),
       ...(stale === null
         ? []
         : [`${path.basename(stale).padEnd(10)}its "Tracking work in Cello" section is older than this cello's: run \`cello init --agents-md\` to bring it up to date`]),
     ]
-    if (ctx.inbox.length) {
-      const sentBack = ctx.inbox.find((i) => i.kind === "send_back")
-      const answered = ctx.inbox.find((i) => i.kind === "answers")
-      const ended = ctx.inbox.find((i) => i.kind === "claim_ended")
-      const approved = ctx.inbox.find((i) => i.kind === "approved")
-      const reopened = ctx.inbox.find((i) => i.kind === "comment" && i.reopened)
-      const onlyComments = ctx.inbox.every((i) => i.kind === "comment" || i.kind === "send_back")
-      // An ended claim or an approval is nothing to answer.
-      const toAnswer = ctx.inbox.find((i) => i.kind !== "claim_ended" && i.kind !== "approved")
-      lines.push(
-        "",
-        `${onlyComments ? "New comments for you" : "New for you"} (${ctx.inbox.length})`,
-        ...indent(inboxEntries(ctx.inbox, now, undefined, yield* saveScreenshots(inboxScreenshots(ctx.inbox)))),
-        `  ${toAnswer ? `Answer on the card: \`cello task comment ${toAnswer.taskKey} "…"\`. ` : ""}They stay new until \`cello inbox\` hands them over.`,
-        ...(sentBack ? [`  Sent back: fix it, then hand it in again with \`cello task submit ${sentBack.taskKey}\`.`] : []),
-        ...(answered ? [`  Answered: ${answered.taskKey} is back in progress; carry on with the answers.`] : []),
-        ...(ended ? [`  Claim ended: stop working on ${ended.taskKey}; see where it stands with \`cello task get ${ended.taskKey}\`.`] : []),
-        ...(approved ? [`  Approved: merge ${approved.taskKey} now, then \`cello task done ${approved.taskKey}\`.`] : []),
-        ...(reopened ? [`  Reopened: the comment gave ${reopened.taskKey} back to you; it's claimed by you again.`] : []),
-      )
-    }
-    lines.push(
-      "",
-      "Claimed by you",
-      ...(ctx.claimed.length ? taskRows(ctx, ctx.claimed).map((l) => `  ${l}`) : ["  nothing yet: `cello task list`, then `cello task claim KEY`"]),
-    )
-    if (ctx.lostClaims.length) {
-      lines.push("", "Claims you lost")
-      for (const claim of ctx.lostClaims) lines.push(lostClaimLine(claim, now, ctx, { ...byIds(ctx), actors: {} }))
-    }
     lines.push("", "Recent activity")
+    const names = historyNamesOf(ctx)
     lines.push(...columns(ctx.recent.map(({ event, taskKey }) => {
-      const [when, text] = eventCells(event, now, ctx, { ...byIds(ctx), actors: {} })
+      const [when, text] = eventCells(event, now, names)
       return [when, taskKey ?? "", text]
     })).map((l) => `  ${l}`))
     if (ctx.recent.length === 0) lines.push("  none yet")
     yield* print(lines.join("\n"))
   })).pipe(Command.withDescription(
-    "Start here: the project, its statuses, labels and open milestones, new comments for you, your claims and recent activity. " +
+    "Start here: the project, its statuses, labels and open milestones, who you are (the tool you run it from) and recent activity, each change with where it came from. " +
       "When this folder is the project's repo and the \"Tracking work in Cello\" section in its AGENTS.md (or CLAUDE.md) is older than this cello's, " +
       "it says so in one line: `cello init --agents-md` brings it up to date. It only reads the file.",
   ))
 
-/** " (Terminal · WezTerm)": where a session runs (CEL-137), when it's known. */
-const origin = (session: AgentSession) => {
-  const text = originText(session)
-  return text ? ` (${text})` : ""
-}
-
 /** Lines indented by two spaces; blank lines stay blank. */
 const indent = (lines: ReadonlyArray<string>) => lines.map((l) => (l === "" ? l : `  ${l}`))
 
-/** Lookup tables for describeEvent, and the sessions it may name (who a comment reopened a task for, CEL-110). */
-const byIds = (names: {
+/** Lookup tables for describeEvent: statuses, labels, milestones and actors (sources, CEL-232) by id. */
+const historyNamesOf = (names: {
   readonly statuses: ReadonlyArray<Status>
   readonly labels: ReadonlyArray<{ id: string; name: string }>
   readonly milestones?: ReadonlyArray<Milestone>
-  readonly sessions: ReadonlyArray<AgentSession>
-}) => ({
+  readonly actors: ReadonlyArray<Actor>
+}): HistoryNames => ({
   statuses: Object.fromEntries(names.statuses.map((s) => [s.id, s])),
   labels: Object.fromEntries(names.labels.map((l) => [l.id, l])) as never,
   milestones: Object.fromEntries((names.milestones ?? []).map((m) => [m.id, m])),
-  sessionName: (id: string) => {
-    const session = names.sessions.find((s) => s.id === id)
-    return session ? sessionName(session) : undefined
-  },
+  actors: Object.fromEntries(names.actors.map((a) => [a.id, a])),
 })
-
-/** A reviewer's verdict (CEL-160) as `cello task get` says it. */
-const VERDICT_WORDS = { merge: "merge", fix_first: "fix first", ask: "ask" } as const
-
-/**
- * The agents on a task (CEL-55), freshest first: "cello-builder · a13bfb89 (under Claude Code session
- * 2fd0505c): working, seen 1m ago", "…: running tests (web e2e 7 of 13 · 3m12s), seen just now" (CEL-134),
- * "…: waiting on its background work (Bash · bun run test:e2e), seen 4m
- * ago" (CEL-133) or "…: finished 2h ago", with "· verdict: merge" after a reviewer's finish (CEL-160).
- */
-const agentLines = (detail: TaskDetail, now: number) =>
-  (detail.agents ?? [])
-    .filter((a) => a.taskId === detail.task.id)
-    .sort((a, b) => b.lastSeenAt - a.lastSeenAt)
-    .map((a) => {
-      const state = a.endedAt !== null
-        ? `finished ${ago(a.endedAt, now)}${a.verdict && a.verdict !== "other" ? ` · verdict: ${VERDICT_WORDS[a.verdict]}` : ""}`
-        : isRunning(a.tests, now)
-        ? `running tests (${testRunWords(a.tests!, now)}), seen ${ago(a.lastSeenAt, now)}`
-        : a.waitingOn
-        ? `waiting on its background work (${a.waitingOn.join(", ")}), seen ${ago(a.lastSeenAt, now)}`
-        : `working, seen ${ago(a.lastSeenAt, now)}`
-      return `  ${agentName(a, detail.sessions.find((s) => s.id === a.sessionId), a)}: ${state}`
-    })
 
 const list = Command.make("list", {
   project,
@@ -464,7 +208,6 @@ const list = Command.make("list", {
   status: Flag.String("status").pipe(Flag.optional, Flag.withDescription("Only this status, by name (e.g. Backlog, Done). Without it: Todo and In Progress.")),
   label: Flag.String("label").pipe(Flag.optional, Flag.withDescription("Only tasks with this label.")),
   milestone: Flag.String("milestone").pipe(Flag.optional, Flag.withDescription("Only tasks in this milestone, by name; none for tasks without one.")),
-  mine: Flag.Boolean("mine").pipe(Flag.withDefault(false), Flag.withDescription("Only tasks you've claimed.")),
 }, (input) =>
   Effect.gen(function* () {
     const ref = yield* projectRef(input.project)
@@ -474,7 +217,6 @@ const list = Command.make("list", {
         ...(Option.isSome(input.status) ? { status: input.status.value } : {}),
         ...(Option.isSome(input.label) ? { label: input.label.value } : {}),
         ...(Option.isSome(input.milestone) ? { milestone: input.milestone.value } : {}),
-        ...(input.mine ? { mine: true } : {}),
       })
     )
     if (input.json) return yield* printJson(result)
@@ -484,7 +226,7 @@ const list = Command.make("list", {
         ? findMilestone(result.milestones, input.milestone.value, { projectKey: result.project.key, allowNone: true })
         : undefined
       const inMilestone = named === undefined || !("found" in named) ? "" : named.found === null ? " without a milestone" : ` in milestone ${named.found.name}`
-      return yield* print(`No ${which}${input.mine ? " claimed by you" : ""}${inMilestone} in ${result.project.key}.`)
+      return yield* print(`No ${which}${inMilestone} in ${result.project.key}.`)
     }
     yield* print(taskRows(result, result.tasks).join("\n"))
   })).pipe(Command.withDescription("Tasks in the current project: Todo and In Progress unless --status picks another."))
@@ -497,20 +239,15 @@ const get = Command.make("get", { key, json }, (input) =>
     const { task } = detail
     const labels = labelNames(task, detail.labels)
     const milestone = detail.milestones.find((m) => m.id === task.milestoneId)
-    const claim = claimOf(detail, task)
-    const stage = task.stage === null ? undefined : stageInfo(task.stage)
-    const changed = task.updatedByActorId === null ? null : author(detail, task.updatedByActorId, task.updatedBySessionId, task.updatedByAgentId)
+    const changed = task.updatedByActorId === null ? null : author(detail.actors, task.updatedByActorId)
     const lines = [
       `${task.key}  ${task.title}`,
-      `Status: ${statusName(detail, task.statusId)}${stage ? ` · Stage: ${stage.label}` : ""} · Priority: ${PRIORITY_NAMES[task.priority]}` +
+      `Status: ${statusName(detail, task.statusId)} · Priority: ${PRIORITY_NAMES[task.priority]}` +
       `${labels.length ? ` · Labels: ${labels.join(", ")}` : ""}${milestone ? ` · Milestone: ${milestone.name}` : ""}`,
-      ...(claim ? [`Claimed by: ${claim}`] : task.assigneeActorId ? [`Assigned to: ${author(detail, task.assigneeActorId, null)}`] : []),
-      `Created by ${author(detail, task.createdByActorId, task.createdBySessionId)}, ${ago(task.createdAt, now)}`,
+      `Created by ${author(detail.actors, task.createdByActorId)}, ${ago(task.createdAt, now)}`,
       ...(changed && task.version > 1 ? [`Last changed by ${changed}, ${ago(task.updatedAt, now)}`] : []),
     ]
     if (task.description.trim()) lines.push("", task.description.trim())
-    const agents = agentLines(detail, now)
-    if (agents.length) lines.push("", `Subagents on it (${agents.length})`, ...agents)
     if (detail.documents.length) {
       const { env } = yield* CliEnv
       lines.push("", `Pages (${detail.documents.length})`)
@@ -519,38 +256,25 @@ const get = Command.make("get", { key, json }, (input) =>
         lines.push(`  ${d.title} (${d.kind}, version ${d.version})${url}`)
       }
     }
-    if (detail.reviews.length) {
-      lines.push("", `Reviews (${detail.reviews.length})`)
-      for (const r of [...detail.reviews].reverse()) lines.push(...reviewLines(detail, r, detail.history, now))
-    }
-    if (detail.asks.length) {
-      lines.push("", `Questions for ${humanName(detail.actors)} (${detail.asks.length})`)
-      for (const a of [...detail.asks].reverse()) {
-        const when = a.state === "answered" ? ` ${ago(a.answeredAt!, now)}` : a.withdrawnAt ? ` ${ago(a.withdrawnAt, now)}` : ""
-        lines.push(`  ${roundLabel(detail.asks, a)}${when}: "${a.title}", asked by ${author(detail, a.actorId, a.sessionId)}, ${ago(a.createdAt, now)}`)
-        if (a.answers) lines.push(...answerLines(a, new Map()).map((l) => (l === "" ? "" : `    ${l}`)))
-        else lines.push(...a.questions.map((q, i) => `    ${i + 1}. ${q.prompt}`))
-      }
-    }
     if (detail.comments.length) {
       lines.push("", `Comments (${detail.comments.length})`)
       // Screenshots in comments (CEL-73) are saved to temp files, so the agent can open them.
       const files = yield* saveScreenshots(detail.comments.flatMap(commentScreenshots))
       for (const c of detail.comments) {
         // The id is what `cello task react` takes (CEL-77).
-        lines.push(`  ${author(detail, c.actorId, c.sessionId, c.agentId, c)} · ${ago(c.createdAt, now)} · id ${c.id}`)
+        lines.push(`  ${author(detail.actors, c.actorId)} · ${ago(c.createdAt, now)} · id ${c.id}`)
         lines.push(...commentText(c, files).split("\n").map((l) => `    ${l}`))
         const chips = groupReactions(c.reactions ?? [], () => false)
         if (chips.length) {
-          lines.push(`    Reactions: ${chips.map((chip) => `${chip.emoji} ${chip.reactions.map((r) => author(detail, r.actorId, r.sessionId, r.agentId)).join(", ")}`).join(" · ")}`)
+          lines.push(`    Reactions: ${chips.map((chip) => `${chip.emoji} ${chip.reactions.map((r) => author(detail.actors, r.actorId)).join(", ")}`).join(" · ")}`)
         }
       }
     }
     lines.push("", "History")
-    const historyNames = { ...byIds(detail), actors: Object.fromEntries(detail.actors.map((a) => [a.id, a])) }
-    lines.push(...columns(detail.history.map((e) => eventCells(e, now, detail, historyNames))).map((l) => `  ${l}`))
+    const historyNames = historyNamesOf(detail)
+    lines.push(...columns(detail.history.map((e) => eventCells(e, now, historyNames))).map((l) => `  ${l}`))
     yield* print(lines.join("\n"))
-  })).pipe(Command.withDescription("One task in full: description, labels, milestone, claim, pages, review packets with the human's notes, comments, history."))
+  })).pipe(Command.withDescription("One task in full: description, labels, milestone, pages, comments, and its history, each change with where it came from."))
 
 const create = Command.make("create", {
   title: Argument.String("title").pipe(Argument.withDescription("The task's title, in quotes.")),
@@ -599,126 +323,6 @@ const create = Command.make("create", {
     yield* print(`Created ${taskLine(names, response.result)}${milestone ? `  · ${milestone.name}` : ""}`)
   })).pipe(Command.withDescription("Create a task in the current project (Todo unless --status says otherwise)."))
 
-const claim = Command.make("claim", { key, json }, (input) =>
-  Effect.gen(function* () {
-    const written = yield* withClient((client) =>
-      Effect.gen(function* () {
-        const response = yield* client["task.claim"]({ commandId: newCommandId(), key: input.key })
-        return { response, names: yield* client["task.get"]({ key: response.result.key }) }
-      })
-    )
-    if (input.json) return yield* printJson(written.response)
-    yield* print(`Claimed ${taskLine(written.names, written.response.result)}`)
-  })).pipe(Command.withDescription("Start working on a task: it's assigned to your session and moves to In Progress. Refused while another live session holds it."))
-
-const release = Command.make("release", { key, json }, (input) =>
-  Effect.gen(function* () {
-    const written = yield* withClient((client) =>
-      Effect.gen(function* () {
-        const response = yield* client["task.release"]({ commandId: newCommandId(), key: input.key })
-        return { response, names: yield* client["task.get"]({ key: response.result.key }) }
-      })
-    )
-    if (input.json) return yield* printJson(written.response)
-    yield* print(`Released ${taskLine(written.names, written.response.result)}`)
-  })).pipe(Command.withDescription("Give up your claim without finishing the task; its status stays."))
-
-const done = Command.make("done", { key, json }, (input) =>
-  Effect.gen(function* () {
-    const written = yield* withClient((client) =>
-      Effect.gen(function* () {
-        const before = yield* client["task.get"]({ key: input.key })
-        const response = yield* client["task.done"]({ commandId: newCommandId(), key: input.key })
-        return { response, before }
-      })
-    )
-    if (input.json) return yield* printJson(written.response)
-    const { before, response } = written
-    const task = response.result
-    yield* print([
-      `Done ${task.key}  ${statusName(before, before.task.statusId)} → ${statusName(before, task.statusId)}  ${task.title}`,
-      "  Your claim on it ended.",
-    ].join("\n"))
-  })).pipe(Command.withDescription(
-    "Finish a task the human approved in a project that merges after approval (Approved · merging), once you've merged and deployed it: " +
-      "it moves to Done and your claim ends. Only the session holding the claim, only after the approval (`cello inbox` hands it to you).",
-  ))
-
-const approve = Command.make("approve", {
-  key,
-  quote: Flag.String("quote").pipe(
-    Flag.optional,
-    Flag.withDescription("The human's words approving it, as they said them in your chat; shown on the card as theirs, relayed by you."),
-  ),
-  json,
-}, (input) =>
-  Effect.gen(function* () {
-    const quote = Option.getOrUndefined(input.quote)?.trim()
-    if (!quote) {
-      return yield* new CliFailure({
-        message: `Say what they said: cello task approve ${input.key.toUpperCase()} --quote "<their words>". Only the human's own words from your chat.`,
-      })
-    }
-    const written = yield* withClient((client) =>
-      Effect.gen(function* () {
-        const before = yield* client["task.get"]({ key: input.key })
-        const response = yield* client["review.relayApproval"]({ commandId: newCommandId(), key: input.key, quote })
-        return { response, before }
-      })
-    )
-    if (input.json) return yield* printJson(written.response)
-    const { before, response } = written
-    const task = response.result
-    const from = statusName(before, before.task.statusId)
-    const moved = task.stage === "merging" ? `${from} · ${stageInfo("merging")!.label}` : `${from} → ${statusName(before, task.statusId)}`
-    yield* print([
-      `Approved ${task.key} for ${humanName(before.actors)}, relayed from chat  ${moved}  ${task.title}`,
-      task.stage === "merging" ? `  Merge it now, then \`cello task done ${task.key}\`.` : "  Your claim on it ended.",
-    ].join("\n"))
-  })).pipe(Command.withDescription(
-    "Pass on the human's approval from your chat (\"Approved, commit\"): does what their Approve on the Review page does. " +
-      "In a project that merges after approval the task becomes Approved · merging (merge it, then `cello task done`); otherwise it moves to Done and your claim ends. " +
-      "Only their own words in the chat you're in, never your own judgement; only the session holding the claim, never a subagent, on a task with a packet waiting (`cello task submit` first).",
-  ))
-
-const STAGE_NAMES = andList(AGENT_STAGE_IDS.map(String)).replace(" and ", " or ")
-
-const stage = Command.make("stage", {
-  key,
-  stage: Argument.String("stage").pipe(
-    Argument.optional,
-    Argument.withDescription(`Where the work is: ${TASK_STAGES.map((s) => `${s.id} (${s.when})`).join(", ")}.`),
-  ),
-  clear: Flag.Boolean("clear").pipe(Flag.withDefault(false), Flag.withDescription("Remove the stage instead.")),
-  json,
-}, (input) =>
-  Effect.gen(function* () {
-    const named = Option.getOrUndefined(input.stage)?.trim().toLowerCase()
-    if (named !== undefined && input.clear) return yield* new CliFailure({ message: "Pass a stage or --clear, not both." })
-    if (named === undefined && !input.clear) {
-      return yield* new CliFailure({
-        message: `Name a stage: ${STAGE_NAMES} (e.g. \`cello task stage ${input.key.toUpperCase()} review\`), or --clear to remove it.`,
-      })
-    }
-    const next = named === undefined ? null : STAGE_IDS.find((id) => id === named)
-    if (next === undefined) return yield* new CliFailure({ message: `No stage "${named}". Use ${STAGE_NAMES}.` })
-    const written = yield* withClient((client) =>
-      Effect.gen(function* () {
-        const response = yield* client["task.stage"]({ commandId: newCommandId(), key: input.key, stage: next })
-        return { response, names: yield* client["task.get"]({ key: response.result.key }) }
-      })
-    )
-    if (input.json) return yield* printJson(written.response)
-    const task = written.response.result
-    const where = `(${statusName(written.names, task.statusId)}  ${task.title})`
-    yield* print(next === null ? `Cleared the stage of ${task.key}  ${where}` : `${task.key} is now ${stageInfo(next)!.label}  ${where}`)
-  })).pipe(Command.withDescription(
-    `Say where your claimed task is inside In Progress, so the board shows it: ${TASK_STAGES.map((s) => s.label.toLowerCase()).join(", ")}. ` +
-      "Every session holding a claim sets it: on your own, planning (only when the task needs a decision before code), then building, then merged; an orchestrator, building, review, fixing, merged. " +
-      "Only the session holding the claim (or the human), only in In Progress. Asking the human (Needs input) keeps it; any other move out of In Progress, or submitting it, clears it. " +
-      "In a project that merges after approval, the human's Approve (or `cello task approve`, relaying theirs from chat) sets approved · merging on the task in In Review; there you may set fixing (the merge failed) or merged until `cello task done`.",
-  ))
-
 const move = Command.make("move", {
   key,
   status: Argument.String("status").pipe(Argument.withDescription("The status's name, e.g. Todo or Backlog; any case.")),
@@ -741,7 +345,7 @@ const move = Command.make("move", {
     if (input.json) return yield* printJson(written.response)
     const { detail, response } = written
     yield* print(`Moved ${response.result.key}  ${statusName(detail, detail.task.statusId)} → ${statusName(detail, response.result.statusId)}`)
-  })).pipe(Command.withDescription("Move a task to a status by name. Into In Review is refused: hand work over with `cello task submit`."))
+  })).pipe(Command.withDescription("Move a task to a status by name."))
 
 const comment = Command.make("comment", {
   key,
@@ -786,7 +390,7 @@ const react = Command.make("react", {
         const detail = yield* client["task.get"]({ key: input.key })
         const { key: taskKey } = detail.task
         const target = input.comment.toLowerCase() === "last"
-          ? detail.comments.filter((c) => c.sessionId === null).at(-1)
+          ? detail.comments.filter((c) => detail.actors.find((a) => a.id === c.actorId)?.kind === "human").at(-1)
           : detail.comments.find((c) => c.id === input.comment)
         if (target === undefined) {
           const ids = `\`cello task get ${taskKey}\` shows each comment with its id.`
@@ -803,7 +407,7 @@ const react = Command.make("react", {
     if (input.json) return yield* printJson(written.response)
     const { response, detail, target } = written
     const emoji = cleanReaction(input.emoji)
-    const whose = `${author(detail, target.actorId, target.sessionId, target.agentId)}'s comment on ${detail.task.key}`
+    const whose = `${author(detail.actors, target.actorId)}'s comment on ${detail.task.key}`
     const changed = response.seq !== null
     yield* print(
       input.remove
@@ -811,8 +415,7 @@ const react = Command.make("react", {
         : changed ? `Reacted ${emoji} to ${whose}: "${commentStart(target.body)}"` : `You had already reacted ${emoji} to ${whose}`,
     )
   })).pipe(Command.withDescription(
-    "React to a comment with an emoji: a quick answer that needs no words (👍 to the human's \"go ahead\"). Once per emoji; --remove takes it back. " +
-      "The human's reactions to your comments reach your session like their comments do.",
+    "React to a comment with an emoji: a quick answer that needs no words (👍 to the human's \"go ahead\"). Once per emoji; --remove takes it back.",
   ), Command.withExamples([
     { command: "cello task react CEL-3 last 👍", description: "Thumbs up on the human's newest comment" },
     { command: "cello task react CEL-3 01JD2X7Q8M4K5N6P7R8S9T0V1W ✅", description: "A check on one comment, by its id" },
@@ -863,7 +466,7 @@ const edit = Command.make("edit", {
     }
     yield* print(lines.join("\n"))
   })).pipe(Command.withDescription(
-    "Change a task's title, description, priority or milestone; only the flags you give change. Any task, claimed or not; the human's edits end a claim as their other changes do (a milestone doesn't: it's planning).",
+    "Change a task's title, description, priority or milestone; only the flags you give change.",
   ))
 
 /** A milestone of the project by name (`none`: no milestone, where allowed), or a failure with the names and close matches. */
@@ -872,57 +475,11 @@ const milestoneOrFail = (milestones: ReadonlyArray<Milestone>, name: string, pro
   return "found" in match ? Effect.succeed(match.found) : Effect.fail(new CliFailure({ message: `${match.problem}.` }))
 }
 
-const submit = Command.make("submit", {
-  key,
-  json,
-  summary: Flag.String("summary").pipe(Flag.optional, Flag.withDescription("What changed, in markdown.")),
-  summaryFile: Flag.String("summary-file").pipe(Flag.optional, Flag.withDescription("Read the summary from a file; - is stdin.")),
-  step: Flag.String("step").pipe(Flag.atLeast(0), Flag.withDescription("How to check the work, one step each; repeat in order.")),
-  attach: Flag.String("attach").pipe(
-    Flag.atLeast(0),
-    Flag.withDescription("A video (MP4), a screenshot, or a text file such as test output or a terminal recording; repeatable."),
-  ),
-  caption: Flag.String("caption").pipe(Flag.atLeast(0), Flag.withDescription("Describes the --attach or --link right before it.")),
-  link: Flag.String("link").pipe(Flag.atLeast(0), Flag.withDescription("A link, e.g. the PR; repeatable.")),
-}, (input) =>
-  Effect.gen(function* () {
-    const summary = yield* bodyText(input.summary, input.summaryFile)
-    if (summary === undefined || summary.trim() === "") {
-      return yield* new CliFailure({ message: "Say what changed: --summary \"…\", or --summary-file - for markdown from stdin." })
-    }
-    const { cwd, env } = yield* CliEnv
-    const evidence = evidenceFromArgs(yield* CliArgs, cwd)
-    if ("error" in evidence) return yield* new CliFailure({ message: evidence.error })
-    const written = yield* withClient((client) =>
-      Effect.gen(function* () {
-        const before = yield* client["task.get"]({ key: input.key })
-        const response = yield* client["review.submit"]({
-          commandId: newCommandId(),
-          key: input.key,
-          summary,
-          steps: input.step,
-          files: evidence.files,
-          links: evidence.links,
-        })
-        return { before, response }
-      })
-    )
-    if (input.json) return yield* printJson(written.response)
-    const { before, response } = written
-    const human = humanName(before.actors)
-    yield* print([
-      `Submitted ${response.result.task.key} for review  ${statusName(before, before.task.statusId)} → ${statusName(before, response.result.task.statusId)}`,
-      `  ${packetCounts(response.result.review)}`,
-      `  ${human} reviews it at http://127.0.0.1:${portOf(env)}/review`,
-    ].join("\n"))
-  })).pipe(Command.withDescription("Hand finished work to the human: a review packet (summary, steps, evidence) that moves the task to In Review."))
-
-// ── needs input (CEL-47) ────────────────────────────────────────────────────────────────────────
+// ── screenshots ─────────────────────────────────────────────────────────────────────────────────
 
 /**
- * Saves screenshots (Lucas's in answers and comments, an agent's in comments) to the temp folder, fetched
- * from the server, since agents never read the data folder directly: `<tmp>/cello-answers/<ask id>/q1-1.png`,
- * `<tmp>/cello-comments/<comment id>/1.png`. Returns attachment id → path; one that can't be fetched is
+ * Saves the screenshots in comments to the temp folder, fetched from the server, since agents never read
+ * the data folder directly: `<tmp>/cello-comments/<comment id>/1.png`. Returns attachment id → path; one that can't be fetched is
  * left out (the text then shows its URL path).
  */
 const saveScreenshots = (shots: ReadonlyArray<ScreenshotFile>) =>
@@ -948,148 +505,6 @@ const saveScreenshots = (shots: ReadonlyArray<ScreenshotFile>) =>
   })
 
 const humanName = (actors: ReadonlyArray<Actor>) => actors.find((a) => a.kind === "human")?.name ?? "the human"
-
-/**
- * Waits for the task's latest ask to close, then prints the answers (screenshots saved as files) or why
- * there are none. Rides out a server restart (CEL-78): a closed ask is just read again, and every try
- * sends the same command id, so a reply lost to the restart still gets this wait's answers. When the
- * `cello inbox` took them while it was reconnecting, it says so in one line instead of printing
- * them a second time.
- */
-const waitAndPrint = (key: string, json: boolean) =>
-  Effect.gen(function* () {
-    const commandId = newCommandId()
-    // The wait last, so nothing after it can fail and send the wait round again.
-    const { waited, detail } = yield* throughRestarts((client) =>
-      Effect.gen(function* () {
-        const detail = yield* client["task.get"]({ key })
-        return { detail, waited: yield* client["ask.wait"]({ key, commandId }) }
-      }), `cello wait ${key}`)
-    const { alreadyDelivered = null, ...ask } = waited
-    const now = (yield* CliEnv).now()
-    if (alreadyDelivered !== null && !json) return yield* print(alreadyDeliveredText(ask, detail.task.key, alreadyDelivered, now))
-    const files = alreadyDelivered === null ? yield* saveScreenshots(askScreenshots(ask)) : new Map<string, string>()
-    if (json) return yield* printJson({ ask, files: Object.fromEntries(files), alreadyDelivered })
-    yield* print(askResultText(ask, detail.task.key, humanName(detail.actors), files, now))
-  })
-
-const ask = Command.make("ask", {
-  key,
-  json,
-  file: Flag.String("file").pipe(
-    Flag.optional,
-    Flag.withDescription("Read the title, intro, questions and evidence from a JSON or YAML file (the format is in `cello guide`); paths in it are relative to the file."),
-  ),
-  title: Flag.String("title").pipe(Flag.optional, Flag.withDescription("What the decision is about, e.g. \"Search layout\". Overrides the file's.")),
-  intro: Flag.String("intro").pipe(Flag.optional, Flag.withDescription("Context in markdown, shown above the questions.")),
-  question: Flag.String("question").pipe(Flag.atLeast(0), Flag.withDescription("A question; the --kind, --option, --recommend and --because after it belong to it.")),
-  kind: Flag.String("kind").pipe(
-    Flag.atLeast(0),
-    Flag.withDescription("one (the human picks one option; the default with options), any (any number) or text (no options, optional to answer; the default without)."),
-  ),
-  option: Flag.String("option").pipe(Flag.atLeast(0), Flag.withDescription("An option: \"Label\" or \"Label|one-line description\"; repeat in order.")),
-  recommend: Flag.String("recommend").pipe(Flag.atLeast(0), Flag.withDescription("The label of the option you recommend; --because must follow.")),
-  because: Flag.String("because").pipe(Flag.atLeast(0), Flag.withDescription("Why you recommend it, right after --recommend.")),
-  attach: Flag.String("attach").pipe(Flag.atLeast(0), Flag.withDescription("A screenshot, video or text file to decide from; repeatable.")),
-  caption: Flag.String("caption").pipe(Flag.atLeast(0), Flag.withDescription("Describes the --attach or --link right before it.")),
-  link: Flag.String("link").pipe(Flag.atLeast(0), Flag.withDescription("A link to decide from, e.g. the scope page; repeatable.")),
-  wait: Flag.Boolean("wait").pipe(
-    Flag.withDefault(false),
-    Flag.withDescription(
-      "Block until the human answers (or the ask is withdrawn), then print the answers. Run it in the background. " +
-        "Rides out a server restart; exits 1 if the server stays away for 2 minutes (the ask stays open: run `cello wait` then).",
-    ),
-  ),
-  withdraw: Flag.Boolean("withdraw").pipe(
-    Flag.withDefault(false),
-    Flag.withDescription("Take back the open ask instead: the task returns to In Progress."),
-  ),
-}, (input) =>
-  Effect.gen(function* () {
-    const { cwd, env } = yield* CliEnv
-    if (input.withdraw) {
-      const response = yield* withClient((client) => client["ask.withdraw"]({ commandId: newCommandId(), key: input.key }))
-      if (input.json) return yield* printJson(response)
-      return yield* print(`Withdrew the questions on ${response.result.task.key} ("${response.result.ask.title}"); it's back in progress.`)
-    }
-    const args = yield* CliArgs
-    const inline = askSpecFromArgs(args, cwd)
-    if ("error" in inline) return yield* new CliFailure({ message: inline.error })
-    let spec = inline
-    if (Option.isSome(input.file)) {
-      if (inline.questions.length) return yield* new CliFailure({ message: "Ask from --file or with --question flags, not both." })
-      const file = path.resolve(cwd, input.file.value)
-      const fromFile = askSpecFromFile(yield* readFile(file), file)
-      if ("error" in fromFile) return yield* new CliFailure({ message: fromFile.error })
-      spec = {
-        title: inline.title ?? fromFile.title,
-        intro: inline.intro ?? fromFile.intro,
-        questions: fromFile.questions,
-        files: [...fromFile.files, ...inline.files],
-        links: [...fromFile.links, ...inline.links],
-      }
-    }
-    if (spec.questions.length === 0) {
-      return yield* new CliFailure({ message: `Ask something: --question "…" with --option flags, or --file ask.json. See \`cello guide\`.` })
-    }
-    if (spec.title === null || spec.title.trim() === "") return yield* new CliFailure({ message: "Give the ask a --title (or a title: in the file)." })
-    const written = yield* withClient((client) =>
-      Effect.gen(function* () {
-        const before = yield* client["task.get"]({ key: input.key })
-        const response = yield* client["ask.create"]({
-          commandId: newCommandId(),
-          key: input.key,
-          title: spec.title!,
-          ...(spec.intro ? { intro: spec.intro } : {}),
-          questions: spec.questions,
-          files: spec.files,
-          links: spec.links,
-        })
-        return { before, response }
-      })
-    )
-    const { before, response } = written
-    if (input.json && !input.wait) return yield* printJson(response)
-    const { ask: created, task } = response.result
-    const human = humanName(before.actors)
-    if (!input.json) {
-      yield* print([
-        `Asked ${human} on ${task.key}: "${created.title}" (${plural(created.questions.length, "question")})  ${statusName(before, before.task.statusId)} → ${statusName(before, task.statusId)}`,
-        `  ${human} answers at http://127.0.0.1:${portOf(env)}/review?open=${task.key}`,
-        input.wait
-          ? "  Waiting for the answers…"
-          : `  The answers reach this session through \`cello inbox\`, or run \`cello wait ${task.key}\`.`,
-      ].join("\n"))
-    }
-    if (input.wait) yield* waitAndPrint(task.key, input.json)
-  })).pipe(Command.withDescription(
-    "Ask the human to decide something, on the card: questions with options (one recommended, with a reason) and evidence. " +
-      "The task moves to Needs input until they answer; then it's back in In Progress and the answers reach you (`cello inbox`, --wait or `cello wait`).",
-  ))
-
-const answers = Command.make("answers", {
-  key,
-  json,
-  all: Flag.Boolean("all").pipe(Flag.withDefault(false), Flag.withDescription("Every round of questions on the task, oldest first, not only the latest answers.")),
-}, (input) =>
-  Effect.gen(function* () {
-    // `task.get` carries every ask of the task, oldest first: one per round.
-    const detail = yield* withClient((client) => client["task.get"]({ key: input.key }))
-    const shown = input.all ? detail.asks : detail.asks.filter((a) => a.state === "answered").slice(-1)
-    const files = yield* saveScreenshots(shown.flatMap(askScreenshots))
-    if (input.json) return yield* printJson({ asks: shown, files: Object.fromEntries(files) })
-    yield* print(roundsText(detail.asks, { all: input.all, taskKey: detail.task.key, human: humanName(detail.actors), files, now: (yield* CliEnv).now() }))
-  })).pipe(Command.withDescription(
-    "Print the human's latest answers on a task again (--all: every round of questions); screenshots they pasted are saved to files and their paths printed.",
-  ))
-
-const waitCommand = Command.make("wait", { key, json }, (input) => waitAndPrint(input.key, input.json)).pipe(
-  Command.withDescription(
-    "Wait for the human to answer the task's open ask (after a restart, say), then print the answers. Returns at once when it's already answered. " +
-      "When the answers already reached this session (`cello inbox` or an earlier wait took them), it says so in one line instead. " +
-      "Rides out a server restart; exits 1 if the server stays away for 2 minutes.",
-  ),
-)
 
 // ── labels ──────────────────────────────────────────────────────────────────────────────────────
 
@@ -1383,7 +798,7 @@ const milestoneEdit = Command.make("edit", {
     yield* print(response.seq === null ? `Milestone ${response.result.name} is already like that.` : `Updated milestone ${milestoneLine(response.result)}`)
   })).pipe(Command.withDescription("Rename a milestone, change its goal or target date, or move it in the project's order."))
 
-/** Close or reopen: the human's only; the server refuses an agent. */
+/** Close or reopen a milestone; doing it twice changes nothing. */
 const milestoneState = (closing: boolean) =>
   Command.make(closing ? "close" : "reopen", { name: milestoneName, project, json }, (input) =>
     Effect.gen(function* () {
@@ -1402,8 +817,8 @@ const milestoneState = (closing: boolean) =>
       yield* print(closing ? `Closed milestone ${name} (${progressText(progress)}).` : `Reopened milestone ${name}.`)
     })).pipe(Command.withDescription(
       closing
-        ? "Close a milestone when its work is done: the human's only, like approving a review (agents are refused). Its tasks stay in it."
-        : "Reopen a closed milestone, so tasks can go in it again: the human's only.",
+        ? "Close a milestone when its work is done. Its tasks stay in it."
+        : "Reopen a closed milestone, so tasks can go in it again.",
     ))
 
 const milestone = Command.make("milestone").pipe(
@@ -1480,11 +895,11 @@ const docPublish = Command.make("publish", {
           ...(taskKeys.length ? { taskKeys } : {}),
           ...(files.length ? { files } : {}),
         })
-        return { response, project: (yield* client["whoami"]({ project: ref })).project }
+        return { response, project: (yield* client["label.list"]({ project: ref })).project }
       })
     )
     const doc = response.result
-    const url = pageUrl(env, found?.key ?? ref.key?.toUpperCase() ?? "", doc.slug)
+    const url = pageUrl(env, found.key, doc.slug)
     const link = celloOpenLink(url, flavorOf(build))
     if (input.json) return yield* printJson({ ...response, url, link })
     const what = `${doc.kind} "${doc.title}"`
@@ -1583,7 +998,7 @@ const openCommand = Command.make("open", {
         const projectKey = yield* withClient((client) =>
           Effect.gen(function* () {
             yield* client["document.get"]({ project: ref, slug: target.slug })
-            return (yield* client["whoami"]({ project: ref })).project?.key ?? ref.key?.toUpperCase() ?? ""
+            return (yield* client["label.list"]({ project: ref })).project.key
           })
         )
         const url = pageUrl(env, projectKey, target.slug)
@@ -1660,20 +1075,19 @@ const relatedCommand = Command.make("related", {
   ),
   json: Flag.Boolean("json").pipe(
     Flag.withDefault(false),
-    Flag.withDescription("Print the graph as JSON for scripts: root, depth, nodes (tasks, pages, questions, packets, URLs) and edges between them."),
+    Flag.withDescription("Print the graph as JSON for scripts: root, depth, nodes (tasks and pages) and edges between them."),
   ),
 }, (input) =>
   Effect.gen(function* () {
     const graph = yield* withClient((client) => client["task.related"]({ key: input.key, depth: input.depth }))
     if (input.json) return yield* printJson(graph)
-    yield* print(relatedText(graph, { now: (yield* CliEnv).now() }))
+    yield* print(relatedText(graph))
   })).pipe(Command.withDescription(
-    "Show what is linked to a task: its parent and subtasks, the tasks that name it (in a description, comment, review packet or question) " +
-      "and the ones it names, the pages linked to it, its questions and review packets with their PR links. " +
-      "Run it before you plan or build, to find the decisions, answers and packets around a task. " +
+    "Show what is linked to a task: its parent and subtasks, the tasks that name it (in a description or comment) " +
+      "and the ones it names, and the pages linked to it. Run it before you plan or build, to find the pages around a task. " +
       "--depth 2 adds what those tasks and pages are linked to. Archived tasks are left out.",
-  ), Command.withShortDescription("Show what is linked to a task: tasks, pages, questions, packets."), Command.withExamples([
-    { command: "cello related CEL-215", description: "Subtasks, tasks that name it, pages, questions and packets" },
+  ), Command.withShortDescription("Show what is linked to a task: tasks and pages."), Command.withExamples([
+    { command: "cello related CEL-215", description: "Subtasks, tasks that name it, and pages" },
     { command: "cello related CEL-215 --depth 2", description: "Also what those tasks and pages are linked to" },
     { command: "cello related CEL-215 --json | jq -r '.nodes[] | select(.type == \"document\") | .slug'", description: "The slugs of the pages linked to it" },
   ]))
@@ -1818,139 +1232,6 @@ const buildsCommand = Command.make("builds", {
     { command: "cello builds --limit 1 --json | jq -r '.builds[0].changes[]'", description: "What the newest build brought in, one commit per line" },
   ]))
 
-// ── comments for agents (CEL-15) ────────────────────────────────────────────────────────────────
-
-const NO_INBOX =
-  "The human has no inbox: comments reach the agent session that claimed the task. Run this from an agent session (CLAUDE_CODE_SESSION_ID or CELLO_SESSION set)."
-
-/**
- * `cello inbox --wait`: holds the session's waiter lock (CEL-74; a second waiter leaves at once) while
- * it waits for new items, then prints them as `--new` does. The lock goes when it ends, however it ends.
- */
-const waitForInbox = (json: boolean) =>
-  Effect.gen(function* () {
-    const { env, cwd, now } = yield* CliEnv
-    const session = identityHeaders(env, cwd)[IDENTITY_HEADERS.session]
-    if (session === undefined || session === HUMAN_SESSION) return yield* new CliFailure({ message: NO_INBOX })
-    const file = waiterLockFile(waiterLockDir(env), { port: String(portOf(env)), session })
-    const me = { pid: process.pid, id: crypto.randomUUID() }
-    const lock = acquireWaiter(file, me)
-    if (!lock.acquired) {
-      if (json) return yield* printJson({ waiting: true, pid: lock.pid })
-      return yield* Console.error(
-        `Already waiting: a \`cello inbox --wait\` (pid ${lock.pid}) is running for this session, and it wakes you when something new arrives.`,
-      )
-    }
-    const longest = maxWait(env)
-    // Whichever ends first: something to hand over, a day gone by, or the Claude Code that started it gone.
-    const outcome = yield* Console.error(`${WAITING} (pid ${me.pid})…`).pipe(
-      Effect.andThen(Effect.raceFirst(
-        Effect.map(throughRestarts((client) => client["inbox.wait"]({}), "cello inbox --wait"), (taken) => ({ taken })),
-        Effect.raceFirst(Effect.as(Effect.sleep(longest), { taken: null }), ownerGone(env)),
-      )),
-      Effect.ensuring(Effect.sync(() => releaseWaiter(file, me.id))),
-    )
-    const taken = outcome.taken
-    if (taken === null) {
-      if (json) return yield* printJson({ stopped: "max-wait", afterMs: longest })
-      return yield* print(
-        `Nothing new for this session in ${spanText(longest)}, so \`cello inbox --wait\` stopped. If you still hold a claim, start it again in the background.`,
-      )
-    }
-    if (taken.session === null) return yield* new CliFailure({ message: NO_INBOX })
-    if (json) return yield* printJson(taken)
-    yield* print(deliveryText(taken.items, now(), yield* saveScreenshots(inboxScreenshots(taken.items))))
-  })
-
-/**
- * Fails once the Claude Code that started this waiter (CLAUDE_PID) is gone, so a waiter never outlives
- * its session and takes comments nobody reads (CEL-74); never ends without a CLAUDE_PID.
- */
-const ownerGone = (env: Env) => {
-  const pid = Number(env.CLAUDE_PID)
-  if (!Number.isInteger(pid) || pid <= 0) return Effect.never
-  return Effect.gen(function* () {
-    while (isAlive(pid)) yield* Effect.sleep(OWNER_CHECK_MS)
-    return yield* new CliFailure({
-      message: `The Claude Code session that started this (pid ${pid}) is gone, so \`cello inbox --wait\` stopped. Nothing was taken.`,
-    })
-  })
-}
-
-const inbox = Command.make("inbox", {
-  onlyNew: Flag.Boolean("new").pipe(
-    Flag.withDefault(false),
-    Flag.withDescription("Only new comments, and print nothing (exit 0) when there are none. For scripts."),
-  ),
-  wait: Flag.Boolean("wait").pipe(
-    Flag.withDefault(false),
-    Flag.withDescription(
-      "Block until something new arrives for this session (a comment, a Send back note, answers, a withdrawn ask), then take it and print it, " +
-        "as --new does. Run it in the background when you end a turn holding a claim, so comments wake you. A second one for the same " +
-        "session leaves at once. Rides out a server restart; exits 1 if the server stays away for 2 minutes, or when the Claude Code that " +
-        "started it (CLAUDE_PID) is gone; stops after a day with nothing new.",
-    ),
-  ),
-  json: Flag.Boolean("json").pipe(
-    Flag.withDefault(false),
-    Flag.withDescription(
-      "Print JSON: `items` (new, handed over now and marked read), `earlier` (read before; empty with --new and --wait) and `claimed` (the keys of the tasks this session holds). " +
-        "With --wait: `{ waiting, pid }` when another waiter runs, `{ stopped, afterMs }` after a day with nothing new.",
-    ),
-  ),
-}, (input) =>
-  Effect.gen(function* () {
-    if (input.wait) return yield* waitForInbox(input.json)
-    // One call takes the new comments and marks them read, so nothing else gets them again.
-    const taken = yield* withClient((client) => client["inbox.take"](input.onlyNew ? { unreadOnly: true } : {}))
-    if (input.json) return yield* printJson(taken)
-    const now = (yield* CliEnv).now()
-    const files = yield* saveScreenshots(inboxScreenshots([...taken.items, ...taken.earlier]))
-    if (input.onlyNew) return taken.items.length ? yield* print(deliveryText(taken.items, now, files)) : undefined
-    if (taken.session === null) return yield* print(NO_INBOX)
-    const lines = [taken.items.length ? deliveryText(taken.items, now, files) : `No new comments for ${sessionName(taken.session)}.`]
-    if (taken.earlier.length) lines.push("", "Earlier", ...indent(inboxEntries(taken.earlier, now, undefined, files)))
-    yield* print(lines.join("\n"))
-  })).pipe(Command.withDescription(
-    "Show the comments the human left on tasks this session claimed (Send back notes, answers to your asks, and word that a change of theirs ended your claim too) and mark them read; each one arrives once. " +
-      "Use it when `cello context` lists new ones, or to reread what they said; " +
-      "`--wait` in the background wakes you with them when you've ended your turn. " +
-      "Not from a subagent: it shares its parent's session and would take the parent's comments.",
-  ))
-
-// ── test runs (CEL-134) ─────────────────────────────────────────────────────────────────────────
-
-const testProgress = Command.make("progress", {
-  file: Flag.String("file").pipe(
-    Flag.withDescription(
-      "The progress file to report: JSON with stage, passed, failed, skipped, total (or null), current, failures, done, outcome (passed, failed, " +
-        "stopped or null) and folder; scripts/test-in-docker.ts writes it as progress.json in its run folder.",
-    ),
-  ),
-  json: Flag.Boolean("json").pipe(Flag.withDefault(false), Flag.withDescription("Print { matched }: whether a running test run took the report.")),
-}, (input) =>
-  Effect.gen(function* () {
-    const { cwd } = yield* CliEnv
-    const progress = yield* Effect.try({
-      try: () => Schema.decodeUnknownSync(TestProgress)(JSON.parse(fs.readFileSync(path.resolve(cwd, input.file), "utf8"))),
-      catch: (error) => new CliFailure({ message: `Can't read the progress in ${input.file}: ${error instanceof Error ? error.message : String(error)}` }),
-    })
-    const result = yield* withClient((client) => client["tests.progress"]({ cwd, progress }))
-    if (input.json) return yield* printJson(result)
-    yield* print(result.matched ? "Reported." : "No test run of this session is running here, so nothing took it.")
-  })).pipe(Command.withDescription(
-    "Report a test run's progress to the board, for the agent whose tool call started it: the test runner runs it, not you. " +
-      "It goes to a run of this session or its subagents, found by the file's run folder, this folder and the stage " +
-      "(\"Which run a report is for\" in the guide). The Agents page, the card and the task panel show where it is " +
-      "(\"web e2e 7 of 13 · 1 failed\") and each failure as it happens. A run nobody started, or a call without a session, " +
-      "changes nothing. scripts/test-in-docker.ts calls it as it goes and never waits on it: without a server the tests run as before.",
-  ))
-
-const test = Command.make("test").pipe(
-  Command.withDescription("Test runs on the board (CEL-134): `cello test progress` is what a test runner calls as it goes."),
-  Command.withSubcommands([testProgress]),
-)
-
 // ── the testing profile (CEL-89) ────────────────────────────────────────────────────────────────
 
 const PROFILE_FIELDS_TEXT =
@@ -1961,10 +1242,10 @@ const profileField = Argument.String("field").pipe(Argument.withDescription(`The
 const profileShow = Command.make("profile", { project, json }, (input) =>
   Effect.gen(function* () {
     const ref = yield* projectRef(input.project)
-    const ctx = yield* withClient((client) => Effect.all([client["whoami"]({ project: ref }), client["profile.get"]({ project: ref })]))
+    const ctx = yield* withClient((client) => Effect.all([client["label.list"]({ project: ref }), client["profile.get"]({ project: ref })]))
     const [who, profile] = ctx
     if (input.json) return yield* printJson(profile)
-    const key = who.project?.key ?? ref.key ?? "this project"
+    const key = who.project.key
     if (profile.fields.length === 0) {
       return yield* print(`Testing profile of ${key}: nothing set yet. \`cello init\` detects what it can; set a field with \`cello profile set <field> "<value>"\`.`)
     }
@@ -1977,7 +1258,7 @@ const profileShow = Command.make("profile", { project, json }, (input) =>
   })).pipe(
     Command.withDescription(
       "Show the project's testing profile: how to install, run the unit tests and typecheck, start the app, run each e2e surface and where " +
-        "its videos and screenshots land, and what evidence a review packet needs. Each field says who set it (detected by `cello init`, an " +
+        "its videos and screenshots land, and what evidence to bring. Each field says who set it (detected by `cello init`, an " +
         "agent, or the human) and when. It's current best knowledge, not a fixed config: `cello profile set` fixes a field.",
     ),
     Command.withShortDescription("Show how to test this repo and collect evidence."),
@@ -2006,8 +1287,8 @@ const profileSet = Command.make("set", {
     yield* print(profileSetText(input.field, result, input.value))
   })).pipe(Command.withDescription(
     "Set one field of the testing profile. Do it when a command in the profile fails or the repo changed (a new script, port or e2e " +
-      "tool), and say so in your review packet. Setting the value it already has confirms it. An agent can't change a field the human set: " +
-      "ask them on the card with `cello task ask`.",
+      "tool), and say so on the card. Setting the value it already has confirms it. The CLI can't change a field the human set: " +
+      "say so in a comment on your task.",
   ))
 
 const profileUnset = Command.make("unset", { field: profileField, project, json }, (input) =>
@@ -2020,7 +1301,7 @@ const profileUnset = Command.make("unset", { field: profileField, project, json 
     yield* print(profileSetText(input.field, result, null))
   })).pipe(Command.withDescription(
     "Remove a field from the testing profile, when it no longer applies (the e2e surface is gone, the app has no dev server). " +
-      "An agent can't unset a field the human set.",
+      "The CLI can't unset a field the human set.",
   ))
 
 const profile = profileShow.pipe(Command.withSubcommands([profileSet, profileUnset]))
@@ -2112,7 +1393,11 @@ const init = Command.make("init", {
     }
     const { project, created } = yield* withClient((client) =>
       Effect.gen(function* () {
-        const linkedProject = Effect.map(client["whoami"]({ project: { repoPath } }), (w) => w.project)
+        // label.list names the project a repo is linked to, and fails NotFound when there is none.
+        const linkedProject = client["label.list"]({ project: { repoPath } }).pipe(
+          Effect.map((l): Project | null => l.project),
+          Effect.catchTag("NotFound", () => Effect.succeed(null)),
+        )
         const linked = yield* linkedProject
         if (linked) return { project: linked, created: false }
         const { workspaces } = yield* client["snapshot.get"]({})
@@ -2208,162 +1493,13 @@ const init = Command.make("init", {
       "before, clearing detected values it no longer finds. --agents-md does the rest of the setup; it is safe to run again.",
   ))
 
-// ── agents and their logs (CEL-107) ─────────────────────────────────────────────────────────────
-
-/**
- * The board of the workspace a command is about (the project's, by --project or the working folder),
- * else the first workspace's, when the folder isn't a project's: what `cello agents` lists from.
- */
-const agentsBoard = <A>(project: Option.Option<string>, then: (board: BoardState, client: CelloClient["Service"]) => Effect.Effect<A, CliFailure>) =>
-  Effect.gen(function* () {
-    const { cwd } = yield* CliEnv
-    const ref = Option.isSome(project) || repoRootFor(cwd) !== null ? yield* projectRef(project) : null
-    return yield* withClient((client) =>
-      Effect.gen(function* () {
-        const found = ref === null ? null : (yield* client.whoami({ project: ref })).project
-        if (found === null && Option.isSome(project)) return yield* new CliFailure({ message: `No project with key ${project.value}.` })
-        const snapshot = yield* client["snapshot.get"](found === null ? {} : { scope: { workspaceId: found.workspaceId } })
-        const board = fromSnapshot(snapshot)
-        const workspaceId = found?.workspaceId ?? snapshot.workspaces[0]?.id ?? ""
-        return { board, workspaceId, result: yield* then(board, client) }
-      })
-    )
-  })
-
-const agentsList = Command.make("agents", {
-  all: Flag.Boolean("all").pipe(Flag.withDefault(false), Flag.withDescription("Also list the agents that finished today, newest first.")),
-  project,
-  json,
-}, (input) =>
-  Effect.gen(function* () {
-    const { now } = yield* CliEnv
-    const { board, workspaceId } = yield* agentsBoard(input.project, () => Effect.void)
-    const at = now()
-    const working = workingAgents(board, workspaceId, at)
-    const finished = finishedAgents(board, workspaceId, startOfDay(at))
-    if (input.json) return yield* printJson({ working: working.filter((w) => w.presence !== "ended"), finished: input.all ? finished : [] })
-    yield* print(agentsText({ working, finished, all: input.all, now: at }))
-  })).pipe(
-    Command.withDescription(
-      "List the agents working in this project's workspace, as the Agents page does: each agent session, its subagents under it, with " +
-        "the tasks it's on, whether it's active, and what it's doing right now (its last tool call). `cello agents log <id>` prints one's log.",
-    ),
-    Command.withExamples([
-      { command: "cello agents", description: "Who's working, on what, doing what" },
-      { command: "cello agents --all", description: "Also the agents that finished today" },
-    ]),
-  )
-
-const agentsLog = Command.make("log", {
-  id: Argument.String("id").pipe(
-    Argument.withDescription(
-      "Whose log: a session's id or its start (2fd0505c), or a subagent's id or its start, with its type in front or not " +
-        "(cello-builder/a13bfb89, or a13bfb89), as `cello agents` lists them.",
-    ),
-  ),
-  follow: Flag.Boolean("follow").pipe(
-    Flag.withAlias("f"),
-    Flag.withDefault(false),
-    Flag.withDescription("Keep printing new steps as the agent works, until Ctrl-C. Rides out a server restart (reconnects for up to 2 minutes)."),
-  ),
-  full: Flag.Boolean("full").pipe(Flag.withDefault(false), Flag.withDescription("Print each result whole, instead of its first 3 lines, and each command's whole text.")),
-  thinking: Flag.Boolean("thinking").pipe(
-    Flag.withDefault(false),
-    Flag.withDescription("Also print the agent's thinking (hidden by default, as on the Agents page); says so when Claude Code didn't save it."),
-  ),
-  showSecrets: Flag.Boolean("show-secrets").pipe(
-    Flag.withDefault(false),
-    Flag.withDescription("Print keys and tokens as they are instead of masked. For the human only: when an agent asks, they stay masked."),
-  ),
-  project,
-  json: Flag.Boolean("json").pipe(
-    Flag.withDefault(false),
-    Flag.withDescription("Print the steps as JSON; with --follow, each update the server sends as one JSON line."),
-  ),
-}, (input) =>
-  Effect.gen(function* () {
-    const options = { full: input.full, thinking: input.thinking }
-    const again = `cello agents log ${input.id} --follow`
-    const { result: target } = yield* agentsBoard(input.project, (board) =>
-      Effect.gen(function* () {
-        const found = findAgent(input.id, { sessions: Object.values(board.sessions), agents: Object.values(board.agents) })
-        if (found._tag === "none") {
-          return yield* new CliFailure({ message: `No agent or session starts with "${input.id.trim()}". \`cello agents --all\` lists them.` })
-        }
-        if (found._tag === "ambiguous") {
-          return yield* new CliFailure({ message: `"${input.id.trim()}" starts more than one: ${andList(found.names)}. Give more of the id.` })
-        }
-        return found
-      })
-    )
-    const live = target.agent ? target.agent.endedAt === null && target.session.endedAt === null : target.session.endedAt === null
-    const payload = {
-      sessionId: target.session.id,
-      ...(target.agent ? { agentId: target.agent.agentId } : {}),
-      ...(input.showSecrets ? { reveal: true } : {}),
-    }
-    const failure = (reason: LogUnavailable) => new CliFailure({ message: unavailableWords(reason, live && input.follow) })
-
-    if (!input.follow) {
-      const first = yield* withClient((client) => Stream.runHead(client["agent.log"](payload)))
-      const update = Option.getOrUndefined(first)
-      if (update === undefined) return yield* failure("missing")
-      if (update._tag === "unavailable") {
-        return yield* new CliFailure({ message: `${unavailableWords(update.reason, false)}${update.reason === "missing" && live ? " `--follow` waits for it." : ""}` })
-      }
-      if (input.json) return yield* printJson({ steps: update.steps, skipped: update.skipped, older: update.older === true })
-      const lines = logPrinter(options).steps(update)
-      return yield* print(lines.length > 0 ? lines.join("\n") : "Nothing in the log yet.")
-    }
-
-    // Following: each update as it comes, through restarts; the printer remembers what it printed.
-    const printer = logPrinter(options)
-    let missingSaid = false
-    const ended = yield* throughRestarts((client) =>
-      client["agent.log"](payload).pipe(
-        Stream.runFoldEffect(() => null as LogUnavailable | null, (_, update) =>
-          Effect.gen(function* () {
-            if (input.json) {
-              yield* Console.log(JSON.stringify(update))
-              return update._tag === "unavailable" && update.reason !== "missing" ? update.reason : null
-            }
-            if (update._tag === "unavailable") {
-              if (update.reason !== "missing") return update.reason
-              if (!missingSaid) yield* Console.error(unavailableWords("missing", true))
-              missingSaid = true
-              return null
-            }
-            missingSaid = false
-            const lines = printer.steps(update)
-            if (lines.length > 0) yield* print(lines.join("\n"))
-            return null
-          })),
-      ), again)
-    // The log ended by itself: nothing to read (refused, unreadable, or no transcript reported).
-    if (ended !== null) return yield* failure(ended)
-  })).pipe(
-    Command.withDescription(
-      "Print an agent's log: the same steps as its log on the Agents page, read from its Claude Code transcript. Its prompt, what it said, " +
-        "each tool call with ✓ or ✗ and how long it took (a command by Claude's description of it; --full adds the command), its result folded to the first lines. " +
-        "Keys and tokens are masked. With --follow it " +
-        "keeps printing new steps: how an orchestrator watches a builder from the terminal.",
-    ),
-    Command.withExamples([
-      { command: "cello agents log cello-builder/a13bfb89", description: "What the builder has done so far" },
-      { command: "cello agents log a13bfb89 --follow", description: "Watch it work, step by step, until Ctrl-C" },
-      { command: "cello agents log 2fd0505c --full", description: "A session's own log, every result whole" },
-    ]),
-  )
-
-const agents = agentsList.pipe(Command.withSubcommands([agentsLog]))
-
 const guide = Command.make("guide", {}, () => print(GUIDE)).pipe(
   Command.withDescription("Print the full guide for agents: concepts, workflow, examples, errors and every command (docs/cli.md)."),
 )
 
 const task = Command.make("task").pipe(
-  Command.withDescription("Tasks: list, get, create, claim, release, stage, move, label, comment, react, submit, approve, done, ask, answers."),
-  Command.withSubcommands([list, get, create, edit, claim, release, stage, move, taskLabel, comment, react, submit, approve, done, ask, answers]),
+  Command.withDescription("Tasks: list, get, create, edit, move, label, comment, react."),
+  Command.withSubcommands([list, get, create, edit, move, taskLabel, comment, react]),
 )
 
 const startCommand = Command.make("start", {}, () => start).pipe(
@@ -2477,8 +1613,7 @@ const service = Command.make("service").pipe(
 
 export const cello = Command.make("cello").pipe(
   Command.withDescription("A local task board for you and your coding agents."),
-  Command.withSubcommands([context, init, profile, task, label, milestone, waitCommand, inbox, agents, doc, openCommand, searchCommand, relatedCommand, whoami, guide, test, startCommand, service, backup, restoreCommand, buildsCommand]),
-  Command.withGlobalFlags([AgentFlag]),
+  Command.withSubcommands([context, init, profile, task, label, milestone, doc, openCommand, searchCommand, relatedCommand, guide, startCommand, service, backup, restoreCommand, buildsCommand]),
 )
 
 /**
@@ -2488,7 +1623,6 @@ export const cello = Command.make("cello").pipe(
 export const run = (raw: ReadonlyArray<string>) => {
   const args = labelArgs(raw)
   return Effect.flatMap(Effect.service(CliEnv), ({ build }) => Command.runWith(cello, { version: versionText(build) })(args)).pipe(
-    Effect.provideService(CliArgs, args),
     Effect.catchDefect((defect) => Effect.fail(new CliFailure({ message: `Something went wrong: ${reasonOf(defect)}` }))),
   )
 }

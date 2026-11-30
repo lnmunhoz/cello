@@ -168,7 +168,7 @@ export const recordOnStart = Layer.effectDiscard(Effect.gen(function* () {
   const build = yield* (yield* BuildInfo).get()
   const human = yield* Seed.HumanActor
   yield* (yield* BuildHistory).record(build).pipe(
-    Effect.provideService(Caller, { actorId: human.id, sessionId: null }),
+    Effect.provideService(Caller, { actorId: human.id, source: null }),
     Effect.catchCause((cause) => Effect.logWarning("Couldn't record this build in the build history; starting without it.", cause)),
   )
 }))

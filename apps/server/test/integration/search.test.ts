@@ -7,14 +7,14 @@ import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import { writeBoardBeforeAsks } from "../../src/testing/boardBeforeAsks.ts"
 import { DB_FILE } from "@cello/host/serverLock"
-import { AGENT_IDENTITY, connect, startServer, tempDataDir } from "./harness.ts"
+import { AGENT_SOURCE, connect, startServer, tempDataDir } from "./harness.ts"
 
 describe("search.query", () => {
   it.live("finds what the human and an agent just wrote, grouped by kind, and jumps by key", () =>
     Effect.gen(function* () {
       const { port } = yield* startServer(yield* tempDataDir)
       const human = yield* connect(port)
-      const agent = yield* connect(port, AGENT_IDENTITY)
+      const agent = yield* connect(port, AGENT_SOURCE)
       const workspaceId = (yield* human["snapshot.get"]({})).workspaces[0]!.id
       const { result: project } = yield* human["project.create"]({ commandId: newCommandId(), workspaceId, name: "Cello", key: "CEL" })
       const { result: task } = yield* human["task.create"]({ commandId: newCommandId(), projectId: project.id, title: "Evidence videos in review" })

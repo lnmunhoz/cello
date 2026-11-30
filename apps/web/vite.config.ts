@@ -11,10 +11,7 @@ const server = process.env.CELLO_SERVER ?? "127.0.0.1:4748"
 const proxy = {
   "/rpc": { target: `ws://${server}`, ws: true },
   "/attachments": { target: `http://${server}` },
-  "/asks": { target: `http://${server}` },
   "^/tasks/[^/]+/uploads": { target: `http://${server}` },
-  // A woken run's log (CEL-92).
-  "^/runs/[^/]+/log": { target: `http://${server}` },
 }
 
 export default defineConfig({

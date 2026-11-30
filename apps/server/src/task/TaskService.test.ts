@@ -184,7 +184,7 @@ describe("TaskService.move", () => {
       yield* sql`INSERT INTO actors (id, kind, name, client, color, created_at)
         VALUES ('claude', 'agent', 'Claude', 'Claude Code', '#D97706', 0)`.pipe(Effect.orDie)
       yield* tasks.update({ commandId: cmd(), id: a.id, expectedVersion: 1, title: "A2" }).pipe(
-        Effect.provideService(Caller, { actorId: "claude", sessionId: null }),
+        Effect.provideService(Caller, { actorId: "claude", source: null }),
       )
       const error = yield* Effect.flip(
         tasks.move({ commandId: cmd(), id: a.id, expectedVersion: 1, statusId: todo, before: b.id }),
@@ -213,7 +213,7 @@ describe("TaskService.update", () => {
       yield* sql`INSERT INTO actors (id, kind, name, client, color, created_at)
         VALUES ('claude', 'agent', 'Claude', 'Claude Code', '#D97706', 0)`.pipe(Effect.orDie)
       yield* tasks.update({ commandId: cmd(), id: task.id, expectedVersion: 1, title: "By Claude" }).pipe(
-        Effect.provideService(Caller, { actorId: "claude", sessionId: null }),
+        Effect.provideService(Caller, { actorId: "claude", source: null }),
       )
 
       const error = yield* Effect.flip(tasks.update({ commandId: cmd(), id: task.id, expectedVersion: 1, title: "Mine" }))

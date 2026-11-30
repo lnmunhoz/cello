@@ -1,5 +1,5 @@
-// The Docker runner's progress.json (CEL-134): read from the container's output as it streams, so the
-// board shows "web e2e 7 of 13 · 1 failed" while the run goes, and each failure as it happens.
+// The Docker runner's progress.json (CEL-134): read from the container's output as it streams, so it
+// says "web-e2e 7 of 13, 1 failed" while the run goes, and each failure as it happens.
 import { describe, expect, it } from "vitest"
 import { feed, finish, lineSplitter, MAX_LINE, PROGRESS_FILE, startProgress } from "./progress.ts"
 

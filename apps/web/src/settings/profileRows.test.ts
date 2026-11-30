@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest"
 import { profileRows, sourceText } from "./profileRows.ts"
 
 const field = (name: string, value: string, source: ProfileField["source"] = "detected"): ProfileField =>
-  ({ field: name, value, source, updatedAt: 0, actorId: "a", sessionId: null })
+  ({ field: name, value, source, updatedAt: 0, actorId: "a" })
 
 describe("the rows Settings shows for a testing profile (CEL-89)", () => {
   it("every fixed field, set or not, then each e2e surface's three fields, surfaces added here included", () => {

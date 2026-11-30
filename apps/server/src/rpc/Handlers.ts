@@ -2,8 +2,6 @@
 // already the contract's tagged errors.
 import { CelloRpcs } from "@cello/contract/rpcs"
 import * as Effect from "effect/Effect"
-import { AgentLogService } from "../agentLog/AgentLogService.ts"
-import * as AskService from "../ask/AskService.ts"
 import * as BackupService from "../backup/BackupService.ts"
 import * as BuildHistory from "../build/BuildHistory.ts"
 import * as BuildInfo from "../build/BuildInfo.ts"
@@ -11,16 +9,12 @@ import * as CommentService from "../comment/CommentService.ts"
 import * as ContextService from "../context/ContextService.ts"
 import * as DocumentService from "../document/DocumentService.ts"
 import * as EventLog from "../events/EventLog.ts"
-import * as InboxService from "../inbox/InboxService.ts"
 import * as LabelService from "../label/LabelService.ts"
 import * as LinkService from "../links/LinkService.ts"
 import * as MilestoneService from "../milestone/MilestoneService.ts"
 import * as ProfileService from "../profile/ProfileService.ts"
 import * as ProjectService from "../project/ProjectService.ts"
-import * as ReviewService from "../review/ReviewService.ts"
 import * as SearchService from "../search/SearchService.ts"
-import { ActivityService } from "../session/ActivityService.ts"
-import { AgentService } from "../session/AgentService.ts"
 import * as SnapshotService from "../snapshot/SnapshotService.ts"
 import * as StatusService from "../status/StatusService.ts"
 import * as TaskService from "../task/TaskService.ts"
@@ -38,18 +32,12 @@ export const layer = CelloRpcs.toLayer(Effect.gen(function* () {
   const tasks = yield* TaskService.TaskService
   const comments = yield* CommentService.CommentService
   const context = yield* ContextService.ContextService
-  const reviews = yield* ReviewService.ReviewService
   const documents = yield* DocumentService.DocumentService
   const backups = yield* BackupService.BackupService
-  const inbox = yield* InboxService.InboxService
-  const asks = yield* AskService.AskService
   const build = yield* BuildInfo.BuildInfo
   const builds = yield* BuildHistory.BuildHistory
   const search = yield* SearchService.SearchService
   const links = yield* LinkService.LinkService
-  const agents = yield* AgentService
-  const activity = yield* ActivityService
-  const agentLogs = yield* AgentLogService
 
   return CelloRpcs.of({
     "snapshot.get": ({ scope }) => snapshots.get(scope),
@@ -80,32 +68,10 @@ export const layer = CelloRpcs.toLayer(Effect.gen(function* () {
     "task.unarchive": (input) => tasks.unarchive(input),
     "task.history": ({ id }) => tasks.history(id),
     "task.timeline": ({ id }) => context.taskTimeline(id),
-    "whoami": ({ project }) => context.whoami(project),
     "context": ({ project }) => context.context(project),
     "task.list": (query) => context.taskList(query),
     "task.get": ({ key }) => context.taskDetail(key),
     "label.list": ({ project }) => context.labelList(project),
-    "task.claim": (input) => tasks.claim(input),
-    "task.release": (input) => tasks.release(input),
-    "task.stage": (input) => tasks.setStage(input),
-    "task.done": (input) => reviews.done(input),
-    "inbox.take": (query) => inbox.take(query),
-    "inbox.wait": () => inbox.wait,
-    "agent.report": (input) => agents.report(input),
-    "activity.report": ({ report }) => activity.report(report),
-    "tests.progress": ({ cwd, progress }) => activity.progress(cwd, progress),
-    "agent.log": (input) => agentLogs.log(input),
-    "review.submit": (input) => reviews.submit(input),
-    "review.approve": (input) => reviews.approve(input),
-    "review.relayApproval": (input) => reviews.relayApproval(input),
-    "review.sendBack": (input) => reviews.sendBack(input),
-    "review.list": ({ taskId }) => reviews.list(taskId),
-    "ask.create": (input) => asks.create(input),
-    "ask.answer": (input) => asks.answer(input),
-    "ask.withdraw": (input) => asks.withdraw(input),
-    "ask.get": ({ key }) => asks.latest(key),
-    "ask.list": ({ taskId }) => asks.list(taskId),
-    "ask.wait": ({ key, commandId }) => asks.wait(key, commandId),
     "document.publish": (input) => documents.publish(input),
     "document.get": (input) => documents.get(input),
     "document.list": (input) => documents.list(input),

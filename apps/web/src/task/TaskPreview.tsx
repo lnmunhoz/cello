@@ -1,24 +1,20 @@
 // The card a task link shows on hover or keyboard focus (CEL-142), so a task can be read without opening
-// it: its key, status, title and the card's chips; who's on it and its stage, or Nobody; what waits on
-// Lucas (an ask, a packet); the first lines of its description; who made it and changed it last. Built
+// it: its key, status, title and the card's chips; the first lines of its description; who made it and
+// changed it last. Built
 // from the board card's pieces. TaskKey.tsx's TaskLink wraps a link in it.
 import type { BoardState } from "@cello/client/sync/applyEvents"
-import { openAskOf, questionCount } from "@cello/client/sync/asks"
-import { openReviewOf } from "@cello/client/sync/reviews"
 import { taskOfKey } from "@cello/client/sync/selectors"
 import { boardOfTaskDetail } from "@cello/client/sync/taskDetail"
 import type { Task } from "@cello/contract/entities"
 import { useAtomValue } from "@effect/atom-react"
 import * as AsyncResult from "effect/reactivity/AsyncResult"
-import { MessageCircleQuestionIcon } from "lucide-react"
 import { CardChips } from "../board/Card.tsx"
 import { Markdown } from "../components/ui/Markdown.tsx"
 import { StatusIcon } from "../components/ui/StatusIcon.tsx"
 import { taskDetailFamily } from "../lib/cello.ts"
 import { useBoard } from "../lib/hooks.ts"
-import { PreviewWork, ProvenanceLine } from "../presence/Presence.tsx"
-import { EvidenceBadge } from "../review/EvidenceBadge.tsx"
 import { descriptionExcerpt } from "./excerpt.ts"
+import { ProvenanceLine } from "./Provenance.tsx"
 import { TaskLink } from "./TaskKey.tsx"
 
 /**
@@ -51,8 +47,6 @@ function PreviewNote({ children }: { children: string | string[] }) {
 
 export function TaskPreview({ task, board }: { task: Task; board: BoardState }) {
   const status = board.statuses[task.statusId]
-  const ask = openAskOf(board, task.id)
-  const review = ask ? undefined : openReviewOf(board, task.id)
   const excerpt = descriptionExcerpt(task.description)
   return (
     <div data-task-preview={task.key} className="flex w-80 max-w-full flex-col gap-2">
@@ -76,21 +70,7 @@ export function TaskPreview({ task, board }: { task: Task; board: BoardState }) 
       >
         {task.title}
       </TaskLink>
-      <CardChips task={task} board={board} waiting={false} />
-      <PreviewWork task={task} board={board} />
-      {ask ? (
-        <p data-preview-ask className="flex min-w-0 items-center gap-1.5 text-xs">
-          <MessageCircleQuestionIcon aria-hidden className="size-3.5 shrink-0 text-accent" />
-          <span className="shrink-0 font-medium text-accent">Needs your input · {questionCount(ask)}</span>
-          <span className="truncate text-muted">{ask.title}</span>
-        </p>
-      ) : null}
-      {review ? (
-        <p data-preview-review className="flex min-w-0 items-center gap-1.5 text-xs text-muted">
-          <EvidenceBadge task={task} board={board} opens />
-          <span className="truncate">Review packet waiting for you</span>
-        </p>
-      ) : null}
+      <CardChips task={task} board={board} />
       {excerpt.text !== "" ? (
         <div data-preview-description className="relative max-h-36 overflow-hidden border-t border-line pt-2">
           <Markdown source={excerpt.text} gallery={false} />

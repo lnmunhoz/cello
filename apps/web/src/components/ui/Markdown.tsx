@@ -12,7 +12,7 @@ import { remarkPlugins } from "./remarkPlugins.ts"
  * Rendered markdown with the app's type scale, GitHub-flavored as pages are (tables, task lists,
  * strikethrough; CEL-127). Raw HTML is never rendered. Links, bare web addresses
  * included, open in the viewer beside the board; task keys link to their task, with its live status;
- * ```mermaid blocks become diagrams (review packets explain a flow with one), and ```diff / ```patch
+ * ```mermaid blocks become diagrams (a comment or a page explains a flow with one), and ```diff / ```patch
  * blocks the diff view (CEL-176; docs/codeBlock.ts says which blocks). Its diagrams are one
  * gallery in the image modal, unless `gallery` is false because what's around it is one (a packet).
  * `images="text"` (an agent's log, CEL-107): an image is never loaded, only named, as "Image: alt" and

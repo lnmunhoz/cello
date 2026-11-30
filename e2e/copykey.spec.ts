@@ -5,7 +5,7 @@ import * as fs from "node:fs"
 import * as path from "node:path"
 import type { Browser, Page } from "@playwright/test"
 import { caption, card, createProject, defaultWorkspace, expect, newCommandId, taskPanel, test, uniqueKey } from "./fixtures.ts"
-import { SHOTS, WEB_URL } from "./packets.ts"
+import { SHOTS, WEB_URL } from "./cli.ts"
 import { isReview } from "./recording.ts"
 
 const TITLE = "Pages open in the side panel"

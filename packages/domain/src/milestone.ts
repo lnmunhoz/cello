@@ -2,7 +2,6 @@
 // never stored: the milestone's tasks counted by their status's category. The server uses it for
 // `cello context` and `cello milestone list`; the web app derives the same numbers from the tasks it
 // already has, so a bar moves as cards move (phase 2).
-import { isReviewStatus } from "./review.ts"
 import { closeMatches } from "./words.ts"
 
 interface StatusLike {
@@ -21,9 +20,7 @@ export interface MilestoneProgress {
   readonly total: number
   /** In a completed status (Done). */
   readonly done: number
-  /** In a started status named In Review. */
-  readonly inReview: number
-  /** In any other started status (In Progress), waiting on the human (Needs input), or in a category this build doesn't know. */
+  /** In a started or waiting status (In Progress), or a category this build doesn't know. */
   readonly inProgress: number
   /** Not started (Todo). */
   readonly todo: number
@@ -42,7 +39,6 @@ export interface MilestoneProgress {
 export const milestoneProgress = (tasks: ReadonlyArray<TaskLike>, statuses: ReadonlyArray<StatusLike>): MilestoneProgress => {
   const byId = new Map(statuses.map((s) => [s.id, s]))
   let done = 0
-  let inReview = 0
   let inProgress = 0
   let todo = 0
   let backlog = 0
@@ -65,9 +61,6 @@ export const milestoneProgress = (tasks: ReadonlyArray<TaskLike>, statuses: Read
         todo++
         break
       case "started":
-        if (isReviewStatus(status.name)) inReview++
-        else inProgress++
-        break
       case "waiting":
       // A category a newer server added (CEL-178): its tasks are work in flight, so they stay in the total.
       case "other":
@@ -75,19 +68,18 @@ export const milestoneProgress = (tasks: ReadonlyArray<TaskLike>, statuses: Read
         break
     }
   }
-  const total = done + inReview + inProgress + todo + backlog
+  const total = done + inProgress + todo + backlog
   const rounded = total === 0 ? 0 : Math.round((done / total) * 100)
   const percent = done < total ? Math.min(rounded, 99) : rounded
-  return { total, done, inReview, inProgress, todo, backlog, canceled, percent }
+  return { total, done, inProgress, todo, backlog, canceled, percent }
 }
 
 /** "6 of 11 done · 55%"; an empty milestone is "0 of 0 done". */
 export const progressText = (p: MilestoneProgress): string =>
   p.total === 0 ? "0 of 0 done" : `${p.done} of ${p.total} done · ${p.percent}%`
 
-/** What's left besides Done, in words: "1 in review", "2 in progress", "1 to do", "1 in Backlog" (only the ones there are). */
+/** What's left besides Done, in words: "2 in progress", "1 to do", "1 in Backlog" (only the ones there are). */
 export const progressParts = (p: MilestoneProgress): string[] => [
-  ...(p.inReview ? [`${p.inReview} in review`] : []),
   ...(p.inProgress ? [`${p.inProgress} in progress`] : []),
   ...(p.todo ? [`${p.todo} to do`] : []),
   ...(p.backlog ? [`${p.backlog} in Backlog`] : []),

@@ -14,10 +14,9 @@ describe("pasted and dropped screenshots", () => {
     })
   })
 
-  it("go to the ask's upload route, or the task's for a comment box", () => {
-    expect(uploadUrl({ askId: "01ASK" })).toBe("/asks/01ASK/uploads")
-    expect(uploadUrl({ taskId: "01TASK" })).toBe("/tasks/01TASK/uploads")
-    expect(uploadUrl({ taskId: "../x" })).toBe("/tasks/..%2Fx/uploads")
+  it("go to the task's upload route", () => {
+    expect(uploadUrl("01TASK")).toBe("/tasks/01TASK/uploads")
+    expect(uploadUrl("../x")).toBe("/tasks/..%2Fx/uploads")
   })
 
   it("read back from a saved draft, skipping what isn't an attachment", () => {
