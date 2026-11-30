@@ -7,11 +7,12 @@ import type { TaskTimeline } from "@cello/contract/views"
 import * as Cause from "effect/Cause"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
+import * as Queue from "effect/Queue"
 import * as Stream from "effect/Stream"
 import * as Atom from "effect/reactivity/Atom"
 import * as AsyncResult from "effect/reactivity/AsyncResult"
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry"
-import { type ActivityFeed, feedOf, withLive } from "./activity.ts"
+import { type ActivityFeed, actorIdsOf, feedOf, withLive } from "./activity.ts"
 import { CelloClient, newCommandId } from "./client.ts"
 import { describeError } from "./commands/describeError.ts"
 import { begin, confirm, pendingOf, prune, rollback, view, type Patch, type Pending } from "./commands/optimistic.ts"
@@ -36,10 +37,14 @@ export interface CommandSpec<Args, A, E> {
   readonly quiet?: (error: unknown) => boolean
 }
 
-/** Which activity to show: a project by key, and optionally only some actors' changes. */
+/** Which activity to show: a project by key, and optionally only one source's changes. */
 export interface ActivityQuery {
   readonly project: string
-  readonly actorIds?: ReadonlyArray<string>
+  /**
+   * `YOU` or an agent's name (@cello/client/activity's `actorIdsOf`); none for everyone's. A name, not
+   * actor ids, keys the atoms, so a new actor with that name joins the feed instead of starting it over.
+   */
+  readonly source?: string
 }
 
 export interface CelloAtomsOptions {
@@ -415,18 +420,24 @@ export const makeCelloAtoms = (runtime: Atom.AtomRuntime<CelloClient, any>, opti
    * no change). `reloadOnSnapshot` loads it again after a fresh snapshot, whose gap no batch covers.
    */
   const followed = <V>(
-    load: (client: Client) => Effect.Effect<V, unknown>,
+    load: (client: Client, get: Atom.AtomContext) => Effect.Effect<V, unknown>,
     apply: (value: V, events: ReadonlyArray<CelloEvent>, synced: Synced) => V,
     options: { readonly reloadOnSnapshot?: boolean } = {},
   ) =>
     runtime.atom((get) => {
       if (options.reloadOnSnapshot) get(epochAtom)
+      // Listen before `load` starts: a batch that arrives while it runs waits here, then goes through
+      // `apply`, which skips what the loaded value already has. Listening after would lose it.
+      const changes = Effect.runSync(Queue.unbounded<Synced>())
+      get.subscribe(syncedAtom, (synced) => {
+        if (AsyncResult.isSuccess(synced)) Queue.offerUnsafe(changes, synced.value)
+      })
       return Stream.unwrap(
         Effect.gen(function* () {
-          const first = yield* load(yield* CelloClient)
+          const first = yield* load(yield* CelloClient, get)
           return Stream.concat(
             Stream.make(first),
-            get.streamResult(syncedAtom, { withoutInitialValue: true }).pipe(
+            Stream.fromQueue(changes).pipe(
               Stream.mapAccum(
                 () => first,
                 (value: V, synced: Synced) => {
@@ -440,30 +451,36 @@ export const makeCelloAtoms = (runtime: Atom.AtomRuntime<CelloClient, any>, opti
       )
     })
 
+  /** `activity.list`'s input for a query: its source's actors as the board knows them now. */
+  const activityInput = Effect.fnUntraced(function* (get: Atom.AtomContext, query: ActivityQuery) {
+    const actorIds = query.source === undefined ? undefined : actorIdsOf((yield* get.resultOnce(syncedAtom)).state, query.source)
+    return { project: { key: query.project }, ...(actorIds ? { actorIds } : {}) }
+  })
+
   /**
    * A project's activity (CEL-45), by its key: page one, then each new change on top as it arrives, marked
-   * live (`activityRows` turns it into rows). `actorIds` keeps only those actors' changes. Loaded again
-   * after a fresh snapshot.
+   * live (`activityRows` turns it into rows). `source` keeps only that source's changes. Loaded again after
+   * a fresh snapshot.
    */
   const activityFamily = Atom.family((query: ActivityQuery) =>
     followed<ActivityFeed>(
-      (c) => c["activity.list"]({ project: { key: query.project }, ...(query.actorIds ? { actorIds: query.actorIds } : {}) }).pipe(Effect.map(feedOf)),
+      (c, get) => activityInput(get, query).pipe(Effect.flatMap((input) => c["activity.list"](input)), Effect.map(feedOf)),
       (feed, events, synced) => {
         const project = projectByKey(synced.state, query.project)
-        return project ? withLive(feed, events, { projectId: project.id, actorIds: query.actorIds }) : feed
+        const actorIds = query.source === undefined ? undefined : actorIdsOf(synced.state, query.source)
+        return project ? withLive(feed, events, { projectId: project.id, actorIds }) : feed
       },
       { reloadOnSnapshot: true },
     ))
 
   /** An older page of a project's activity, read once: `before` is the feed's `next`, then each page's. */
   const activityPageFamily = Atom.family((query: ActivityQuery & { readonly before: number }) =>
-    runtime.atom(Effect.gen(function* () {
-      return yield* (yield* CelloClient)["activity.list"]({
-        project: { key: query.project },
-        before: query.before,
-        ...(query.actorIds ? { actorIds: query.actorIds } : {}),
+    runtime.atom((get) =>
+      Effect.gen(function* () {
+        const input = yield* activityInput(get, query)
+        return yield* (yield* CelloClient)["activity.list"]({ ...input, before: query.before })
       })
-    })))
+    ))
 
   /** A task's comments. */
   const commentsFamily = Atom.family((taskId: string) =>

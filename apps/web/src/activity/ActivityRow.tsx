@@ -11,14 +11,11 @@ import type { ReactNode } from "react"
 import { StatusIcon } from "../components/ui/StatusIcon.tsx"
 import { authorName } from "../lib/author.ts"
 import { relativeTime } from "../lib/format.ts"
-import { duration, layoutTransition } from "../lib/motion.ts"
+import { layoutTransition } from "../lib/motion.ts"
 import type { ActivitySearch } from "./source.ts"
 
 const rowLook =
   "group relative flex w-full flex-col justify-center gap-0.5 rounded-md px-2 py-2 text-[13px] leading-5 outline-none hover:bg-hover focus-visible:bg-hover focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset data-current:bg-selected"
-
-/** How long a row that grew with a live change stays lit: long enough to catch the eye from across the screen. */
-const FLASH_MS = duration.slow * 6
 
 export function ActivityRow({ row, board, project, now, openNumber, search }: {
   row: Row
@@ -75,7 +72,7 @@ export function ActivityRow({ row, board, project, now, openNumber, search }: {
       ) : null}
       {/* A live change joined this row: it lights up once, keyed by that change so the next one lights it again. */}
       {row.live && row.events.length > 1 ? (
-        <span key={row.events[0]!.seq} aria-hidden data-activity-flash className="activity-flash" style={{ animationDuration: `${FLASH_MS}ms` }} />
+        <span key={row.events[0]!.seq} aria-hidden data-activity-flash className="activity-flash" />
       ) : null}
     </>
   )

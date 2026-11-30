@@ -83,7 +83,6 @@ describe("changeOf", () => {
     const status = { ...state.statuses["doing"]!, id: "review", name: "Review" }
     expect(changeOf(ev({ type: "status.created", status }), state)).toBe("added the column Review")
     expect(describeEvent(ev({ type: "status.created", status }), state)).toBe("Lucas added the column Review")
-    expect(changeOf(ev({ type: "status.updated", id: "doing", before: {}, after: { color: "#000000" } }), state)).toBe("changed the column In Progress")
     expect(changeOf(ev({ type: "status.deleted", id: "doing", movedTo: "todo" }), state)).toBe("deleted the column In Progress and moved its tasks to Todo")
     expect(changeOf(ev({ type: "status.deleted", id: "gone", movedTo: null }), state)).toBe("deleted a column")
   })

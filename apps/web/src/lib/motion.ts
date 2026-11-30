@@ -12,6 +12,12 @@
 /** Durations in milliseconds: `fast` for small popups and hovers, `base` for dialogs, `slow` for panels. */
 export const duration = { fast: 120, base: 180, slow: 240 } as const
 
+/**
+ * How long a row a live change just joined stays lit, in milliseconds: long enough to catch the eye from
+ * across the screen. Not a `duration`: reduced motion keeps it, and the wash steps off instead of fading.
+ */
+export const flash = 1440
+
 /** Cubic-bezier curves: `out` for things entering or answering a click, `inOut` for things moving across. */
 export const easing = {
   out: [0.16, 1, 0.3, 1],

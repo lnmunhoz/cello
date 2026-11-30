@@ -28,7 +28,10 @@ export interface Synced {
   readonly state: BoardState
   /** The scope the stream follows: the one asked for, or the snapshot's default workspace. */
   readonly scope: Scope
-  /** Goes up by one each time a fresh snapshot replaces the state. */
+  /**
+   * Goes up each time a fresh snapshot replaces the state, and never repeats in this page: a new follow
+   * (a refreshed board) carries on from the last one's, so an epoch can't name two states.
+   */
   readonly epoch: number
   /** Recent command ids seen in events, with the seq that carried them. */
   readonly seen: ReadonlyMap<string, number>
@@ -92,10 +95,13 @@ export interface FollowOptions {
   readonly retryDelay?: Duration.Input
 }
 
+/** The last epoch any follow gave. */
+let epochs = 0
+
 /** Every state change as a stream: the snapshot first, then each applied batch and connection change. */
 export const follow = (source: SyncSource, options: FollowOptions = {}): Stream.Stream<Synced> =>
   Stream.callback<Synced>((queue) => {
-    const box: { synced: Synced | null; epoch: number; unreadable: number } = { synced: null, epoch: 0, unreadable: 0 }
+    const box: { synced: Synced | null; unreadable: number } = { synced: null, unreadable: 0 }
     const emit = (next: Synced) => {
       box.synced = next
       box.unreadable = next.unreadable
@@ -108,7 +114,7 @@ export const follow = (source: SyncSource, options: FollowOptions = {}): Stream.
         emit({
           state: fromSnapshot(snapshot),
           scope: options.scope ?? { workspaceId: defaultWorkspaceId(snapshot) },
-          epoch: ++box.epoch,
+          epoch: ++epochs,
           seen: new Map(),
           connection: "live",
           batch: [],

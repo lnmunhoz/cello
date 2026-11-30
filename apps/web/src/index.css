@@ -36,6 +36,8 @@
   --motion-fast: 120ms;
   --motion-base: 180ms;
   --motion-slow: 240ms;
+  /* A live change's wash on a row (lib/motion.ts's `flash`); reduced motion keeps it and steps it instead. */
+  --motion-flash: 1440ms;
   --motion-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --motion-ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
   color-scheme: light;
@@ -515,16 +517,14 @@ body {
     box-shadow: 0 0 0 2px var(--accent);
   }
 }
-/*
- * An Activity row a live change just joined (CEL-45): an accent wash that fades once. Its duration comes
- * from lib/motion.ts (activity/ActivityRow.tsx sets it).
- */
+/* An Activity row a live change just joined (CEL-45): an accent wash that fades once. */
 .activity-flash {
   position: absolute;
   inset: 0;
   border-radius: inherit;
   pointer-events: none;
   animation-name: activity-flash;
+  animation-duration: var(--motion-flash);
   animation-timing-function: var(--motion-ease-out);
 }
 @keyframes activity-flash {

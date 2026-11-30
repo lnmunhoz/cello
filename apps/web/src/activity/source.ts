@@ -1,6 +1,8 @@
 // The Activity tab's one filter (CEL-45): whose changes to show, kept in the address as `?source=`. A
 // source is "you" (the human) or an agent's name, which is the tool it came from ("Claude Code · T3 Code",
-// "Codex"); no param shows everyone's. The server filters by actor id, so a name picks every actor with it.
+// "Codex"); no param shows everyone's. The server filters by actor id, so a name picks every actor with it
+// (@cello/client/activity's `actorIdsOf`).
+import { YOU } from "@cello/client/activity"
 import type { BoardState } from "@cello/client/sync/applyEvents"
 import type { Option } from "../components/ui/Select.tsx"
 
@@ -8,15 +10,13 @@ export interface ActivitySearch {
   readonly source?: string
 }
 
-/** The value for the human's own changes. Agents are named by their tool, so no agent's name is this. */
-export const YOU = "you"
 /** The filter's value for everyone; the address leaves `source` out for it. */
 export const ALL = "all"
 
-/** The Activity routes' `validateSearch`: a non-empty `source`, and nothing else. */
+/** The Activity routes' `validateSearch`: a non-empty `source` other than All (in any case), and nothing else. */
 export const parseActivitySearch = (search: Record<string, unknown>): ActivitySearch => {
   const source = search["source"]
-  return typeof source === "string" && source !== "" ? { source } : {}
+  return typeof source === "string" && source !== "" && source.toLowerCase() !== ALL ? { source } : {}
 }
 
 /** How the filter names a source. */
@@ -38,12 +38,4 @@ export const sourceOptions = (board: Pick<BoardState, "actors">, actorIds: Reado
     { value: YOU, label: "You" },
     ...[...agents].sort((a, b) => a.localeCompare(b)).map((name) => ({ value: name, label: name })),
   ]
-}
-
-/** The actors a source stands for: undefined for everyone (no filter), every human for You, else every agent with that name. */
-export const actorIdsOf = (board: Pick<BoardState, "actors">, source: string | undefined): ReadonlyArray<string> | undefined => {
-  if (source === undefined) return undefined
-  return Object.values(board.actors)
-    .filter((a) => (source === YOU ? a.kind === "human" : a.kind === "agent" && a.name === source))
-    .map((a) => a.id)
 }

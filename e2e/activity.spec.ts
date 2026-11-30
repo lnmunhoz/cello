@@ -61,7 +61,7 @@ test("CEL-45: a CLI move and a comment arrive live at the top of the Activity ta
   await expect(rows(page)).toHaveCount(2)
   const top = rows(page).first()
   await expect(top).toHaveAttribute("data-live", "")
-  await expect(top).toContainText(`Claude Code moved it from Todo to In Progress ${s.key}-1 Fix the sidebar width`)
+  await expect(top).toContainText(`Claude Code moved from Todo to In Progress ${s.key}-1 Fix the sidebar width`)
   await expect(top).toContainText("just now")
   const id = await top.getAttribute("data-activity-row")
 
@@ -69,7 +69,7 @@ test("CEL-45: a CLI move and a comment arrive live at the top of the Activity ta
   cli("task", "comment", `${s.key}-1`, "Found it: the min-width was missing.\n\nMore detail below.")
   await expect(rows(page)).toHaveCount(2)
   await expect(top).toHaveAttribute("data-activity-row", id!)
-  await expect(top).toContainText("Claude Code moved it from Todo to In Progress and commented")
+  await expect(top).toContainText("Claude Code moved from Todo to In Progress and commented")
   await expect(top.locator("[data-activity-quote]")).toContainText("Found it: the min-width was missing.")
   await expect(top.locator("[data-activity-quote]")).not.toContainText("More detail")
   await expect(top.locator("[data-activity-flash]")).toHaveCount(1)

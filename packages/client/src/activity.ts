@@ -9,6 +9,7 @@ import { sameDay } from "@cello/domain/day"
 import { andList } from "@cello/domain/words"
 import { excerpt } from "@cello/text/document"
 import { changeOf, type HistoryNames } from "./history.ts"
+import type { BoardState } from "./sync/applyEvents.ts"
 
 // Every activity type is a real event type.
 ACTIVITY_EVENT_TYPES satisfies ReadonlyArray<CelloEvent["type"]>
@@ -47,6 +48,15 @@ export const withLive = (
   return { ...feed, events: [...[...fresh].reverse(), ...feed.events], live: new Set([...feed.live, ...fresh.map((e) => e.seq)]) }
 }
 
+/** The source for the human's own changes. Agents are named by their tool, so no agent's name is this. */
+export const YOU = "you"
+
+/** The actors a source stands for: every human for `YOU`, else every agent with that name. */
+export const actorIdsOf = (board: Pick<BoardState, "actors">, source: string): ReadonlyArray<string> =>
+  Object.values(board.actors)
+    .filter((a) => (source === YOU ? a.kind === "human" : a.kind === "agent" && a.name === source))
+    .map((a) => a.id)
+
 /** What a row is about, and where a click on it goes. */
 export type ActivityTarget =
   | { readonly kind: "task"; readonly taskId: string }
@@ -61,7 +71,7 @@ export interface ActivityRow {
   /** When the newest change was made. */
   readonly ts: number
   readonly target: ActivityTarget
-  /** What happened, without who: "moved it from Todo to Done and commented 2 times". */
+  /** What happened, without who: "moved from Todo to Done and commented 2 times". */
   readonly text: string
   /** The newest comment's first line, when the row has comments. */
   readonly quote: string | null
@@ -90,29 +100,35 @@ const targetOf = (e: CelloEvent): ActivityTarget => {
   }
 }
 
-/** Whether `e` joins the burst `burst` (newest first): the same actor and task, the same day, within BURST_MS of its newest. */
+/**
+ * Whether `e` joins the burst `burst` (oldest first): the same actor and task, the same day, within
+ * BURST_MS of its oldest. Anchored on the oldest, a newer event can only join the newest row or start
+ * one, so a live event never changes the rows below it.
+ */
 const joins = (burst: ReadonlyArray<CelloEvent>, e: CelloEvent): boolean => {
-  const newest = burst[0]!
-  const a = targetOf(newest)
+  const oldest = burst[0]!
+  const a = targetOf(oldest)
   const b = targetOf(e)
-  return a.kind === "task" && b.kind === "task" && a.taskId === b.taskId && newest.actorId === e.actorId &&
-    sameDay(newest.ts, e.ts) && newest.ts - e.ts <= BURST_MS
+  return a.kind === "task" && b.kind === "task" && a.taskId === b.taskId && oldest.actorId === e.actorId &&
+    sameDay(oldest.ts, e.ts) && e.ts - oldest.ts <= BURST_MS
 }
 
 const ofType = <T extends CelloEvent["type"]>(events: ReadonlyArray<CelloEvent>, type: T) => events.filter((e): e is EventOf<T> => e.type === type)
 
 /** A burst's text, from its events oldest first: each kind of change once, netted out. */
 const burstText = (events: ReadonlyArray<CelloEvent>, names: HistoryNames): string => {
+  // The row names the task after the text: "moved from Todo to Done", not "moved it".
+  const change = (e: CelloEvent) => changeOf(e, names, { it: false })
   const parts: string[] = []
   if (events.some((e) => e.type === "task.created")) parts.push("created the task")
   const moves = ofType(events, "task.moved")
-  if (moves.length === 1) parts.push(changeOf(moves[0]!, names))
+  if (moves.length === 1) parts.push(change(moves[0]!))
   else if (moves.length > 1 && moves[0]!.from.statusId !== moves.at(-1)!.to.statusId) {
     const { because: _, ...last } = moves.at(-1)!
-    parts.push(changeOf({ ...last, from: moves[0]!.from }, names))
+    parts.push(change({ ...last, from: moves[0]!.from }))
   }
   const edits = ofType(events, "task.updated")
-  if (edits.length > 0) parts.push(changeOf({ ...edits.at(-1)!, after: Object.assign({}, ...edits.map((e) => e.after)) }, names))
+  if (edits.length > 0) parts.push(change({ ...edits.at(-1)!, after: Object.assign({}, ...edits.map((e) => e.after)) }))
   const labelChanges = ofType(events, "task.labels_changed")
   if (labelChanges.length > 0) {
     const added = new Set<string>()
@@ -121,31 +137,33 @@ const burstText = (events: ReadonlyArray<CelloEvent>, names: HistoryNames): stri
       for (const id of e.added) removed.has(id) ? removed.delete(id) : added.add(id)
       for (const id of e.removed) added.has(id) ? added.delete(id) : removed.add(id)
     }
-    if (added.size + removed.size > 0) parts.push(changeOf({ ...labelChanges.at(-1)!, added: [...added], removed: [...removed] }, names))
+    if (added.size + removed.size > 0) parts.push(change({ ...labelChanges.at(-1)!, added: [...added], removed: [...removed] }))
   }
   const milestones = ofType(events, "task.milestone_changed")
   if (milestones.length > 0 && milestones[0]!.before !== milestones.at(-1)!.after) {
-    parts.push(changeOf({ ...milestones.at(-1)!, before: milestones[0]!.before }, names))
+    parts.push(change({ ...milestones.at(-1)!, before: milestones[0]!.before }))
   }
-  const archive = events.findLast((e) => e.type === "task.archived" || e.type === "task.unarchived")
-  if (archive) parts.push(changeOf(archive, names))
+  // Archived then restored (or the other way) nets out; one more of the first says it once.
+  const archives = events.filter((e) => e.type === "task.archived" || e.type === "task.unarchived")
+  if (archives.length > 0 && archives[0]!.type === archives.at(-1)!.type) parts.push(change(archives.at(-1)!))
   const comments = ofType(events, "comment.added").length
   if (comments > 0) parts.push(comments === 1 ? "commented" : `commented ${comments} times`)
   // Everything netted out (moved there and back): say the last change.
-  return parts.length > 0 ? andList(parts) : changeOf(events.at(-1)!, names)
+  return parts.length > 0 ? andList(parts) : change(events.at(-1)!)
 }
 
+/** `burst` is oldest first. */
 const rowOf = (burst: ReadonlyArray<CelloEvent>, names: HistoryNames, live: ReadonlySet<number>): ActivityRow => {
-  const newest = burst[0]!
-  const comment = burst.find((e): e is EventOf<"comment.added"> => e.type === "comment.added")
+  const newest = burst.at(-1)!
+  const comment = burst.findLast((e): e is EventOf<"comment.added"> => e.type === "comment.added")
   return {
-    id: `row:${burst.at(-1)!.seq}`,
+    id: `row:${burst[0]!.seq}`,
     actorId: newest.actorId,
     ts: newest.ts,
     target: targetOf(newest),
-    text: burstText([...burst].reverse(), names),
+    text: burstText(burst, names),
     quote: comment ? excerpt(commentGist(comment.comment)) : null,
-    events: burst,
+    events: [...burst].reverse(),
     live: live.has(newest.seq),
   }
 }
@@ -157,12 +175,12 @@ const rowOf = (burst: ReadonlyArray<CelloEvent>, names: HistoryNames, live: Read
 export const activityRows = (events: ReadonlyArray<StreamedEvent>, names: HistoryNames, live: ReadonlySet<number> = new Set()): ReadonlyArray<ActivityRow> => {
   const bySeq = new Map<number, CelloEvent>()
   for (const e of events) if (isReadable(e) && isActivity(e)) bySeq.set(e.seq, e)
-  const sorted = [...bySeq.values()].sort((a, b) => b.seq - a.seq)
+  const sorted = [...bySeq.values()].sort((a, b) => a.seq - b.seq)
   const bursts: CelloEvent[][] = []
   for (const e of sorted) {
     const last = bursts.at(-1)
     if (last && joins(last, e)) last.push(e)
     else bursts.push([e])
   }
-  return bursts.map((burst) => rowOf(burst, names, live))
+  return bursts.map((burst) => rowOf(burst, names, live)).reverse()
 }

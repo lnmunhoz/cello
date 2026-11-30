@@ -188,8 +188,15 @@ const make = Effect.gen(function* () {
     return events
   })
 
+  // Its reads run in one transaction, so they all see the same events.
   const activity = Effect.fn("EventStore.activity")(function* (read: ActivityRead) {
     const before = read.before ?? Number.MAX_SAFE_INTEGER
+    const { page, next, columns } = yield* sql.withTransaction(activityRows(read, before))
+    const events = [...page, ...columns].sort((a, b) => b.seq - a.seq)
+    return { events: yield* readable(events), next }
+  }, Effect.orDie)
+
+  const activityRows = Effect.fnUntraced(function* (read: ActivityRead, before: number) {
     // One more than asked for says whether there's another page.
     const rows = yield* sql<EventRow>`
       SELECT * FROM events WHERE project_id = ${read.projectId} AND seq < ${before} AND ${isActivity(read.actorIds)}
@@ -200,9 +207,8 @@ const make = Effect.gen(function* () {
     const columns = from === null ? [] : yield* sql<EventRow>`
       SELECT * FROM events WHERE workspace_id = ${read.workspaceId} AND project_id IS NULL AND seq > ${from} AND seq < ${before}
         AND ${isActivity(read.actorIds)}`
-    const events = [...page, ...columns].sort((a, b) => b.seq - a.seq)
-    return { events: yield* readable(events), next }
-  }, Effect.orDie)
+    return { page, next, columns }
+  })
 
   const activityActors = Effect.fn("EventStore.activityActors")(function* (projectId: string) {
     const rows = yield* sql<{ actor_id: string }>`

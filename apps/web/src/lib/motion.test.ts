@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
-import { cssEasing, duration, easing, exitMotion, layoutTransition, spring } from "./motion.ts"
+import { cssEasing, duration, easing, exitMotion, flash, layoutTransition, spring } from "./motion.ts"
 
 const css = readFileSync(new URL("../index.css", import.meta.url), "utf8")
 
@@ -34,6 +34,13 @@ describe("motion tokens", () => {
     for (const name of Object.keys(duration)) {
       expect(reduced.get(`motion-${name}`), name).toBe("0ms")
     }
+  })
+
+  it("gives the flash its own CSS variable, which reduced motion keeps: the flash then steps instead of fading", () => {
+    expect(root.get("motion-flash")).toBe(`${flash}ms`)
+    const block = /@media \(prefers-reduced-motion: reduce\) \{\s*:root \{([^}]*)\}/.exec(css)?.[1] ?? ""
+    expect(motionVars(block).has("motion-flash")).toBe(false)
+    expect(/\.activity-flash \{([^}]*)\}/.exec(css)?.[1]).toMatch(/animation-duration:\s*var\(--motion-flash\);/)
   })
 
   it("keeps the board's spring, and the layout transition is that spring", () => {

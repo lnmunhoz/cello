@@ -138,9 +138,17 @@ describe("follow", () => {
       const first = yield* Queue.take(out)
       let s = yield* Queue.take(out)
       while (s.state.seq < 6001) s = yield* Queue.take(out)
-      expect(s.epoch).toBe(first.epoch + 1)
+      expect(s.epoch).toBeGreaterThan(first.epoch)
       expect(Object.keys(s.state.tasks).sort()).toEqual(["fresh", "t2"])
       expect(calls.filter((c) => c.rpc === "subscribe").map((c) => c.afterSeq)).toEqual([10, 6000])
+    }))
+
+  it.effect("never starts an epoch over: a new follow (a refreshed board) carries on past the last one's", () =>
+    Effect.gen(function* () {
+      const one = yield* collect(scripted([snapshot(10)], []).source)
+      const first = yield* Queue.take(one)
+      const two = yield* collect(scripted([snapshot(10)], []).source)
+      expect((yield* Queue.take(two)).epoch).toBeGreaterThan(first.epoch)
     }))
 
   it.effect("skips an event this build can't read: applies the next one, moves past it, stays live and counts it (CEL-131)", () =>

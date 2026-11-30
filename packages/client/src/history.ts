@@ -29,8 +29,12 @@ export const describeEvent = (e: StreamedEvent, state: HistoryNames, name?: stri
   return `${name ?? state.actors[e.actorId]?.name ?? "Someone"} ${changeOf(e, state)}`
 }
 
-/** What an event did, without who did it: "moved it from Todo to In Progress". The Activity tab's rows (CEL-45) use it too. */
-export const changeOf = (e: CelloEvent, state: HistoryNames): string => {
+/**
+ * What an event did, without who did it: "moved it from Todo to In Progress". The Activity tab's rows
+ * (CEL-45) pass `{ it: false }`: they name the task after the text, so "moved from Todo to In Progress".
+ */
+export const changeOf = (e: CelloEvent, state: HistoryNames, options: { readonly it?: boolean } = {}): string => {
+  const it = options.it === false ? "" : " it"
   const status = (id: string) => state.statuses[id]?.name ?? "another status"
   const column = (id: string) => (state.statuses[id] ? `the column ${state.statuses[id].name}` : "a column")
   const label = (id: string) => state.labels[id]?.name ?? "a label"
@@ -43,7 +47,7 @@ export const changeOf = (e: CelloEvent, state: HistoryNames): string => {
     case "task.moved":
       return e.from.statusId === e.to.statusId
         ? `reordered it in ${status(e.to.statusId)}`
-        : `moved it from ${status(e.from.statusId)} to ${status(e.to.statusId)}${
+        : `moved${it} from ${status(e.from.statusId)} to ${status(e.to.statusId)}${
           e.because === "status.deleted" ? ` when ${status(e.from.statusId)} was deleted` : ""
         }`
     case "task.labels_changed": {
@@ -54,14 +58,12 @@ export const changeOf = (e: CelloEvent, state: HistoryNames): string => {
       return parts.join(" and ")
     }
     case "task.milestone_changed": {
-      if (e.before === null) return `put it in ${e.after === null ? "no milestone" : milestone(e.after)}`
-      if (e.after === null) return `took it out of ${milestone(e.before)}`
-      return `moved it from ${milestone(e.before)} to ${milestone(e.after)}`
+      if (e.before === null) return `${it ? "put it in" : "added to"} ${e.after === null ? "no milestone" : milestone(e.after)}`
+      if (e.after === null) return `${it ? "took it out of" : "removed from"} ${milestone(e.before)}`
+      return `moved${it} from ${milestone(e.before)} to ${milestone(e.after)}`
     }
     case "status.created":
       return `added the column ${e.status.name}`
-    case "status.updated":
-      return `changed ${column(e.id)}`
     case "status.deleted":
       return `deleted ${column(e.id)}${e.movedTo === null ? "" : ` and moved its tasks to ${status(e.movedTo)}`}`
     case "milestone.created":
@@ -73,9 +75,9 @@ export const changeOf = (e: CelloEvent, state: HistoryNames): string => {
     case "milestone.reopened":
       return `reopened ${milestone(e.id)}`
     case "task.archived":
-      return "archived it"
+      return `archived${it}`
     case "task.unarchived":
-      return "restored it"
+      return `restored${it}`
     case "comment.added":
       return "commented"
     case "comment.edited":

@@ -384,4 +384,41 @@ describe("command atoms", () => {
     const reloaded = await until((f) => f.events.some((e) => e.seq === 9))
     expect(reloaded._tag === "Some" && [reloaded.value.events.map((e) => e.seq), reloaded.value.live.size]).toEqual([[9], 0])
   })
+
+  it("keeps a project's activity filtered by source, and never loses a change that arrives while page one loads", async () => {
+    const events = Effect.runSync(Queue.unbounded<CelloEvent>())
+    const answer = Effect.runSync(Deferred.make<void>())
+    const asked: unknown[] = []
+    const project = { id: "p1", workspaceId: "w1", name: "Cello", key: "CEL", color: "#000", description: "", repoPath: null, createdAt: 1, updatedAt: 1, archivedAt: null }
+    const actors = [
+      { id: "me", kind: "human", name: "Lucas", client: null, color: "#000000", createdAt: 1 },
+      { id: "cc", kind: "agent", name: "Claude Code", client: "Claude Code", color: "#111111", createdAt: 1 },
+    ]
+    const comment = (seq: number, actorId: string) =>
+      ({ ts: 6, actorId, workspaceId: "w1", projectId: "p1", schemaVersion: 1, seq, commandId: `c${seq}`, type: "comment.added", comment: { id: `cm${seq}`, taskId: "t1", body: "x", actorId, createdAt: 1, updatedAt: 1, deletedAt: null } }) as CelloEvent
+    const fake = {
+      "snapshot.get": () => Effect.succeed({ ...snapshot, actors, projects: [project] }),
+      "events.subscribe": () => Stream.fromQueue(events),
+      // Page one holds seq 6; seq 7 and 8 arrive while it loads, and 6 again (it's on the page too).
+      "activity.list": (input: unknown) =>
+        Effect.sync(() => asked.push(input)).pipe(Effect.andThen(Deferred.await(answer)), Effect.as({ events: [comment(6, "me")], next: null, actorIds: ["me", "cc"] })),
+    } as unknown as CelloClient["Service"]
+    const atoms = makeCelloAtoms(Atom.runtime(Layer.succeed(CelloClient, fake)), { retryDelay: 0 })
+    const registry = AtomRegistry.make()
+    registry.mount(atoms.syncedAtom)
+    await Effect.runPromise(AtomRegistry.getResult(registry, atoms.syncedAtom))
+    const feed = atoms.activityFamily({ project: "CEL", source: "you" })
+    registry.mount(feed)
+    const synced = (seq: number) =>
+      Effect.runPromise(AtomRegistry.toStreamResult(registry, atoms.syncedAtom).pipe(Stream.filter((s) => s.state.seq >= seq), Stream.runHead))
+    Effect.runSync(Queue.offerAll(events, [comment(6, "me"), comment(7, "cc"), comment(8, "me")]))
+    await synced(8)
+    expect(asked).toEqual([{ project: { key: "CEL" }, actorIds: ["me"] }])
+
+    Effect.runSync(Deferred.succeed(answer, undefined))
+    const loaded = await Effect.runPromise(
+      AtomRegistry.toStreamResult(registry, feed).pipe(Stream.filter((f) => f.events.length > 1), Stream.runHead),
+    )
+    expect(loaded._tag === "Some" && [loaded.value.events.map((e) => e.seq), [...loaded.value.live]]).toEqual([[8, 6], [8]])
+  })
 })

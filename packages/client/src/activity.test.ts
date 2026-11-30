@@ -1,6 +1,6 @@
 import type { CelloEvent, EventBody, StreamedEvent } from "@cello/contract/events"
 import { describe, expect, it } from "vitest"
-import { activityRows, BURST_MS, feedOf, withLive, type ActivityFeed } from "./activity.ts"
+import { activityRows, actorIdsOf, BURST_MS, feedOf, withLive, type ActivityFeed } from "./activity.ts"
 import type { BoardState } from "./sync/applyEvents.ts"
 
 const status = (id: string, name: string) => ({ id, workspaceId: "w", name, category: "started", position: "a", color: "#999999", hidden: false, createdAt: 1, updatedAt: 1, deletedAt: null })
@@ -48,14 +48,39 @@ const texts = (events: ReadonlyArray<StreamedEvent>) => activityRows(events, nam
 describe("activityRows: bursts", () => {
   it("folds one actor's changes to a task within 5 minutes into one row; 5:01 apart is two", () => {
     const first = move("t1", "todo", "doing", { ts: at(9, 0) })
-    expect(texts(newestFirst(first, comment("t1", "on it", { ts: at(9, 5) })))).toEqual(["moved it from Todo to In Progress and commented"])
-    expect(texts(newestFirst(first, comment("t1", "on it", { ts: at(9, 5, 1) })))).toEqual(["commented", "moved it from Todo to In Progress"])
+    expect(texts(newestFirst(first, comment("t1", "on it", { ts: at(9, 5) })))).toEqual(["moved from Todo to In Progress and commented"])
+    expect(texts(newestFirst(first, comment("t1", "on it", { ts: at(9, 5, 1) })))).toEqual(["commented", "moved from Todo to In Progress"])
     expect(BURST_MS).toBe(5 * 60_000)
   })
 
   it("measures the 5 minutes from the burst's oldest change, so an hour of work isn't one row", () => {
     const steady = [0, 2, 4, 6, 8].map((m) => comment("t1", `step ${m}`, { ts: at(9, m) }))
-    expect(activityRows(newestFirst(...steady), names).map((r) => r.text)).toEqual(["commented 3 times", "commented 2 times"])
+    expect(activityRows(newestFirst(...steady), names).map((r) => r.text)).toEqual(["commented 2 times", "commented 3 times"])
+  })
+
+  it("a live event never splits or renames the rows before it: it joins the newest row or starts its own", () => {
+    const steady = [0, 2, 4, 6, 8, 10, 12].map((m) => comment("t1", `step ${m}`, { ts: at(9, m) }))
+    const rowsOf = (n: number) => activityRows(newestFirst(...steady.slice(0, n)), names).map((r) => [r.id, r.text])
+    for (let n = 1; n < steady.length; n++) {
+      const [, ...before] = rowsOf(n)
+      const after = rowsOf(n + 1)
+      expect(after.slice(after.length - before.length)).toEqual(before)
+    }
+  })
+
+  it("says what changed without 'it': the row names the task after the text", () => {
+    expect(texts([ev({ type: "task.archived", id: "t1", version: 2 })])).toEqual(["archived"])
+    expect(texts([ev({ type: "task.unarchived", id: "t1", version: 2 })])).toEqual(["restored"])
+    expect(texts([ev({ type: "task.milestone_changed", id: "t1", before: null, after: "m1", version: 2 })])).toEqual(["added to a milestone"])
+    expect(texts([ev({ type: "task.milestone_changed", id: "t1", before: "m1", after: null, version: 2 })])).toEqual(["removed from a milestone"])
+  })
+
+  it("nets archive and restore out, like moves", () => {
+    const archived = ev({ type: "task.archived", id: "t1", version: 2 })
+    const restored = ev({ type: "task.unarchived", id: "t1", version: 3 })
+    expect(texts(newestFirst(comment("t1", "x"), archived, restored))).toEqual(["commented"])
+    expect(texts(newestFirst(comment("t1", "x"), restored, archived))).toEqual(["commented"])
+    expect(texts(newestFirst(archived, restored, ev({ type: "task.archived", id: "t1", version: 4 })))).toEqual(["archived"])
   })
 
   it("another actor, another task, or midnight in between starts a new row", () => {
@@ -67,8 +92,8 @@ describe("activityRows: bursts", () => {
   })
 
   it("nets moves out to the first column and the last; there and back says the last move", () => {
-    expect(texts(newestFirst(move("t1", "todo", "doing"), move("t1", "doing", "review"), move("t1", "review", "done")))).toEqual(["moved it from Todo to Done"])
-    expect(texts(newestFirst(move("t1", "todo", "doing"), move("t1", "doing", "todo")))).toEqual(["moved it from In Progress to Todo"])
+    expect(texts(newestFirst(move("t1", "todo", "doing"), move("t1", "doing", "review"), move("t1", "review", "done")))).toEqual(["moved from Todo to Done"])
+    expect(texts(newestFirst(move("t1", "todo", "doing"), move("t1", "doing", "todo")))).toEqual(["moved from In Progress to Todo"])
   })
 
   it("lists field edits once, nets labels out, counts comments and quotes the newest one's first line", () => {
@@ -126,7 +151,7 @@ describe("activityRows: what it reads", () => {
     const c = comment("t1", "y")
     const pageOne = [c, b]
     const pageTwo = [b, a] // overlaps after a reload of page one
-    expect(activityRows([...pageOne, ...pageTwo], names).map((r) => [r.id, r.text])).toEqual([[`row:${a.seq}`, "moved it from Todo to In Progress and commented 2 times"]])
+    expect(activityRows([...pageOne, ...pageTwo], names).map((r) => [r.id, r.text])).toEqual([[`row:${a.seq}`, "moved from Todo to In Progress and commented 2 times"]])
   })
 
   it("drops events this build can't read, and events that aren't activity", () => {
@@ -158,5 +183,15 @@ describe("withLive", () => {
   it("takes the workspace's column events, which belong to no project", () => {
     const column = ev({ type: "status.created", status: status("qa", "QA") as never }, { project: null })
     expect(withLive(feed([]), [column], { projectId: "p" }).events).toEqual([column])
+  })
+})
+
+describe("actorIdsOf", () => {
+  it("picks every agent with the source's name, and every human for you", () => {
+    const agent = (id: string, name: string) => ({ id, kind: "agent", name, client: name, color: "#888888", createdAt: 0 })
+    const actors = { ...names.actors, codex: agent("codex", "Codex"), codex2: agent("codex2", "Codex") } as typeof names.actors
+    expect(actorIdsOf({ actors }, "you")).toEqual(["me"])
+    expect(actorIdsOf({ actors }, "Codex")).toEqual(["codex", "codex2"])
+    expect(actorIdsOf({ actors }, "Nobody")).toEqual([])
   })
 })

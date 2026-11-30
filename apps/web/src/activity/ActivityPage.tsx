@@ -23,7 +23,7 @@ import { useTaskPlacement } from "../task/TaskPanel.tsx"
 import { behindTask } from "../task/view.ts"
 import { ActivityRow } from "./ActivityRow.tsx"
 import { olderFamily } from "./older.ts"
-import { ALL, type ActivitySearch, actorIdsOf, sourceLabel, sourceOptions } from "./source.ts"
+import { ALL, type ActivitySearch, sourceLabel, sourceOptions } from "./source.ts"
 
 /** How far below the screen, in px, the end of the feed starts loading the next page. */
 const LOAD_AHEAD = 600
@@ -35,9 +35,8 @@ export function ActivityPage() {
   const project = board ? projectByKey(board, projectKey) : undefined
   const placement = useTaskPlacement(number !== undefined)
   if (!board || !project) return <Centered>Loading…</Centered>
-  const actorIds = actorIdsOf(board, source)
-  // All leaves `actorIds` out: the feed's atoms are keyed by the query, and `undefined` is another key.
-  const query: ActivityQuery = actorIds === undefined ? { project: project.key } : { project: project.key, actorIds }
+  // All leaves `source` out: the feed's atoms are keyed by the query, and `undefined` is another key.
+  const query: ActivityQuery = source === undefined ? { project: project.key } : { project: project.key, source }
   const openNumber = number !== undefined && /^\d+$/.test(number) ? Number(number) : undefined
   return (
     <div role="region" aria-label="Activity" data-activity-page className={`min-h-0 flex-1 overflow-y-auto px-6 py-6 ${behindTask(placement)}`}>
@@ -116,7 +115,6 @@ function Log({ board, project, query, feed, source, openNumber }: {
   const [paging, setPaging] = useState({ from: feed.next, pages: 0 })
   const pages = paging.from === feed.next ? paging.pages : 0
   const older = useAtomValue(olderFamily({ query, from: feed.next ?? 0, pages: feed.next === null ? 0 : pages }))
-  const retryOlder = useAtomRefresh(activityPageFamily({ ...query, before: older.next ?? 0 }))
   const next = pages === 0 ? feed.next : older.next
 
   // The end of the feed in view (or nearly): load the next page, and keep loading while it stays in view,
@@ -126,15 +124,21 @@ function Log({ board, project, query, feed, source, openNumber }: {
   useEffect(() => {
     const el = end.current
     if (!el) return
-    const observer = new IntersectionObserver(([entry]) => setAtEnd(entry?.isIntersecting ?? false), { rootMargin: `0px 0px ${LOAD_AHEAD}px 0px` })
+    // The page scrolls, not the window: with it as the root, `rootMargin` looks ahead below it.
+    const observer = new IntersectionObserver((entries) => setAtEnd(entries.at(-1)?.isIntersecting ?? false), {
+      root: scroller(el),
+      rootMargin: `0px 0px ${LOAD_AHEAD}px 0px`,
+    })
     observer.observe(el)
     return () => observer.disconnect()
   }, [])
   // The observer reports after layout, so right after a page renders `atEnd` can still be the old answer:
   // the end's own position decides.
   useEffect(() => {
-    const box = end.current?.getBoundingClientRect()
-    const near = box !== undefined && box.height > 0 && box.top < window.innerHeight + LOAD_AHEAD
+    const el = end.current
+    const box = el?.getBoundingClientRect()
+    const bottom = (el && scroller(el)?.getBoundingClientRect().bottom) ?? window.innerHeight
+    const near = box !== undefined && box.height > 0 && box.top < bottom + LOAD_AHEAD
     if (atEnd && near && next !== null && !older.loading && !older.failed) setPaging({ from: feed.next, pages: pages + 1 })
   }, [atEnd, next, older.loading, older.failed, feed.next, pages])
 
@@ -165,8 +169,8 @@ function Log({ board, project, query, feed, source, openNumber }: {
         ))}
       </div>
       <div ref={end} data-activity-end className="px-2 pb-2 text-xs text-faint">
-        {older.failed ? (
-          <Problem text="Couldn’t load older changes." onRetry={retryOlder} />
+        {older.failed && older.next !== null ? (
+          <OlderProblem query={query} before={older.next} />
         ) : done ? (
           rows.length > 0 ? <p data-activity-first>{source === undefined ? "That’s the project’s first change." : `That’s the first change from ${label}.`}</p> : null
         ) : (
@@ -175,6 +179,15 @@ function Log({ board, project, query, feed, source, openNumber }: {
       </div>
     </MotionConfig>
   )
+}
+
+/** The Activity page's scrolling box, the observer's root. */
+const scroller = (el: Element) => el.closest("[data-activity-page]")
+
+/** An older page failed: Try again reads it again. Mounted only then, so it never fetches a page early. */
+function OlderProblem({ query, before }: { query: ActivityQuery; before: number }) {
+  const retry = useAtomRefresh(activityPageFamily({ ...query, before }))
+  return <Problem text="Couldn’t load older changes." onRetry={retry} />
 }
 
 function Problem({ text, onRetry }: { text: string; onRetry: () => void }) {
