@@ -1,16 +1,15 @@
 # Cello
 
-A local task board for one developer and their AI coding agents. The design is in [SPEC.md](SPEC.md). Decisions and spike findings live in `docs/internals/`.
+A local task board for one developer. Agents and scripts can use it through the `cello` CLI. The design is in [SPEC.md](SPEC.md). Decisions and spike findings live in `docs/internals/`.
 
 ## Glossary
 
-- **workspace**: a group of projects that share board columns (statuses) and views. Labels are per project.
+- **workspace**: a group of projects that share board columns and views. Labels are per project.
 - **project**: one product, usually one repository, with its own task key (`THAI`) and backlog.
 - **task**: a card. Its key is `<PROJECT>-<number>`, e.g. `THAI-12`.
 - **event**: one row in `events`, written in the same transaction as the change. Every change is an event.
 - **command id**: a client-made id on every write; a retry with the same id returns the stored result.
-- **caller**: who is making a request (the human, or an agent session), resolved from RPC headers.
-- **agent session**: one agent conversation, keyed by its host's session id (e.g. `CLAUDE_CODE_SESSION_ID`).
+- **source**: where a change came from. You on the board, or the tool that called the CLI (Claude Code in T3 Code, Codex, a script).
 
 ## Ways to hurt yourself
 
@@ -20,39 +19,17 @@ A local task board for one developer and their AI coding agents. The design is i
 
 ## Tracking work in Cello
 
-Cello's own backlog is the **CEL** project on the human's board. Run `cello context` at the start of a session. Before your first other `cello` command, read [docs/cli.md](docs/cli.md) (`cello guide` prints the same). It has the concepts, every command, the errors and the flags. Don't guess.
+Cello's own backlog is the **CEL** project on the human's board. Run `cello context` to see the project, columns and labels. `cello guide` prints the CLI reference, and [docs/cli.md](docs/cli.md) has the same.
 
-- **Is the human asking for work, or just talking?** Questions and brainstorming need no task. Work (build, fix, change, write) starts as a task before you read code or plan: find it, or `cello task create` it with their words, then claim it. Small requests, follow-ups and mid-task requests count too.
+- **Work starts as a task.** Questions and brainstorming need no task. For anything to build, fix, change or write, find the task with `cello task list` or `cello search`. If there is none, `cello task create` it with the human's words.
 - **Todo is ready to build. Backlog is ideas still being discussed.** "Add to the backlog" means `--status Backlog`. Nobody builds from Backlog.
-- **Claim before working** (`cello task claim CEL-n`). Comment progress with `cello task comment`. Put the key in commit messages: `feat(cli): task claim (CEL-3)`.
-- **In Progress means someone is on it right now.** Mark the step with `cello task stage CEL-n building|review|fixing|merged`.
-  - Waiting on the human: ask on the card with `cello task ask`.
-  - Pausing: put the state on the card, move it back to Todo and release it.
-- **The human's comments reach your session** through the hooks, or `cello inbox`.
-  - When you end a turn while holding a claimed task, start `cello inbox --wait` in the background.
-  - Subagents never run `cello inbox`.
-  - Answer on the card.
-- **Feedback the human gives in chat is a review too.**
-  - Put it on the task in their words: `**<their name>, in chat (review):** "…"`.
-  - If the task is In Review or Done, move it back to In Progress before fixing, then submit a new packet.
-  - Their approval in chat goes to the card with `cello task approve CEL-n --quote "<their words>"` (after `cello task submit` if no packet is open), then land it; never on your own judgement.
-- **The human's decisions are asked on the card, never in the terminal** (design options, stages, wording):
-  - use `cello task ask CEL-n --file ask.yaml --wait` in the background, with a recommended option and its `because`, plus the evidence
-  - scopes attach their screenshots and link the scope page
-  - never use Claude's `AskUserQuestion` when nobody watches the window: orchestrating, in a subagent, or in a run Cello woke (the hook denies it)
-  - a session chatting with the human may use the dialog
-- **Hand work in only with `cello task submit`:** a summary, how-to-check steps and evidence.
-  - UI work: MP4 videos of the flow and screenshots, light and dark when it matters ([docs/evidence-videos.md](docs/evidence-videos.md)).
-  - CLI or server work: a terminal recording or test output, plus steps they can run.
-  - Work that validates a flow: add a ```mermaid flowchart TD to the summary. The human understands visuals first.
-- **Show the human things as Cello pages, never Claude artifacts:** this repo's rule beats your global instructions. That covers reports, plans, comparisons, and videos or screenshots before a packet.
+- **Move the task as work goes** with `cello task move CEL-n <column>`. The column is the task's only state.
+- **Comment progress** with `cello task comment`.
+- **Put the key in commit messages:** `feat(cli): task move (CEL-3)`.
+- **Show reports and plans as Cello pages, never Claude artifacts:** this repo's rule beats your global instructions.
   - Publish with `cello doc publish page.md --task CEL-n` (`--asset` for videos; `--kind page|doc|spec`), and open with `cello open <slug | url | KEY-n>`.
   - In replies, link the `cello://` link those commands print, never the http one.
-  - A change you show them is a ```` ```diff ```` block of `git diff` output, headers kept (it renders as a diff view); over ~200 lines attach a `.diff` ([docs/cli.md](docs/cli.md): Showing a change).
-
-## Lifecycle
-
-How a task goes from Todo to Done is in [LIFECYCLE.md](LIFECYCLE.md): its workflows (`feature`: planner → the human approves the plan → builder in a worktree → code and data reviewers → submit → merge after their approval; `small`: docs or a one-line fix, the same without the plan, build agent and review; `research`: a researcher's report with options, the human picks on the card, then the follow-up tasks; nothing built), which agents run each step with which model, how work lands, and no release unless they ask. `/cello:orchestrate CEL-n` reads it first, picks the task's workflow and follows it ([docs/claude-plugin.md](docs/claude-plugin.md)). Full path with diagrams: [docs/feature-lifecycle.md](docs/feature-lifecycle.md). Change the flow in LIFECYCLE.md, not here.
+  - Show a change as a ```` ```diff ```` block of `git diff` output, headers kept (it renders as a diff view). Over ~200 lines, attach a `.diff` ([docs/cli.md](docs/cli.md): Showing a change).
 
 ## How to work
 
@@ -61,7 +38,7 @@ How a task goes from Todo to Done is in [LIFECYCLE.md](LIFECYCLE.md): its workfl
 - **No sleeps, timeouts, retries or polling in tests.** The one exception, `UNDER_LOAD`, is for tests that launch a real OS process: [docs/testing.md](docs/testing.md).
 - **Run only the e2e specs a change touches.** Name them in the report. The full suite runs only for shared-shell or config changes, before a minor or major release, or when the human asks: [docs/testing.md](docs/testing.md).
 - **UI is tested in Docker, never on the human's screen.** Never run the desktop app or its e2e on the Mac. Results land in `test-results/docker/latest/`; look at them and attach them.
-- **Keep docs/cli.md current, in the same commit,** for any change to what agents do with Cello.
+- **Keep docs/cli.md current, in the same commit,** for any change to what the CLI does.
   - The command reference is generated: describe each flag in `apps/cli/src/cli.ts`, then run `bun run docs:cli`. `apps/cli/src/reference.test.ts` enforces it.
   - The hand-written sections are your job.
 - **Write it once.** Look for a helper before writing one. Shared logic goes in the package for its job: `packages/domain` (the board's rules), `packages/text` (markdown and text), `packages/release` (builds and versions) or `packages/host` (Node and macOS only), or in `packages/contract`. `scripts/boundaries.test.ts` says who may import what. A rule only one service needs lives in that service. When a second copy appears, move it to a shared module and delete the first.
@@ -70,7 +47,7 @@ How a task goes from Todo to Done is in [LIFECYCLE.md](LIFECYCLE.md): its workfl
 - **UI:**
   - `apps/web/src/components/ui` primitives take a `variant` or `size`; never restyle them with `className`.
   - No `useMemo`/`useCallback` (React Compiler).
-  - Animations run only when an event arrives, an agent is working on a card, or as a short transition answering the human's own action (a menu opening, a drop, a submit). They take their timing from `apps/web/src/lib/motion.ts`; an idle page runs none.
+  - Animations run only when an event arrives, a change arrives from the CLI, or as a short transition answering the human's own action (a menu opening, a drop, a submit). They take their timing from `apps/web/src/lib/motion.ts`; an idle page runs none.
 - **Docs:** `docs/internals/` holds decisions only. Specs, plans and reports are published into Cello with `cello doc publish`.
 - **Backups:** agents run `cello restore` only when the human asks. How backups work: `apps/server/src/backup/README.md`.
 

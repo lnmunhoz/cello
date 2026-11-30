@@ -4,74 +4,71 @@
 * **Date:** 2026-11-14
 * **Status:** Draft, planning only. No code yet.
 
+> **2026-11-30:** narrowed to a task board. The agent integration was removed. See [docs/internals/task-board-not-agent-runner.md](docs/internals/task-board-not-agent-runner.md). Sections that describe removed features start with a "Removed 2026-11-30" note.
+
 ## Overview
 
-Cello is a local task board for one developer and the AI agents working with them. It runs on your Mac as one process with one SQLite file. You can see tasks as a kanban board, a list or a table, the same way GitHub Projects or Linear do. It is grouped into workspaces and projects, and you can register any repository as a project.
+Cello is a local task board for one developer. It runs on your Mac as one process with one SQLite file. You see tasks as a kanban board, a list or a table, the way GitHub Projects or Linear show them. Tasks are grouped into workspaces and projects, and you can register any repository as a project.
 
-Three things set it apart from Trello, Linear or GitHub Issues:
+Two things set it apart from Trello, Linear or GitHub Issues:
 
-1. **Agents are users.** Every agent works through the `cello` command-line tool from its own shell. Cello records which agent and which conversation created or changed each task, with no extra work from the agent.
-2. **You can watch agents work.** When an agent moves a card, you see its labelled cursor pick the card up and carry it to the new column. Reads, edits and comments all show up the same way. Changes never just appear.
-3. **It is instant.** Everything is local. A change made by an agent's `cello` command reaches the open board over a WebSocket in well under 100 ms.
+1. **One local board for you and the CLI.** Everything is local, in one process and one SQLite file, so a change is instant. Agents and scripts use the same `cello` command-line tool as anyone else. A change made by the CLI reaches the open board over a WebSocket in well under 100 ms.
+2. **You can watch changes happen.** When the CLI moves a card, you see a labelled cursor pick the card up and carry it to the new column. Edits and comments show up the same way, and the board updates live. Changes never just appear.
 
 ## Problem
 
-- GitHub Issues is the current tracker. Every change goes out to the network, the page doesn't update live, and agents reach it through `gh` or the GitHub MCP, both slow and heavy on tokens.
-- When an agent creates or moves an issue, nothing records which conversation did it or why. Finding the session that made a task means searching transcripts.
+- GitHub Issues is the current tracker. Every change goes out to the network, the page doesn't update live, and the `gh` CLI and the GitHub MCP server are slow and heavy on tokens.
 - Work is spread over many repositories. Nothing shows one board across all of them.
-- When an agent changes things while you watch, the page jumps to the new state. You can't tell what moved, from where, or who moved it, and after a refresh even that is gone.
+- When the CLI changes things while you watch, the page jumps to the new state. You can't tell what moved or from where, and after a refresh even that is gone.
 
 ## Who uses it
 
-- **Lucas**, in the browser on the same Mac: plans work, drags cards, reads what agents did.
-- **Coding agents** (Claude Code, Codex, T3 Code threads, Cursor, anything with a shell) through the `cello` CLI: create tasks, claim them, comment progress, link commits, write docs and specs.
-- **Git**, through an optional hook: reports commits that mention a task key.
+- **Lucas**, in the browser or the desktop app on the same Mac: plans work, drags cards, reads reports.
+- **Tools with a shell** (Claude Code, Codex, scripts) through the `cello` CLI, when a repository's AGENTS.md says to use Cello: create tasks, move them, comment progress, write docs and specs.
+- **Git**, through an optional hook: reports commits that mention a task key (not built yet).
 
 ## Goals and non-goals
 
-**In scope (v1)** (decided 2026-11-14: v1 is milestones M0 to M3, plus search and a basic list)
+**In scope**
 
 - Workspaces holding projects. A project can point at one or more repository folders, worktrees included.
-- Tasks with status, priority, labels, due date, parent/sub-tasks, assignee, markdown description, comments and links (commit, PR, branch, URL).
-- The board, a basic list layout, filters, and the All projects view.
+- Tasks with status, priority, labels, milestones, due date, parent and sub-tasks, markdown description, comments, reactions, related tasks and links (commit, PR, branch, URL).
+- The board, a list layout, filters, and the All projects view.
+- Board columns per workspace, with a kind each: Not started, Active, Done, Canceled. You add, rename, recolour, reorder, hide and delete them.
 - `cello search` over tasks and comments.
-- A `cello` command-line tool for agents (and for you and scripts), with JSON output, and a short agent guide installed as a skill.
-- Agent sessions recorded automatically on every change, with a way to get back to that conversation.
-- Live updates, agent cursors and animations, markers on recently changed cards, an activity feed and replay.
-- Linking commits to tasks by hand (`cello task link`).
-- Runs locally with one command; data lives in `~/.cello/`.
-- Installable as a standalone app from the browser (a PWA): its own dock icon and window, no browser chrome.
+- A `cello` command-line tool with JSON output, for you, scripts and any tool with a shell. `cello context` and `cello guide` give a short reference.
+- The Docs section: pages, specs and docs with attachments (`cello doc publish`, `cello open`).
+- A source on every change: "You", or the tool that called the CLI ("Claude Code · T3 Code", "Claude Code · Terminal", "Codex", else "CLI").
+- Live updates, and a cursor and move animation for every CLI change, one cursor per source.
+- The Electron desktop app with its built-in browser panel.
+- Runs locally; data lives in `~/.cello/`.
 
-**Next (v1.1, decided after two weeks of real use)**
+**Out of scope**
 
-- **Pages first**: `cello doc publish` and the page reader, with task links. *(Pulled into M2 on 2026-11-14 as CEL-13, see docs/M2.md.)*
-- Then, in an order set by use: table layout, grouping and sorting, saved views, Docs and Specs, version history, Inbox, command menu.
-- Git hook and GitHub links (M5).
-- **Desktop app** (decided 2026-11-14; moved into M2 as CEL-14 the same day, for its built-in browser panel), following T3 Code's `apps/desktop`: an Electron app with a dock icon, tray menu and `cello://THAI-12` links. Electron's Node runtime can't run the Bun server, so the app bundles the compiled `cello` binary as a sidecar, starts it or joins the running one through the server lock, and loads the board from it. Agents' CLI calls work the same whether the app is open or not.
-
-**Out of scope (v1)**
-
+- Anything that manages agents: waking or running sessions, tracking conversations or models, claims, assignees, asks, review packets and merge approval. Other tools do this better. Agents use Cello only because a repository's AGENTS.md says so, and nothing in Cello enforces it.
 - Teams, multiple human users, permissions, logins.
-- Hosting, cloud sync, mobile app. Phone access can come later through Tailscale (see Open questions).
-- Two-way sync with GitHub Issues. A one-way import may come in M5.
+- Hosting, cloud sync, mobile app. Phone access can come later through Tailscale.
+- Two-way sync with GitHub Issues.
 - Live co-editing of a document by two writers at once (CRDTs). Docs use "last save wins" with a version check.
 - Sprints, estimates, time tracking, burndown charts, notifications by email.
-- An MCP server. It can come later for agents that have no shell (Claude desktop chat, claude.ai), calling the same services as the CLI and the web app.
+- An MCP server.
 
 ## Three core ideas
 
-Most of the design follows from these three choices, so they come first.
+Most of the design follows from these three choices, so they come first. Choice 2 was replaced on 2026-11-30.
 
 ### 1. Every change is an event
 
 All writers (the browser, the CLI, the git hook) go through one HTTP API in the Cello server. Each write does two things in one SQLite transaction:
 
 - updates the current state (`tasks`, `comments`, …)
-- appends a row to `events`: sequence number, time, who (actor and session), what (`task.moved`), and the before and after values
+- appends a row to `events`: sequence number, time, who (the source), what (`task.moved`), and the before and after values
 
 After the transaction commits, the server sends the event to every open browser. That one table drives live sync, the activity feed, "who did this" on every card, the animations and replay. Undo comes after v1.
 
 ### 2. Agent identity comes from the process, not the agent
+
+> Removed 2026-11-30 (see docs/internals/task-board-not-agent-runner.md). Cello no longer tracks agent sessions. The CLI sends only the name of the tool that called it, and the server stores that as the change's source. The text below is the original design.
 
 Agents forget to pass IDs. So the agent never has to say who it is.
 
@@ -131,7 +128,7 @@ Actor (human | agent) ── Agent session ── Event (everything above, over 
 | `document_versions` | document_id, version, body, actor_id, session_id, created_at | Every save, so a page can show what changed and roll back |
 | `assets` | id, document_id, path, mime, bytes | Images and files a page references by relative path |
 | `actors` | id, kind, name, client, color | One human ("Lucas") plus one per agent client |
-| `agent_sessions` | id, actor_id, external_id, client_name, client_version, cwd, project_id, pid, title, resume_hint, started_at, last_seen_at, ended_at | `external_id` = the host's conversation id when known |
+| `agent_sessions` (removed 2026-11-30; old rows stay readable) | id, actor_id, external_id, client_name, client_version, cwd, project_id, pid, title, resume_hint, started_at, last_seen_at, ended_at | `external_id` = the host's conversation id when known |
 | `events` | seq, ts, workspace_id, project_id, entity_type, entity_id, type, actor_id, session_id, payload (JSON: before/after) | Append-only. Index on (entity_id, seq) and (ts) |
 | `views` | id, workspace_id, project_id (null = all projects), name, config (JSON) | Layout, group by, sort, filters, visible fields |
 
@@ -246,6 +243,8 @@ The git hook runs `cello hook commit`, so it needs no client of its own.
 
 ## Agent CLI
 
+> Partly removed 2026-11-30 (see docs/internals/task-board-not-agent-runner.md). `cello whoami`, `claim`, `release`, `hook`, `install claude` and the skill are gone. The rest of the CLI stays. `cello guide` is now a short plain CLI reference.
+
 Agents use Cello through the `cello` command, not an MCP server. Why:
 
 - **No cost until used.** MCP tool descriptions sit in every agent session from the start. A CLI costs nothing until the agent runs it; a short skill tells the agent it exists and loads only when relevant.
@@ -270,22 +269,21 @@ Commands are thin wrappers over the same RPCs and services (see "API contract an
 | Command | What it does |
 | --- | --- |
 | `cello context` | Start here. Current project and workspace, statuses, labels, tasks this session has claimed, recent activity. |
-| `cello whoami` | Print, as JSON, who Cello thinks is calling: agent variables seen, session, project, working folder. |
 | `cello task list` | Filter by status, label, priority, assignee, due date, text. Default: open tasks in the current project. |
 | `cello task get THAI-12` | One task with description, sub-tasks, comments, links and a short history. Shows as "reading" on the board. |
 | `cello task create "Title"` | One task, or a list with `--from-file`. Description, status, priority, labels, due date, parent. |
 | `cello task update THAI-12` | Change fields, move status or position (`--before`/`--after` another key), add or remove labels. `--expect-version` returns a conflict instead of overwriting. |
-| `cello task claim THAI-12` | Assign to this session and move to the first "started" status, in one step. Fails if another session holds it (see the claim rule in "Settled in review"). |
-| `cello task release THAI-12` | Give up a claim without finishing the task. |
 | `cello task comment THAI-12` | Add a markdown comment. |
 | `cello task link THAI-12 <sha\|url>` | Attach a commit, PR, branch or URL. |
 | `cello doc list / get / write` | Read and write docs and specs. `write` creates or updates, with an optional version check. |
 | `cello doc publish report.md` | Publish a markdown file as a page and print its link. Running it again on the same file updates the same page. `--title`, `--task THAI-12`, `--asset img.png`. |
 | `cello search "query"` | Full-text search over tasks, comments and docs (SQLite FTS5). |
 
-Plus commands for you: `cello start`, `cello service install`, `cello init`, `cello install`, `cello hook install`, `cello backup`, `cello export`.
+Plus commands for you: `cello start`, `cello service install`, `cello init`, `cello backup`, `cello export`.
 
 ### Setup
+
+> Removed 2026-11-30: `cello install claude`, `cello install codex` and the skill. A repository's AGENTS.md tells agents to use Cello, in the owner's own words.
 
 ```bash
 cello install claude     # installs the Cello skill, allowlists Bash(cello *) so agents aren't prompted
@@ -324,6 +322,8 @@ The browser keeps two kinds of state, in two places:
 - **Presence** (who is looking at what) travels on the event stream but is never stored. An agent's `cello task get` shows it reading that card for about 10 seconds.
 
 ## Agent cursors and animation
+
+> Changed 2026-11-30: there is one cursor per source, not per agent session (see docs/internals/task-board-not-agent-runner.md). The animations below stay.
 
 This is the part that makes Cello different, so it gets its own milestone (M3) and its own prototype in M0.
 
@@ -505,9 +505,13 @@ Docs, Specs and Pages share one table, one reader and **one Docs tab** with a ki
 
 ## Needs input: decisions on the card
 
+> Removed 2026-11-30 (see docs/internals/task-board-not-agent-runner.md). `cello task ask`, answers and `cello wait` are gone. Needs input stays as a plain board column. The original text follows.
+
 When an agent needs Lucas to decide something, it asks **on the card**, never in the terminal (Lucas, Nov 15). `cello task ask CEL-n` posts questions with options (one may be recommended, with a reason) and evidence (screenshots, videos, a scope page). The card moves to a **Needs input** column, counted in the sidebar and shown first on the Review page. Lucas answers next to the evidence; the answers reach the asking session through the inbox and hooks, the card returns to In Progress, and an agent waiting with `--wait` wakes up. Every question and answer stays in the task's history. Full spec: [docs/specs/needs-input.md](docs/specs/needs-input.md) (CEL-47).
 
 ## Linking commits
+
+> Changed 2026-11-30: the hook no longer reads `CLAUDE_CODE_SESSION_ID` to link a commit to a session.
 
 1. **CLI**: the agent runs `cello task link THAI-12 <sha>`. The guide asks for this.
 2. **Git hook** (more reliable): `cello hook install` adds a `post-commit` hook to each registered repo. It sends the sha, message and branch to Cello. Cello finds task keys in the message (`THAI-12`) and links them. When an agent makes the commit, the hook also reads `CLAUDE_CODE_SESSION_ID`, so the commit links to the session too.
@@ -619,12 +623,16 @@ Three fresh-context reviewers (scope, design, implementation readiness) read thi
 
 **Task claims**
 
+> Removed 2026-11-30 (see docs/internals/task-board-not-agent-runner.md). Nobody holds a task. The column is its only state.
+
 - One rule: a claim holds until the task is done, the session runs `cello task release`, you change the task yourself, or the holder is gone.
 - "Gone" means its agent process has exited, checked by pid (`CLAUDE_PID` or the process found by the identity walk). With no pid, it means 2 hours without any `cello` command from that session.
 - Taking over a claim writes a `task.claim_taken` event. The old session's next `cello` command warns it by name: "THAI-12 was taken by Codex session 9f2c."
 - A human change always wins over a claim and writes a claim-ended event.
 
 **Agent identity**
+
+> Removed 2026-11-30 (see docs/internals/task-board-not-agent-runner.md). Replaced by the source of a change.
 
 - Precedence when several sets of variables are present: `CELLO_SESSION`, then the most specific host variable (the innermost agent).
 - Fallback without a host variable: walk up the process tree to the first known agent binary and key the session on that pid plus its start time. The direct parent is usually a short-lived shell and isn't used.
@@ -639,6 +647,8 @@ Three fresh-context reviewers (scope, design, implementation readiness) read thi
 - Integration test: N CLI calls at once against a stopped server end with one server and N successes.
 
 **Connection and identity protocol**
+
+> The caller is now a source: the browser is "You", and the CLI sends the tool's name. Session headers were removed 2026-11-30 (see docs/internals/task-board-not-agent-runner.md).
 
 - One WebSocket at `/rpc`, on `127.0.0.1:4747` by default.
 - The browser is served from the same origin. The server accepts its connection only with an allowed `Origin` (`http://127.0.0.1:4747`, `http://localhost:4747`), and the caller is the human actor.
@@ -794,19 +804,18 @@ M0 spikes are throwaway prototypes and aren't test-first. From M1 on, everything
 | --- | --- | --- |
 | **M0** | Spikes: **done 2026-11-14, all pass** | (a) Identity: Claude Code passes session id and pid; nested agents get their own; subagents share the parent's (`docs/internals/session-env.md`); Codex untested until its usage limit resets. (b) UI SDK drag: 59.5–60 fps with 50 cards, keyboard moves work; keep UI SDK. (c) Agent cursor: all behaviors work; pacing numbers set (`docs/internals/spike-board-ui.md`). (d) Effect slice: compiled CLI to browser in 78–81 ms; identity in RPC headers; the contract carries into M1 (`docs/internals/spike-effect-slice.md`). |
 | **M1** | Local board | Server, schema, workspaces, projects, statuses, tasks, labels, comments. Board with drag and drop, live sync between two browser tabs, task detail. |
-| **M2** | Agents | The `cello` agent commands, `cello guide` and the skill, agent sessions, provenance on cards and in task detail, `cello init` and `cello install`, Agents section in the sidebar. |
+| **M2** | Agents (removed 2026-11-30, see docs/internals/task-board-not-agent-runner.md; the CLI, `cello guide` and provenance on cards stay as source) | The `cello` agent commands, `cello guide` and the skill, agent sessions, provenance on cards and in task detail, `cello init` and `cello install`, Agents section in the sidebar. |
 | **M3** | Watching agents | Presence, cursors, animation queues, recent-change rings, Activity tab, replay, a basic list layout, `cello search`. **v1 ends here.** |
 | **v1.1** | After two weeks of use | Pages first (`cello doc publish`, the reader, task links). Then, in the order use shows: table layout, grouping and sorting, saved views, Docs and Specs, version history, Inbox, command menu. |
 | **M5** | Git and GitHub | Post-commit hook, commit and PR links, optional one-way import of GitHub Issues. |
 
 ## How we'll know it works
 
-Proposed; Lucas to confirm.
+Proposed; Lucas to confirm. Updated 2026-11-30.
 
 - After two weeks, new tasks for active projects are made in Cello, not GitHub Issues.
-- Agents create, claim and move most tasks without being told to in the prompt.
+- Agents create and move tasks through the CLI when a repository's AGENTS.md tells them to.
 - An agent's `cello` command shows on the open board in under 100 ms (excluding the animation).
-- For every task an agent made, you can open the conversation that made it in two clicks.
 
 ## Analysis: risks and trade-offs
 
@@ -815,14 +824,14 @@ Proposed; Lucas to confirm.
 - **Effect 4 is new.** Most examples online are for v3. T3 Code runs the 4.1 line, and Cello pins the same line.
 - **Optimistic writes are hand-built.** The command atoms apply a patch, wait for the matching event and roll back on failure. T3 Code's command atoms are the model; M1 covers this with tests.
 - **The animation layer is the hardest part.** Optimistic writes, live events and queued animations can drift apart. The rule in "Three core ideas" (the store is the truth, animation is only a picture) keeps this contained. The M0 prototype proves it before M1 adds real data.
-- **Session identity depends on each host.** Claude Code passes `CLAUDE_CODE_SESSION_ID` to child processes (seen in this session's environment). Codex and T3 Code are unknown until M0. Without a variable, Cello still groups changes by the agent's parent process but can't link back.
+- **Session identity depends on each host.** (Removed 2026-11-30.) Claude Code passes `CLAUDE_CODE_SESSION_ID` to child processes (seen in this session's environment). Codex and T3 Code are unknown until M0. Without a variable, Cello still groups changes by the agent's parent process but can't link back.
 - **The SQLite file is the only copy.** Daily backups and JSON/Markdown export cover this. Tasks don't travel with git branches; commit links are the bridge.
 - **Agents have to know the CLI exists.** Unlike MCP tools, a CLI isn't listed to the agent automatically. The skill, `cello guide`, clear `--help` text and errors that say what to run next cover this. M2 should test that an agent with only the skill can finish a task end to end.
-- **Permission prompts.** Each `cello` call is a shell command. `cello install claude` allowlists `Bash(cello *)`; other hosts need the same once.
+- **Permission prompts.** (Removed 2026-11-30: `cello install claude` is gone.) Each `cello` call is a shell command. `cello install claude` allowlists `Bash(cello *)`; other hosts need the same once.
 - **Agents with no shell** (Claude desktop chat, claude.ai) can't use a CLI. An MCP server over the same services is the answer when that matters.
 - **Agents forget conventions.** The guide helps, and the git hook links commits even when the agent doesn't run `cello task link`.
 - **Scope.** Trello, Linear and Notion together is a lot. The non-goals list is the guard; Docs and Specs stay plain markdown in v1.
-- **Two agents, one task.** `cello task claim` is atomic and refuses a task another session holds. The claim rule (held until done, released, changed by you, or the holder is gone) is in "Settled in review".
+- **Two agents, one task.** (Removed 2026-11-30: no claims.) `cello task claim` is atomic and refuses a task another session holds. The claim rule (held until done, released, changed by you, or the holder is gone) is in "Settled in review".
 
 ## Alternatives weighed
 
@@ -842,7 +851,7 @@ Proposed; Lucas to confirm.
 
 1. Build from scratch. TypeScript end to end on Effect 4: Bun + Effect RPC, SQL and CLI + SQLite on the server; React + Vite + TanStack Router + Effect atoms + Zustand + UI SDK + Tailwind + Motion in the browser.
 2. One local server is the only writer. Every change is an event in an append-only `events` table, written in the same transaction as the state change.
-3. Agents use the `cello` CLI from their own shell, guided by a skill and `cello guide`. Their identity and project come from inherited environment variables and the working folder, never from arguments. A later MCP server calls the same services.
+3. (Changed 2026-11-30: no skill, no identity from the environment.) Agents use the `cello` CLI from their own shell. Their identity and project come from inherited environment variables and the working folder, never from arguments. A later MCP server calls the same services.
 4. Animations are a separate layer that replays events and never blocks or changes the store.
 5. No teams. Workspace, then project, then modules: Issues, Docs (one tab for docs, specs and pages), Activity. Workspaces stay (Lucas, 2026-11-14). One default workspace, hidden until a second exists. Each project has its own backlog; the All projects view shows them together with the same filters.
 6. GitHub is optional and comes last. Commits link to tasks through the task key in the message, a git hook and `cello task link`.
@@ -851,9 +860,11 @@ Proposed; Lucas to confirm.
 9. Test first. Unit tests sit next to the code in each domain module; integration tests in `test/integration/` run real pieces together; end-to-end tests in `e2e/` run the built binary with a real browser and record videos.
 10. Write a function once. Shared logic lives in one module (`packages/domain`, `packages/text`, `packages/release`, `packages/host`, `packages/contract` or the owning service) with its own unit tests, and every caller uses it.
 11. v1 is M0 to M3 plus search and a basic list; everything else waits for two weeks of real use. Pages come first after v1. No two-way folder sync: `cello export` is the way out.
-12. Decisions that are Lucas's are asked on the card (`cello task ask`, the Needs input column) and answered in Cello, next to the evidence, never in the terminal. The answer reaches the agent the way a Send back does.
+12. (Removed 2026-11-30.) Decisions that are Lucas's are asked on the card (`cello task ask`, the Needs input column) and answered in Cello, next to the evidence, never in the terminal. The answer reaches the agent the way a Send back does.
 
 ## Open questions for Lucas
+
+> 2026-11-30: questions 2 (T3 Code thread ids), 4 (what reaches the Inbox) and 6 (where agents publish) were about the agent integration. Question 6 is answered by AGENTS.md in each repository.
 
 1. ~~**Statuses**~~ Decided 2026-11-14: shared by all projects in a workspace.
 2. **T3 Code:** does a T3 thread pass its thread id to the shell commands its agents run? If so, provenance can link straight to the thread. M0 will check, but you may know.
