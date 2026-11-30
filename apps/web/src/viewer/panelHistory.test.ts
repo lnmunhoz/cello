@@ -115,6 +115,17 @@ describe("closing the viewer", () => {
     expect(closeMove(hops, "b", taskWithPage)).toBe("back")
   })
 
+  it("goes back the same way from a task docked beside the Activity tab or a milestone's page", () => {
+    for (const pathname of ["/FE/activity/73", "/FE/milestones/m1/73"]) {
+      const docked: Spot = { pathname, search: {} }
+      const withPage: Spot = { pathname, search: { viewer: PAGE } }
+      expect(sideOf(docked)).toEqual({ type: "task", key: "FE-73" })
+      const hops = recordMove({}, { type: "PUSH", from: at("a", docked), to: at("b", withPage), fromPanel: true })
+      expect(backOf(hops, "b")).toEqual(docked)
+      expect(closeMove(hops, "b", withPage)).toBe("back")
+    }
+  })
+
   it("an already expanded task keeps its full page", () => {
     const full = task(73, { view: "full" })
     const hops = recordMove({}, { type: "PUSH", from: at("a", full), to: at("b", task(73, { view: "full", viewer: PAGE })), fromPanel: true })

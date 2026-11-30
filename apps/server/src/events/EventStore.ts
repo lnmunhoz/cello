@@ -110,8 +110,8 @@ export class EventStore extends Context.Service<EventStore, {
    * more. A row that doesn't decode is skipped with a warning.
    */
   readonly activity: (read: ActivityRead) => Effect.Effect<{ readonly events: ReadonlyArray<CelloEvent>; readonly next: number | null }>
-  /** Everyone with activity in a project. */
-  readonly activityActors: (projectId: string) => Effect.Effect<ReadonlyArray<string>>
+  /** Everyone with activity in a project, its workspace's column changes since the project began included. */
+  readonly activityActors: (project: { readonly projectId: string; readonly workspaceId: string }) => Effect.Effect<ReadonlyArray<string>>
 }>()("cello/EventStore") {}
 
 const make = Effect.gen(function* () {
@@ -210,9 +210,12 @@ const make = Effect.gen(function* () {
     return { page, next, columns }
   })
 
-  const activityActors = Effect.fn("EventStore.activityActors")(function* (projectId: string) {
+  const activityActors = Effect.fn("EventStore.activityActors")(function* (project: { readonly projectId: string; readonly workspaceId: string }) {
     const rows = yield* sql<{ actor_id: string }>`
-      SELECT DISTINCT actor_id FROM events WHERE project_id = ${projectId} AND ${isActivity(undefined)}`
+      SELECT actor_id FROM events WHERE project_id = ${project.projectId} AND ${isActivity(undefined)}
+      UNION
+      SELECT actor_id FROM events WHERE workspace_id = ${project.workspaceId} AND project_id IS NULL AND ${isActivity(undefined)}
+        AND seq > (SELECT MIN(seq) FROM events WHERE project_id = ${project.projectId})`
     return rows.map((r) => r.actor_id)
   }, Effect.orDie)
 

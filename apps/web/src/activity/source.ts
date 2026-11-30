@@ -13,10 +13,14 @@ export interface ActivitySearch {
 /** The filter's value for everyone; the address leaves `source` out for it. */
 export const ALL = "all"
 
-/** The Activity routes' `validateSearch`: a non-empty `source` other than All (in any case), and nothing else. */
+/**
+ * The Activity routes' `validateSearch`: a non-empty `source`, and nothing else. All and You read in any
+ * case: All is no `source`, You is `YOU`.
+ */
 export const parseActivitySearch = (search: Record<string, unknown>): ActivitySearch => {
   const source = search["source"]
-  return typeof source === "string" && source !== "" && source.toLowerCase() !== ALL ? { source } : {}
+  if (typeof source !== "string" || source === "" || source.toLowerCase() === ALL) return {}
+  return { source: source.toLowerCase() === YOU ? YOU : source }
 }
 
 /** How the filter names a source. */

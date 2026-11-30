@@ -40,7 +40,7 @@ const make = Effect.gen(function* () {
     }
     const project = yield* projects.resolve(query.project)
     const page = yield* store.activity({ projectId: project.id, workspaceId: project.workspaceId, before: query.before, limit, actorIds: query.actorIds })
-    return query.before === undefined ? { ...page, actorIds: yield* store.activityActors(project.id) } : page
+    return query.before === undefined ? { ...page, actorIds: yield* store.activityActors({ projectId: project.id, workspaceId: project.workspaceId }) } : page
   })
 
   return ActivityService.of({ list })

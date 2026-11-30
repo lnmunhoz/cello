@@ -99,3 +99,12 @@ export const parseTaskPath = (pathname: string): { projectKey: string; number: n
   const match = /^\/([^/]+)\/([^/]+)$/.exec(pathname)
   return match ? parseTaskKey(`${match[1]}-${match[2]}`) : null
 }
+
+/**
+ * The task a path shows docked beside a tab: on the board (`/CEL/3`), the Activity tab (`/CEL/activity/3`)
+ * or a milestone's page (`/CEL/milestones/<id>/3`); null for any other path.
+ */
+export const dockedTaskPath = (pathname: string): { projectKey: string; number: number } | null => {
+  const match = /^\/([^/]+)\/(?:activity\/|milestones\/[^/]+\/)([^/]+)$/.exec(pathname)
+  return match ? parseTaskKey(`${match[1]}-${match[2]}`) : parseTaskPath(pathname)
+}

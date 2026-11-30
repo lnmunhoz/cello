@@ -173,11 +173,21 @@ describe("withLive", () => {
     expect(activityRows(next.events, names, next.live)[0]).toMatchObject({ id: `row:${old.seq}`, live: true })
   })
 
-  it("keeps the same feed when a batch has nothing for it: another project, a reorder, an actor filtered out, or seqs it has", () => {
+  it("keeps the same feed when a batch has nothing for it: another project, a reorder, or seqs it has", () => {
     const old = comment("t1", "x")
     const start = feed([old])
     expect(withLive(start, [comment("t9", "x", { project: "other" }), move("t1", "todo", "todo"), old], { projectId: "p" })).toBe(start)
-    expect(withLive(start, [comment("t1", "y", { actor: "me" })], { projectId: "p", actorIds: ["cc"] })).toBe(start)
+    expect(withLive(start, [comment("t1", "y")], { projectId: "p", actorIds: ["me"] }).events).toEqual([old])
+    expect(withLive(start, [comment("t1", "y")], { projectId: "p", actorIds: ["me"] }).actorIds).toEqual(["cc"])
+  })
+
+  it("lists a new actor for the filter, even one the filter leaves out, so it can be picked without a reload", () => {
+    const start = feed([comment("t1", "x")])
+    const next = withLive(start, [comment("t1", "y", { actor: "me" }), comment("t9", "z", { actor: "gemini", project: "other" })], { projectId: "p", actorIds: ["cc"] })
+    expect(next.events).toEqual(start.events)
+    expect(next.actorIds).toEqual(["cc", "me"])
+    const column = ev({ type: "status.created", status: status("qa", "QA") as never }, { project: null, actor: "codex" })
+    expect(withLive(start, [column], { projectId: "p", actorIds: ["cc"] }).actorIds).toEqual(["cc", "codex"])
   })
 
   it("takes the workspace's column events, which belong to no project", () => {

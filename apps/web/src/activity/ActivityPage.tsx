@@ -20,7 +20,7 @@ import { activityFamily, activityPageFamily } from "../lib/cello.ts"
 import { useBoard } from "../lib/hooks.ts"
 import { useNow } from "../lib/useNow.ts"
 import { useTaskPlacement } from "../task/TaskPanel.tsx"
-import { behindTask } from "../task/view.ts"
+import { behindTask, type TaskPlacement } from "../task/view.ts"
 import { ActivityRow } from "./ActivityRow.tsx"
 import { olderFamily } from "./older.ts"
 import { ALL, type ActivitySearch, sourceLabel, sourceOptions } from "./source.ts"
@@ -35,13 +35,44 @@ export function ActivityPage() {
   const project = board ? projectByKey(board, projectKey) : undefined
   const placement = useTaskPlacement(number !== undefined)
   if (!board || !project) return <Centered>Loading…</Centered>
+  const openNumber = number !== undefined && /^\d+$/.test(number) ? Number(number) : undefined
+  return <Activity key={project.id} board={board} project={project} source={source} openNumber={openNumber} placement={placement} />
+}
+
+/**
+ * One project's tab. The header stays mounted when the Source changes, so the filter keeps its focus and
+ * its choices; the log under it starts over, at the top.
+ */
+function Activity({ board, project, source, openNumber, placement }: {
+  board: BoardState
+  project: Project
+  source: string | undefined
+  openNumber: number | undefined
+  placement: TaskPlacement
+}) {
   // All leaves `source` out: the feed's atoms are keyed by the query, and `undefined` is another key.
   const query: ActivityQuery = source === undefined ? { project: project.key } : { project: project.key, source }
-  const openNumber = number !== undefined && /^\d+$/.test(number) ? Number(number) : undefined
+  const result = useAtomValue(activityFamily(query))
+  const retry = useAtomRefresh(activityFamily(query))
+  const feed = AsyncResult.isSuccess(result) ? result.value : null
+  // The filter's choices while another source's feed loads: the last feed's.
+  const [actorIds, setActorIds] = useState<ReadonlyArray<string>>([])
+  if (feed && feed.actorIds !== actorIds) setActorIds(feed.actorIds)
+  const scroller = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (scroller.current) scroller.current.scrollTop = 0
+  }, [source])
   return (
-    <div role="region" aria-label="Activity" data-activity-page className={`min-h-0 flex-1 overflow-y-auto px-6 py-6 ${behindTask(placement)}`}>
+    <div ref={scroller} role="region" aria-label="Activity" data-activity-page className={`min-h-0 flex-1 overflow-y-auto px-6 py-6 ${behindTask(placement)}`}>
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
-        <Feed key={source ?? ALL} board={board} project={project} query={query} source={source} openNumber={openNumber} />
+        <Header board={board} project={project} source={source} actorIds={feed?.actorIds ?? actorIds} />
+        {feed ? (
+          <Log key={`${project.id}:${source ?? ALL}`} board={board} project={project} query={query} feed={feed} source={source} openNumber={openNumber} placement={placement} />
+        ) : AsyncResult.isFailure(result) ? (
+          <Problem text="Couldn’t load the activity." onRetry={retry} />
+        ) : (
+          <p className="px-2 py-4 text-[13px] text-muted">Loading activity…</p>
+        )}
       </div>
     </div>
   )
@@ -77,37 +108,15 @@ function Header({ board, project, source, actorIds }: { board: BoardState; proje
   )
 }
 
-function Feed({ board, project, query, source, openNumber }: {
-  board: BoardState
-  project: Project
-  query: ActivityQuery
-  source: string | undefined
-  openNumber: number | undefined
-}) {
-  const result = useAtomValue(activityFamily(query))
-  const retry = useAtomRefresh(activityFamily(query))
-  const feed = AsyncResult.isSuccess(result) ? result.value : null
-  return (
-    <>
-      <Header board={board} project={project} source={source} actorIds={feed?.actorIds ?? []} />
-      {feed ? (
-        <Log board={board} project={project} query={query} feed={feed} source={source} openNumber={openNumber} />
-      ) : AsyncResult.isFailure(result) ? (
-        <Problem text="Couldn’t load the activity." onRetry={retry} />
-      ) : (
-        <p className="px-2 py-4 text-[13px] text-muted">Loading activity…</p>
-      )}
-    </>
-  )
-}
-
-function Log({ board, project, query, feed, source, openNumber }: {
+function Log({ board, project, query, feed, source, openNumber, placement }: {
   board: BoardState
   project: Project
   query: ActivityQuery
   feed: ActivityFeed
   source: string | undefined
   openNumber: number | undefined
+  /** Hidden behind the task or the viewer, the end has no box; shown again, it decides again. */
+  placement: TaskPlacement
 }) {
   const now = useNow()
   // How many pages after page one to show. A fresh snapshot reloads page one with another `next`, which
@@ -140,7 +149,7 @@ function Log({ board, project, query, feed, source, openNumber }: {
     const bottom = (el && scroller(el)?.getBoundingClientRect().bottom) ?? window.innerHeight
     const near = box !== undefined && box.height > 0 && box.top < bottom + LOAD_AHEAD
     if (atEnd && near && next !== null && !older.loading && !older.failed) setPaging({ from: feed.next, pages: pages + 1 })
-  }, [atEnd, next, older.loading, older.failed, feed.next, pages])
+  }, [atEnd, next, older.loading, older.failed, feed.next, pages, placement])
 
   const rows = activityRows([...feed.events, ...older.events], board, feed.live)
   const search: ActivitySearch = source ? { source } : {}

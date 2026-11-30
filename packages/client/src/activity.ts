@@ -41,11 +41,17 @@ export const withLive = (
   query: { readonly projectId: string; readonly actorIds?: ReadonlyArray<string> | undefined },
 ): ActivityFeed => {
   const top = feed.events[0]?.seq ?? 0
-  const fresh = batch.filter((e) =>
-    e.seq > top && (e.projectId === query.projectId || e.projectId === null) && isActivity(e) &&
-    (query.actorIds === undefined || query.actorIds.includes(e.actorId)))
-  if (fresh.length === 0) return feed
-  return { ...feed, events: [...[...fresh].reverse(), ...feed.events], live: new Set([...feed.live, ...fresh.map((e) => e.seq)]) }
+  const mine = batch.filter((e) => e.seq > top && (e.projectId === query.projectId || e.projectId === null) && isActivity(e))
+  // The filter lists everyone with activity here, so a new actor counts whatever the filter shows.
+  const actorIds = [...new Set([...feed.actorIds, ...mine.map((e) => e.actorId)])]
+  const fresh = mine.filter((e) => query.actorIds === undefined || query.actorIds.includes(e.actorId))
+  if (fresh.length === 0 && actorIds.length === feed.actorIds.length) return feed
+  return {
+    ...feed,
+    events: [...[...fresh].reverse(), ...feed.events],
+    live: new Set([...feed.live, ...fresh.map((e) => e.seq)]),
+    actorIds: actorIds.length === feed.actorIds.length ? feed.actorIds : actorIds,
+  }
 }
 
 /** The source for the human's own changes. Agents are named by their tool, so no agent's name is this. */

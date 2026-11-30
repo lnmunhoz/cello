@@ -178,6 +178,31 @@ test("CEL-117: Back in the side panel returns to what it showed before: page →
   fs.rmSync(dir, { recursive: true, force: true })
 })
 
+test("CEL-45: a task docked beside the Activity tab: its page gets a Back to the task, and closing the page goes back, leaving no extra history entry", async ({ page }) => {
+  const key = uniqueKey("PBA")
+  await createProject(page, "Panel back on Activity", key)
+  cello("task", "create", "Saved library: replace Chrome bookmarks", "--project", key, "--status", "Todo")
+  cello("task", "create", "Import the bookmarks", "--project", key, "--status", "Todo")
+  const dir = publish(key)
+
+  await captionWithUrl(page, "Open the task from the Activity tab, then its page: the page shows a Back to the task")
+  await page.goto(`/${key}/activity`)
+  await page.getByRole("region", { name: "Activity" }).locator("[data-activity-row]").filter({ hasText: `${key}-1` }).first().click()
+  await expect(page).toHaveURL(new RegExp(`/${key}/activity/1$`))
+  const viewer = viewerOf(page)
+  await taskPanel(page, `${key}-1`).getByRole("region", { name: "Pages" }).getByRole("link", { name: /Saved library: design/ }).click()
+  await expect(viewer.getByRole("heading", { level: 1, name: "Saved library: design" })).toBeVisible()
+  await expect(viewer.getByRole("button", { name: `Back to ${key}-1` })).toBeVisible()
+
+  await captionWithUrl(page, "Close the page: back to the task beside the feed; browser back then leaves the task")
+  await viewer.getByRole("button", { name: "Close viewer" }).click()
+  await expect(viewer).toHaveCount(0)
+  await expect(page).toHaveURL(new RegExp(`/${key}/activity/1$`))
+  await page.goBack()
+  await expect(page).toHaveURL(new RegExp(`/${key}/activity$`))
+  fs.rmSync(dir, { recursive: true, force: true })
+})
+
 test("CEL-117: in a narrow window (600 px) there's no room for both: the page covers the task, and Back or × brings the task back", async ({ page }) => {
   const key = uniqueKey("PBN")
   await createProject(page, "Panel narrow", key)

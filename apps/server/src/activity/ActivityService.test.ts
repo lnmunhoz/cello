@@ -132,6 +132,23 @@ describe("ActivityService.list", () => {
       expect(seqs((yield* list({ project: { key: "CEL" }, actorIds: [task.createdByActorId] })).events)).toEqual([mine])
     })))
 
+  it.effect("lists who made the column changes the feed shows, and no one whose column change came before the project", () =>
+    run(Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const statuses = yield* StatusService.StatusService
+      const { workspace } = yield* setupProject
+      const actorOf = (seq: number) => sql<{ actor_id: string }>`SELECT actor_id FROM events WHERE seq = ${seq}`.pipe(Effect.map((r) => r[0]!.actor_id), Effect.orDie)
+      const early = yield* asAgent("Gemini")(statuses.create({ commandId: cmd(), workspaceId: workspace.id, name: "Old", color: "#111111" }))
+      const { result: project } = yield* (yield* ProjectService.ProjectService).create({ commandId: cmd(), workspaceId: workspace.id, name: "Thai", key: "THAI" })
+      const { result: task } = yield* (yield* TaskService.TaskService).create({ commandId: cmd(), projectId: project.id, title: "1" })
+      const column = yield* asAgent("Codex")(statuses.create({ commandId: cmd(), workspaceId: workspace.id, name: "Review", color: "#222222" }))
+
+      const page = yield* list({ project: { key: "THAI" } })
+      expect(types(page.events)).toEqual(["status.created", "task.created"])
+      expect([...page.actorIds!].sort()).toEqual([task.createdByActorId, yield* actorOf(column.seq!)].sort())
+      expect(page.actorIds).not.toContain(yield* actorOf(early.seq!))
+    })))
+
   it.effect("skips a row it can't read instead of failing the page", () =>
     run(Effect.gen(function* () {
       const tasks = yield* TaskService.TaskService
