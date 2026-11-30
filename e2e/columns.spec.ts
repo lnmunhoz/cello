@@ -22,9 +22,8 @@ import {
   uniqueKey,
 } from "./fixtures.ts"
 
-/** Visible column names on the board, left to right (excluding unfolded hidden columns). */
-const columnNames = (page: Page) =>
-  page.locator("section[data-column]").evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset["column"] ?? ""))
+/** The board's column headings, left to right (unfolded hidden columns too). */
+const columnHeadings = (page: Page) => page.locator("section[data-column] header h2")
 
 /** Opens a column's ⋯ menu by hovering the header so the quiet trigger appears, then clicking it. */
 async function openColumnMenu(page: Page, name: string): Promise<Locator> {
@@ -62,7 +61,7 @@ test("CEL-234: + Column, rename with clash check, recolour, change kind, move le
   await newInput.press("Enter")
   await expect(column(page, "Review")).toBeVisible()
   await expect(column(page, "Review")).not.toHaveAttribute("data-status-id", /^optimistic:/)
-  expect(await columnNames(page)).toEqual(["Todo", "In Progress", "Done", "Review"])
+  await expect(columnHeadings(page)).toHaveText(["Todo", "In Progress", "Done", "Review"])
 
   await caption(page, "Right-click Review's header → Rename to a clashing name: inline error, no toast")
   await column(page, "Review").locator("header").click({ button: "right" })
@@ -76,6 +75,18 @@ test("CEL-234: + Column, rename with clash check, recolour, change kind, move le
   await renameInput.press("Escape")
   await expect(renameInput).toHaveCount(0)
   await expect(column(page, "Review").getByRole("button", { name: "Review column options" })).toBeFocused()
+
+  await caption(page, "Clash again, then click away: the rename closes, Review keeps its name")
+  await column(page, "Review").locator("header").click({ button: "right" })
+  await page.getByRole("menuitem", { name: "Rename" }).click()
+  await expect(renameInput).toBeFocused()
+  await renameInput.fill("Todo")
+  await renameInput.press("Enter")
+  await expect(column(page, "Review").getByRole("alert")).toContainText("Todo is already a status")
+  await expect(renameInput).toBeFocused()
+  await renameInput.blur()
+  await expect(renameInput).toHaveCount(0)
+  await expect(column(page, "Review").locator("header h2")).toHaveText("Review")
 
   await caption(page, "Rename Review to QA")
   await openColumnMenu(page, "Review")
@@ -106,14 +117,14 @@ test("CEL-234: + Column, rename with clash check, recolour, change kind, move le
   await expect(live).toHaveAttribute("aria-live", "polite")
   await openColumnMenu(page, "QA")
   await page.getByRole("menuitem", { name: "Move left" }).click()
-  await expect.poll(() => columnNames(page)).toEqual(["Todo", "In Progress", "QA", "Done"])
+  await expect(columnHeadings(page)).toHaveText(["Todo", "In Progress", "QA", "Done"])
   await expect(column(page, "QA").getByRole("button", { name: "QA column options" })).toBeFocused()
   await expect(live).toHaveText("QA moved to position 3 of 4")
 
   await caption(page, "Move right: QA moves back after Done")
   await openColumnMenu(page, "QA")
   await page.getByRole("menuitem", { name: "Move right" }).click()
-  await expect.poll(() => columnNames(page)).toEqual(["Todo", "In Progress", "Done", "QA"])
+  await expect(columnHeadings(page)).toHaveText(["Todo", "In Progress", "Done", "QA"])
   await expect(live).toHaveText("QA moved to position 4 of 4")
 
   await caption(page, "Hide QA via its menu: it folds into Hidden columns")
@@ -148,7 +159,7 @@ test("CEL-234: delete a column with cards from two projects, refuse last Done de
   await expect(column(page, "Review")).not.toHaveAttribute("data-status-id", /^optimistic:/)
   await openColumnMenu(page, "Review")
   await page.getByRole("menuitem", { name: "Move left" }).click()
-  await expect.poll(() => columnNames(page)).toEqual(["Todo", "In Progress", "Review", "Done"])
+  await expect(columnHeadings(page)).toHaveText(["Todo", "In Progress", "Review", "Done"])
 
   await addTasks(page, "Review", ["Checkout button spacing", "Cart totals rounding"])
   await createProjectHere(page, "Acme API", apiKey)
@@ -206,6 +217,54 @@ test("CEL-234: delete a column with cards from two projects, refuse last Done de
   await expect(dialog).toContainText(`No tasks are in Scratch in any project. It leaves every board in ${workspace}.`)
   await expect(dialog.getByRole("combobox", { name: "Move them to" })).toHaveCount(0)
   await dialog.getByRole("button", { name: "Delete", exact: true }).click()
+  await expect(dialog).toBeHidden()
+  await expect(column(page, "Scratch")).toHaveCount(0)
+})
+
+test("CEL-234: a task lands in a column while its delete dialog is open: the dialog shows the server's reason and the target picker", async ({ page, cello }) => {
+  const key = uniqueKey("LATE")
+  const wsName = `Late ${key}`
+  const ws = (await cello.run((c) => c["workspace.create"]({ commandId: newCommandId(), name: wsName }))).result
+  const scratch = (await cello.run((c) => c["status.create"]({ commandId: newCommandId(), workspaceId: ws.id, name: "Scratch", color: "#26b5ce" }))).result
+  const project = (await cello.run((c) => c["project.create"]({ commandId: newCommandId(), workspaceId: ws.id, name: "Late", key }))).result
+  // The page's /rpc socket goes through the test, which can hold back task.created as if it were still on
+  // its way. Held, not dropped: the event stream waits for the page to take each frame.
+  let holding = false
+  const held: Array<string | Buffer> = []
+  let release = () => {}
+  await page.routeWebSocket(/\/rpc$/, (route) => {
+    const server = route.connectToServer()
+    server.onMessage((frame) => {
+      if (holding && String(frame).includes('"task.created"')) return void held.push(frame)
+      route.send(frame)
+    })
+    release = () => {
+      holding = false
+      for (const frame of held.splice(0)) route.send(frame)
+    }
+  })
+  await page.goto("/")
+  await switchWorkspace(page, wsName)
+  await projectLink(page, key).click()
+
+  await caption(page, "Open Delete column… on the empty Scratch column")
+  await openColumnMenu(page, "Scratch")
+  await page.getByRole("menuitem", { name: "Delete column…" }).click()
+  const dialog = page.getByRole("dialog")
+  await expect(dialog).toContainText("No tasks are in Scratch in any project.")
+
+  await caption(page, "Meanwhile a task lands in Scratch; this page hasn't heard yet. Delete: the server refuses and names why")
+  holding = true
+  await cello.run((c) => c["task.create"]({ commandId: newCommandId(), projectId: project.id, title: "Arrived late", statusId: scratch.id }))
+  await dialog.getByRole("button", { name: "Delete", exact: true }).click()
+  const picker = dialog.getByRole("combobox", { name: "Move them to" })
+  await expect(picker).toContainText("In Progress")
+  await expect(dialog).toContainText("Scratch has 1 task: name a column to move them to")
+  expect(held.length, "the page hadn't heard of the task when it asked").toBeGreaterThan(0)
+  release()
+
+  await caption(page, "Move them to In Progress and delete")
+  await dialog.getByRole("button", { name: /and delete$/ }).click()
   await expect(dialog).toBeHidden()
   await expect(column(page, "Scratch")).toHaveCount(0)
 })

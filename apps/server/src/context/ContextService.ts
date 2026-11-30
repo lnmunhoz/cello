@@ -6,7 +6,7 @@ import type { CelloEvent } from "@cello/contract/events"
 import { Caller } from "@cello/contract/rpcs"
 import type { Activity, LabelList, MilestoneDetail, MilestoneList, MilestoneSummary, ProjectContext, TaskDetail, TaskList, TaskTimeline } from "@cello/contract/views"
 import { findMilestone, milestoneProgress } from "@cello/domain/milestone"
-import { isActiveCategory, isLiveStatus } from "@cello/domain/status"
+import { isActiveCategory, liveStatuses } from "@cello/domain/status"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
@@ -140,7 +140,7 @@ const make = Effect.gen(function* () {
     const statuses = yield* selectStatuses(sql, sql`s.workspace_id = ${project.workspaceId}`)
     const labels = yield* selectLabels(sql, sql`l.project_id = ${project.id} AND l.archived_at IS NULL`)
     // By name among live columns only (CEL-234): a deleted column's name may be reused.
-    const live = statuses.filter(isLiveStatus)
+    const live = liveStatuses(statuses)
     const status = query.status === undefined ? undefined : live.find((s) => sameName(s.name, query.status!))
     if (query.status !== undefined && !status) {
       return yield* new Invalid({

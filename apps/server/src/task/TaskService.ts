@@ -3,7 +3,7 @@ import type { CelloEvent } from "@cello/contract/events"
 import type { Priority, Task } from "@cello/contract/entities"
 import { Invalid, NotFound, VersionConflict } from "@cello/contract/errors"
 import type { Caller } from "@cello/contract/rpcs"
-import { defaultStatus } from "@cello/domain/status"
+import { defaultStatus, isLiveStatus, liveStatuses } from "@cello/domain/status"
 import { parseTaskKey } from "@cello/domain/taskKey"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
@@ -145,8 +145,8 @@ const make = Effect.gen(function* () {
       const statuses = yield* selectStatuses(sql, sql`s.workspace_id = ${workspaceId}`)
       const found = statuses.find((s) => s.id === statusId)
       if (!found) return yield* new NotFound({ entity: "status", id: statusId })
-      if (found.deletedAt === null) return
-      const live = statuses.filter((s) => s.deletedAt === null).map((s) => s.name).join(", ")
+      if (isLiveStatus(found)) return
+      const live = liveStatuses(statuses).map((s) => s.name).join(", ")
       return yield* new Invalid({ field: "statusId", reason: `${found.name} was deleted. Columns: ${live}` })
     })
 

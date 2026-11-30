@@ -8,6 +8,7 @@ import { ChevronRightIcon, Maximize2Icon, Minimize2Icon, MoreHorizontalIcon, XIc
 import { useEffect, useRef, useState } from "react"
 import { NotFound } from "../app/NotFound.tsx"
 import { NARROW_WIDTH } from "../app/sidebarState.ts"
+import { isOptimisticStatus } from "../board/columns.ts"
 import { Button } from "../components/ui/Button.tsx"
 import { Input, Textarea } from "../components/ui/Input.tsx"
 import { Markdown } from "../components/ui/Markdown.tsx"
@@ -358,7 +359,8 @@ function Properties({ board, project, task }: { board: BoardState; project: Proj
   const update = useAtomSet(commands.updateTask)
   const move = useAtomSet(commands.moveTask)
   const setLabels = useAtomSet(commands.setTaskLabels)
-  const statuses = statusesOf(board, project.workspaceId)
+  // A column still waiting for the server can't take a task yet.
+  const statuses = statusesOf(board, project.workspaceId).filter((s) => !isOptimisticStatus(s.id))
   // The task's project's labels only (CEL-80), and any archived one it still carries.
   const labels = Object.values(board.labels).filter((l) => l.projectId === task.projectId && (l.archivedAt === null || task.labelIds.includes(l.id)))
   const parents = Object.values(board.tasks)

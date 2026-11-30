@@ -84,8 +84,10 @@ export function ColumnHeader({
 
   const moveLeft = moveColumnPlacement(liveStatuses, status.id, "left")
   const moveRight = moveColumnPlacement(liveStatuses, status.id, "right")
-  const hideRef = status.hidden ? null : hideRefusal(liveStatuses, status.id, true)
-  const delRef = deleteRefusal(liveStatuses, status.id, null, 0)
+  // A pending column may still fail, so it can't be what keeps this one on the board.
+  const confirmed = liveStatuses.filter((s) => !isOptimisticStatus(s.id))
+  const hideRef = status.hidden ? null : hideRefusal(confirmed, status.id, true)
+  const delRef = deleteRefusal(confirmed, status.id, null, 0)
 
   const finishRename = (refocusTrigger: boolean) => {
     renameEndedRef.current = true
@@ -109,8 +111,9 @@ export function ColumnHeader({
       finishRename(refocusTrigger)
       return
     }
-    const err = Cause.squash(exit.cause)
-    if ((err as { _tag?: string })._tag === "Invalid") {
+    // Only a name error shows here; the command toasts every other one.
+    const err = Cause.squash(exit.cause) as { _tag?: string; field?: string }
+    if (err._tag === "Invalid" && err.field === "name") {
       setRenameError(describeError(err))
       requestAnimationFrame(() => inputRef.current?.focus())
     } else {
@@ -152,7 +155,10 @@ export function ColumnHeader({
                 if (renameError) setRenameError(null)
               }}
               onBlur={() => {
-                if (!renameEndedRef.current && !savingRename && renameError === null) void saveRename(false)
+                if (renameEndedRef.current || savingRename) return
+                // Leaving a refused name cancels the rename, so the header never stays stuck editing.
+                if (renameError === null) void saveRename(false)
+                else finishRename(false)
               }}
               onKeyDown={(e) => {
                 if (e.key === "Escape") {
@@ -202,7 +208,7 @@ export function ColumnHeader({
   )
 
   if (optimistic) {
-    return <header className="group/col-header flex h-10 shrink-0 items-center gap-2 px-3">{headerInner}</header>
+    return <header className="group/reveal flex h-10 shrink-0 items-center gap-2 px-3">{headerInner}</header>
   }
 
   return (
@@ -234,7 +240,7 @@ export function ColumnHeader({
       >
         <MenuContextTrigger
           disabled={renaming}
-          render={<header className="group/col-header flex h-10 shrink-0 items-center gap-2 px-3" />}
+          render={<header className="group/reveal flex h-10 shrink-0 items-center gap-2 px-3" />}
         >
           {headerInner}
         </MenuContextTrigger>
@@ -273,7 +279,7 @@ export function ColumnHeader({
                 }}
               >
                 {STATUS_KINDS.map((kind) => {
-                  const refusal = kindChangeRefusal(liveStatuses, status.id, kind)
+                  const refusal = kindChangeRefusal(confirmed, status.id, kind)
                   return (
                     <MenuRadioItem
                       key={kind}

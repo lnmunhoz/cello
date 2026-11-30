@@ -1,7 +1,7 @@
 // Read-only views over client state, shared by every screen.
 import type { Project, Status, Task } from "@cello/contract/entities"
 import { positionBetween } from "@cello/domain/position"
-import { isLiveStatus } from "@cello/domain/status"
+import { liveStatuses } from "@cello/domain/status"
 import type { BoardState } from "./applyEvents.ts"
 
 export const comparePosition = (a: { readonly position: string }, b: { readonly position: string }): number =>
@@ -11,7 +11,7 @@ export const byPosition = <T extends { readonly position: string }>(rows: Iterab
 
 /** The workspace's live columns in board order. A deleted column (CEL-234) stays in state only so history can name it. */
 export const statusesOf = (state: BoardState, workspaceId: string): Status[] =>
-  byPosition(Object.values(state.statuses).filter((s) => s.workspaceId === workspaceId && isLiveStatus(s)))
+  byPosition(liveStatuses(Object.values(state.statuses).filter((s) => s.workspaceId === workspaceId)))
 
 /** How many tasks a column holds in each project (CEL-234), archived ones too since a delete moves them; projects by name. */
 export const columnTaskCounts = (state: BoardState, statusId: string): Array<{ project: Project; count: number; archived: number }> => {

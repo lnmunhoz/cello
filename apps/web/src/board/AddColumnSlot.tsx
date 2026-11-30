@@ -53,8 +53,9 @@ export function AddColumnSlot({
       close(false)
       return
     }
-    const err = Cause.squash(exit.cause)
-    if ((err as { _tag?: string })._tag === "Invalid") {
+    // Only a name error shows here; the command toasts every other one.
+    const err = Cause.squash(exit.cause) as { _tag?: string; field?: string }
+    if (err._tag === "Invalid" && err.field === "name") {
       setError(describeError(err))
       requestAnimationFrame(() => inputRef.current?.focus())
     } else {

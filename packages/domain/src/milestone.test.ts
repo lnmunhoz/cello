@@ -160,6 +160,11 @@ describe("reopenedAfterClose", () => {
     expect(reopenedAfterClose(closed, "completed", [moved(150, "done", "doing"), moved(160, "doing", "done")], categoryOf)).toBe(false)
     expect(reopenedAfterClose({ state: "open", closedAt: null }, "started", [moved(150, "done", "doing")], categoryOf)).toBe(false)
   })
+
+  it("not one that left Done only because its Done column was deleted (CEL-234)", () => {
+    const byDelete = { ...moved(150, "done", "doing"), because: "status.deleted" }
+    expect(reopenedAfterClose(closed, "started", [byDelete], categoryOf)).toBe(false)
+  })
 })
 
 describe("openWithoutMilestone", () => {

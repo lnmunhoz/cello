@@ -161,19 +161,25 @@ export const mightHaveReopened = (task: { readonly updatedAt: number }, mileston
 /**
  * "reopened after M3 closed": a task of a closed milestone whose history has a move out of a Done status
  * after the close, and that isn't Done or Canceled now. A task that was never Done and was only edited
- * after the close isn't. A closed milestone never reopens by itself: it stays closed, and the task's row
- * says so instead.
+ * after the close isn't, nor one moved only because its column was deleted (`because`, CEL-234). A closed
+ * milestone never reopens by itself: it stays closed, and the task's row says so instead.
  */
 export const reopenedAfterClose = (
   milestone: ClosedLike,
   category: string,
-  history: ReadonlyArray<{ readonly type: string; readonly ts: number; readonly from?: { readonly statusId: string }; readonly to?: { readonly statusId: string } }>,
+  history: ReadonlyArray<{
+    readonly type: string
+    readonly ts: number
+    readonly from?: { readonly statusId: string }
+    readonly to?: { readonly statusId: string }
+    readonly because?: string
+  }>,
   categoryOf: (statusId: string) => string | undefined,
 ): boolean => {
   if (milestone.state !== "closed" || milestone.closedAt === null || category === "completed" || category === "canceled") return false
   const closedAt = milestone.closedAt
   return history.some((e) =>
-    e.type === "task.moved" && e.ts > closedAt && e.from !== undefined && e.to !== undefined &&
+    e.type === "task.moved" && e.ts > closedAt && e.because === undefined && e.from !== undefined && e.to !== undefined &&
     categoryOf(e.from.statusId) === "completed" && categoryOf(e.to.statusId) !== "completed"
   )
 }

@@ -32,7 +32,7 @@ import { cleanReaction, groupReactions } from "@cello/domain/reaction"
 import { colorFromSeed } from "@cello/domain/color"
 import { cleanSource, sourceOf } from "@cello/domain/origin"
 import { findMilestone, progressText } from "@cello/domain/milestone"
-import { isLiveStatus } from "@cello/domain/status"
+import { liveStatuses } from "@cello/domain/status"
 import { shortCommit } from "@cello/release/build"
 import { APP_VERSION } from "@cello/release/version"
 import * as Console from "effect/Console"
@@ -150,7 +150,7 @@ const context = Command.make("context", { project, json }, (input) =>
     const ctx = yield* withClient((client) => client["context"]({ project: ref }))
     if (input.json) return yield* printJson(ctx)
     const now = (yield* CliEnv).now()
-    const live = ctx.statuses.filter(isLiveStatus)
+    const live = liveStatuses(ctx.statuses)
     const visible = live.filter((s) => !s.hidden).map((s) => s.name)
     const hidden = live.filter((s) => s.hidden).map((s) => s.name)
     const lines = [
@@ -282,7 +282,7 @@ const create = Command.make("create", {
     const written = yield* withClient((client) =>
       Effect.gen(function* () {
         const ctx = yield* client["context"]({ project: ref })
-        const status = Option.isSome(input.status) ? yield* byName("status", ctx.statuses.filter(isLiveStatus), input.status.value) : undefined
+        const status = Option.isSome(input.status) ? yield* byName("status", liveStatuses(ctx.statuses), input.status.value) : undefined
         const names = input.label.flatMap((value) => value.split(",")).filter((l) => l.trim())
         const labels = yield* Effect.forEach(names, (name) => byName("label", ctx.labels, name))
         const milestone = Option.isSome(input.milestone) ? yield* milestoneOrFail(ctx.milestones, input.milestone.value, ctx.project.key, true) : null
@@ -315,7 +315,7 @@ const move = Command.make("move", {
     const written = yield* withClient((client) =>
       Effect.gen(function* () {
         const detail = yield* client["task.get"]({ key: input.key })
-        const status = yield* byName("status", detail.statuses.filter(isLiveStatus), input.status)
+        const status = yield* byName("status", liveStatuses(detail.statuses), input.status)
         const response = yield* client["task.move"]({
           commandId: newCommandId(),
           id: detail.task.id,

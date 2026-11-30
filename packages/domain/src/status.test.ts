@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { defaultStatus, deleteRefusal, hideRefusal, isActiveCategory, isClosedCategory, isLiveStatus, kindChangeRefusal } from "./status.ts"
+import { defaultStatus, deleteRefusal, hideRefusal, isActiveCategory, isClosedCategory, isLiveStatus, kindChangeRefusal, liveStatuses } from "./status.ts"
 
 describe("isClosedCategory", () => {
   it("is true for the finished categories (Done, Canceled) and false for every other", () => {
@@ -45,6 +45,10 @@ describe("isLiveStatus", () => {
     expect(isLiveStatus(col("a", "started"))).toBe(true)
     expect(isLiveStatus(col("a", "started", { deletedAt: 5 }))).toBe(false)
   })
+
+  it("liveStatuses keeps the live ones, in order", () => {
+    expect(liveStatuses([col("a", "started"), col("b", "started", { deletedAt: 5 }), col("c", "completed")]).map((s) => s.id)).toEqual(["a", "c"])
+  })
 })
 
 describe("defaultStatus", () => {
@@ -84,6 +88,15 @@ describe("deleteRefusal", () => {
     expect(deleteRefusal([col("only", "completed"), col("gone", "started", { deletedAt: 1 })], "only", null, 0)).toMatchObject({ field: "id" })
     expect(deleteRefusal(board, "done", "doing", 0)).toMatchObject({ field: "id", reason: expect.stringContaining("Done") })
     expect(deleteRefusal([...board, col("shipped", "completed")], "done", "shipped", 0)).toBeNull()
+  })
+
+  it("refuses the last visible live column, in hideRefusal's words; a hidden one may go", () => {
+    // Everything but Todo hidden (or deleted): Todo is the only column left on the board.
+    const lastVisible = board.map((s) => s.id === "todo" ? s : { ...s, hidden: true, deletedAt: s.id === "doing" ? 1 : null })
+    const refusal = { field: "id", reason: "Todo is the last visible column: show another one first" }
+    expect(deleteRefusal(lastVisible, "todo", "backlog", 0)).toEqual(refusal)
+    expect(hideRefusal(lastVisible, "todo", true)?.reason).toBe(refusal.reason)
+    expect(deleteRefusal(lastVisible, "backlog", "todo", 0)).toBeNull()
   })
 })
 

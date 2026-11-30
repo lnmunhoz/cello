@@ -1,3 +1,4 @@
+import { liveStatuses } from "@cello/domain/status"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
@@ -13,7 +14,7 @@ const run = <A, E>(effect: Effect.Effect<A, E, any>) => asHuman(effect).pipe(Eff
 
 const statusNames = Effect.gen(function* () {
   const snapshot = yield* (yield* SnapshotService.SnapshotService).get()
-  const live = snapshot.statuses.filter((s) => s.deletedAt === null)
+  const live = liveStatuses(snapshot.statuses)
   return { names: live.map((s) => s.name), byName: Object.fromEntries(live.map((s) => [s.name, s])), workspaceId: snapshot.workspaces[0]!.id }
 })
 
@@ -245,6 +246,18 @@ describe("StatusService.delete", () => {
       expect(yield* refused(byName["Todo"]!.id, byName["Todo"]!.id)).toMatchObject({ field: "moveTo" })
       expect(yield* refused(byName["Canceled"]!.id)).toMatchObject({ _tag: "NotFound" })
       expect(yield* refused("nope")).toMatchObject({ _tag: "NotFound" })
+    })))
+
+  it.effect("refuses deleting the last visible column, as hiding it is refused", () =>
+    run(Effect.gen(function* () {
+      const statuses = yield* StatusService.StatusService
+      const { byName } = yield* statusNames
+      for (const name of ["In Progress", "Done"]) yield* statuses.update({ commandId: cmd(), id: byName[name]!.id, hidden: true })
+      expect(yield* Effect.flip(statuses.delete({ commandId: cmd(), id: byName["Todo"]!.id }))).toMatchObject({
+        _tag: "Invalid",
+        field: "id",
+        reason: "Todo is the last visible column: show another one first",
+      })
     })))
 
   it.effect("a failure mid-command writes nothing; a retry with the same command id returns the stored result", () =>

@@ -4,6 +4,7 @@ import { describeError } from "@cello/client/commands/describeError"
 import type { BoardState } from "@cello/client/sync/applyEvents"
 import { columnTaskCounts } from "@cello/client/sync/selectors"
 import type { Status } from "@cello/contract/entities"
+import { plural } from "@cello/domain/words"
 import { useAtomSet } from "@effect/atom-react"
 import * as Cause from "effect/Cause"
 import * as Exit from "effect/Exit"
@@ -36,6 +37,8 @@ export function DeleteColumnDialog({
   const [selectedTarget, setSelectedTarget] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
+  // The server found tasks this page hasn't heard of yet (one landed after the dialog opened): ask where to.
+  const [needsTarget, setNeedsTarget] = useState(false)
 
   const currentId = status?.id ?? null
   if (currentId !== lastStatusId) {
@@ -43,6 +46,7 @@ export function DeleteColumnDialog({
     setSelectedTarget(null)
     setError(null)
     setPending(false)
+    setNeedsTarget(false)
   }
 
   const workspaceName = board.workspaces[workspaceId]?.name ?? "this workspace"
@@ -51,16 +55,17 @@ export function DeleteColumnDialog({
   const effectiveTarget = selectedTarget && targets.some((t) => t.id === selectedTarget) ? selectedTarget : (fallbackTarget?.id ?? null)
   const counts = status ? columnTaskCounts(board, status.id) : []
   const taskSummary = deleteTaskSummary(counts)
+  const picking = taskSummary !== null || needsTarget
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     if (!status || pending) return
-    if (taskSummary && !effectiveTarget) return
+    if (picking && !effectiveTarget) return
     setPending(true)
     setError(null)
     const exit = await remove({
       id: status.id,
-      ...(taskSummary && effectiveTarget ? { moveTo: effectiveTarget } : {}),
+      ...(picking && effectiveTarget ? { moveTo: effectiveTarget } : {}),
     })
     setPending(false)
     if (Exit.isSuccess(exit)) {
@@ -70,6 +75,7 @@ export function DeleteColumnDialog({
     }
     const err = Cause.squash(exit.cause)
     if ((err as { _tag?: string })._tag === "Invalid") {
+      if ((err as { field?: string }).field === "moveTo") setNeedsTarget(true)
       setError(describeError(err))
     } else {
       // NotFound (already deleted elsewhere) and connection errors are toasted by onError.
@@ -91,13 +97,13 @@ export function DeleteColumnDialog({
               <DialogTitle>Delete {status.name}?</DialogTitle>
               {taskSummary ? (
                 <DialogDescription>{taskSummary.summary}</DialogDescription>
-              ) : (
+              ) : needsTarget ? null : (
                 <DialogDescription>
                   No tasks are in {status.name} in any project. It leaves every board in {workspaceName}.
                 </DialogDescription>
               )}
             </div>
-            {taskSummary ? (
+            {picking ? (
               <>
                 <Field label="Move them to" error={error}>
                   <Select
@@ -126,10 +132,8 @@ export function DeleteColumnDialog({
             ) : null}
             <div className="flex justify-end gap-2">
               <DialogClose>Cancel</DialogClose>
-              <Button type="submit" variant="danger" disabled={pending || (taskSummary !== null && !effectiveTarget)}>
-                {taskSummary
-                  ? `Move ${taskSummary.total} ${taskSummary.total === 1 ? "task" : "tasks"} and delete`
-                  : "Delete"}
+              <Button type="submit" variant="danger" disabled={pending || (picking && !effectiveTarget)}>
+                {taskSummary ? `Move ${plural(taskSummary.total, "task")} and delete` : needsTarget ? "Move tasks and delete" : "Delete"}
               </Button>
             </div>
           </form>

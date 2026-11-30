@@ -67,9 +67,22 @@ describe("newColumnPlacement", () => {
       status("canceled", "Canceled", "a4", { hidden: true, category: "canceled" }),
     ]
     const place = newColumnPlacement(statuses)
-    expect(place.before).toBe("done")
+    expect(place.before).toBeNull()
     expect(place.after).toBe("canceled")
     expect(place.position > "a3" && place.position < "a4").toBe(true)
+  })
+
+  it("names only the column below, so a second + Column sent before the first confirms lands after it, in submit order", () => {
+    // The server puts a column with only `after` right above it, past any column created meanwhile;
+    // naming `before: done` would put the second one between Done and the first.
+    const statuses = [
+      status("done", "Done", "a3", { category: "completed" }),
+      status("optimistic:1", "Review", "a35"),
+      status("canceled", "Canceled", "a4", { hidden: true, category: "canceled" }),
+    ]
+    const place = newColumnPlacement(statuses)
+    expect(place).toMatchObject({ before: null, after: "canceled" })
+    expect(place.position > "a35" && place.position < "a4").toBe(true)
   })
 
   it("appends at the end when the last column is visible, and skips optimistic ids", () => {
@@ -79,7 +92,7 @@ describe("newColumnPlacement", () => {
       status("optimistic:1", "Review", "a3"),
     ]
     const place = newColumnPlacement(statuses)
-    expect(place.before).toBe("done")
+    expect(place.before).toBeNull()
     expect(place.after).toBeNull()
     expect(place.position > "a3").toBe(true)
   })
@@ -136,6 +149,22 @@ describe("defaultDeleteTarget", () => {
     expect(defaultDeleteTarget(board, "doing")?.id).toBe("todo")
     expect(defaultDeleteTarget(board, "todo")?.id).toBe("backlog")
     expect(defaultDeleteTarget(board, "backlog")?.id).toBe("todo")
+  })
+
+  it("skips Done and Canceled kinds for the default, falling back to the plain neighbour when nothing else is left", () => {
+    const closing = [
+      status("todo", "Todo", "a0", { category: "unstarted" }),
+      status("done", "Done", "a1", { category: "completed" }),
+      status("canceled", "Canceled", "a2", { category: "canceled", hidden: true }),
+      status("qa", "QA", "a3"),
+      status("later", "Later", "a4"),
+    ]
+    expect(defaultDeleteTarget(closing, "qa")?.id).toBe("todo")
+    expect(defaultDeleteTarget(closing, "todo")?.id).toBe("qa")
+    expect(defaultDeleteTarget(closing, "later")?.id).toBe("qa")
+    const onlyClosed = [status("done", "Done", "a0", { category: "completed" }), status("qa", "QA", "a1"), status("x", "Canceled", "a2", { category: "canceled" })]
+    expect(defaultDeleteTarget(onlyClosed, "qa")?.id).toBe("done")
+    expect(defaultDeleteTarget([status("qa", "QA", "a0"), status("done", "Done", "a1", { category: "completed" })], "qa")?.id).toBe("done")
   })
 
   it("ignores optimistic columns and returns undefined when no other live column exists", () => {

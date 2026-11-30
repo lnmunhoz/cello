@@ -4,7 +4,7 @@ import type { KnownStatusCategory, Status, Task } from "@cello/contract/entities
 import { Invalid, NotFound } from "@cello/contract/errors"
 import type { Caller } from "@cello/contract/rpcs"
 import { positionsAfter } from "@cello/domain/position"
-import { deleteRefusal, hideRefusal, kindChangeRefusal, type Refusal } from "@cello/domain/status"
+import { deleteRefusal, hideRefusal, isLiveStatus, kindChangeRefusal, type Refusal } from "@cello/domain/status"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
@@ -71,7 +71,7 @@ const make = Effect.gen(function* () {
 
   /** A column nobody deleted: a deleted one can't be changed. */
   const loadLive = (id: string) =>
-    load(id).pipe(Effect.flatMap((s) => s.deletedAt === null ? Effect.succeed(s) : Effect.fail(new NotFound({ entity: "status", id }))))
+    load(id).pipe(Effect.flatMap((s) => isLiveStatus(s) ? Effect.succeed(s) : Effect.fail(new NotFound({ entity: "status", id }))))
 
   const liveOf = (workspaceId: string) => selectStatuses(sql, sql`s.workspace_id = ${workspaceId} AND s.deleted_at IS NULL`)
 

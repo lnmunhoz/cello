@@ -5,6 +5,7 @@ import { defaultStatus } from "@cello/domain/status"
 import type { Project } from "@cello/contract/entities"
 import { useAtomSet } from "@effect/atom-react"
 import { useNavigate, useParams, useRouter } from "@tanstack/react-router"
+import { isOptimisticStatus } from "../board/columns.ts"
 import { commands } from "../lib/cello.ts"
 import { writeStored } from "../lib/storage.ts"
 import { notifyHiddenTaskCreated, openTaskHere } from "../task/openTaskHere.ts"
@@ -44,7 +45,7 @@ export function useActions({ board, workspaceId, layout, typed, onToggleSidebar 
   /** Creates a task titled `title` in the current project's default column (Backlog, CEL-234), and opens it where task links open (CEL-144). */
   const createTask = async (title: string) => {
     if (!board || !workspaceId || !project || title.trim() === "") return
-    const status = defaultStatus(statusesOf(board, workspaceId))
+    const status = defaultStatus(statusesOf(board, workspaceId).filter((s) => !isOptimisticStatus(s.id)))
     if (!status) return
     const column = Object.values(board.tasks).filter((t) => t.projectId === project.id && t.statusId === status.id && t.archivedAt === null)
     const exit = await create({ projectId: project.id, title: title.trim(), statusId: status.id, ...placementAtEnd(column) })

@@ -25,9 +25,9 @@ const trigger = variants(
   {
     variant: {
       icon: "size-6 text-muted hover:bg-hover hover:text-ink data-open:bg-hover",
-      /** Quiet icon button revealed on its group's hover/focus, while open, or on touch (coarse pointer). */
+      /** Quiet icon button revealed on hover/focus of the nearest `group/reveal` ancestor, while open, or on touch (coarse pointer). */
       reveal:
-        "size-6 text-muted opacity-0 transition-opacity hover:bg-hover hover:text-ink focus-visible:opacity-100 group-hover/col-header:opacity-100 group-focus-within/col-header:opacity-100 data-open:bg-hover data-open:opacity-100 [@media(pointer:coarse)]:opacity-100",
+        "size-6 text-muted opacity-0 transition-opacity duration-(--motion-fast) ease-motion-out motion-reduce:transition-none hover:bg-hover hover:text-ink focus-visible:opacity-100 group-hover/reveal:opacity-100 group-focus-within/reveal:opacity-100 data-open:bg-hover data-open:opacity-100 [@media(pointer:coarse)]:opacity-100",
       row: "h-7 w-full justify-start px-2 text-[13px] font-medium text-ink hover:bg-hover data-open:bg-hover",
       chip: "h-7 rounded-full border border-line bg-raised px-2.5 text-[13px] font-medium text-ink shadow-card hover:bg-hover data-open:bg-hover",
       /** The workspace switcher in the collapsed sidebar: just the workspace's mark. */

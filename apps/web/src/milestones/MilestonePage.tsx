@@ -13,6 +13,7 @@ import { CalendarIcon, PencilIcon, TriangleAlertIcon } from "lucide-react"
 import { useRef, useState, type KeyboardEvent } from "react"
 import { Centered } from "../app/Home.tsx"
 import { NotFound } from "../app/NotFound.tsx"
+import { isOptimisticStatus } from "../board/columns.ts"
 import { Button } from "../components/ui/Button.tsx"
 import { Chip } from "../components/ui/Chip.tsx"
 import { Input } from "../components/ui/Input.tsx"
@@ -235,7 +236,7 @@ function AddTask({ board, workspaceId, project, milestone }: { board: BoardState
   const [title, setTitle] = useState("")
   const create = useAtomSet(commands.createTask, { mode: "promiseExit" })
   const navigate = useNavigate()
-  const status = defaultStatus(statusesOf(board, workspaceId))
+  const status = defaultStatus(statusesOf(board, workspaceId).filter((s) => !isOptimisticStatus(s.id)))
   if (!status) return null
   const submit = async () => {
     const text = title.trim()

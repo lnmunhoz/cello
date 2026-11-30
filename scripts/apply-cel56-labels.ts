@@ -196,9 +196,10 @@ export const apply = async (
 
   // 2. Every task, whatever its status.
   const names = new Map((await labelList()).filter((l) => l.label.archivedAt === null).map((l) => [l.label.id, l.label.name.toLowerCase()]))
-  const statuses = (await json<{ statuses: ReadonlyArray<{ name: string }> }>(["context", "--project", project])).statuses
+  // Live columns only: a deleted one (CEL-234) has no tasks, and its name may be taken again.
+  const statuses = (await json<{ statuses: ReadonlyArray<{ name: string; deletedAt: number | null }> }>(["context", "--project", project])).statuses
   const tasks: ListedTask[] = []
-  for (const status of statuses) {
+  for (const status of statuses.filter((s) => s.deletedAt === null)) {
     tasks.push(...(await json<{ tasks: ReadonlyArray<ListedTask> }>(["task", "list", "--project", project, "--status", status.name])).tasks)
   }
   const byNumber = (a: ListedTask, b: ListedTask) => Number(a.key.split("-")[1]) - Number(b.key.split("-")[1])

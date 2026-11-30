@@ -3,6 +3,8 @@
 import { placement } from "@cello/client/sync/selectors"
 import { STATUS_KIND_NAMES, type Status, type StatusCategory } from "@cello/contract/entities"
 import { positionBetween } from "@cello/domain/position"
+import { isClosedCategory } from "@cello/domain/status"
+import { plural } from "@cello/domain/words"
 import { PALETTE } from "../components/ui/ColorPicker.tsx"
 
 /** A column still waiting for the server's confirmation: no drops, no inline create, no menu. */
@@ -25,14 +27,14 @@ export interface ColumnPlacement {
 
 /**
  * Where a new column lands: right after the last visible column, before any trailing hidden ones (D1).
- * Optimistic ids are never sent to the server as `before`/`after`, while the local `position` still
- * sorts after any optimistic column already shown at that spot.
+ * The server gets only the confirmed column below it (none: the end), never `before`: it places the new
+ * one right above that, past any column created meanwhile, so quick submits keep their order. Optimistic
+ * ids are never sent, while the local `position` still sorts after any optimistic column already shown.
  */
 export const newColumnPlacement = (liveStatuses: ReadonlyArray<Status>): ColumnPlacement => {
   const confirmed = liveStatuses.filter((s) => !isOptimisticStatus(s.id))
   const lastConfirmedVisible = confirmed.findLastIndex((s) => !s.hidden)
-  const serverIndex = lastConfirmedVisible === -1 ? confirmed.length : lastConfirmedVisible + 1
-  const server = placement(confirmed, serverIndex)
+  const after = lastConfirmedVisible === -1 ? null : (confirmed[lastConfirmedVisible + 1]?.id ?? null)
 
   const lastVisible = liveStatuses.findLastIndex((s) => !s.hidden)
   const localIndex = lastVisible === -1 ? liveStatuses.length : lastVisible + 1
@@ -40,7 +42,7 @@ export const newColumnPlacement = (liveStatuses: ReadonlyArray<Status>): ColumnP
   const next = liveStatuses[localIndex]
   const position = positionBetween(prev?.position ?? null, next?.position ?? null)
 
-  return { before: server.before, after: server.after, position }
+  return { before: null, after, position }
 }
 
 export interface ColumnMove {
@@ -84,14 +86,17 @@ export const moveColumnPlacement = (
 }
 
 /**
- * Default target when deleting a column that holds tasks: the column to its left in board order
- * (hidden included), or the one to its right if it is first (D4).
+ * Default target when deleting a column that holds tasks: the nearest column to its left in board order
+ * (hidden included), or to its right if none, that isn't Done or Canceled, so its tasks don't quietly
+ * finish (D4). With only those left, the plain neighbour: left, or right if it is first.
  */
 export const defaultDeleteTarget = (liveStatuses: ReadonlyArray<Status>, statusId: string): Status | undefined => {
   const confirmed = liveStatuses.filter((s) => !isOptimisticStatus(s.id))
   const index = confirmed.findIndex((s) => s.id === statusId)
   if (index === -1) return undefined
-  return index > 0 ? confirmed[index - 1] : confirmed[1]
+  const open = (s: Status) => !isClosedCategory(s.category)
+  return confirmed.slice(0, index).findLast(open) ?? confirmed.slice(index + 1).find(open) ??
+    (index > 0 ? confirmed[index - 1] : confirmed[1])
 }
 
 /**
@@ -104,7 +109,7 @@ export const deleteTaskSummary = (
   const nonEmpty = counts.filter((c) => c.count > 0)
   const total = nonEmpty.reduce((sum, c) => sum + c.count, 0)
   if (total === 0) return null
-  const tasks = `${total} ${total === 1 ? "task" : "tasks"}`
+  const tasks = plural(total, "task")
   if (nonEmpty.length === 1) {
     return { total, summary: `${tasks} in ${nonEmpty[0]!.project.name}` }
   }
