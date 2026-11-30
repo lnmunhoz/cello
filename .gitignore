@@ -14,7 +14,7 @@ apps/cli/.build/
 # the zips `bun run release` attaches to the GitHub release (CEL-36)
 /release/
 .claude/worktrees/
-# per-machine Claude Code settings, e.g. the hooks `cello install claude` adds (CEL-15)
+# per-machine Claude Code settings
 .claude/settings.local.json
 
 # promo render output (rebuild with art/promo/render.sh)

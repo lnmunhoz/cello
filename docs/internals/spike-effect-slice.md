@@ -1,5 +1,7 @@
 # Spike (d): one Effect slice, end to end
 
+> History. The agent features this describes were removed on 2026-11-30; see [task-board-not-agent-runner.md](task-board-not-agent-runner.md).
+
 Run on 2026-11-14 with Bun 1.4.4 and Effect 4.1.4 (`effect`, `@effect/platform-bun`, `@effect/sql-sqlite-bun`, `@effect/atom-react`). Code: `spikes/effect-slice/`.
 
 ## What was built

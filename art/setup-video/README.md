@@ -1,5 +1,7 @@
 # Setup video (CEL-94)
 
+> History. This video shows agent features Cello removed on 2026-11-30 (the orchestrator, review packets); see [task-board-not-agent-runner.md](../../docs/internals/task-board-not-agent-runner.md). The README no longer links it.
+
 A 2:33 onboarding video: what Cello is, setting it up by pointing an agent at it, the orchestrator, and the board at work. Every shot is real footage of the app or of real commands.
 
 - **Final:** `review/cello-setup.mp4`, with a captioned copy `review/cello-setup-captions.mp4` (`review/cello-setup.srt`).

@@ -141,11 +141,9 @@ flowchart TD
     subgraph Agents["Agent hosts (Claude Code, Codex, T3 Code…)"]
         A1["cello CLI, run from the agent's shell<br/>reads session env + cwd"]
     end
-    Git["git post-commit hook<br/>runs cello hook commit"]
     Browser["Browser: React app<br/>atoms + animation layer"]
 
     A1 -- "RPC over WebSocket + session headers" --> RPC
-    Git -- "through the cello CLI" --> RPC
     Browser -- "RPC commands (optimistic)" --> RPC
     Stream -- "typed events + presence" --> Browser
 
@@ -236,8 +234,6 @@ Who is calling (actor, agent session, project) comes from the connection's sessi
 
 - an output formatter per command: short text by default, `--json` for the raw result
 - one table that turns each tagged error into a "what to do next" message
-
-The git hook runs `cello hook commit`, so it needs no client of its own.
 
 **MCP later** uses `effect/ai` (McpServer and Toolkit), served by the Cello server itself at `/mcp`. Tools are defined from the same schemas and call the same services, with a per-session caller context like T3 Code's. No new API is needed.
 
@@ -507,11 +503,11 @@ Docs, Specs and Pages share one table, one reader and **one Docs tab** with a ki
 
 > Removed 2026-11-30 (see docs/internals/task-board-not-agent-runner.md). `cello task ask`, answers and `cello wait` are gone. Needs input stays as a plain board column. The original text follows.
 
-When an agent needs Lucas to decide something, it asks **on the card**, never in the terminal (Lucas, Nov 15). `cello task ask CEL-n` posts questions with options (one may be recommended, with a reason) and evidence (screenshots, videos, a scope page). The card moves to a **Needs input** column, counted in the sidebar and shown first on the Review page. Lucas answers next to the evidence; the answers reach the asking session through the inbox and hooks, the card returns to In Progress, and an agent waiting with `--wait` wakes up. Every question and answer stays in the task's history. Full spec: [docs/specs/needs-input.md](docs/specs/needs-input.md) (CEL-47).
+When an agent needs Lucas to decide something, it asks **on the card**, never in the terminal (Lucas, Nov 15). `cello task ask CEL-n` posts questions with options (one may be recommended, with a reason) and evidence (screenshots, videos, a scope page). The card moves to a **Needs input** column, counted in the sidebar and shown first on the Review page. Lucas answers next to the evidence; the answers reach the asking session through the inbox and hooks, the card returns to In Progress, and an agent waiting with `--wait` wakes up. Every question and answer stays in the task's history. (CEL-47)
 
 ## Linking commits
 
-> Changed 2026-11-30: the hook no longer reads `CLAUDE_CODE_SESSION_ID` to link a commit to a session.
+> Changed 2026-11-30: `cello hook` was removed with the rest of the agent integration, so there is no git hook. Commits will be read from git history instead (CEL-115).
 
 1. **CLI**: the agent runs `cello task link THAI-12 <sha>`. The guide asks for this.
 2. **Git hook** (more reliable): `cello hook install` adds a `post-commit` hook to each registered repo. It sends the sha, message and branch to Cello. Cello finds task keys in the message (`THAI-12`) and links them. When an agent makes the commit, the hook also reads `CLAUDE_CODE_SESSION_ID`, so the commit links to the session too.
@@ -777,7 +773,7 @@ Shared logic exists in exactly one place, with its own unit tests, and every cal
 - **Where shared code lives:**
   - `packages/contract`: schemas and the small pure helpers that belong to them (task-key parsing, event type guards)
   - `packages/domain`: the board's pure rules, used by more than one package (fractional positions, asks, reviews, milestones, session-color hashing)
-  - `packages/text`: markdown, diffs, links and redaction (markdown section extraction for the page reader)
+  - `packages/text`: markdown, diffs, links and search text (markdown section extraction for the page reader)
   - `packages/release`: build stamps, versions and update channels
   - `packages/host`: Node and macOS code only; the web app never imports it
   - `scripts/boundaries.test.ts` checks who may import what

@@ -5,7 +5,7 @@ summary: Every deploy of Cello is a release. One command, bun run release, check
 
 ## Every deploy is a release
 
-Cello ships **only when the human says so** (Nov 18). Merging a task doesn't release it (step ⑦ in [How a feature is built](feature-lifecycle.md)); a release ships everything merged since the last one. It's one command, run on `main` in the main checkout:
+Cello ships **only when the human says so** (Nov 18). Merging a task doesn't release it; a release ships everything merged since the last one. It's one command, run on `main` in the main checkout:
 
 ```bash
 bun run release                 # picks the version from what ships: minor with any feature, else patch
