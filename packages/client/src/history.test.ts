@@ -79,6 +79,18 @@ describe("changeOf", () => {
     expect(changeOf(ev({ type: "comment.added", comment: {} as never }), state)).toBe("commented")
   })
 
+  it("names a column, milestone or page it created by its name now, and by the name it had once it's gone", () => {
+    const renamed = { ...state.statuses["doing"]!, name: "Doing" }
+    expect(changeOf(ev({ type: "status.created", status: renamed }), state)).toBe("added the column In Progress")
+    expect(changeOf(ev({ type: "status.created", status: { ...renamed, id: "gone" } }), state)).toBe("added the column Doing")
+    expect(changeOf(ev({ type: "milestone.created", milestone: { ...state.milestones["m3"]!, name: "Third" } }), state)).toBe("created the milestone M3")
+    expect(changeOf(ev({ type: "milestone.created", milestone: { ...state.milestones["m3"]!, id: "gone", name: "Third" } }), state)).toBe("created the milestone Third")
+    const doc = { id: "d1", kind: "page", title: "Plan" } as never
+    const documents = { d1: { id: "d1", kind: "page", title: "Sidebar plan" } } as never
+    expect(changeOf(ev({ type: "document.published", document: doc }), { ...state, documents })).toBe("published the page “Sidebar plan”")
+    expect(changeOf(ev({ type: "document.published", document: doc }), state)).toBe("published the page “Plan”")
+  })
+
   it("names the column added, changed or deleted, and where a deleted one's tasks went", () => {
     const status = { ...state.statuses["doing"]!, id: "review", name: "Review" }
     expect(changeOf(ev({ type: "status.created", status }), state)).toBe("added the column Review")

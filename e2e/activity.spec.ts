@@ -99,6 +99,17 @@ test("CEL-45: the source filter shows All, You and each agent; it lives in ?sour
   await expect(rows(page)).toHaveCount(1)
   await expect(rows(page).first()).toContainText("Codex created the task")
   await expect(rows(page).first()).toContainText("From Codex")
+  // The filter stayed put while the feed under it reloaded: it keeps the focus.
+  await expect(sourceFilter(page)).toBeFocused()
+
+  await caption(page, "An agent new to the project makes a change: the filter lists it at once, though Codex's feed leaves it out")
+  const gemini = await agentAs(baseURL!, "Gemini")
+  await createTask(gemini, s, "From Gemini")
+  await gemini.close()
+  await sourceFilter(page).click()
+  await expect(page.getByRole("option")).toHaveText(["All", "You", "Claude Code", "Codex", "Gemini"])
+  await page.keyboard.press("Escape")
+  await expect(rows(page)).toHaveCount(1)
 
   await captionWithUrl(page, "Reload: the filter stays")
   await page.reload()
@@ -112,11 +123,11 @@ test("CEL-45: the source filter shows All, You and each agent; it lives in ?sour
   await expect(rows(page)).toHaveCount(1)
   await expect(rows(page).first()).toContainText("You created the task")
 
-  await captionWithUrl(page, "Back to All: everyone's changes, and the address loses ?source=")
+  await captionWithUrl(page, "Back to All: everyone's changes, Gemini's included, and the address loses ?source=")
   await sourceFilter(page).click()
   await page.getByRole("option", { name: "All", exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/${s.key}/activity$`))
-  await expect(rows(page)).toHaveCount(3)
+  await expect(rows(page)).toHaveCount(4)
 })
 
 test("CEL-45: a task row docks the task beside the feed, keeping the filter; a doc row opens the doc; a milestone row its page", async ({ page, cello }) => {
@@ -133,8 +144,8 @@ test("CEL-45: a task row docks the task beside the feed, keeping the filter; a d
   await expect(taskPanel(page, `${s.key}-1`)).toBeVisible()
   await expect(feed(page)).toBeVisible()
   await expect(rows(page).filter({ hasText: "Dock me beside the feed" })).toHaveAttribute("data-current", "")
-  // The Activity tab stays selected, not Issues; the breadcrumb leads back to the feed.
-  await expect(page.locator(`a[href="/${s.key}/activity"]`)).toHaveAttribute("data-status", "active")
+  // The Activity tab stays selected, not Issues, and keeps the filter; so does the breadcrumb back to the feed.
+  await expect(page.locator(`a[href="/${s.key}/activity?source=you"]`).last()).toHaveAttribute("data-status", "active")
   await expect(page.locator(`a[href="/${s.key}/issues"]`).filter({ hasText: "Issues" })).not.toHaveAttribute("data-status", "active")
   await expect(page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Activity", exact: true })).toBeVisible()
 

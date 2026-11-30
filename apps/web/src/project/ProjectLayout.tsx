@@ -69,7 +69,9 @@ export function ProjectLayout() {
       { label: milestoneId === "none" ? "No milestone" : (milestone?.name ?? "Milestone"), link: { to: "/$projectKey/milestones/$milestoneId", params: { projectKey: project.key, milestoneId } } },
     ]
     : []
-  const activityCrumbs: Crumb[] = onActivity ? [{ label: "Activity", link: { to: "/$projectKey/activity", params: { projectKey: project.key }, search: parseActivitySearch(search) } }] : []
+  // Back to the Activity tab from a task beside it keeps its filter, from the breadcrumb or the tab.
+  const activitySearch = onActivity ? parseActivitySearch(search) : {}
+  const activityCrumbs: Crumb[] = onActivity ? [{ label: "Activity", link: { to: "/$projectKey/activity", params: { projectKey: project.key }, search: activitySearch } }] : []
   const last: Crumb[] = task
     ? [...milestoneCrumbs, ...activityCrumbs, { label: <span><span className="text-muted">{task.key}</span> {task.title}</span> }]
     : milestoneId
@@ -110,7 +112,7 @@ export function ProjectLayout() {
         <TabLink to="/$projectKey/docs" params={{ projectKey: project.key }} forceActive={slug !== undefined}>
           Docs
         </TabLink>
-        <TabLink to="/$projectKey/activity" params={{ projectKey: project.key }}>
+        <TabLink to="/$projectKey/activity" params={{ projectKey: project.key }} search={activitySearch}>
           Activity
         </TabLink>
         <TabLink to="/$projectKey/settings" params={{ projectKey: project.key }}>

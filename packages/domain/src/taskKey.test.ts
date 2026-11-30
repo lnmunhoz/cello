@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { formatTaskKey, freeProjectKey, isValidProjectKey, parseTaskKey, parseTaskPath, parseTaskQuery, reservedKeyProblem, suggestProjectKey, taskKeysIn, taskPath } from "./taskKey.ts"
+import { dockedTaskPath, formatTaskKey, freeProjectKey, isValidProjectKey, parseTaskKey, parseTaskPath, parseTaskQuery, reservedKeyProblem, suggestProjectKey, taskKeysIn, taskPath } from "./taskKey.ts"
 
 describe("project keys", () => {
   it.each([
@@ -98,6 +98,16 @@ describe("task paths", () => {
     expect(parseTaskPath("/thai/12")).toEqual({ projectKey: "THAI", number: 12 })
     for (const bad of ["/CEL/issues", "/CEL/pages/notes", "/CEL/docs", "/review", "/", "/CEL/0", "/CEL/3/x", "/C/3", "CEL/3", "/attachments/3"]) {
       expect(parseTaskPath(bad)).toBeNull()
+    }
+  })
+
+  it("reads a task docked beside a tab too: the board, the Activity tab, a milestone's page", () => {
+    expect(dockedTaskPath("/CEL/3")).toEqual({ projectKey: "CEL", number: 3 })
+    expect(dockedTaskPath("/CEL/activity/12")).toEqual({ projectKey: "CEL", number: 12 })
+    expect(dockedTaskPath("/cel/milestones/m_1/7")).toEqual({ projectKey: "CEL", number: 7 })
+    expect(dockedTaskPath("/CEL/milestones/none/7")).toEqual({ projectKey: "CEL", number: 7 })
+    for (const bad of ["/CEL/activity", "/CEL/milestones/m_1", "/CEL/pages/notes", "/CEL/docs/3", "/CEL/activity/x", "/CEL/milestones/3", "/review", "/CEL/activity/12/x"]) {
+      expect(dockedTaskPath(bad)).toBeNull()
     }
   })
 })

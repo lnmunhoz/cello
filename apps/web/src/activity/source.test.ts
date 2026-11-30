@@ -19,6 +19,12 @@ describe("the Activity tab's source filter (CEL-45)", () => {
     expect(parseActivitySearch({})).toEqual({})
   })
 
+  it("reads ?source=you, in any case, as You", () => {
+    expect(parseActivitySearch({ source: "You" })).toEqual({ source: "you" })
+    expect(parseActivitySearch({ source: "YOU" })).toEqual({ source: "you" })
+    expect(sourceOptions({ actors }, ["me"], parseActivitySearch({ source: "You" }).source).map((o) => o.label)).toEqual(["All", "You"])
+  })
+
   it("reads ?source=all, in any case, as All", () => {
     expect(parseActivitySearch({ source: "all" })).toEqual({})
     expect(parseActivitySearch({ source: "ALL" })).toEqual({})

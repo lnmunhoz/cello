@@ -11,6 +11,8 @@ const MILESTONE_FIELDS: Record<string, string> = { name: "name", goal: "goal", t
 export type HistoryNames = Pick<BoardState, "actors" | "statuses" | "labels"> & {
   /** Milestones by id (CEL-113); without them a milestone reads as "a milestone". */
   readonly milestones?: BoardState["milestones"]
+  /** Documents by id, for a page's title now; without them it reads as it was published. */
+  readonly documents?: BoardState["documents"]
 }
 
 /**
@@ -30,7 +32,8 @@ export const describeEvent = (e: StreamedEvent, state: HistoryNames, name?: stri
 }
 
 /**
- * What an event did, without who did it: "moved it from Todo to In Progress". The Activity tab's rows
+ * What an event did, without who did it: "moved it from Todo to In Progress". A column, milestone or page
+ * goes by its name now while the board has it, else by the name the event carried. The Activity tab's rows
  * (CEL-45) pass `{ it: false }`: they name the task after the text, so "moved from Todo to In Progress".
  */
 export const changeOf = (e: CelloEvent, state: HistoryNames, options: { readonly it?: boolean } = {}): string => {
@@ -63,11 +66,11 @@ export const changeOf = (e: CelloEvent, state: HistoryNames, options: { readonly
       return `moved${it} from ${milestone(e.before)} to ${milestone(e.after)}`
     }
     case "status.created":
-      return `added the column ${e.status.name}`
+      return `added the column ${state.statuses[e.status.id]?.name ?? e.status.name}`
     case "status.deleted":
       return `deleted ${column(e.id)}${e.movedTo === null ? "" : ` and moved its tasks to ${status(e.movedTo)}`}`
     case "milestone.created":
-      return `created the milestone ${e.milestone.name}`
+      return `created the milestone ${state.milestones?.[e.milestone.id]?.name ?? e.milestone.name}`
     case "milestone.updated":
       return `changed ${milestone(e.id)}'s ${andList(Object.keys(e.after).map((k) => MILESTONE_FIELDS[k] ?? k))}`
     case "milestone.closed":
@@ -89,7 +92,7 @@ export const changeOf = (e: CelloEvent, state: HistoryNames, options: { readonly
     case "reaction.removed":
       return `took back their ${e.reaction.emoji}`
     case "document.published":
-      return `published the ${e.document.kind} “${e.document.title}”`
+      return `published the ${e.document.kind} “${state.documents?.[e.document.id]?.title ?? e.document.title}”`
     case "document.updated":
       return `updated the ${e.document.kind} “${e.document.title}”`
     case "document.archived":
