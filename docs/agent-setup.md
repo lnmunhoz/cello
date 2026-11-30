@@ -15,9 +15,9 @@ flowchart TD
     A -->|"not installed"| B["② Prerequisites<br/>git, Bun 1.4.4"]
     B --> C["③ Get and build Cello<br/>clone · bun install · build · link"]
     C --> D["④ Start Cello<br/>in the background, then check it answers"]
-    D --> E["⑤ Connect their project<br/>cello init --hooks --agents-md"]
+    D --> E["⑤ Connect their project<br/>cello init --agents-md"]
     E --> F["⑥ Open the board, help them fill it"]
-    F --> G(["⑦ Tell them what's next<br/>new session, /cello:orchestrate"])
+    F --> G(["⑦ Tell them what's next"])
 ```
 
 ## ① What's there already?
@@ -88,14 +88,13 @@ Then check that it answers (give it a few seconds the first time): `cello whoami
 Back in **the person's project folder** (a git repository):
 
 ```bash
-cello init --hooks --agents-md
+cello init --agents-md
 ```
 
-One command, three things. Tell the person each one:
+One command, two things. Tell the person each one:
 
 1. **The project.** It creates a Cello project named after the folder, with its own task key (like `SHOP`, so tasks are `SHOP-1`, `SHOP-2`…), and prints the board's URL. If the folder is already a project, it says which one and changes nothing.
-2. **Claude Code hooks and plugin** (this machine only, in `.claude/settings.local.json`, which git ignores). The person's comments on a task reach the session working on it; new sessions get `/cello:orchestrate`, which runs tasks the way the repo's `LIFECYCLE.md` says; `cello` commands run without permission prompts. It also adds two guards: an agent can't edit files here before it has claimed a task, and pages are published to Cello rather than elsewhere.
-3. **A short "Tracking work in Cello" section** at the end of `AGENTS.md` (or `CLAUDE.md` when there's no AGENTS.md), so every future agent session knows the workflow. It's between markers; the rest of the file is untouched.
+2. **A short "Tracking work in Cello" section** at the end of `AGENTS.md` (or `CLAUDE.md` when there's no AGENTS.md), so every future agent session knows the workflow. It's between markers; the rest of the file is untouched.
 
 The person's name or key preference wins: `--name "Acme Shop"`, `--key SHOP`. These changes are uncommitted; mention it, and leave committing to them.
 
@@ -119,9 +118,8 @@ cello task create "Dark mode for the account pages" --status Backlog
 
 Finish with a short summary: what you installed and where, the board's URL, the project key, the tasks you created. Then the next step, in these words or close to them:
 
-- **Start a new agent session in this project.** The hooks and the plugin load when a session starts, so this one doesn't have them yet.
-- **For real work, use an orchestrator:** a strong model (for example Claude Opus at high or extra-high effort), then `/cello:orchestrate` with task keys or a goal. That session plans, hands each task to a builder agent in its own copy of the code, has a fresh reviewer check it, and sends finished work to the board's **Review** page.
-- **They can talk to the agents from Cello:** comments on a card or a review reach the session working on it.
+- **Start a new agent session in this project.** It reads the new AGENTS.md section when it starts, so this one doesn't have it yet.
+- **They can talk to the agents from Cello:** comments on a card or a review reach the session working on it, through `cello inbox`.
 - **The full guide** agents follow from here on: `cello guide`.
 
 ## If something goes wrong

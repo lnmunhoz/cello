@@ -103,10 +103,9 @@ Cello's own backlog lives on a Cello board. Most of it was built by agents claim
 | **Agent presence** | Every card shows the agent session on it, "active now" or "seen 2h ago", its stage, and which subagent (a builder, a reviewer) made each change. An **Agents working** page follows each agent's live log. |
 | **Review packets** | Summary, how-to-check steps, videos, screenshots, test output and links, reviewed on one page. Approve, send back with a note, or comment without deciding. |
 | **Needs input** | Agents ask structured questions on the card, with options, a recommendation and evidence. You answer in the app, with screenshots if you like. |
-| **Comments that reach agents** | Your comments, send-back notes and emoji reactions arrive in the agent's session through Claude Code hooks, or `cello inbox --wait` while it's idle. |
+| **Comments that reach agents** | Your comments, send-back notes and emoji reactions arrive in the agent's session through `cello inbox`, or `cello inbox --wait` while it's idle. |
 | **Pages** | Agents publish reports, specs and docs as markdown pages with images, video and Mermaid diagrams, versioned, linked to their tasks, and read in a side panel next to the board. |
 | **Desktop app** | An Electron app with a dock icon, a side panel for evidence and pages, and `cello://` links agents can put in their replies. |
-| **Claude Code plugin** | `cello install claude` adds hooks, the `/cello:orchestrate` command (it follows the repo's `LIFECYCLE.md`), and guards that keep agents from editing a repo before they've claimed a task. |
 | **Backups** | Automatic daily backups of the database and evidence, plus `cello backup` and `cello restore`. |
 
 <picture>
@@ -141,10 +140,10 @@ cello start                 # http://127.0.0.1:4747, data in ~/.cello
 Then, in any repository you want your agents to track work in:
 
 ```bash
-cello init --hooks --agents-md
+cello init --agents-md
 ```
 
-That creates the project, installs the Claude Code hooks and plugin, and adds a short "Tracking work in Cello" section to the repo's `AGENTS.md` (or `CLAUDE.md`) so every new agent session knows the workflow. Agents learn the rest from `cello guide`, the full CLI reference written for them: [docs/cli.md](docs/cli.md).
+That creates the project and adds a short "Tracking work in Cello" section to the repo's `AGENTS.md` (or `CLAUDE.md`) so every new agent session knows the workflow. Agents learn the rest from `cello guide`, the full CLI reference written for them: [docs/cli.md](docs/cli.md).
 
 ## Roadmap
 
@@ -158,14 +157,12 @@ A snapshot of Cello's own board as of November 2026. Priorities move every week.
 - **The review loop:** review packets with videos and screenshots, the Review page, Needs input questions, comments and emoji reactions that reach the agent's session, even when it's idle
 - **Pages:** reports, docs and specs published by agents, with versions, images, video and zoomable diagrams
 - **Desktop app:** Electron, with a side panel for evidence and pages and `cello://` links
-- **Setup and safety:** `cello init`, the Claude Code plugin and hooks, a guard that blocks edits before a task is claimed, daily backups and restore, a build history, and a reload prompt when Cello updates
+- **Setup and safety:** `cello init`, daily backups and restore, a build history, and a reload prompt when Cello updates
 - **Testing:** unit, integration and end-to-end tests, the browser and desktop ones in Docker with recorded videos
 
 ### 🔨 In progress
 
 - **A testing profile per project:** `cello init` inspects a repo, works out how its changes can be tested and proven, and suggests the setup it's missing
-- **Reviving an agent's session** when you comment on its task after its process has exited
-- **Smoother Claude Code setup:** `cello install claude` allows `cello` commands up front, so a permission prompt can't cut an agent off the board
 
 ### 🧭 Next
 
