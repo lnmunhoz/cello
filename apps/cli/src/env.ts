@@ -7,7 +7,7 @@ import type { Flavor } from "@cello/release/flavor"
 import * as Context from "effect/Context"
 import type { Env } from "./identity.ts"
 
-/** The build this `cello` is (CEL-37): `--version`, `cello whoami`, and the commit `cello start` reports. */
+/** The build this `cello` is (CEL-37): `--version`, `cello builds`, and the commit `cello start` reports. */
 export interface CliBuild {
   /** The git commit it was built from; null when unknown. */
   readonly commit: string | null

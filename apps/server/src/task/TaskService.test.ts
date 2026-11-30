@@ -226,6 +226,23 @@ describe("TaskService.update", () => {
       })
     })))
 
+  it.effect("two edits from the same source with the same expectedVersion: the second is a conflict (CEL-235)", () =>
+    run(Effect.gen(function* () {
+      const tasks = yield* TaskService.TaskService
+      const sql = yield* SqlClient.SqlClient
+      const { project } = yield* setupProject
+      const { result: task } = yield* tasks.create({ commandId: cmd(), projectId: project.id, title: "Old" })
+      // Two Claude Code threads share one source, so one actor: neither may overwrite the other unseen.
+      yield* sql`INSERT INTO actors (id, kind, name, client, color, created_at)
+        VALUES ('claude', 'agent', 'Claude Code', 'Claude Code', '#D97706', 0)`.pipe(Effect.orDie)
+      const asClaude = Effect.provideService(Caller, { actorId: "claude", source: "Claude Code" })
+      yield* asClaude(tasks.update({ commandId: cmd(), id: task.id, expectedVersion: 1, title: "First thread" }))
+      const error = yield* Effect.flip(asClaude(tasks.update({ commandId: cmd(), id: task.id, expectedVersion: 1, title: "Second thread" })))
+      expect(error).toMatchObject({ _tag: "VersionConflict", currentVersion: 2, changedBy: "Claude Code" })
+      const moved = yield* Effect.flip(asClaude(tasks.move({ commandId: cmd(), id: task.id, expectedVersion: 1, statusId: task.statusId })))
+      expect(moved).toMatchObject({ _tag: "VersionConflict" })
+    })))
+
   it.effect("writes only the changed fields, bumps the version, and skips a no-op", () =>
     run(Effect.gen(function* () {
       const tasks = yield* TaskService.TaskService

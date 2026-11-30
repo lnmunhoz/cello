@@ -17,7 +17,7 @@ export type Target =
 
 /**
  * Enter opens a hit; ⌘Enter (`board`) goes to its task's board, as ⌘-click on a task link does
- * (CEL-144). A comment opens its task at the comment; an old review packet opens its task; a label
+ * (CEL-144). A comment opens its task at the comment; a label
  * opens its project's Settings tab, where labels live.
  */
 export const targetOf = (hit: SearchHit, board: boolean): Target | null => {
@@ -27,8 +27,6 @@ export const targetOf = (hit: SearchHit, board: boolean): Target | null => {
       return key ? { to: "task", ...key, board } : null
     case "comment":
       return key ? { to: "task", ...key, board, comment: hit.id } : null
-    case "packet":
-      return key ? { to: "task", ...key, board } : null
     case "document":
       return hit.slug ? { to: "page", projectKey: hit.projectKey, slug: hit.slug } : null
     case "project":

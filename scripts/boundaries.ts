@@ -4,7 +4,7 @@
 //
 // Packages (packages/<name>, imported as @cello/<name>):
 //   domain   the board's rules. Pure: effect and fractional-indexing, no node:, no other @cello package.
-//   text     markdown, diffs, links, redaction. Pure; may import domain.
+//   text     markdown, diffs, links, search text. Pure; may import domain.
 //   release  builds, versions, update channels. Pure; may import domain.
 //   host     Node and macOS only (server lock, launchd, log rotation). The web app never imports it.
 

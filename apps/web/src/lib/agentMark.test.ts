@@ -2,13 +2,9 @@ import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 import {
   AGENT_BODY,
-  AGENT_CENTER,
   AGENT_EYES,
-  AGENT_FRAME,
-  AGENT_RADIUS,
   AGENT_SQUASH,
   AGENT_TIP,
-  agentFramePoint,
   agentMarkBox,
   agentMarkSvg,
 } from "./agentMark.ts"
@@ -66,31 +62,5 @@ describe("the agent mark", () => {
     const outlined = agentMarkSvg({ width: 24, body: "#141416", eyes: "#FF7A2F", outline: "white" })
     expect(outlined).toContain('stroke="white"')
     expect(outlined).toContain('paint-order="stroke"')
-  })
-
-  describe("for the animated mark (CEL-69)", () => {
-    it("names the circle the body is round around: the icon's eyes sit across its centre line", () => {
-      expect(AGENT_CENTER).toEqual({ x: 575, y: 570 })
-      expect(AGENT_RADIUS).toBe(270)
-      for (const e of AGENT_EYES) expect(e.y + e.h / 2).toBe(AGENT_CENTER.y + 5)
-    })
-
-    it("frames the body in a square that holds the tip and the whole circle, so marks line up with text at any size", () => {
-      const { x, y, size } = AGENT_FRAME
-      expect(x).toBeLessThanOrEqual(AGENT_TIP.x)
-      expect(y).toBeLessThanOrEqual(AGENT_TIP.y)
-      expect(x + size).toBeGreaterThanOrEqual(AGENT_CENTER.x + AGENT_RADIUS)
-      expect(y + size).toBeGreaterThanOrEqual(AGENT_CENTER.y + AGENT_RADIUS)
-      // Tight: less than a tenth of the frame is margin on either axis.
-      expect(size - (AGENT_CENTER.x + AGENT_RADIUS - AGENT_TIP.x)).toBeLessThan(size * 0.1)
-      expect(size - (AGENT_CENTER.y + AGENT_RADIUS - AGENT_TIP.y)).toBeLessThan(size * 0.1)
-    })
-
-    it("places a point of the icon inside the frame in percent, what CSS transform origins and translations use", () => {
-      expect(agentFramePoint({ x: AGENT_FRAME.x, y: AGENT_FRAME.y })).toEqual({ x: 0, y: 0 })
-      expect(agentFramePoint({ x: AGENT_FRAME.x + AGENT_FRAME.size, y: AGENT_FRAME.y + AGENT_FRAME.size })).toEqual({ x: 100, y: 100 })
-      const c = agentFramePoint(AGENT_CENTER)
-      expect(c.x).toBeCloseTo(((AGENT_CENTER.x - AGENT_FRAME.x) / AGENT_FRAME.size) * 100, 2)
-    })
   })
 })

@@ -21,7 +21,6 @@ const hit = (fields: Partial<SearchHit> & Pick<SearchHit, "kind" | "id">): Searc
   author: null,
   at: 0,
   status: null,
-  decision: null,
   docKind: null,
   slug: null,
   color: null,
@@ -48,12 +47,6 @@ describe("opening a result", () => {
   it("a comment opens its task at the comment, beside the page or on its board", () => {
     expect(targetOf(hit({ kind: "comment", id: "c1", taskKey: "CEL-9" }), false)).toEqual({ to: "task", projectKey: "CEL", number: 9, board: false, comment: "c1" })
     expect(targetOf(hit({ kind: "comment", id: "c1", taskKey: "CEL-9" }), true)).toEqual({ to: "task", projectKey: "CEL", number: 9, board: true, comment: "c1" })
-  })
-
-  it("an old review packet opens its task, and ⌘Enter goes to its board", () => {
-    expect(targetOf(hit({ kind: "packet", id: "r", taskKey: "CEL-3" }), false)).toEqual({ to: "task", projectKey: "CEL", number: 3, board: false })
-    expect(targetOf(hit({ kind: "packet", id: "r", taskKey: "CEL-3", decision: "approved" }), false)).toEqual({ to: "task", projectKey: "CEL", number: 3, board: false })
-    expect(targetOf(hit({ kind: "packet", id: "r", taskKey: "CEL-3" }), true)).toEqual({ to: "task", projectKey: "CEL", number: 3, board: true })
   })
 
   it("a document opens its page, a project its issues, a label its project's Settings tab", () => {
@@ -101,11 +94,11 @@ describe("the actions", () => {
     expect(actionSpecs({ ...CONTEXT, project: null }).map((a) => a.id)).not.toContain("new-task")
   })
 
-  it("Go to <project> settings finds labels, testing and profile; Open settings is the global one (CEL-164)", () => {
+  it("Go to <project> settings finds labels; Open settings is the global one (CEL-164)", () => {
     const specs = actionSpecs(CONTEXT)
     expect(specs.find((a) => a.id === "project-settings")?.label).toBe("Go to Cello settings")
     expect(actionSpecs({ ...CONTEXT, project: null }).map((a) => a.id)).not.toContain("project-settings")
-    for (const word of ["labels", "testing", "profile"]) expect(matchActions(specs, word).map((a) => a.id)).toEqual(["project-settings"])
+    for (const word of ["labels"]) expect(matchActions(specs, word).map((a) => a.id)).toEqual(["project-settings"])
     expect(matchActions(specs, "preferences").map((a) => a.id)).toEqual(["project-settings", "settings"])
     expect(matchActions(specs, "statuses").map((a) => a.id)).toEqual(["settings"])
   })
@@ -152,7 +145,7 @@ describe("what the bar lists for a search", () => {
 
   it("Peek narrows to one scope; the tabs count each", () => {
     expect(sectionsOf(found, "peek", "comment").map((s) => s.label)).toEqual(["Comments"])
-    expect(scopeCounts(found)).toEqual({ all: 15, task: 9, comment: 3, packet: 0, document: 0, project: 3 })
+    expect(scopeCounts(found)).toEqual({ all: 15, task: 9, comment: 3, document: 0, project: 3 })
     expect(scopeCounts(null).all).toBe(0)
   })
 

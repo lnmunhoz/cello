@@ -211,9 +211,10 @@ const make = Effect.gen(function* () {
       SELECT id, position FROM tasks WHERE project_id = ${projectId} AND status_id = ${statusId}`
 
   /**
-   * Fails with VersionConflict when someone other than the caller changed the task after `expected`,
-   * naming the latest of them. The caller's own newer changes don't count: quick successive edits from
-   * one screen carry the version from before the previous edit landed.
+   * Fails with VersionConflict when the task changed after `expected`, naming who changed it last. The
+   * human's own newer changes don't count for the human: quick successive edits from the board carry the
+   * version from before the previous edit landed. A CLI source's do: two threads of one tool share an
+   * actor (CEL-232), so skipping them would let one silently overwrite the other (CEL-235).
    */
   const checkVersion = (task: Task, expected: number | undefined, caller: Caller["Service"]) =>
     Effect.gen(function* () {
@@ -222,7 +223,7 @@ const make = Effect.gen(function* () {
         SELECT a.name FROM events e JOIN actors a ON a.id = e.actor_id
         WHERE e.entity_id = ${task.id}
           AND json_extract(e.payload, '$.version') > ${expected}
-          AND e.actor_id != ${caller.actorId}
+          ${caller.source === null ? sql`AND e.actor_id != ${caller.actorId}` : sql``}
         ORDER BY e.seq DESC LIMIT 1`
       if (rows.length === 0) return
       return yield* new VersionConflict({

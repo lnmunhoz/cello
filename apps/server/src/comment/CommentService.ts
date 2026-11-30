@@ -123,7 +123,8 @@ const make = Effect.gen(function* () {
       const body = yield* bodyOf(input)
       const images = yield* checkImages(input.files ?? [])
       const where = yield* placeOfTask(input.taskId)
-      // The human's own drafts of this task's box, each once; the CLI has none.
+      // The human's own drafts of this task's box, each once; the CLI has none. `answer_to` and `ask_id` are
+      // legacy column names (asks were removed in CEL-233): a draft is `answer_to = 'draft'`.
       const available = caller.source !== null ? [] : (yield* sql<{ id: string }>`
         SELECT id FROM attachments WHERE task_id = ${input.taskId} AND answer_to = 'draft' AND ask_id IS NULL AND comment_id IS NULL
           AND deleted_at IS NULL AND actor_id = ${caller.actorId}`).map((d) => d.id)

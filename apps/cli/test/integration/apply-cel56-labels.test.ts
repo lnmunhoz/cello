@@ -208,7 +208,7 @@ const setup = Effect.gen(function* () {
   yield* task("cello CLI basics", status["Todo"]!, [ui])
   yield* task("Agent sessions", status["Backlog"]!, [server])
   yield* task("Provenance on cards", status["In Progress"]!, [])
-  const env = { CLAUDE_CODE_SESSION_ID: SESSION, CLAUDE_PID: String(process.pid) }
+  const env = { CLAUDE_CODE_SESSION_ID: SESSION }
   const cli = cello({ port, env, cwd: repo })
   return {
     human,

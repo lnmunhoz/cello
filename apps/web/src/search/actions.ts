@@ -72,7 +72,7 @@ export const actionSpecs = (ctx: ActionContext): ActionSpec[] => {
       ? [
         { id: "issues" as const, label: `Go to ${ctx.project.name} issues`, icon: LayoutGridIcon, keywords: ["board", "list", "tasks"] },
         { id: "docs" as const, label: `Go to ${ctx.project.name} docs`, icon: BookOpenIcon, keywords: ["pages", "specs", "documents"] },
-        { id: "project-settings" as const, label: `Go to ${ctx.project.name} settings`, icon: Settings2Icon, keywords: ["preferences", "labels", "testing", "profile"] },
+        { id: "project-settings" as const, label: `Go to ${ctx.project.name} settings`, icon: Settings2Icon, keywords: ["preferences", "labels"] },
       ]
       : []),
     { id: "switch-project", label: "Switch project…", icon: FolderIcon, keywords: ["open", "project", "go"], opensList: true },

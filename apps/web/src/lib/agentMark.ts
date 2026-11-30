@@ -7,10 +7,8 @@
 /** The icon's coordinates (its 1024 canvas): the tip, and the circle the body is round around. */
 export const AGENT_TIP = { x: 205, y: 185 } as const
 /** The circle the body is round around; the eyes sit across its centre line. */
-export const AGENT_CENTER = { x: 575, y: 570 } as const
-export const AGENT_RADIUS = 270
-const CENTER = AGENT_CENTER
-const RADIUS = AGENT_RADIUS
+const CENTER = { x: 575, y: 570 } as const
+const RADIUS = 270
 
 const f = (n: number) => +n.toFixed(1)
 
@@ -30,19 +28,6 @@ export const AGENT_BODY = teardrop(AGENT_TIP, CENTER, RADIUS)
 
 /** The two eyes: pills of 80 × 124, side by side across the circle's centre line. */
 export const AGENT_EYES = [CENTER.x - 65, CENTER.x + 65].map((cx) => ({ x: cx - 40, y: CENTER.y + 5 - 62, w: 80, h: 124 }))
-
-/**
- * The square the animated mark draws in, in the icon's coordinates: tight round the body (tip to the
- * far side of the circle), so a mark sized like a 16 px icon is the body at about that size and lines
- * up with the text beside it. Motion (a hop, a spinning tip, a ring) spills outside it.
- */
-export const AGENT_FRAME = { x: 190, y: 178, size: 670 } as const
-
-/** A point of the icon as a percentage of AGENT_FRAME: what CSS transform origins and translations use. */
-export const agentFramePoint = (p: { readonly x: number; readonly y: number }) => ({
-  x: +(((p.x - AGENT_FRAME.x) / AGENT_FRAME.size) * 100).toFixed(2),
-  y: +(((p.y - AGENT_FRAME.y) / AGENT_FRAME.size) * 100).toFixed(2),
-})
 
 /** The mark's own box in the icon's coordinates: the body's bounds, plus room for an outline. */
 const PAD = 56

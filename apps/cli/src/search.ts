@@ -7,19 +7,15 @@ import { ago, columns } from "./format.ts"
 const HEADINGS: Record<SearchKind, string> = {
   task: "Tasks",
   comment: "Comments",
-  packet: "Review packets",
   document: "Pages and docs",
   project: "Projects",
   label: "Labels",
 }
 
-const DECISIONS = { approved: "approved", sent_back: "sent back", superseded: "superseded", withdrawn: "withdrawn" } as const
-
 /** `--kind` names: documents answer to page, doc or spec. */
 const KIND_NAMES: Record<string, SearchKind> = {
   task: "task",
   comment: "comment",
-  packet: "packet",
   page: "document",
   doc: "document",
   spec: "document",
@@ -32,7 +28,7 @@ export const kindsOf = (value: string): SearchKind[] => {
   const kinds: SearchKind[] = []
   for (const name of value.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean)) {
     const kind = KIND_NAMES[name]
-    if (!kind) throw new Error(`No kind "${name}". Kinds: task, comment, packet, page, project, label.`)
+    if (!kind) throw new Error(`No kind "${name}". Kinds: task, comment, page, project, label.`)
     if (!kinds.includes(kind)) kinds.push(kind)
   }
   return kinds
@@ -50,8 +46,6 @@ const head = (hit: SearchHit, now: number): string[] => {
       return [hit.taskKey ?? "", hit.status ?? "", title]
     case "comment":
       return [hit.taskKey ?? "", `${hit.author ?? "Someone"}, ${ago(hit.at, now)}, on ${title}`]
-    case "packet":
-      return [hit.taskKey ?? "", `${hit.author ?? "Someone"}, ${ago(hit.at, now)}, ${hit.decision ? DECISIONS[hit.decision] : "open"}, on ${title}`]
     case "document":
       return [hit.slug ?? "", hit.docKind ?? "", `${title}  · ${hit.author ?? "Someone"}, ${ago(hit.at, now)}`]
     case "project":
@@ -61,8 +55,8 @@ const head = (hit: SearchHit, now: number): string[] => {
   }
 }
 
-/** A comment's or packet's words are always worth a line; another hit's only when they matched. */
-const showsSnippet = (hit: SearchHit) => hit.snippet !== "" && (hit.kind === "comment" || hit.kind === "packet" || hit.snippetRanges.length > 0)
+/** A comment's words are always worth a line; another hit's only when they matched. */
+const showsSnippet = (hit: SearchHit) => hit.snippet !== "" && (hit.kind === "comment" || hit.snippetRanges.length > 0)
 
 const groupLines = (kind: SearchKind, total: number, hits: ReadonlyArray<SearchHit>, now: number): string[] => {
   const cells = hits.map((h) => head(h, now))
@@ -86,7 +80,7 @@ export const searchText = (results: SearchResults, options: { readonly now: numb
     if (results.jump) lines.push("")
     lines.push(`Mentions ${results.key}`)
   } else if (results.groups.length === 0) {
-    return `Nothing in ${scope} matches "${results.query}". Search looks at task keys, titles and descriptions, comments, review packets, docs, projects and labels.`
+    return `Nothing in ${scope} matches "${results.query}". Search looks at task keys, titles and descriptions, comments, docs, projects and labels.`
   }
   for (const group of results.groups) lines.push(...groupLines(group.kind, group.total, group.hits, now))
   const cut = results.groups.find((g) => g.hits.length < g.total)

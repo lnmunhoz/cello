@@ -1,7 +1,9 @@
 // Screenshots the human pastes or drops into a comment box while writing (CEL-73). Each is uploaded at once
 // (POST /tasks/<id>/uploads) and stored as a draft attachment of its task (`answer_to = 'draft'`), with no
-// event: a draft isn't board state. Sending links the drafts to the comment, by id, each once. Drafts never
-// sent are swept a week after the upload (older builds' drafts of answers to asks too).
+// event: a draft isn't board state. `answer_to` and `ask_id` are legacy names from when attachments could
+// answer asks (removed in CEL-233); only 'draft' is still written to `answer_to`. Sending links the drafts
+// to the comment, by id, each once. Drafts never sent are swept a week after the upload (older builds'
+// drafts of answers to asks too).
 import * as path from "node:path"
 import { HumanOnly, Invalid } from "@cello/contract/errors"
 import { Caller } from "@cello/contract/rpcs"

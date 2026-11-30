@@ -18,7 +18,7 @@ export interface ServedBuild {
   readonly dir: string
 }
 
-/** A screenshot for the review packet, without the recording's overlay. */
+/** A screenshot for the task's evidence, without the recording's overlay. */
 export const still = (page: Page, name: string) =>
   page.screenshot({
     path: path.join(import.meta.dirname, "videos", "evidence", `${name}.png`),

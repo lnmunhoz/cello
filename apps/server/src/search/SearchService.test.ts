@@ -22,7 +22,7 @@ const run = <A, E>(effect: Effect.Effect<A, E, any>) => asHuman(effect).pipe(Eff
 
 const agent = asAgent("Claude Code")
 
-/** A review packet as an older build stored it: Cello no longer makes them (CEL-233), but old ones stay findable. */
+/** A review packet as an older build stored it: Cello no longer makes them (CEL-233), and search leaves them out (CEL-235). */
 const oldPacket = (taskId: string, id: string, summary: string, steps: ReadonlyArray<string>, decision: string | null = null, note: string | null = null) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient
@@ -50,7 +50,7 @@ const shape = (results: SearchResults) =>
 const marked = (text: string, ranges: SearchHit["textRanges"]) => segments(text, ranges).filter((s) => s.match).map((s) => s.text)
 
 describe("SearchService.query", () => {
-  it.effect("a word finds tasks, comments, packets and documents, grouped by kind; a title match ranks above a description match", () =>
+  it.effect("a word finds tasks, comments and documents, grouped by kind; a title match ranks above a description match", () =>
     run(Effect.gen(function* () {
       const { find, task, project } = yield* setup
       const body = yield* task("Record the flow", "The evidence goes in the packet.")
@@ -67,7 +67,6 @@ describe("SearchService.query", () => {
       expect(shape(results)).toEqual([
         ["task", 2, [title.key, body.key]],
         ["comment", 1, [body.key]],
-        ["packet", 1, [title.key]],
         ["document", 1, ["Evidence videos"]],
       ])
       const [titleHit, bodyHit] = results.groups[0]!.hits
@@ -76,8 +75,7 @@ describe("SearchService.query", () => {
       const comment = results.groups[1]!.hits[0]!
       expect(comment).toMatchObject({ kind: "comment", title: "Record the flow", author: "Lucas", text: "The evidence video stops early." })
       expect(marked(comment.snippet, comment.snippetRanges)).toEqual(["evidence"])
-      expect(results.groups[2]!.hits[0]).toMatchObject({ kind: "packet", author: "Claude Code", decision: null, text: "Evidence plays inline\nOpen the packet" })
-      expect(results.groups[3]!.hits[0]).toMatchObject({ kind: "document", docKind: "doc", slug: "evidence-videos", taskId: null, titleRanges: [[0, 8]] })
+      expect(results.groups[2]!.hits[0]).toMatchObject({ kind: "document", docKind: "doc", slug: "evidence-videos", taskId: null, titleRanges: [[0, 8]] })
     })))
 
   it.effect("as you type: every prefix of a word finds it, and every word is required", () =>
@@ -135,7 +133,7 @@ describe("SearchService.query", () => {
       expect((yield* find(target.key)).jump).toBeNull()
     })))
 
-  it.effect("the index follows creates, edits, archives and deletes of tasks, comments, packets and documents", () =>
+  it.effect("the index follows creates, edits, archives and deletes of tasks, comments and documents", () =>
     run(Effect.gen(function* () {
       const { find, task, tasks, project, status } = yield* setup
       const ids = (query: string) => find(query).pipe(Effect.map((r) => r.groups.flatMap((g) => g.hits.map((h) => `${h.kind}:${h.id}`))))
@@ -168,13 +166,13 @@ describe("SearchService.query", () => {
       yield* tasks.unarchive({ commandId: cmd(), id: host.id })
       expect(yield* ids("zoom")).toEqual([`comment:${c2.id}`])
 
-      // Packets older builds made stay findable, but not superseded ones (CEL-233).
+      // Packets older builds made stay in the database but not in search: there's no page to open them on (CEL-235).
       const packetTask = yield* task("Packets")
       yield* oldPacket(packetTask.id, "r-first", "Waveform first try", ["Play it"], "superseded")
       yield* oldPacket(packetTask.id, "r-second", "Waveform second try", ["Play it"], "sent_back", "The spectrogram is clipped")
-      expect(yield* ids("waveform")).toEqual(["packet:r-second"])
-      expect(yield* ids("spectrogram")).toEqual(["packet:r-second"])
-      expect((yield* find("waveform")).groups[0]!.hits[0]!.decision).toBe("sent_back")
+      expect(yield* ids("waveform")).toEqual([])
+      expect(yield* ids("spectrogram")).toEqual([])
+      expect(yield* ids(packetTask.key)).toEqual([])
 
       const documents = yield* DocumentService.DocumentService
       const { result: doc } = yield* agent(documents.publish({ commandId: cmd(), project: { key: project.key }, body: "# Restore guide\n\nStop the server first.", slug: "restore" }))

@@ -1,4 +1,4 @@
-// `cello search` against a real server (CEL-11): an agent finds tasks, comments, packets and pages in
+// `cello search` against a real server (CEL-11): an agent finds tasks, comments and pages in
 // its project, grouped, with the matched words bracketed; a key prints the task and what mentions it;
 // --kind, --limit and --json; a bad --kind names the real ones.
 import { newCommandId } from "@cello/client/client"
@@ -9,7 +9,8 @@ import * as Effect from "effect/Effect"
 import { connect } from "../../../server/test/integration/harness.ts"
 import { cello, gitRepo } from "./cli.ts"
 
-const claude = { CLAUDE_CODE_SESSION_ID: "2fd0505c-417a-4167-acfe-2d66080fcae0", CLAUDE_PID: String(process.pid) }
+// Runs as Claude Code would: its changes are credited to "Claude Code".
+const claude = { CLAUDECODE: "1" }
 
 const setup = Effect.gen(function* () {
   const dataDir = yield* tempDataDir
@@ -73,10 +74,10 @@ describe("cello search", () => {
       expect(json.groups).toEqual([expect.objectContaining({ kind: "task", total: 7, hits: [expect.objectContaining({ taskKey: "CEL-1", titleRanges: [[0, 5]] })] })])
 
       expect((yield* agent("search", "zebra")).out).toBe(
-        "Nothing in this project matches \"zebra\". Search looks at task keys, titles and descriptions, comments, review packets, docs, projects and labels.",
+        "Nothing in this project matches \"zebra\". Search looks at task keys, titles and descriptions, comments, docs, projects and labels.",
       )
       expect((yield* agent("search", "zebra", "--project", "cel")).out).toContain("Nothing in CEL matches")
-      expect((yield* agent("search", "stage", "--kind", "issue")).failure).toBe('No kind "issue". Kinds: task, comment, packet, page, project, label.')
+      expect((yield* agent("search", "stage", "--kind", "issue")).failure).toBe('No kind "issue". Kinds: task, comment, page, project, label.')
       expect((yield* agent("search", "stage", "--limit", "99")).failure).toContain("limit")
     }).pipe(Effect.scoped))
 })

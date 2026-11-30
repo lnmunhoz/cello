@@ -18,7 +18,6 @@ const hit = (fields: Partial<SearchHit> & Pick<SearchHit, "kind" | "title">): Se
   author: null,
   at: NOW - HOUR,
   status: null,
-  decision: null,
   docKind: null,
   slug: null,
   color: null,
@@ -50,11 +49,6 @@ describe("cello search's text", () => {
           hits: [hit({ kind: "comment", taskKey: "CEL-9", title: "Record the flow", author: "Lucas", snippet: "The evidence video stops early.", snippetRanges: [[4, 12]] })],
         },
         {
-          kind: "packet",
-          total: 1,
-          hits: [hit({ kind: "packet", taskKey: "CEL-12", title: "Evidence in review packets", author: "Claude Code", decision: "sent_back", snippet: "Evidence plays inline", snippetRanges: [[0, 8]] })],
-        },
-        {
           kind: "document",
           total: 1,
           hits: [hit({ kind: "document", title: "Evidence videos", titleRanges: [[0, 8]], docKind: "doc", slug: "evidence-videos", author: "Claude Code", at: NOW - 2 * HOUR })],
@@ -71,9 +65,6 @@ describe("cello search's text", () => {
       "Comments (1 of 3)",
       "  CEL-9  Lucas, 1h ago, on Record the flow",
       "         The [evidence] video stops early.",
-      "Review packets (1)",
-      "  CEL-12  Claude Code, 1h ago, sent back, on Evidence in review packets",
-      "          [Evidence] plays inline",
       "Pages and docs (1)",
       "  evidence-videos  doc  [Evidence] videos  · Claude Code, 2h ago",
       "Projects (1)",
@@ -105,7 +96,7 @@ describe("cello search's text", () => {
 
   it("nothing found says where it looked", () => {
     expect(searchText(results({ query: "zebra", terms: ["zebra"] }), { now: NOW, scope: "CEL" }))
-      .toBe("Nothing in CEL matches \"zebra\". Search looks at task keys, titles and descriptions, comments, review packets, docs, projects and labels.")
+      .toBe("Nothing in CEL matches \"zebra\". Search looks at task keys, titles and descriptions, comments, docs, projects and labels.")
     expect(searchText(results({ query: "CEL-99", terms: [], key: "CEL-99" }), { now: NOW, scope: "CEL" }))
       .toBe("No task CEL-99 in CEL, and nothing mentions it.")
   })
@@ -114,11 +105,11 @@ describe("cello search's text", () => {
 describe("--kind", () => {
   it("takes one kind or several, by name, with page or doc for documents", () => {
     expect(kindsOf("task")).toEqual(["task"])
-    expect(kindsOf(" Comment, packet ,page")).toEqual(["comment", "packet", "document"])
+    expect(kindsOf(" Comment, task ,page")).toEqual(["comment", "task", "document"])
     expect(kindsOf("doc,spec,project,label")).toEqual(["document", "project", "label"])
   })
 
   it("names the real kinds when one is unknown", () => {
-    expect(() => kindsOf("task,issue")).toThrow('No kind "issue". Kinds: task, comment, packet, page, project, label.')
+    expect(() => kindsOf("task,issue")).toThrow('No kind "issue". Kinds: task, comment, page, project, label.')
   })
 })

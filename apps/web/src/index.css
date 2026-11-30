@@ -19,9 +19,9 @@
   --accent: #5e6ad2;
   --accent-ink: #ffffff;
   --danger: #d9473f;
-  /* An agent session holding a claim that has gone quiet ("seen 2h ago", CEL-35). */
+  /* Amber for a warning: a task that reopened after its milestone closed. */
   --idle: #b45309;
-  /* A comment its agent answered (CEL-76): the receipt's ✓✓. */
+  /* Green for something finished (a milestone ready to close). */
   --answered: #0f9d76;
   --ring: #5e6ad2;
   /* The diff view (CEL-173): added and removed lines (the row tint, and the stronger ink for signs and counts), and hunk headers. */
@@ -156,8 +156,8 @@ body {
   pointer-events: none;
 }
 /*
- * The teardrop agent from Cello's icon in the session's colour, with a pill naming the agent and
- * session. The element is the cursor's point: the mark's tip sits on it (board/cursors/mark.ts places
+ * The teardrop agent from Cello's icon in the source's colour, with a pill naming the source
+ * ("Claude Code · T3 Code"). The element is the cursor's point: the mark's tip sits on it (board/cursors/mark.ts places
  * the mark), and the pill hangs below and right of it.
  */
 .agent-cursor {
@@ -195,7 +195,7 @@ body {
   left: auto;
   right: 4px;
 }
-/* "Claude Code made 23 changes" when a session's burst skips to the end: at the foot of the board. */
+/* "Claude Code made 23 changes" when a source's burst skips to the end: at the foot of the board. */
 #agent-notices {
   position: fixed;
   left: 50%;
@@ -228,7 +228,7 @@ body {
   border-radius: 999px;
   background: var(--agent);
 }
-/* A comment or a claim pops from the card as a bubble, edged in the session's colour. */
+/* A comment pops from the card as a bubble, edged in the source's colour. */
 .agent-bubble {
   position: fixed;
   left: 0;
@@ -505,18 +505,6 @@ body {
     opacity: 0;
   }
 }
-/* A project's agents-working badge (CEL-179) when its number changes: it settles from a little smaller. Never on an unchanged number, so an idle sidebar runs nothing. */
-.count-pop {
-  animation: count-pop var(--motion-base) var(--motion-ease-out);
-}
-@keyframes count-pop {
-  from {
-    transform: scale(0.7);
-  }
-  to {
-    transform: scale(1);
-  }
-}
 /* A comment opened from ⌘K (CEL-43): an accent wash and ring when it arrives, fading out once. */
 .comment-flash {
   animation: comment-flash 2.4s ease-out;
@@ -536,55 +524,6 @@ body {
   }
   .page-notice {
     animation-timing-function: steps(1, end);
-  }
-}
-
-/*
- * A step arriving in an agent's live log (CEL-107): it fades in and rises a few pixels, once, when it
- * arrives. Only opacity and transform move, so the log's follow-to-the-bottom scroll isn't disturbed.
- */
-.log-arrive {
-  animation: log-arrive 220ms ease-out;
-}
-@keyframes log-arrive {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .log-arrive {
-    animation: none;
-  }
-}
-
-/*
- * An agent session checking in (CEL-35): one ripple from its presence dot, played when its check-in
- * arrives (the element is keyed by the check-in, so each one plays it once). Nothing loops: an idle
- * board stays still.
- */
-.presence-ripple {
-  position: absolute;
-  inset: 0;
-  border-radius: 9999px;
-  pointer-events: none;
-  /* Invisible at rest, and no fill: once it ends nothing is left running or held (CEL-69, the idle check). */
-  opacity: 0;
-  animation: presence-ripple 0.9s ease-out;
-}
-@keyframes presence-ripple {
-  from {
-    transform: scale(1);
-    opacity: 0.6;
-  }
-  to {
-    transform: scale(3);
-    opacity: 0;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .presence-ripple {
-    display: none;
   }
 }
 

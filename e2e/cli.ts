@@ -8,7 +8,7 @@ import type { Locator, Page } from "@playwright/test"
 import { expect } from "./fixtures.ts"
 
 const root = path.resolve(import.meta.dirname, "..")
-const SERVER_PORT = Number(process.env.CELLO_E2E_SERVER_PORT ?? 4791)
+export const SERVER_PORT = Number(process.env.CELLO_E2E_SERVER_PORT ?? 4791)
 export const WEB_URL = `http://localhost:${process.env.CELLO_WEB_PORT ?? 5199}`
 /** Where the specs save stills for the report, next to the videos. */
 export const SHOTS = path.join(import.meta.dirname, "videos")
@@ -23,7 +23,7 @@ export const celloRun = (session: string | null, options: { readonly stdin?: str
       PATH: process.env.PATH,
       HOME: process.env.HOME,
       CELLO_PORT: String(SERVER_PORT),
-      ...(session === null ? {} : { CLAUDE_CODE_SESSION_ID: session, CLAUDE_PID: String(process.pid) }),
+      ...(session === null ? {} : { CLAUDE_CODE_SESSION_ID: session }),
     },
   })
   return { status: result.status, stdout: result.stdout.trim(), stderr: result.stderr.trim() }
