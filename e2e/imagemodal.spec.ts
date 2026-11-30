@@ -29,7 +29,7 @@ const dblclickAt = async (page: Page, locator: Locator, fx: number, fy: number) 
 
 /** Three screenshots of the board in a new folder: the board (1440 wide), the sidebar (320) and the header. Remove `dir` when done. */
 async function screenshots(page: Page, key: string) {
-  cello("task", "create", "Screenshots open in a zoomable modal", "--project", key)
+  cello("task", "create", "Screenshots open in a zoomable modal", "--project", key, "--status", "Todo")
   await expect(page.locator(`[data-task-key="${key}-1"]`)).toBeVisible()
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cello-e2e-images-"))
   const shot = (name: string) => path.join(dir, name)

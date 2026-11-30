@@ -23,6 +23,12 @@ describe("a thread's lines", () => {
     expect(html).toContain('title="Claude Code · T3 Code"')
   })
 
+  it("marks a move caused by a deleted column with a muted note (CEL-234)", () => {
+    const html = render({ kind: "status", id: "status:2", ts: Date.now(), from: "Review", to: "In Progress", actorId: "claude", fromDeleted: true })
+    expect(html).toContain("Review → In Progress")
+    expect(html).toContain("Review was deleted")
+  })
+
   it("a fold shows how many it hides and its newest line", () => {
     const lines = [moved("a", 1, "In Progress"), moved("b", 2, "Todo"), moved("c", 3, "Done")]
     const fold: TimelineFold = { kind: "fold", id: "fold:a", lines, newest: lines[2]! }

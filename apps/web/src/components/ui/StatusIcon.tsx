@@ -1,8 +1,7 @@
 import type { StatusCategory } from "@cello/contract/entities"
 
 /**
- * Linear-style status glyph: dashed for backlog, empty, half, paused (an old Needs input column), check,
- * cross; a category this build doesn't know (`other`) is the empty ring.
+ * Linear-style status glyph: dashed for backlog, empty, half, check, cross; a category this build doesn't know (`other`) is the empty ring.
  */
 export function StatusIcon({ category, color, size = 14 }: { category: StatusCategory; color: string; size?: number }) {
   const common = { width: size, height: size, viewBox: "0 0 14 14", "aria-hidden": true, className: "shrink-0" } as const
@@ -26,14 +25,6 @@ export function StatusIcon({ category, color, size = 14 }: { category: StatusCat
         <svg {...common}>
           <circle cx="7" cy="7" r="5.5" fill="none" stroke={color} strokeWidth="1.5" />
           <path d="M7 3.5 A3.5 3.5 0 0 1 7 10.5 Z" fill={color} />
-        </svg>
-      )
-    case "waiting":
-      // An old Needs input column (CEL-233 made it a plain column): a pause mark inside the ring.
-      return (
-        <svg {...common}>
-          <circle cx="7" cy="7" r="5.5" fill="none" stroke={color} strokeWidth="1.5" />
-          <path d="M5.6 4.9v4.2M8.4 4.9v4.2" stroke={color} strokeWidth="1.5" strokeLinecap="round" />
         </svg>
       )
     case "completed":

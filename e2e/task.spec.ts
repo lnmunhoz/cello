@@ -163,7 +163,7 @@ test("CEL-127: a markdown table in a comment shows as a table that scrolls sidew
   await createProject(page, "Comment tables", key)
 
   await caption(page, `An agent creates ${task} and comments its test results as a markdown table`)
-  agent("task", "create", "Speed up the e2e runs", "--project", key)
+  agent("task", "create", "Speed up the e2e runs", "--project", key, "--status", "Todo")
   agent("task", "comment", task, "--body-file", "-")
 
   await caption(page, `Open ${task}: the comment shows a table, not | pipes |`)

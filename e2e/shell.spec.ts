@@ -139,7 +139,7 @@ test("CEL-25: with a wide board, the app fills the window: no page scroll, the s
 
   await caption(page, "Settings")
   await page.goto("/settings")
-  await expectFills(page, page.getByRole("region", { name: "Statuses", exact: true }))
+  await expectFills(page, page.getByRole("region", { name: "Columns", exact: true }))
 
   await caption(page, "Docs")
   await page.goto(`/${key}/docs`)
@@ -155,7 +155,7 @@ test("CEL-25: with a wide board, the app fills the window: no page scroll, the s
   const narrowPanel = taskPanel(page, `${key}-1`)
   await expectFills(page, narrowPanel.getByRole("textbox", { name: "Title" }), { panels: [narrowPanel] })
   await page.goto("/settings")
-  await expectFills(page, page.getByRole("region", { name: "Statuses", exact: true }))
+  await expectFills(page, page.getByRole("region", { name: "Columns", exact: true }))
   await caption(page, "The app fills the window everywhere")
 })
 

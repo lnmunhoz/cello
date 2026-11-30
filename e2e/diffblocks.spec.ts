@@ -30,7 +30,7 @@ const edgeOf = (panel: Locator) => panel.getByRole("separator", { name: "Resize 
 
 /** A task with the three comments an agent would write; returns its key. */
 function seedComments(key: string) {
-  celloAs(`e2e0diffblocks-${key}`)("task", "create", "Show what changed in the greeting prompt", "--project", key)
+  celloAs(`e2e0diffblocks-${key}`)("task", "create", "Show what changed in the greeting prompt", "--project", key, "--status", "Todo")
   for (const body of [DIFF_BLOCK_COMMENT, HEADERLESS_BLOCK_COMMENT, TS_COMMENT]) {
     celloAs(`e2e0diffblocks-${key}`, { stdin: body })("task", "comment", `${key}-1`, "--body-file", "-")
   }

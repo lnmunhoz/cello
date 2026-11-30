@@ -7,7 +7,7 @@ import { CardBody } from "./Card.tsx"
 import { showCardMilestone } from "./cardMilestone.ts"
 
 const status: Status = {
-  id: "todo", workspaceId: "w1", name: "Todo", category: "unstarted", position: "a0", color: "#999", hidden: false, createdAt: 1, updatedAt: 1,
+  id: "todo", workspaceId: "w1", name: "Todo", category: "unstarted", position: "a0", color: "#999", hidden: false, createdAt: 1, updatedAt: 1, deletedAt: null,
 }
 const label = (id: string, name: string, extra: Partial<Label> = {}): Label => ({
   id, workspaceId: "w1", projectId: "p1", name, color: "#5e6ad2", group: "none", createdAt: 1, updatedAt: 1, archivedAt: null, ...extra,

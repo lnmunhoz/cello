@@ -5,6 +5,7 @@ import * as SqlClient from "effect/sql/SqlClient"
 import { Caller } from "@cello/contract/rpcs"
 import * as LabelService from "../label/LabelService.ts"
 import * as ProjectService from "../project/ProjectService.ts"
+import * as StatusService from "../status/StatusService.ts"
 import { cmd, setupProject } from "../testing/fixtures.ts"
 import { asHuman, services, TEST_HUMAN } from "../testing/TestLayers.ts"
 import * as TaskService from "./TaskService.ts"
@@ -75,7 +76,7 @@ describe("TaskService.create", () => {
       expect(next).toBe(1)
     })))
 
-  it.effect("puts a new task in the first visible column, at the bottom, with its labels", () =>
+  it.effect("puts a new task in the Backlog column (CEL-234), at the bottom, with its labels", () =>
     run(Effect.gen(function* () {
       const tasks = yield* TaskService.TaskService
       const labels = yield* LabelService.LabelService
@@ -89,7 +90,7 @@ describe("TaskService.create", () => {
         title: "B",
         labelIds: [bug.id],
       })
-      expect(first.statusId).toBe(status["Todo"]!.id)
+      expect(first.statusId).toBe(status["Backlog"]!.id)
       expect(second.position > first.position).toBe(true)
       expect(second.labelIds).toEqual([bug.id])
     })))
@@ -358,5 +359,32 @@ describe("TaskService labels and archiving", () => {
     run(Effect.gen(function* () {
       const tasks = yield* TaskService.TaskService
       expect(yield* Effect.flip(tasks.history("nope"))).toMatchObject({ _tag: "NotFound", entity: "task" })
+    })))
+})
+
+describe("TaskService and deleted columns (CEL-234)", () => {
+  it.effect("creating or moving a task into a deleted column is Invalid, naming the live columns", () =>
+    run(Effect.gen(function* () {
+      const tasks = yield* TaskService.TaskService
+      const { status, project } = yield* setupProject
+      yield* (yield* StatusService.StatusService).delete({ commandId: cmd(), id: status["Canceled"]!.id })
+      const { result: task } = yield* tasks.create({ commandId: cmd(), projectId: project.id, title: "A", statusId: status["Todo"]!.id })
+      const reason = "Canceled was deleted. Columns: Backlog, Todo, In Progress, Done"
+      expect(yield* Effect.flip(tasks.create({ commandId: cmd(), projectId: project.id, title: "B", statusId: status["Canceled"]!.id })))
+        .toMatchObject({ _tag: "Invalid", field: "statusId", reason })
+      expect(yield* Effect.flip(tasks.move({ commandId: cmd(), id: task.id, statusId: status["Canceled"]!.id })))
+        .toMatchObject({ _tag: "Invalid", field: "statusId", reason })
+    })))
+
+  it.effect("without Backlog a new task goes to the first visible Not started column, then the first visible one", () =>
+    run(Effect.gen(function* () {
+      const tasks = yield* TaskService.TaskService
+      const statuses = yield* StatusService.StatusService
+      const { status, project } = yield* setupProject
+      const make = () => tasks.create({ commandId: cmd(), projectId: project.id, title: "T" }).pipe(Effect.map((w) => w.result.statusId))
+      yield* statuses.delete({ commandId: cmd(), id: status["Backlog"]!.id })
+      expect(yield* make()).toBe(status["Todo"]!.id)
+      yield* statuses.update({ commandId: cmd(), id: status["Todo"]!.id, hidden: true })
+      expect(yield* make()).toBe(status["In Progress"]!.id)
     })))
 })

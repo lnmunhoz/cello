@@ -55,7 +55,7 @@ describe("cello commands against a real server", () => {
     Effect.gen(function* () {
       const { agent, piped, key } = yield* setup
       expect(yield* agent("task", "create", "Write the CLI", "--label", "cli", "--priority", "high", "--description", "All commands"))
-        .toEqual({ out: `Created ${key}-1  Todo  Write the CLI`, failure: null })
+        .toEqual({ out: `Created ${key}-1  Backlog  Write the CLI`, failure: null })
       const second = json(yield* piped("Described\nfrom stdin")("task", "create", "From stdin", "--body-file", "-", "--status", "backlog", "--json"))
       expect(second.result).toMatchObject({ key: `${key}-2`, title: "From stdin", description: "Described\nfrom stdin" })
     }).pipe(Effect.scoped))
@@ -63,8 +63,8 @@ describe("cello commands against a real server", () => {
   it.live("list: open tasks, by --status, as --json", () =>
     Effect.gen(function* () {
       const { agent, key } = yield* setup
-      yield* agent("task", "create", "Write the CLI")
-      yield* agent("task", "create", "From stdin", "--status", "backlog")
+      yield* agent("task", "create", "Write the CLI", "--status", "todo")
+      yield* agent("task", "create", "From stdin")
       expect((yield* agent("task", "list")).out).toBe(`${key}-1  Todo  Write the CLI`)
       expect((yield* agent("task", "list", "--status", "Backlog")).out).toBe(`${key}-2  Backlog  From stdin`)
       expect(json(yield* agent("task", "list", "--json")).tasks.map((t: { key: string }) => t.key)).toEqual([`${key}-1`])
@@ -83,7 +83,7 @@ describe("cello commands against a real server", () => {
     Effect.gen(function* () {
       const { agent, key } = yield* setup
       yield* agent("task", "create", "Write the CLI")
-      expect(yield* agent("task", "move", `${key}-1`, "in progress")).toEqual({ out: `Moved ${key}-1  Todo → In Progress`, failure: null })
+      expect(yield* agent("task", "move", `${key}-1`, "in progress")).toEqual({ out: `Moved ${key}-1  Backlog → In Progress`, failure: null })
       // In Review and Needs input are plain columns now (CEL-233): anyone moves a task there.
       expect(json(yield* agent("task", "move", `${key}-1`, "Done", "--json")).result.key).toBe(`${key}-1`)
     }).pipe(Effect.scoped))
@@ -101,7 +101,7 @@ describe("cello commands against a real server", () => {
       expect(detail).toContain("All commands")
       expect(detail).toContain("  Claude Code · Terminal · just now")
       expect(detail).toContain("Halfway there")
-      expect(detail).toMatch(/CLI moved it from Todo to In Progress/)
+      expect(detail).toMatch(/CLI moved it from Backlog to In Progress/)
       const full = json(yield* agent("task", "get", `${key}-1`, "--json"))
       const actor = (name: string) => full.actors.find((a: { name: string }) => a.name === name)?.id
       expect(full.task.createdByActorId).toBe(actor("Claude Code · Terminal"))
@@ -123,9 +123,25 @@ describe("cello commands against a real server", () => {
       expect(text).toContain(`Recent activity\n  just now  ${key}-1  Claude Code · Terminal created the task`)
       expect(json(yield* agent("context", "--json"))).toMatchObject({ project: { key }, actor: { kind: "agent", name: "Claude Code · Terminal" } })
       // A change made on the board has no source, and reads as the human.
-      const { tasks } = yield* human["task.list"]({ project: { key } })
+      const { tasks } = yield* human["task.list"]({ project: { key }, status: "Backlog" })
       yield* human["task.update"]({ commandId: newCommandId(), id: tasks[0]!.id, expectedVersion: tasks[0]!.version, title: "Write the whole CLI" })
       expect((yield* agent("context")).out).toContain(`just now  ${key}-1  Lucas changed the title`)
+    }).pipe(Effect.scoped))
+
+  it.live("custom columns (CEL-234): context lists live columns only; a deleted column's name is unknown to move", () =>
+    Effect.gen(function* () {
+      const { agent, human, key } = yield* setup
+      yield* agent("task", "create", "Write the CLI")
+      const { project } = yield* human["task.list"]({ project: { key } })
+      // The server is shared by this file's tests, so this one deletes a column of its own.
+      const name = `Review ${key}`
+      const { result: review } = yield* human["status.create"]({ commandId: newCommandId(), workspaceId: project.workspaceId, name, color: "#A855F7" })
+      expect((yield* agent("context")).out).toContain(name)
+      yield* human["status.delete"]({ commandId: newCommandId(), id: review.id })
+      expect((yield* agent("context")).out).not.toContain(name)
+      const moved = (yield* agent("task", "move", `${key}-1`, name)).failure
+      expect(moved).toMatch(new RegExp(`^No status named "${name}"\\. Statuses: `))
+      expect(moved).not.toContain(`, ${name}`)
     }).pipe(Effect.scoped))
 
   it.live("guide prints the conventions and the command reference", () =>

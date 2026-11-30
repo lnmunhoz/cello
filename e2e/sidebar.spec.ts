@@ -227,7 +227,7 @@ test("CEL-24: in a narrow window the sidebar starts as the rail without saving i
 
   await caption(page, "Settings beside the rail")
   await sidebarSettings(page).click()
-  await expect(page.getByRole("region", { name: "Statuses", exact: true })).toBeVisible()
+  await expect(page.getByRole("region", { name: "Columns", exact: true })).toBeVisible()
   await still(page, "narrow-settings")
 
   await caption(page, "Widen the window: the sidebar is expanded again, as saved")

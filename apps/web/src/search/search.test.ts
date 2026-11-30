@@ -100,7 +100,7 @@ describe("the actions", () => {
     expect(actionSpecs({ ...CONTEXT, project: null }).map((a) => a.id)).not.toContain("project-settings")
     for (const word of ["labels"]) expect(matchActions(specs, word).map((a) => a.id)).toEqual(["project-settings"])
     expect(matchActions(specs, "preferences").map((a) => a.id)).toEqual(["project-settings", "settings"])
-    expect(matchActions(specs, "statuses").map((a) => a.id)).toEqual(["settings"])
+    expect(matchActions(specs, "statuses")).toEqual([])
   })
 
   it("offer what's typed as a new task's title", () => {

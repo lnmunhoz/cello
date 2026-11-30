@@ -4,6 +4,7 @@ import { milestoneGroups, milestoneTasks, progressOf } from "@cello/client/sync/
 import { boardColumns, placementAtEnd, projectByKey, statusesOf, taskByKey } from "@cello/client/sync/selectors"
 import type { Milestone, Project, Task } from "@cello/contract/entities"
 import { closeSuggested, mightHaveReopened, progressParts, reopenedAfterClose } from "@cello/domain/milestone"
+import { defaultStatus } from "@cello/domain/status"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import * as AsyncResult from "effect/reactivity/AsyncResult"
 import { useNavigate, useParams } from "@tanstack/react-router"
@@ -12,6 +13,7 @@ import { CalendarIcon, PencilIcon, TriangleAlertIcon } from "lucide-react"
 import { useRef, useState, type KeyboardEvent } from "react"
 import { Centered } from "../app/Home.tsx"
 import { NotFound } from "../app/NotFound.tsx"
+import { isOptimisticStatus } from "../board/columns.ts"
 import { Button } from "../components/ui/Button.tsx"
 import { Chip } from "../components/ui/Chip.tsx"
 import { Input } from "../components/ui/Input.tsx"
@@ -23,6 +25,7 @@ import { GroupHeading } from "../list/GroupHeading.tsx"
 import { ListRow } from "../list/ListRow.tsx"
 import { keyChars, nextRow, rowOrder } from "../list/rows.ts"
 import { useNow } from "../lib/useNow.ts"
+import { notifyHiddenTaskCreated } from "../task/openTaskHere.ts"
 import { useTaskPlacement } from "../task/TaskPanel.tsx"
 import { behindTask } from "../task/view.ts"
 import { CloseSuggestion } from "./CloseSuggestion.tsx"
@@ -226,15 +229,14 @@ function ReopenedFromHistory({ task, board, milestone, category }: { task: Task;
 }
 
 /**
- * Add a task: its title, then Enter makes it in the first not-started status (Todo), at the bottom,
+ * Add a task: its title, then Enter makes it in the default column (Backlog, CEL-234), at the bottom,
  * already in this milestone, and opens it beside the page.
  */
 function AddTask({ board, workspaceId, project, milestone }: { board: BoardState; workspaceId: string; project: Project; milestone: Milestone | null }) {
   const [title, setTitle] = useState("")
   const create = useAtomSet(commands.createTask, { mode: "promiseExit" })
   const navigate = useNavigate()
-  const statuses = statusesOf(board, workspaceId)
-  const status = statuses.find((s) => s.category === "unstarted" && !s.hidden) ?? statuses.find((s) => !s.hidden)
+  const status = defaultStatus(statusesOf(board, workspaceId).filter((s) => !isOptimisticStatus(s.id)))
   if (!status) return null
   const submit = async () => {
     const text = title.trim()
@@ -244,7 +246,9 @@ function AddTask({ board, workspaceId, project, milestone }: { board: BoardState
     const exit = await create({ projectId: project.id, title: text, statusId: status.id, ...placementAtEnd(tasks), milestoneId: milestone?.id ?? null })
     if (Exit.isSuccess(exit)) {
       const number = exit.value.number
-      void navigate({ to: "/$projectKey/milestones/$milestoneId/$number", params: { projectKey: project.key, milestoneId: milestone?.id ?? NONE, number: String(number) } })
+      const open = () => void navigate({ to: "/$projectKey/milestones/$milestoneId/$number", params: { projectKey: project.key, milestoneId: milestone?.id ?? NONE, number: String(number) } })
+      open()
+      notifyHiddenTaskCreated(exit.value, status, open)
     }
   }
   return (

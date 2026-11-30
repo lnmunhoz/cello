@@ -31,7 +31,7 @@ test("CEL-73: paste screenshots into comments in the task panel; thumbnails open
   await createProject(page, "Comment screenshots", key)
 
   await caption(page, `An agent makes ${task}`)
-  agent("task", "create", "Empty state for search", "--project", key)
+  agent("task", "create", "Empty state for search", "--project", key, "--status", "Todo")
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cello-e2e-shots-"))
   await expect(card(page, task)).toBeVisible()
 

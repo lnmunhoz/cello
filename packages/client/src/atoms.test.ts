@@ -15,7 +15,7 @@ import { CelloClient } from "./client.ts"
 
 const workspace: Workspace = { id: "w1", name: "Personal", slug: "personal", position: "a0", createdAt: 1, updatedAt: 1, archivedAt: null }
 const status = (id: string, position: string): Status => ({
-  id, workspaceId: "w1", name: id, category: "unstarted", position, color: "#999", hidden: false, createdAt: 1, updatedAt: 1,
+  id, workspaceId: "w1", name: id, category: "unstarted", position, color: "#999", hidden: false, createdAt: 1, updatedAt: 1, deletedAt: null,
 })
 const task: Task = {
   id: "t1", projectId: "p1", number: 1, key: "CEL-1", title: "First", description: "", statusId: "todo", priority: 0,

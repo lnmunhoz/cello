@@ -14,10 +14,26 @@ describe("status categories a newer server added", () => {
   })
 
   it("every known category reads as itself, and encodes as itself", () => {
-    for (const category of ["backlog", "unstarted", "started", "waiting", "completed", "canceled"] as const) {
+    for (const category of ["backlog", "unstarted", "started", "completed", "canceled"] as const) {
       const decoded = Schema.decodeUnknownSync(Status)({ ...status, category })
       expect(decoded.category).toBe(category)
       expect(Schema.encodeSync(Status)(decoded).category).toBe(category)
     }
+  })
+})
+
+// CEL-234: the Needs input kind (`waiting`) is gone, and a column can be deleted.
+describe("statuses after custom columns", () => {
+  const status = {
+    id: "s1", workspaceId: "w1", name: "Needs input", category: "waiting", position: "a0", color: "#EC4899", hidden: false, createdAt: 1, updatedAt: 1,
+  }
+
+  it("an older status or event with the waiting category reads as other", () => {
+    expect(Schema.decodeUnknownSync(Status)(status).category).toBe("other")
+  })
+
+  it("a status sent before deletedAt existed reads as live; a deleted one keeps its time", () => {
+    expect(Schema.decodeUnknownSync(Status)(status).deletedAt).toBeNull()
+    expect(Schema.decodeUnknownSync(Status)({ ...status, category: "started", deletedAt: 5 }).deletedAt).toBe(5)
   })
 })

@@ -15,7 +15,14 @@ interface LineBase {
 }
 
 export type TimelineLine =
-  | (LineBase & { readonly kind: "status"; readonly from: string; readonly to: string; readonly actorId: string })
+  | (LineBase & {
+    readonly kind: "status"
+    readonly from: string
+    readonly to: string
+    readonly actorId: string
+    /** The move came from deleting `from` (CEL-234), not anyone's drag. */
+    readonly fromDeleted?: true
+  })
   | (LineBase & { readonly kind: "release"; readonly build: BuildRecord })
 
 export type TimelineLineKind = TimelineLine["kind"]
@@ -55,6 +62,7 @@ const historyLine = (e: StreamedEvent, statuses: TimelineNames["statuses"]): Tim
     from: statuses[e.from.statusId]?.name ?? "another status",
     to: statuses[e.to.statusId]?.name ?? "another status",
     actorId: e.actorId,
+    ...(e.because === "status.deleted" ? { fromDeleted: true as const } : {}),
   }
 }
 
@@ -111,7 +119,7 @@ export const foldText = (fold: TimelineFold): string => `${fold.lines.length - 1
 export const timelineLineText = (line: TimelineLine): string => {
   switch (line.kind) {
     case "status":
-      return `${line.from} → ${line.to}`
+      return `${line.from} → ${line.to}${line.fromDeleted ? ` · ${line.from} was deleted` : ""}`
     case "release":
       return `Released in v${line.build.version} · build #${line.build.number}`
   }

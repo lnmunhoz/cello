@@ -33,6 +33,10 @@ describe("describeEvent", () => {
     expect(
       describeEvent(ev({ type: "task.moved", id: "t", from: { statusId: "todo", position: "a" }, to: { statusId: "todo", position: "b" }, version: 2, task: {} as never }), state),
     ).toBe("Lucas reordered it in Todo")
+    // CEL-234: a move made by deleting its column says so.
+    expect(
+      describeEvent(ev({ type: "task.moved", id: "t", from: { statusId: "doing", position: "a" }, to: { statusId: "todo", position: "b" }, version: 2, task: {} as never, because: "status.deleted" }), state),
+    ).toBe("Lucas moved it from In Progress to Todo when In Progress was deleted")
     expect(describeEvent(ev({ type: "task.updated", id: "t", before: { title: "a" }, after: { title: "b", priority: 2 }, version: 2 }), state)).toBe(
       "Lucas changed the title and priority",
     )

@@ -3,6 +3,7 @@ import type { CelloEvent } from "@cello/contract/events"
 import type { Priority, Task } from "@cello/contract/entities"
 import { Invalid, NotFound, VersionConflict } from "@cello/contract/errors"
 import type { Caller } from "@cello/contract/rpcs"
+import { defaultStatus, isLiveStatus, liveStatuses } from "@cello/domain/status"
 import { parseTaskKey } from "@cello/domain/taskKey"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
@@ -12,7 +13,7 @@ import type { SqlError } from "effect/sql/SqlError"
 import * as Commands from "../commands/Commands.ts"
 import * as EventStore from "../events/EventStore.ts"
 import { newId } from "../persistence/ids.ts"
-import { selectTasks } from "../persistence/rows.ts"
+import { selectStatuses, selectTasks } from "../persistence/rows.ts"
 import { place } from "../position/placement.ts"
 import { placed, requireText } from "../validation.ts"
 
@@ -92,6 +93,15 @@ export class TaskService extends Context.Service<TaskService, {
    * inside that command's transaction. No task event (the command's own event is the change). Returns the task as it is now.
    */
   readonly touchWithin: (context: Commands.WriteContext, taskId: string) => Effect.Effect<Task, NotFound | SqlError>
+  /**
+   * For another service's command (a column's delete, CEL-234): puts the task at `position` in `statusId`,
+   * with its version bumped and one task.moved carrying `because`. The caller has checked the column.
+   */
+  readonly moveWithin: (
+    context: Commands.WriteContext,
+    taskId: string,
+    to: { readonly statusId: string; readonly position: string; readonly because: "status.deleted" },
+  ) => Effect.Effect<Task, NotFound | SqlError>
 }>()("cello/TaskService") {}
 
 /** Fields `task.update` can change, and their columns. */
@@ -129,16 +139,20 @@ const make = Effect.gen(function* () {
       ),
     )
 
+  /** A column of the workspace. A deleted one (CEL-234) is refused, naming the live ones. */
   const requireStatus = (workspaceId: string, statusId: string) =>
-    sql<{ id: string }>`SELECT id FROM statuses WHERE id = ${statusId} AND workspace_id = ${workspaceId}`.pipe(
-      Effect.flatMap((rows) => rows[0] ? Effect.void : Effect.fail(new NotFound({ entity: "status", id: statusId }))),
-    )
+    Effect.gen(function* () {
+      const statuses = yield* selectStatuses(sql, sql`s.workspace_id = ${workspaceId}`)
+      const found = statuses.find((s) => s.id === statusId)
+      if (!found) return yield* new NotFound({ entity: "status", id: statusId })
+      if (isLiveStatus(found)) return
+      const live = liveStatuses(statuses).map((s) => s.name).join(", ")
+      return yield* new Invalid({ field: "statusId", reason: `${found.name} was deleted. Columns: ${live}` })
+    })
 
-  /** New tasks without a status go to the first visible column. */
-  const defaultStatus = (workspaceId: string) =>
-    sql<{ id: string }>`SELECT id FROM statuses WHERE workspace_id = ${workspaceId} ORDER BY hidden, position LIMIT 1`.pipe(
-      Effect.map((rows) => rows[0]!.id),
-    )
+  /** Where a task goes when nobody names a column: @cello/domain/status's rule. */
+  const defaultStatusOf = (workspaceId: string) =>
+    selectStatuses(sql, sql`s.workspace_id = ${workspaceId}`).pipe(Effect.map((statuses) => defaultStatus(statuses)!.id))
 
   /** Live labels of the task's own project (CEL-80): another project's label is refused, not just missing. */
   const requireLabels = (projectId: string, labelIds: ReadonlyArray<string>) =>
@@ -248,7 +262,7 @@ const make = Effect.gen(function* () {
     return yield* commands.write({ commandId: input.commandId, rpc: "task.create" }, ({ now, caller, emit }) =>
       Effect.gen(function* () {
         const workspaceId = yield* workspaceOf(input.projectId)
-        const statusId = input.statusId ?? (yield* defaultStatus(workspaceId))
+        const statusId = input.statusId ?? (yield* defaultStatusOf(workspaceId))
         if (input.statusId !== undefined) yield* requireStatus(workspaceId, statusId)
         const labelIds = [...new Set(input.labelIds ?? [])]
         yield* requireLabels(input.projectId, labelIds)
@@ -323,7 +337,20 @@ const make = Effect.gen(function* () {
         }),
       )
       if (sameColumn && unchanged) return current
-      yield* bump(current, context, { status_id: to.statusId, position })
+      return yield* writeMove(context, workspaceId, current, to.statusId, position)
+    })
+
+  /** Writes a task's new column and position and its task.moved: every move goes through here. */
+  const writeMove = (
+    context: Commands.WriteContext,
+    workspaceId: string,
+    current: Task,
+    statusId: string,
+    position: string,
+    because?: "status.deleted",
+  ) =>
+    Effect.gen(function* () {
+      yield* bump(current, context, { status_id: statusId, position })
       const task = yield* load(current.id)
       yield* context.emit(
         {
@@ -333,6 +360,7 @@ const make = Effect.gen(function* () {
           to: { statusId: task.statusId, position: task.position },
           version: task.version,
           task,
+          ...(because ? { because } : {}),
         },
         { workspaceId, projectId: task.projectId },
       )
@@ -421,8 +449,15 @@ const make = Effect.gen(function* () {
   const touchWithin = (context: Commands.WriteContext, taskId: string) =>
     Effect.flatMap(load(taskId), (current) => Effect.andThen(bump(current, context, {}), load(taskId)))
 
+  const moveWithin: TaskService["Service"]["moveWithin"] = (context, taskId, to) =>
+    Effect.gen(function* () {
+      const current = yield* load(taskId)
+      return yield* writeMove(context, yield* workspaceOf(current.projectId), current, to.statusId, to.position, to.because)
+    })
+
   return TaskService.of({
     touchWithin,
+    moveWithin,
     byKey,
     create,
     update,

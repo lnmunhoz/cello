@@ -95,11 +95,11 @@ test("CEL-164: the old address /settings?project=KEY redirects to the project's 
   await page.goto(`/settings?project=${key.toLowerCase()}`)
   await expect(page).toHaveURL(new RegExp(`/${key}/settings$`))
   await expect(page.getByRole("region", { name: "Labels", exact: true })).toBeVisible()
-  await expect(page.getByRole("region", { name: "Statuses" })).toHaveCount(0)
+  await expect(page.getByRole("region", { name: "Columns", exact: true })).toHaveCount(0)
   await caption(page, "Without ?project the main Settings stays as it is")
   await page.goto("/settings")
   await expect(page).toHaveURL(/\/settings$/)
-  await expect(page.getByRole("region", { name: "Statuses" })).toBeVisible()
+  await expect(page.getByRole("region", { name: "Columns", exact: true })).toBeVisible()
 })
 
 test("CEL-164: a draft in one project's Settings doesn't carry to another's", async ({ page, cello }) => {
@@ -136,6 +136,6 @@ test("CEL-164: screens of a project's Settings and the main Settings", async ({ 
   await stills(page, "project-settings")
 
   await page.goto("/settings")
-  await expect(page.getByRole("region", { name: "Statuses" })).toBeVisible()
+  await expect(page.getByRole("region", { name: "Columns", exact: true })).toBeVisible()
   await stills(page, "main-settings")
 })

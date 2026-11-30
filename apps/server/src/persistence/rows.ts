@@ -119,9 +119,10 @@ interface StatusRow {
   hidden: number
   created_at: number
   updated_at: number
+  deleted_at: number | null
 }
 
-/** Alias: `s`. */
+/** Alias: `s`. Deleted columns too (CEL-234): filter on `s.deleted_at IS NULL` for live ones. */
 export const selectStatuses = (sql: Sql, where: Where) =>
   sql<StatusRow>`SELECT s.* FROM statuses s WHERE ${where} ORDER BY s.position, s.id`.pipe(
     Effect.map((rows) =>
@@ -135,6 +136,7 @@ export const selectStatuses = (sql: Sql, where: Where) =>
         hidden: r.hidden === 1,
         createdAt: r.created_at,
         updatedAt: r.updated_at,
+        deletedAt: r.deleted_at,
       }))),
   )
 

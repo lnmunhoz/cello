@@ -187,7 +187,7 @@ test("CEL-6: an agent moves, creates, comments on and renames cards while the bo
   expect((await seen(page)).labels).toEqual(["Claude Code"])
 
   await caption(page, "`cello task create`: the cursor goes to the column's +, and the new card grows in as its title types out")
-  agent("task", "create", "Cursor demo: a card made by the agent", "--project", key)
+  agent("task", "create", "Cursor demo: a card made by the agent", "--project", key, "--status", "Todo")
   await expect(column(page, "Todo").locator(`[data-task-key="${key}-4"]`)).toBeVisible()
   await until(page, (s) => s.typed.includes("Cursor demo: a card made by the agent"))
   expect((await seen(page)).waiting).toContain(`${key}-4`)

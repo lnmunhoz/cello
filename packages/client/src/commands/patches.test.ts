@@ -1,7 +1,7 @@
 import type { Label, Status, Task } from "@cello/contract/entities"
 import { describe, expect, it } from "vitest"
 import type { BoardState } from "../sync/applyEvents.ts"
-import { addLabel, addMilestone, addTask, archiveLabel, archiveTask, moveTask, setMilestoneState, setTaskLabels, setTaskMilestone, updateLabel, updateMilestone, updateStatus, updateTask } from "./patches.ts"
+import { addLabel, addMilestone, addStatus, addTask, archiveLabel, archiveTask, moveTask, setMilestoneState, setTaskLabels, setTaskMilestone, updateLabel, updateMilestone, updateStatus, updateTask } from "./patches.ts"
 
 const task = (id: string, overrides: Partial<Task> = {}): Task => ({
   id,
@@ -36,6 +36,7 @@ const status: Status = {
   hidden: false,
   createdAt: 1,
   updatedAt: 1,
+  deletedAt: null,
 }
 
 const label: Label = { id: "bug", workspaceId: "w1", projectId: "p1", name: "Bug", color: "#f00", group: "kind", createdAt: 1, updatedAt: 1, archivedAt: null }
@@ -121,6 +122,9 @@ describe("patches", () => {
 
   it("update statuses and labels", () => {
     expect(updateStatus("todo", { name: "Next", hidden: true })(state).statuses["todo"]).toMatchObject({ name: "Next", hidden: true })
+    expect(updateStatus("todo", { category: "backlog" })(state).statuses["todo"]?.category).toBe("backlog")
+    const added = addStatus({ ...state.statuses["todo"]!, id: "optimistic:c9", name: "Review" })(state)
+    expect(added.statuses["optimistic:c9"]).toMatchObject({ name: "Review" })
     expect(updateLabel("bug", { color: "#0f0" })(state).labels["bug"]?.color).toBe("#0f0")
     expect(archiveLabel("bug")(state).labels["bug"]?.archivedAt).not.toBeNull()
     const { workspaceId: _, ...fields } = label

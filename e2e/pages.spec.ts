@@ -77,7 +77,7 @@ async function openInPanel(page: Page, url: string) {
 test("CEL-13: an agent publishes a report with an image and a Mermaid diagram through the CLI; Lucas reads it from the Docs tab and sees the republish live", async ({ page, browser }) => {
   const key = uniqueKey("PAGE")
   await createProject(page, "Pages test", key)
-  cello("task", "create", "Audit billing", "--project", key)
+  cello("task", "create", "Audit billing", "--project", key, "--status", "Todo")
 
   await caption(page, "An agent runs `cello doc publish report.md --task` with a screenshot")
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cello-e2e-page-"))

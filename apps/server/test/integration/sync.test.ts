@@ -1,6 +1,7 @@
 // Tests 11–13: live sync between clients, reconnecting from a seq, the replay limit, and commits
 // that land while a subscriber is replaying.
 import { newCommandId } from "@cello/client/client"
+import { applyEvents, fromSnapshot } from "@cello/client/sync/applyEvents"
 import { isReadable, type StreamedEvent } from "@cello/contract/events"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
@@ -58,6 +59,32 @@ describe("sync", () => {
         [missed.seq, "task.created"],
         [moved.seq, "task.moved"],
       ])
+    }).pipe(Effect.scoped))
+
+  it.live("deleting a column (CEL-234): a subscriber gets each task's move, then status.deleted, and ends where a fresh snapshot is", () =>
+    Effect.gen(function* () {
+      const { port } = yield* startServer(yield* tempDataDir)
+      const a = yield* connect(port)
+      const { workspace, project } = yield* setup(a)
+      const scope = { workspaceId: workspace.id }
+      const statusId = (name: string) => Effect.map(a["snapshot.get"]({ scope }), (s) => s.statuses.find((x) => x.name === name)!.id)
+      const review = (yield* a["status.create"]({ commandId: newCommandId(), workspaceId: workspace.id, name: "Review", color: "#A855F7" })).result
+      const one = (yield* a["task.create"]({ commandId: newCommandId(), projectId: project.id, title: "One", statusId: review.id })).result
+      const two = (yield* a["task.create"]({ commandId: newCommandId(), projectId: project.id, title: "Two", statusId: review.id })).result
+      const todo = yield* statusId("Todo")
+
+      const b = yield* connect(port)
+      const before = yield* b["snapshot.get"]({ scope })
+      const received = yield* Effect.forkChild(next(b["events.subscribe"]({ scope, afterSeq: before.seq }), 3))
+      const { seq } = yield* a["status.delete"]({ commandId: newCommandId(), id: review.id, moveTo: todo })
+      const events = yield* Fiber.join(received)
+      expect(events.map((e) => [e.type, "id" in e ? e.id : null])).toEqual([
+        ["task.moved", one.id],
+        ["task.moved", two.id],
+        ["status.deleted", review.id],
+      ])
+      expect(events.at(-1)!.seq).toBe(seq)
+      expect(applyEvents(fromSnapshot(before), events)).toEqual(fromSnapshot(yield* b["snapshot.get"]({ scope })))
     }).pipe(Effect.scoped))
 
   it.live(`more than ${MAX_REPLAY} missed events: SnapshotRequired, then a fresh snapshot and carry on`, () =>

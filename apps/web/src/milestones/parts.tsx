@@ -23,7 +23,7 @@ const segmentColors = (board: BoardState, workspaceId: string) => {
 }
 
 /**
- * A milestone's bar: Done, In Progress (every started or waiting status) and Todo, then Backlog as a lighter,
+ * A milestone's bar: Done, In Progress (every Active status) and Todo, then Backlog as a lighter,
  * striped tail, since it isn't committed yet. Todo is a tint of its colour, so the parts being worked on
  * stand out; the empty track is the line colour, visible on a card in both themes.
  */

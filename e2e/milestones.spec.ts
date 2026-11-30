@@ -5,7 +5,7 @@
 import * as fs from "node:fs"
 import * as path from "node:path"
 import type { Browser, Page } from "@playwright/test"
-import { caption, card, expect, newCommandId, seedLabels, seedProject, taskPanel, test, uniqueKey } from "./fixtures.ts"
+import { caption, card, defaultWorkspace, expect, newCommandId, seedLabels, seedProject, taskPanel, test, uniqueKey } from "./fixtures.ts"
 import { cello, SHOTS, WEB_URL } from "./cli.ts"
 
 const milestonePicker = (page: Page, key: string) => taskPanel(page, key).getByRole("combobox", { name: "Milestone", exact: true })
@@ -40,8 +40,9 @@ test("CEL-113: put a task in a milestone from the task panel, see the chip on th
   await milestone("M3", "Watching agents")
   // M1 is done: closed, so it isn't offered.
   await rpc.run((c) => c["milestone.close"]({ commandId: newCommandId(), id: m1.id }))
+  const { statuses } = await defaultWorkspace(rpc)
   for (const title of ["Milestones: define them per project", "Burn-up chart", "Sidebar counts"]) {
-    await rpc.run((c) => c["task.create"]({ commandId: newCommandId(), projectId: project.id, title, labelIds: [feature!.id] }))
+    await rpc.run((c) => c["task.create"]({ commandId: newCommandId(), projectId: project.id, title, labelIds: [feature!.id], statusId: statuses["Todo"]!.id }))
   }
   const first = `${projectKey}-1`
   const second = `${projectKey}-2`

@@ -57,6 +57,8 @@ describe("planTask", () => {
 })
 
 const STATUSES = ["Backlog", "Todo", "In Progress", "Done"]
+/** A column deleted since (CEL-234): context still lists it, and `task list --status` refuses its name. */
+const DELETED = "Review"
 
 /**
  * A board in memory behind a fake \`cello\`: it answers the reads the script makes, applies its writes,
@@ -92,8 +94,11 @@ const fakeBoard = (
         labels: labels.map((label) => ({ label, tasks: tasks.filter((t) => t.labelIds.includes(label.id)).length })),
       })
     }
-    if (noun === "context") return ok({ statuses: STATUSES.map((name) => ({ name })) })
-    if (noun === "task" && verb === "list") return ok({ tasks: tasks.filter((t) => t.status === option("--status")) })
+    if (noun === "context") return ok({ statuses: [...STATUSES.map((name) => ({ name, deletedAt: null })), { name: DELETED, deletedAt: 1 }] })
+    if (noun === "task" && verb === "list") {
+      if (option("--status") === DELETED) return { out: "", failure: `no status named "${DELETED}"` }
+      return ok({ tasks: tasks.filter((t) => t.status === option("--status")) })
+    }
     const has = (flag: string) => args.includes(flag)
     if (noun === "label" && verb === "create") {
       labels.push({ id: `l${++next}`, name: args[2]!, color: option("--color"), group: has("--group") ? option("--group") : "none", archivedAt: null })

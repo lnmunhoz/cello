@@ -445,10 +445,35 @@ const withoutLaterAdditions = (rows: Record<string, unknown>): Record<string, un
       t,
       (rows[t] as ReadonlyArray<Record<string, unknown>>).map(({ model: _m, effort: _e, ...row }) => row),
     ])),
-    // 0032's source (CEL-232): events written before it have none.
+    // 0032's source (CEL-232): events written before it have none. 0033's own events go, after undoing
+    // their changes to the statuses below.
     ...("events" in rows
-      ? { events: (rows["events"] as ReadonlyArray<Record<string, unknown>>).map(({ model: _m, effort: _e, source: _s, ...row }) => row) }
+      ? {
+        events: customColumnsEvents(rows).other.map(({ model: _m, effort: _e, source: _s, ...row }) => row),
+      }
       : {}),
+    // 0033 (CEL-234): `deleted_at`, and Needs input's `waiting` (now `started`) put back from its events.
+    ...("statuses" in rows
+      ? {
+        statuses: (rows["statuses"] as ReadonlyArray<Record<string, unknown>>).map(({ deleted_at: _deleted, ...row }) => ({
+          ...row,
+          ...customColumnsEvents(rows).before.get(row["id"] as string),
+        })),
+      }
+      : {}),
+  }
+}
+
+/** 0033's events apart from the rest, and what each names as the status's fields before it. */
+const customColumnsEvents = (rows: Record<string, unknown>) => {
+  const events = (rows["events"] ?? []) as ReadonlyArray<Record<string, unknown>>
+  const mine = (e: Record<string, unknown>) => e["command_id"] === "migration:0033_custom_columns"
+  return {
+    other: events.filter((e) => !mine(e)),
+    before: new Map(events.filter(mine).map((e) => {
+      const payload = JSON.parse(e["payload"] as string) as { id: string; before: Record<string, unknown> }
+      return [payload.id, payload.before]
+    })),
   }
 }
 

@@ -211,11 +211,11 @@ test("CEL-132: a milestone's page: goal, date and bar; its tasks by status; Add 
   await page.keyboard.press("Enter")
   const added = `${s.key}-13`
 
-  await caption(page, "It opens beside the page, already in M3; its row is in Todo, and M3 counts it")
+  await caption(page, "It opens beside the page, already in M3; its row is in Backlog (CEL-234), and M3 counts it")
   await expect(taskPanel(page, added)).toBeVisible()
   await expect(page).toHaveURL(new RegExp(`/${s.key}/milestones/${s.m.M3.id}/13`))
   await expect(taskPanel(page, added).getByRole("combobox", { name: "Milestone", exact: true })).toContainText("M3")
-  await expect(page.locator('section[data-group="Todo"]').locator(`[data-task-key="${added}"]`)).toBeVisible()
+  await expect(page.locator('section[data-group="Backlog"]').locator(`[data-task-key="${added}"]`)).toBeVisible()
   await expect(header.locator("[data-progress-text]")).toHaveText("1 of 5 done · 20%")
 
   await caption(page, "Close the task: back to M3's page")

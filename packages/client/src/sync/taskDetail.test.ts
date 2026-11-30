@@ -7,7 +7,7 @@ import { boardOfTaskDetail } from "./taskDetail.ts"
 const project: Project = {
   id: "p9", workspaceId: "w2", name: "Thai Lookup", key: "THAI", color: "#000", description: "", repoPath: null, createdAt: 1, updatedAt: 1, archivedAt: null,
 }
-const review: Status = { id: "review", workspaceId: "w2", name: "In Review", category: "started", position: "a3", color: "#f2c94c", hidden: false, createdAt: 1, updatedAt: 1 }
+const review: Status = { id: "review", workspaceId: "w2", name: "In Review", category: "started", position: "a3", color: "#f2c94c", hidden: false, createdAt: 1, updatedAt: 1, deletedAt: null }
 const task: Task = {
   id: "t96", projectId: "p9", number: 96, key: "THAI-96", title: "Show baht prices", description: "", statusId: "review", priority: 2, position: "a0",
   dueDate: null, parentId: null, labelIds: [], createdByActorId: "me", updatedByActorId: null, commentCount: 0, lastCommentAt: null, version: 1, createdAt: 1, updatedAt: 1, archivedAt: null,

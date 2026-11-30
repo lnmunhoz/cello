@@ -6,6 +6,7 @@ import * as CommentService from "../comment/CommentService.ts"
 import * as LabelService from "../label/LabelService.ts"
 import * as ProjectService from "../project/ProjectService.ts"
 import * as SnapshotService from "../snapshot/SnapshotService.ts"
+import * as StatusService from "../status/StatusService.ts"
 import * as TaskService from "../task/TaskService.ts"
 import { cmd } from "../testing/fixtures.ts"
 import { asAgent, asHuman, services } from "../testing/TestLayers.ts"
@@ -91,6 +92,33 @@ describe("ContextService.taskList", () => {
         _tag: "Invalid",
         field: "label",
         reason: "no label named \"nope\". Labels: cli",
+      })
+    })))
+})
+
+describe("ContextService.taskList: custom columns (CEL-234)", () => {
+  it.effect("the default list shows a custom Active column; --status picks the live column over a deleted one of the same name", () =>
+    run(Effect.gen(function* () {
+      const { context, project, status, one, three } = yield* setup
+      const statuses = yield* StatusService.StatusService
+      const tasks = yield* TaskService.TaskService
+      const keys = (list: { tasks: ReadonlyArray<{ key: string }> }) => list.tasks.map((t) => t.key)
+      const workspaceId = project.workspaceId
+      const { result: oldReview } = yield* statuses.create({ commandId: cmd(), workspaceId, name: "Review", color: "#A855F7" })
+      yield* statuses.delete({ commandId: cmd(), id: oldReview.id })
+      const { result: review } = yield* statuses.create({ commandId: cmd(), workspaceId, name: "Review", color: "#A855F7", before: status["Done"]!.id })
+      const { result: four } = yield* tasks.create({ commandId: cmd(), projectId: project.id, title: "Four", statusId: review.id })
+      expect(keys(yield* context.taskList({ project: { key: "CEL" } }))).toEqual([one.key, three.key, four.key])
+      expect(keys(yield* context.taskList({ project: { key: "CEL" }, status: "review" }))).toEqual([four.key])
+    })))
+
+  it.effect("a deleted column's name is unknown, and the error lists only live columns", () =>
+    run(Effect.gen(function* () {
+      const { context, status } = yield* setup
+      yield* (yield* StatusService.StatusService).delete({ commandId: cmd(), id: status["Canceled"]!.id })
+      expect(yield* Effect.flip(context.taskList({ project: { key: "CEL" }, status: "Canceled" }))).toMatchObject({
+        field: "status",
+        reason: "no status named \"Canceled\". Statuses: Backlog, Todo, In Progress, Done",
       })
     })))
 })

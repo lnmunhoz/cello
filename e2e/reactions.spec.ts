@@ -54,7 +54,7 @@ test("CEL-77: Lucas reacts 👍 to an agent's comment; the agent's own ✅ shows
   await createProject(page, "Reactions", key)
 
   await caption(page, `An agent asks Lucas something in a comment on ${task}`)
-  agent("task", "create", "Emoji reactions on comments", "--project", key)
+  agent("task", "create", "Emoji reactions on comments", "--project", key, "--status", "Todo")
   agent("task", "comment", task, "Built the picker and the chips. Shall I merge it?")
 
   await caption(page, "Lucas opens the task: a small react button sits under the comment")

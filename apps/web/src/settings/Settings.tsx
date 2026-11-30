@@ -1,17 +1,13 @@
-import { placement, statusesOf } from "@cello/client/sync/selectors"
-import type { Status } from "@cello/contract/entities"
 import { buildLine } from "@cello/release/build"
 import { useAtomSet } from "@effect/atom-react"
 import { Link } from "@tanstack/react-router"
-import { ArrowDownIcon, ArrowUpIcon, EyeIcon, EyeOffIcon, LayoutListIcon, PanelRightIcon } from "lucide-react"
+import { LayoutListIcon, PanelRightIcon } from "lucide-react"
 import { useState } from "react"
 import { Breadcrumb } from "../app/Breadcrumb.tsx"
 import { Centered } from "../app/Home.tsx"
 import { Button } from "../components/ui/Button.tsx"
-import { ColorPicker } from "../components/ui/ColorPicker.tsx"
 import { Input } from "../components/ui/Input.tsx"
 import { SegmentedControl, SegmentedControlItem } from "../components/ui/SegmentedControl.tsx"
-import { StatusIcon } from "../components/ui/StatusIcon.tsx"
 import { runningBuild, useServerBuild } from "../lib/build.ts"
 import { commands } from "../lib/cello.ts"
 import { useBoard, useWorkspaceId } from "../lib/hooks.ts"
@@ -19,7 +15,6 @@ import { writeStored } from "../lib/storage.ts"
 import { BAR_LAYOUT_KEY, LAYOUT_NAMES, useBarLayout } from "../search/layout.ts"
 import { useUpdateState } from "../updates/updates.ts"
 import { BoardSettings, useDesktopBoard } from "./BoardSettings.tsx"
-import { NameField } from "./NameField.tsx"
 import { Section, SettingsColumn } from "./Section.tsx"
 import { UpdateSettings } from "./UpdateSettings.tsx"
 
@@ -31,7 +26,6 @@ export function Settings() {
   const updates = useUpdateState()
   const desktopBoard = useDesktopBoard()
   if (!board || !workspaceId) return <Centered>Loading…</Centered>
-  const statuses = statusesOf(board, workspaceId)
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <Breadcrumb crumbs={[{ label: board.workspaces[workspaceId]?.name ?? "Workspace" }, { label: "Settings" }]} />
@@ -42,12 +36,8 @@ export function Settings() {
             <BoardSettings key={`${desktopBoard.dataDir}:${desktopBoard.port}`} state={desktopBoard} />
           </Section>
         ) : null}
-        <Section title="Statuses" description="The board's columns, shared by every project in this workspace.">
-          <ul aria-label="Statuses" className="divide-y divide-line rounded-lg border border-line">
-            {statuses.map((s, i) => (
-              <StatusRow key={s.id} status={s} statuses={statuses} index={i} />
-            ))}
-          </ul>
+        <Section title="Columns" description="Columns are edited on the board: use a column's ⋯ menu.">
+          {null}
         </Section>
         <Section title="Workspaces" description="A second workspace adds a switcher at the top of the sidebar.">
           <NewWorkspace />
@@ -65,38 +55,6 @@ export function Settings() {
         </Section>
       </SettingsColumn>
     </div>
-  )
-}
-
-function StatusRow({ status, statuses, index }: { status: Status; statuses: ReadonlyArray<Status>; index: number }) {
-  const update = useAtomSet(commands.updateStatus)
-  const moveTo = (to: number) => {
-    const others = statuses.filter((s) => s.id !== status.id)
-    update({ id: status.id, ...placement(others, to) })
-  }
-  return (
-    <li data-status-row={status.name} className="flex h-10 items-center gap-2 px-3">
-      <StatusIcon category={status.category} color={status.color} />
-      <ColorPicker label={`${status.name} color`} value={status.color} onChange={(color) => update({ id: status.id, color })} />
-      <div className="flex-1">
-        <NameField label={`${status.name} name`} value={status.name} onSave={(name) => update({ id: status.id, name })} />
-      </div>
-      {status.hidden ? <span className="text-xs text-faint">Hidden</span> : null}
-      <Button
-        variant="ghost"
-        size="icon"
-        aria-label={status.hidden ? `Show ${status.name}` : `Hide ${status.name}`}
-        onClick={() => update({ id: status.id, hidden: !status.hidden })}
-      >
-        {status.hidden ? <EyeIcon className="size-3.5" /> : <EyeOffIcon className="size-3.5" />}
-      </Button>
-      <Button variant="ghost" size="icon" aria-label={`Move ${status.name} up`} disabled={index === 0} onClick={() => moveTo(index - 1)}>
-        <ArrowUpIcon className="size-3.5" />
-      </Button>
-      <Button variant="ghost" size="icon" aria-label={`Move ${status.name} down`} disabled={index === statuses.length - 1} onClick={() => moveTo(index + 1)}>
-        <ArrowDownIcon className="size-3.5" />
-      </Button>
-    </li>
   )
 }
 

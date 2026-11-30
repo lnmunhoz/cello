@@ -23,6 +23,7 @@ import {
   Scope,
   Snapshot,
   Status,
+  STATUS_KINDS,
   Task,
   Workspace,
 } from "./entities.ts"
@@ -102,15 +103,40 @@ export const CelloRpcs = RpcGroup.make(
   }),
   Rpc.make("project.archive", { payload: { commandId, id: Id }, success: write(Project), error: NotFound }),
 
+  // Columns are custom (CEL-234). A new one is Active unless `category` says otherwise; without neighbors it
+  // goes last. Live names are unique in the workspace, ignoring case. Refusals are Invalid naming the field.
+  Rpc.make("status.create", {
+    payload: {
+      commandId,
+      workspaceId: Id,
+      name: Schema.String,
+      color: Schema.String,
+      category: Schema.optionalKey(Schema.Literals(STATUS_KINDS)),
+      hidden: Schema.optionalKey(Schema.Boolean),
+      ...neighbors,
+    },
+    success: write(Status),
+    error: Schema.Union([NotFound, Invalid]),
+  }),
   Rpc.make("status.update", {
     payload: {
       commandId,
       id: Id,
       name: Schema.optionalKey(Schema.String),
       color: Schema.optionalKey(Schema.String),
+      category: Schema.optionalKey(Schema.Literals(STATUS_KINDS)),
       hidden: Schema.optionalKey(Schema.Boolean),
       ...neighbors,
     },
+    success: write(Status),
+    error: Schema.Union([NotFound, Invalid]),
+  }),
+  // Soft delete: the column keeps its row (history names it) with `deletedAt` set. Its tasks, in every project
+  // and archived ones too, move to the end of `moveTo` first, one task.moved each. An empty column needs no
+  // target; one with tasks and no target is refused (Invalid, field moveTo). The last live column and the last
+  // live Done column can't be deleted (Invalid, field id).
+  Rpc.make("status.delete", {
+    payload: { commandId, id: Id, moveTo: Schema.optionalKey(Id) },
     success: write(Status),
     error: Schema.Union([NotFound, Invalid]),
   }),

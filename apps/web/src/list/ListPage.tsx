@@ -7,6 +7,7 @@ import { useNavigate, useParams } from "@tanstack/react-router"
 import { EyeOffIcon, PlusIcon } from "lucide-react"
 import { useRef, useState, type KeyboardEvent } from "react"
 import { Centered } from "../app/Home.tsx"
+import { isOptimisticStatus } from "../board/columns.ts"
 import { InlineCreate } from "../board/InlineCreate.tsx"
 import { Button } from "../components/ui/Button.tsx"
 import { useOrdering } from "../issues/useOrdering.ts"
@@ -89,6 +90,8 @@ function TaskList({
       {groups.map((group) => {
         const { status, tasks } = group
         const folded = collapsed(group)
+        // A column still waiting for the server can't take a task yet.
+        const pending = isOptimisticStatus(status.id)
         return (
           <section key={status.id} data-group={status.name} data-ordering={ordering} aria-labelledby={`group-${status.id}`} className="pb-1">
             <GroupHeading
@@ -103,21 +106,23 @@ function TaskList({
                   <EyeOffIcon aria-label="Hidden status" className="size-3.5" />
                 </span>
               ) : null}
-              <span className="ml-auto flex items-center">
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={`New task in ${status.name}`}
-                  onClick={() => {
-                    setChosen({ ...chosen, [status.id]: false })
-                    setComposing(status.id)
-                  }}
-                >
-                  <PlusIcon className="size-3.5" />
-                </Button>
-              </span>
+              {pending ? null : (
+                <span className="ml-auto flex items-center">
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`New task in ${status.name}`}
+                    onClick={() => {
+                      setChosen({ ...chosen, [status.id]: false })
+                      setComposing(status.id)
+                    }}
+                  >
+                    <PlusIcon className="size-3.5" />
+                  </Button>
+                </span>
+              )}
             </GroupHeading>
-            {composing === status.id ? (
+            {composing === status.id && !pending ? (
               <div className="py-1.5 pr-2 pl-8">
                 <InlineCreate project={project} status={status} tasks={totals[status.id] ?? tasks} onDone={() => setComposing(null)} />
               </div>
