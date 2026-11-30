@@ -39,4 +39,17 @@ describe("StatusService.update", () => {
       })
       expect((yield* statuses.update({ commandId: cmd(), id: byName["Todo"]!.id, name: "Todo" })).seq).toBeNull()
     })))
+
+  // CEL-234: live names are unique ignoring case (the database's index says so too); a column may change its own case.
+  it.effect("a name another status has in a different case is Invalid; a status may recase its own name", () =>
+    run(Effect.gen(function* () {
+      const statuses = yield* StatusService.StatusService
+      const { byName } = yield* statusNames
+      expect(yield* Effect.flip(statuses.update({ commandId: cmd(), id: byName["Todo"]!.id, name: "dONE" }))).toMatchObject({
+        _tag: "Invalid",
+        field: "name",
+      })
+      const { result } = yield* statuses.update({ commandId: cmd(), id: byName["Todo"]!.id, name: "TODO" })
+      expect(result).toMatchObject({ name: "TODO" })
+    })))
 })

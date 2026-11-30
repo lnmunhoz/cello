@@ -47,7 +47,8 @@ const make = Effect.gen(function* () {
         const next: { name?: string; color?: string; hidden?: boolean; position?: string } = {}
         if (name !== undefined && name !== current.name) {
           const clash = yield* sql<{ id: string }>`
-            SELECT id FROM statuses WHERE workspace_id = ${current.workspaceId} AND name = ${name} AND id != ${current.id}`
+            SELECT id FROM statuses WHERE workspace_id = ${current.workspaceId} AND deleted_at IS NULL
+              AND lower(trim(name)) = lower(trim(${name})) AND id != ${current.id}`
           if (clash[0]) return yield* new Invalid({ field: "name", reason: `${name} is already a status` })
           next.name = name
         }

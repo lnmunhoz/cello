@@ -15,7 +15,7 @@ vi.hoisted(() => Object.assign(globalThis, { location: { protocol: "http:", host
 
 const now = Date.now()
 const status = (id: string, name: string, category: Status["category"], color: string): Status => ({
-  id, workspaceId: "w1", name, category, position: "a0", color, hidden: false, createdAt: 1, updatedAt: 1,
+  id, workspaceId: "w1", name, category, position: "a0", color, hidden: false, createdAt: 1, updatedAt: 1, deletedAt: null,
 })
 const task = (id: string, number: number, extra: Partial<Task> = {}): Task => ({
   id, projectId: "p1", number, key: `THAI-${number}`, title: `Task ${number}`, description: "", statusId: "todo", priority: 0, position: "a0",

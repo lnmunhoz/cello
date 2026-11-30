@@ -36,6 +36,7 @@ const status: Status = {
   hidden: false,
   createdAt: 1,
   updatedAt: 1,
+  deletedAt: null,
 }
 
 const label: Label = { id: "bug", workspaceId: "w1", projectId: "p1", name: "Bug", color: "#f00", group: "kind", createdAt: 1, updatedAt: 1, archivedAt: null }

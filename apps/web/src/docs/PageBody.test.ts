@@ -12,7 +12,7 @@ import { PageBody } from "./PageBody.tsx"
 vi.hoisted(() => Object.assign(globalThis, { location: { protocol: "http:", host: "localhost:4747" } }))
 
 const inProgress: Status = {
-  id: "s2", workspaceId: "w1", name: "In Progress", category: "started", position: "a1", color: "#f2c94c", hidden: false, createdAt: 1, updatedAt: 1,
+  id: "s2", workspaceId: "w1", name: "In Progress", category: "started", position: "a1", color: "#f2c94c", hidden: false, createdAt: 1, updatedAt: 1, deletedAt: null,
 }
 const cel: Project = { id: "p1", workspaceId: "w1", name: "Cello", key: "CEL", color: "#000", description: "", repoPath: null, createdAt: 1, updatedAt: 1, archivedAt: null }
 const review: Task = {

@@ -20,7 +20,7 @@ export interface MilestoneProgress {
   readonly total: number
   /** In a completed status (Done). */
   readonly done: number
-  /** In a started or waiting status (In Progress), or a category this build doesn't know. */
+  /** In an Active status (In Progress), or a category this build doesn't know. */
   readonly inProgress: number
   /** Not started (Todo). */
   readonly todo: number
@@ -60,10 +60,9 @@ export const milestoneProgress = (tasks: ReadonlyArray<TaskLike>, statuses: Read
       case "unstarted":
         todo++
         break
-      case "started":
-      case "waiting":
-      // A category a newer server added (CEL-178): its tasks are work in flight, so they stay in the total.
-      case "other":
+      // Active, or a category this build doesn't know (`other`, CEL-178, or an old `waiting`): work in
+      // flight, so it stays in the total.
+      default:
         inProgress++
         break
     }

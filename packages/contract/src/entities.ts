@@ -24,13 +24,14 @@ export const Millis = Schema.Number
 export const DueDate = Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/))
 
 /**
- * `waiting`: the category of a Needs input column made before CEL-233; it's a plain column now (CEL-234
- * reworks categories). `other` is only ever read, never stored (CEL-178): a status whose category a newer server added reads as
- * `other` here, so an older board or CLI keeps its snapshot; the board draws it as a plain ring and counts
- * its tasks as in progress. The database's CHECK forbids it, and what the server writes is
- * `KnownStatusCategory`.
+ * A column's kind (CEL-234): Backlog, Not started, Active (`started`), Done (`completed`), Canceled.
+ * `waiting` (Needs input) is gone: migration 0033 made such columns `started`, and a `waiting` in an older
+ * event reads as `other`. `other` is only ever read, never stored (CEL-178): a status whose category a
+ * newer server added reads as `other` here, so an older board or CLI keeps its snapshot; the board draws
+ * it as a plain ring and counts its tasks as in progress. The database's CHECK forbids it, and what the
+ * server writes is `KnownStatusCategory`.
  */
-export const StatusCategory = orOther(["backlog", "unstarted", "started", "waiting", "completed", "canceled"])
+export const StatusCategory = orOther(["backlog", "unstarted", "started", "completed", "canceled"])
 export type StatusCategory = typeof StatusCategory.Type
 /** A category the server can store: every one but `other`. */
 export type KnownStatusCategory = Exclude<StatusCategory, "other">
@@ -84,6 +85,11 @@ export const Status = Schema.Struct({
   hidden: Schema.Boolean,
   createdAt: Millis,
   updatedAt: Millis,
+  /**
+   * When the column was deleted (CEL-234), else null. A deleted column stays so history can name it; its
+   * name is free again. Statuses inside events stored before it existed read as null.
+   */
+  deletedAt: Schema.NullOr(Millis).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
 })
 export type Status = typeof Status.Type
 

@@ -7,11 +7,11 @@ const CLOSED_CATEGORIES: ReadonlySet<string> = new Set(["completed", "canceled"]
 export const isClosedCategory = (category: string): boolean => CLOSED_CATEGORIES.has(category)
 
 /**
- * The categories `cello task list` shows by default: tasks to do, in progress or waiting. Backlog
+ * The categories `cello task list` shows by default: tasks to do or in progress. Backlog
  * shows with --status Backlog. `other` (a category this build doesn't know, CEL-178; the database never
  * stores it) is active: its tasks are work in flight, and hiding them from the default list would lose them.
  */
-const ACTIVE_CATEGORIES: ReadonlySet<string> = new Set(["unstarted", "started", "waiting", "other"])
+const ACTIVE_CATEGORIES: ReadonlySet<string> = new Set(["unstarted", "started", "other"])
 
 /** Whether a status of this category holds tasks that are active: not Backlog, not finished. */
 export const isActiveCategory = (category: string): boolean => ACTIVE_CATEGORIES.has(category)

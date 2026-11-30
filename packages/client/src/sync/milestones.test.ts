@@ -4,7 +4,7 @@ import type { BoardState } from "./applyEvents.ts"
 import { milestoneGroups, milestonesOf, milestoneTasks, progressOf } from "./milestones.ts"
 
 const status = (id: string, position: string, category: Status["category"], name = id): Status => ({
-  id, workspaceId: "w1", name, category, position, color: "#999", hidden: false, createdAt: 1, updatedAt: 1,
+  id, workspaceId: "w1", name, category, position, color: "#999", hidden: false, createdAt: 1, updatedAt: 1, deletedAt: null,
 })
 const task = (id: string, statusId: string, milestoneId: string | null, extra: Partial<Task> = {}): Task => ({
   id, projectId: "p1", number: 1, key: id, title: id, description: "", statusId, priority: 0, position: "a0",

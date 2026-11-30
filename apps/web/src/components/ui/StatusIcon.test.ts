@@ -9,7 +9,7 @@ const render = (category: StatusCategory) => renderToStaticMarkup(createElement(
 
 describe("StatusIcon", () => {
   it("every category the server stores draws a glyph", () => {
-    for (const category of ["backlog", "unstarted", "started", "waiting", "completed", "canceled"] as const) {
+    for (const category of ["backlog", "unstarted", "started", "completed", "canceled"] as const) {
       expect(render(category)).toContain("<svg")
     }
   })

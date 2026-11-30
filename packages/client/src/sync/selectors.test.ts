@@ -4,7 +4,7 @@ import type { BoardState } from "./applyEvents.ts"
 import { boardColumns, byPosition, placement, placementAtEnd, projectKeysOf, projectsOf, taskByKey, taskOfKey, tasksByKey } from "./selectors.ts"
 
 const status = (id: string, position: string, hidden = false): Status => ({
-  id, workspaceId: "w1", name: id, category: "unstarted", position, color: "#999", hidden, createdAt: 1, updatedAt: 1,
+  id, workspaceId: "w1", name: id, category: "unstarted", position, color: "#999", hidden, createdAt: 1, updatedAt: 1, deletedAt: null,
 })
 const task = (id: string, statusId: string, position: string, extra: Partial<Task> = {}): Task => ({
   id, projectId: "p1", number: 1, key: "CEL-1", title: id, description: "", statusId, priority: 0, position,

@@ -18,7 +18,7 @@ const statuses = [
   { id: "backlog", name: "Backlog", category: "backlog" },
   { id: "todo", name: "Todo", category: "unstarted" },
   { id: "doing", name: "In Progress", category: "started" },
-  { id: "input", name: "Needs input", category: "waiting" },
+  { id: "input", name: "Needs input", category: "other" },
   { id: "review", name: "In Review", category: "started" },
   { id: "done", name: "Done", category: "completed" },
   { id: "canceled", name: "Canceled", category: "canceled" },

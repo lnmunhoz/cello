@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest"
 import { DueWords, ProgressBar } from "./parts.tsx"
 
 const status = (id: string, name: string, category: Status["category"], color: string, position: string): Status => ({
-  id, workspaceId: "w1", name, category, position, color, hidden: false, createdAt: 1, updatedAt: 1,
+  id, workspaceId: "w1", name, category, position, color, hidden: false, createdAt: 1, updatedAt: 1, deletedAt: null,
 })
 const statuses = [
   status("backlog", "Backlog", "backlog", "#9CA3AF", "a0"),
