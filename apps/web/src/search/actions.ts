@@ -85,7 +85,7 @@ export const actionSpecs = (ctx: ActionContext): ActionSpec[] => {
       icon: other === "peek" ? PanelRightIcon : LayoutListIcon,
       keywords: ["layout", "search", "bar", "preview", "palette", "peek"],
     },
-    { id: "settings", label: "Open settings", icon: SettingsIcon, keywords: ["preferences", "statuses"] },
+    { id: "settings", label: "Open settings", icon: SettingsIcon, keywords: ["preferences"] },
   ]
 }
 

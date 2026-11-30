@@ -1,20 +1,33 @@
 import {
   Menu as BaseMenu,
   MenuContent as BaseContent,
+  MenuContextTrigger as BaseContextTrigger,
   MenuItem as BaseItem,
+  MenuItemIndicator as BaseItemIndicator,
+  MenuRadioGroup as BaseRadioGroup,
+  MenuRadioItem as BaseRadioItem,
   MenuSeparator as BaseSeparator,
+  MenuSub as BaseSub,
+  MenuSubContent as BaseSubContent,
+  MenuSubTrigger as BaseSubTrigger,
   MenuTrigger as BaseTrigger,
 } from "@ui-sdk/react/menu"
-import type { ComponentProps } from "react"
+import { ChevronRightIcon } from "lucide-react"
+import type { ComponentProps, ReactNode } from "react"
 import { variants, type VariantProps } from "./variants.ts"
 
 export const Menu = BaseMenu
+export const MenuSub = BaseSub
+export const MenuRadioGroup = BaseRadioGroup
 
 const trigger = variants(
   "inline-flex items-center justify-center gap-1.5 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring",
   {
     variant: {
       icon: "size-6 text-muted hover:bg-hover hover:text-ink data-open:bg-hover",
+      /** Quiet icon button revealed on its group's hover/focus, while open, or on touch (coarse pointer). */
+      reveal:
+        "size-6 text-muted opacity-0 transition-opacity hover:bg-hover hover:text-ink focus-visible:opacity-100 group-hover/col-header:opacity-100 group-focus-within/col-header:opacity-100 data-open:bg-hover data-open:opacity-100 [@media(pointer:coarse)]:opacity-100",
       row: "h-7 w-full justify-start px-2 text-[13px] font-medium text-ink hover:bg-hover data-open:bg-hover",
       chip: "h-7 rounded-full border border-line bg-raised px-2.5 text-[13px] font-medium text-ink shadow-card hover:bg-hover data-open:bg-hover",
       /** The workspace switcher in the collapsed sidebar: just the workspace's mark. */
@@ -28,22 +41,65 @@ export function MenuTrigger({ variant, ...props }: Omit<ComponentProps<typeof Ba
   return <BaseTrigger {...props} className={trigger({ variant })} />
 }
 
+/** Right-click / long-press area opening its parent Menu; pass `render` to keep the host element's own layout. */
+export function MenuContextTrigger(props: Omit<ComponentProps<typeof BaseContextTrigger>, "className">) {
+  return <BaseContextTrigger {...props} />
+}
+
 export const popupLook =
   "min-w-44 rounded-lg border border-line bg-raised p-1 text-[13px] text-ink shadow-pop outline-none transition-[opacity,scale] duration-(--motion-fast) ease-motion-out origin-(--transform-origin) data-starting-style:scale-97 data-starting-style:opacity-0 data-ending-style:scale-97 data-ending-style:opacity-0 motion-reduce:transition-none"
 
-export function MenuContent(props: Omit<ComponentProps<typeof BaseContent>, "className">) {
-  return <BaseContent sideOffset={4} align="start" {...props} className={popupLook} />
+const content = variants(
+  popupLook,
+  {
+    size: {
+      default: "",
+      wide: "w-64",
+    },
+  },
+  { size: "default" },
+)
+
+export function MenuContent({ size, ...props }: Omit<ComponentProps<typeof BaseContent>, "className"> & VariantProps<typeof content>) {
+  return <BaseContent sideOffset={4} align="start" {...props} className={content({ size })} />
+}
+
+export function MenuSubContent({ size, ...props }: Omit<ComponentProps<typeof BaseSubContent>, "className"> & VariantProps<typeof content>) {
+  return <BaseSubContent side="right" align="start" sideOffset={4} alignOffset={-4} {...props} className={content({ size })} />
 }
 
 // An item's `shortcut` shows its keys at the right edge (⌘. on a Mac, Ctrl+. elsewhere), quietly.
 const item = variants(
-  "flex h-7 cursor-default items-center gap-2 rounded-md px-2 outline-none data-highlighted:bg-hover data-disabled:opacity-50 [&>[data-slot=menu-shortcut]]:ml-auto [&>[data-slot=menu-shortcut]]:pl-4 [&>[data-slot=menu-shortcut]]:text-xs [&>[data-slot=menu-shortcut]]:text-faint",
-  { variant: { default: "text-ink", danger: "text-danger" } },
-  { variant: "default" },
+  "flex cursor-default gap-2 rounded-md px-2 outline-none data-highlighted:bg-hover data-disabled:opacity-50 [&>[data-slot=menu-shortcut]]:ml-auto [&>[data-slot=menu-shortcut]]:pl-4 [&>[data-slot=menu-shortcut]]:text-xs [&>[data-slot=menu-shortcut]]:text-faint",
+  {
+    variant: { default: "text-ink", danger: "text-danger" },
+    layout: { row: "h-7 items-center", detail: "items-start py-1.5" },
+  },
+  { variant: "default", layout: "row" },
 )
 
-export function MenuItem({ variant, ...props }: Omit<ComponentProps<typeof BaseItem>, "className"> & VariantProps<typeof item>) {
-  return <BaseItem {...props} className={item({ variant })} />
+export function MenuItem({ variant, layout, ...props }: Omit<ComponentProps<typeof BaseItem>, "className"> & VariantProps<typeof item>) {
+  return <BaseItem {...props} className={item({ variant, layout })} />
+}
+
+const subTrigger =
+  "flex h-7 cursor-default items-center gap-2 rounded-md px-2 text-ink outline-none data-highlighted:bg-hover data-open:bg-hover data-disabled:opacity-50"
+
+export function MenuSubTrigger({ children, ...props }: Omit<ComponentProps<typeof BaseSubTrigger>, "className" | "children"> & { children: ReactNode }) {
+  return (
+    <BaseSubTrigger {...props} className={subTrigger}>
+      <span className="flex min-w-0 flex-1 items-center gap-2">{children}</span>
+      <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 text-faint" />
+    </BaseSubTrigger>
+  )
+}
+
+export function MenuRadioItem({ layout, ...props }: Omit<ComponentProps<typeof BaseRadioItem>, "className"> & { readonly layout?: "row" | "detail" }) {
+  return <BaseRadioItem {...props} className={item({ variant: "default", layout })} />
+}
+
+export function MenuItemIndicator(props: Omit<ComponentProps<typeof BaseItemIndicator>, "className">) {
+  return <BaseItemIndicator {...props} className="ml-auto flex size-4 shrink-0 self-center items-center justify-center text-muted" />
 }
 
 export function MenuSeparator() {

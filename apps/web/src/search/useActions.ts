@@ -7,7 +7,7 @@ import { useAtomSet } from "@effect/atom-react"
 import { useNavigate, useParams, useRouter } from "@tanstack/react-router"
 import { commands } from "../lib/cello.ts"
 import { writeStored } from "../lib/storage.ts"
-import { openTaskHere } from "../task/openTaskHere.ts"
+import { notifyHiddenTaskCreated, openTaskHere } from "../task/openTaskHere.ts"
 import { toggleTheme, useDark } from "../lib/theme.ts"
 import { actionSpecs, type ActionId, type ActionSpec } from "./actions.ts"
 import { BAR_LAYOUT_KEY, type BarLayout } from "./layout.ts"
@@ -48,7 +48,11 @@ export function useActions({ board, workspaceId, layout, typed, onToggleSidebar 
     if (!status) return
     const column = Object.values(board.tasks).filter((t) => t.projectId === project.id && t.statusId === status.id && t.archivedAt === null)
     const exit = await create({ projectId: project.id, title: title.trim(), statusId: status.id, ...placementAtEnd(column) })
-    if (exit._tag === "Success") openTaskHere(router, { projectKey: project.key, number: exit.value.number })
+    if (exit._tag === "Success") {
+      const open = () => openTaskHere(router, { projectKey: project.key, number: exit.value.number })
+      open()
+      notifyHiddenTaskCreated(exit.value, status, open)
+    }
   }
 
   const run = (id: ActionId): ActionOutcome => {

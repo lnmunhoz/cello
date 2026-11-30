@@ -36,7 +36,6 @@ function Slot({ children }: { children: ReactNode }) {
 }
 
 function LineBody({ line }: { line: TimelineLine }) {
-  const text = timelineLineText(line)
   switch (line.kind) {
     case "status":
       return (
@@ -44,7 +43,10 @@ function LineBody({ line }: { line: TimelineLine }) {
           <Slot>
             <CircleDotIcon aria-hidden className="size-3 text-faint" />
           </Slot>
-          <span className="min-w-0 truncate">{text}</span>
+          <span className="min-w-0 truncate">
+            {line.from} → {line.to}
+            {line.fromDeleted ? <span className="text-faint"> · {line.from} was deleted</span> : null}
+          </span>
         </>
       )
     case "release":
@@ -54,7 +56,7 @@ function LineBody({ line }: { line: TimelineLine }) {
             <PackageIcon aria-hidden className="size-3" style={{ color: RELEASE_GREEN }} />
           </Slot>
           <Link to="/builds" className="min-w-0 truncate font-medium text-ink hover:underline">
-            {text}
+            {timelineLineText(line)}
           </Link>
         </>
       )

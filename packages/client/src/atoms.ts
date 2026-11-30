@@ -311,7 +311,7 @@ export const makeCelloAtoms = (runtime: Atom.AtomRuntime<CelloClient, any>, opti
       subject: taskKey,
     }),
     // Columns (CEL-234). `position` is shown meanwhile; `before`/`after` are what the server places by
-    // (selectors' `placement`/`placementAtEnd`). The server's refusals come back as Invalid with a field.
+    // (selectors' `placement`/`placementAtEnd`). Name errors show inline under the field, not as a toast.
     createStatus: command({
       patch: (
         a: { workspaceId: string; name: string; color: string; category?: KnownStatusCategory; hidden?: boolean; position: string; before?: string | null; after?: string | null },
@@ -335,6 +335,7 @@ export const makeCelloAtoms = (runtime: Atom.AtomRuntime<CelloClient, any>, opti
         const { position: _, ...rest } = a
         return c["status.create"]({ commandId, ...rest })
       },
+      quiet: (e) => (e as { _tag?: string; field?: string })._tag === "Invalid" && (e as { field?: string }).field === "name",
     }),
     updateStatus: command({
       patch: (a: {
@@ -358,10 +359,13 @@ export const makeCelloAtoms = (runtime: Atom.AtomRuntime<CelloClient, any>, opti
         const { position: _, ...rest } = a
         return c["status.update"]({ commandId, ...rest })
       },
+      quiet: (e) => (e as { _tag?: string; field?: string })._tag === "Invalid" && (e as { field?: string }).field === "name",
     }),
     // No optimistic patch: its tasks' moves and the delete arrive as events, all from one command.
+    // Invalid refusals show inline in the delete dialog; NotFound still toasts.
     deleteStatus: command({
       call: (c, a: { id: string; moveTo?: string }, commandId) => c["status.delete"]({ commandId, ...a }),
+      quiet: (e) => (e as { _tag?: string })._tag === "Invalid",
     }),
     createLabel: command({
       patch: (a: { projectId: string; name: string; color: string; group?: LabelGroup }, { commandId }) => {

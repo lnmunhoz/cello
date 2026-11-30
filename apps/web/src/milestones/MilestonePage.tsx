@@ -24,6 +24,7 @@ import { GroupHeading } from "../list/GroupHeading.tsx"
 import { ListRow } from "../list/ListRow.tsx"
 import { keyChars, nextRow, rowOrder } from "../list/rows.ts"
 import { useNow } from "../lib/useNow.ts"
+import { notifyHiddenTaskCreated } from "../task/openTaskHere.ts"
 import { useTaskPlacement } from "../task/TaskPanel.tsx"
 import { behindTask } from "../task/view.ts"
 import { CloseSuggestion } from "./CloseSuggestion.tsx"
@@ -244,7 +245,9 @@ function AddTask({ board, workspaceId, project, milestone }: { board: BoardState
     const exit = await create({ projectId: project.id, title: text, statusId: status.id, ...placementAtEnd(tasks), milestoneId: milestone?.id ?? null })
     if (Exit.isSuccess(exit)) {
       const number = exit.value.number
-      void navigate({ to: "/$projectKey/milestones/$milestoneId/$number", params: { projectKey: project.key, milestoneId: milestone?.id ?? NONE, number: String(number) } })
+      const open = () => void navigate({ to: "/$projectKey/milestones/$milestoneId/$number", params: { projectKey: project.key, milestoneId: milestone?.id ?? NONE, number: String(number) } })
+      open()
+      notifyHiddenTaskCreated(exit.value, status, open)
     }
   }
   return (
