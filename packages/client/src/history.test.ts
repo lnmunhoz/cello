@@ -89,6 +89,8 @@ describe("changeOf", () => {
     const documents = { d1: { id: "d1", kind: "page", title: "Sidebar plan" } } as never
     expect(changeOf(ev({ type: "document.published", document: doc }), { ...state, documents })).toBe("published the page “Sidebar plan”")
     expect(changeOf(ev({ type: "document.published", document: doc }), state)).toBe("published the page “Plan”")
+    const respec = { d1: { id: "d1", kind: "spec", title: "Sidebar plan" } } as never
+    expect(changeOf(ev({ type: "document.published", document: doc }), { ...state, documents: respec })).toBe("published the spec “Sidebar plan”")
   })
 
   it("names the column added, changed or deleted, and where a deleted one's tasks went", () => {

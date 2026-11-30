@@ -16,6 +16,9 @@ describe("what the side panel shows", () => {
   it("a task in the viewer, on a page that isn't its board (CEL-141), is that task", () => {
     expect(sideOf({ pathname: "/review", search: { viewer: "/THAI/96" } })).toEqual({ type: "task", key: "THAI-96" })
     expect(sideOf(task(73, { viewer: "/THAI/96" }))).toEqual({ type: "task", key: "THAI-96" })
+    // The viewer frames a docked path (activity, milestone) as a page, not a task (viewerTaskOf reads /KEY/n only).
+    expect(sideOf(task(73, { viewer: "/FE/activity/73" }))).toEqual({ type: "viewer", url: "/FE/activity/73" })
+    expect(sideOf(task(73, { viewer: "/FE/milestones/m1/73" }))).toEqual({ type: "viewer", url: "/FE/milestones/m1/73" })
     // Another site's address that looks like one is still that site.
     expect(sideOf({ pathname: "/review", search: { viewer: "https://example.com/THAI/96" } })).toEqual({ type: "viewer", url: "https://example.com/THAI/96" })
   })

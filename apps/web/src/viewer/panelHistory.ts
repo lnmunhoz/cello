@@ -4,7 +4,7 @@
 // get a Back control. `recordMove` keeps, per history entry, the spot it was reached from by a hop, and
 // the panel shows Back while the current entry has one. Pure, so the rules are tested once here;
 // panelBack.ts feeds it the router's history.
-import { dockedTaskPath } from "@cello/domain/taskKey"
+import { dockedTaskPath, parseTaskPath } from "@cello/domain/taskKey"
 import { withoutViewer } from "./search.ts"
 
 /** A place in the app: its path and its (parsed) search params. */
@@ -21,8 +21,15 @@ export type SideContent = { readonly type: "viewer"; readonly url: string } | { 
 
 const BOARD = "http://board.invalid"
 
+// A task docked beside the board, the Activity tab or a milestone page.
 const taskContent = (pathname: string): SideContent => {
   const task = dockedTaskPath(pathname)
+  return task ? { type: "task", key: `${task.projectKey}-${task.number}` } : null
+}
+
+// A task in the viewer: only its board path (/KEY/n), as viewerTaskOf reads it; a docked path is framed as a page.
+const viewerTaskContent = (pathname: string): SideContent => {
+  const task = parseTaskPath(pathname)
   return task ? { type: "task", key: `${task.projectKey}-${task.number}` } : null
 }
 
@@ -31,7 +38,7 @@ export const sideOf = (spot: Spot): SideContent => {
   if (typeof viewer === "string" && viewer !== "") {
     // The viewer's address is a path on the board, or another site's absolute URL (search.ts).
     const onBoard = URL.parse(viewer, BOARD)
-    return (onBoard?.origin === BOARD ? taskContent(onBoard.pathname) : null) ?? { type: "viewer", url: viewer }
+    return (onBoard?.origin === BOARD ? viewerTaskContent(onBoard.pathname) : null) ?? { type: "viewer", url: viewer }
   }
   return spot.search["view"] !== "full" ? taskContent(spot.pathname) : null
 }

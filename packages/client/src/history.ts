@@ -91,8 +91,10 @@ export const changeOf = (e: CelloEvent, state: HistoryNames, options: { readonly
       return `reacted ${e.reaction.emoji} to a comment`
     case "reaction.removed":
       return `took back their ${e.reaction.emoji}`
-    case "document.published":
-      return `published the ${e.document.kind} “${state.documents?.[e.document.id]?.title ?? e.document.title}”`
+    case "document.published": {
+      const doc = state.documents?.[e.document.id] ?? e.document
+      return `published the ${doc.kind} “${doc.title}”`
+    }
     case "document.updated":
       return `updated the ${e.document.kind} “${e.document.title}”`
     case "document.archived":
