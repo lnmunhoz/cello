@@ -1,6 +1,6 @@
 // Migration 0033_custom_columns (CEL-234) on a board shaped like the live one: Personal has the default
 // columns plus a Needs input (`waiting`) column; Work has its own Needs input next to a "needs input" made
-// later (the old UNIQUE compared names exactly, so both could live), and "Shipped", a later " shipped" and
+// later and a waiting "NEEDS INPUT" made last (the old UNIQUE compared names exactly, so all three could live), and "Shipped", a later " shipped" and
 // an older "Shipped 2" (the rename must skip a name already taken). Tasks sit in every column, some
 // archived. The table is rebuilt with `deleted_at` and a unique index on live names ignoring case.
 import * as SqliteMigrator from "@effect/sql-sqlite-bun/SqliteMigrator"
@@ -33,6 +33,8 @@ const WORK: ReadonlyArray<StatusSeed> = [
   ["w-todo", "work", "Up next", "unstarted", "a0", 0, 2],
   ["w-input", "work", "Needs input", "waiting", "a1", 0, 5],
   ["w-input2", "work", "needs input", "started", "a2", 0, 6],
+  // A third of the name, and waiting too: one event carries both changes.
+  ["w-input3", "work", "NEEDS INPUT", "waiting", "a2V", 0, 8],
   ["w-shipped2", "work", "Shipped 2", "completed", "a3", 1, 1],
   ["w-shipped", "work", "Shipped", "completed", "a4", 0, 2],
   ["w-shipped-late", "work", " shipped", "completed", "a5", 0, 7],
@@ -115,6 +117,7 @@ describe("migration 0033_custom_columns", () => {
         "p-input": "Needs input | started",
         "w-input": "Needs input | started",
         "w-input2": "needs input 2 | started",
+        "w-input3": "NEEDS INPUT 3 | started",
         "w-shipped-late": "shipped 3 | completed",
       })
       // Everything else about every row is as it was, updated_at too: the migration isn't anyone's edit.
@@ -131,6 +134,7 @@ describe("migration 0033_custom_columns", () => {
         { ...common, entity_id: "w-input", workspace_id: "work", payload: { id: "w-input", before: { category: "waiting" }, after: { category: "started" } } },
         { ...common, entity_id: "w-input2", workspace_id: "work", payload: { id: "w-input2", before: { name: "needs input" }, after: { name: "needs input 2" } } },
         { ...common, entity_id: "w-shipped-late", workspace_id: "work", payload: { id: "w-shipped-late", before: { name: " shipped" }, after: { name: "shipped 3" } } },
+        { ...common, entity_id: "w-input3", workspace_id: "work", payload: { id: "w-input3", before: { name: "NEEDS INPUT", category: "waiting" }, after: { name: "NEEDS INPUT 3", category: "started" } } },
       ])
       // They decode as the contract reads them; the old `waiting` reads as `other`.
       const store = yield* EventStore.EventStore
@@ -143,6 +147,8 @@ describe("migration 0033_custom_columns", () => {
       // The database is whole, and foreign keys still hold on the rebuilt table.
       expect(yield* sql`PRAGMA foreign_key_check`).toEqual([])
       expect(yield* sql`PRAGMA integrity_check`).toEqual([{ integrity_check: "ok" }])
+      expect((yield* sql<{ name: string }>`SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'statuses' ORDER BY name`).map((i) => i.name))
+        .toEqual(["sqlite_autoindex_statuses_1", "statuses_workspace", "statuses_workspace_live_name"])
       const orphan = yield* Effect.exit(sql`INSERT INTO tasks (id, project_id, number, title, status_id, position, created_by_actor_id, created_at, updated_at)
         VALUES ('tx', 'cel', 99, 'Orphan', 'no-such-status', 'a0', 'h', 1, 1)`)
       expect(orphan._tag).toBe("Failure")

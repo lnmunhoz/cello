@@ -109,6 +109,9 @@ export default Effect.gen(function* () {
     if (after.name !== undefined) yield* sql`UPDATE statuses SET name = ${after.name} WHERE id = ${row.id}`
   }
   yield* sql`CREATE UNIQUE INDEX statuses_workspace_live_name ON statuses (workspace_id, lower(trim(name))) WHERE deleted_at IS NULL`
+  // The old UNIQUE's index also served every "this workspace's columns" read (the snapshot, `cello context`);
+  // the partial index above can't, since those reads include deleted columns.
+  yield* sql`CREATE INDEX statuses_workspace ON statuses (workspace_id, position)`
 
   if (changes.length === 0) return
   const [actor] = yield* sql<{ id: string }>`SELECT id FROM actors ORDER BY kind = 'human' DESC, created_at LIMIT 1`

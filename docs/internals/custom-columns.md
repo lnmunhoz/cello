@@ -48,6 +48,7 @@ Migration 0033 rebuilds `statuses`, because SQLite can't drop a `UNIQUE` or chan
 
 - It sets `PRAGMA defer_foreign_keys = ON` and copies the rows aside. Then it drops the table, creates it again and copies the rows back, changing only `waiting` to `started`.
 - It dies if the row counts differ. The foreign keys are checked at commit, so a task left without its column rolls the whole run back.
+- It adds a plain index on `(workspace_id, position)`, because the partial index can't serve reads that include deleted columns.
 - It leaves `updated_at` alone, as 0024 did, because the migration isn't anyone's edit.
 - Its events carry the command id `migration:0033_custom_columns`, so Recent activity leaves them out.
 
