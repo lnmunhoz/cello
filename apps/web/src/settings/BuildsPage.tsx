@@ -2,7 +2,8 @@
 // day each went live. The running one is marked; a row opens to list the commits merged since the
 // previous build, with their task keys linked and showing each task's live status.
 import type { BuildPage, BuildRecord } from "@cello/contract/build"
-import { byDay, liveFor, liveSince, shortCommit } from "@cello/release/build"
+import { liveFor, liveSince, shortCommit } from "@cello/release/build"
+import { byDay } from "@cello/domain/day"
 import { useAtomValue } from "@effect/atom-react"
 import * as AsyncResult from "effect/reactivity/AsyncResult"
 import { ChevronRightIcon } from "lucide-react"
@@ -68,7 +69,7 @@ function NoBuilds() {
 function BuildDays({ page }: { page: BuildPage }) {
   const now = Date.now()
   const oldest = page.next === null ? page.builds.at(-1)?.id : undefined
-  return byDay(page.builds, now).map(({ day, builds }) => (
+  return byDay(page.builds, (b) => b.startedAt, now).map(({ day, items: builds }) => (
     <section key={day} aria-label={day} className="flex flex-col gap-2">
       <h2 className="text-xs font-medium text-muted">{day}</h2>
       <ul className="divide-y divide-line rounded-lg border border-line">

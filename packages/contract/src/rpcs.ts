@@ -31,7 +31,7 @@ import { Invalid, KeyTaken, NotFound, SnapshotRequired, VersionConflict } from "
 import { StreamedEvent } from "./events.ts"
 import { TaskGraph } from "./links.ts"
 import { SearchKind, SearchResults } from "./search.ts"
-import { DocumentList, LabelList, MilestoneDetail, MilestoneList, ProjectContext, TaskDetail, TaskHistory, TaskList, TaskTimeline } from "./views.ts"
+import { ActivityPage, DocumentList, LabelList, MilestoneDetail, MilestoneList, ProjectContext, TaskDetail, TaskHistory, TaskList, TaskTimeline } from "./views.ts"
 
 /**
  * Who is calling, resolved by the server from the request's `x-cello-source` header (CEL-232): the human
@@ -266,6 +266,18 @@ export const CelloRpcs = RpcGroup.make(
   Rpc.make("task.get", { payload: { key: Schema.String }, success: TaskDetail, error: NotFound }),
   // The project's labels, archived ones too, with how many of its tasks carry each.
   Rpc.make("label.list", { payload: { project: ProjectRef }, success: LabelList, error: Schema.Union([NotFound, Invalid]) }),
+  // A project's activity (CEL-45), newest first, a page at a time: `before` is the previous page's `next`
+  // (a seq); `limit` (events) defaults to 50, at most 200; `actorIds` keeps only those actors' changes.
+  Rpc.make("activity.list", {
+    payload: {
+      project: ProjectRef,
+      before: Schema.optionalKey(Schema.Number),
+      limit: Schema.optionalKey(Schema.Number),
+      actorIds: Schema.optionalKey(Schema.Array(Id)),
+    },
+    success: ActivityPage,
+    error: Schema.Union([NotFound, Invalid]),
+  }),
   // Documents (docs, specs, pages). `document.publish` creates a page or saves a new version of one:
   // the same slug, else the same source file, updates it. `files` are absolute paths on this machine
   // (the CLI runs on the same one), copied into the data folder; links in the body that point at them

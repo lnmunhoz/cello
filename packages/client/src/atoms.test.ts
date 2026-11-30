@@ -1,5 +1,5 @@
 import type { Snapshot, Status, Task, Workspace } from "@cello/contract/entities"
-import { VersionConflict } from "@cello/contract/errors"
+import { SnapshotRequired, VersionConflict } from "@cello/contract/errors"
 import type { CelloEvent, StreamedEvent } from "@cello/contract/events"
 import { describe, expect, it } from "vitest"
 import * as Deferred from "effect/Deferred"
@@ -344,5 +344,44 @@ describe("command atoms", () => {
       AtomRegistry.toStreamResult(registry, history).pipe(Stream.filter((page) => page.running === "0.2.0+bbbbbbb.1"), Stream.runHead),
     )
     expect(next._tag).toBe("Some")
+  })
+
+  // CEL-45: the Activity tab's feed.
+  it("load a project's activity, put new changes on top as they arrive, and load it again after a fresh snapshot", async () => {
+    const events = Effect.runSync(Queue.unbounded<CelloEvent>())
+    const reset = Effect.runSync(Deferred.make<void>())
+    let subscribes = 0
+    let snapshots = 0
+    const project = { id: "p1", workspaceId: "w1", name: "Cello", key: "CEL", color: "#000", description: "", repoPath: null, createdAt: 1, updatedAt: 1, archivedAt: null }
+    const envelope = { ts: 6, actorId: "me", workspaceId: "w1", projectId: "p1", schemaVersion: 1 }
+    const comment = (seq: number, projectId = "p1") =>
+      ({ ...envelope, projectId, seq, commandId: `c${seq}`, type: "comment.added", comment: { id: `cm${seq}`, taskId: "t1", body: "x", actorId: "me", createdAt: 1, updatedAt: 1, deletedAt: null } }) as CelloEvent
+    const fake = {
+      "snapshot.get": () => Effect.sync(() => (snapshots++, { ...snapshot, projects: [project] })),
+      "events.subscribe": () =>
+        ++subscribes === 1
+          ? Stream.merge(Stream.fromQueue(events), Stream.fromEffect(Deferred.await(reset)).pipe(Stream.flatMap(() => Stream.fail(new SnapshotRequired({ latestSeq: 9 })))))
+          : Stream.never,
+      // After the reset the server has seq 9, which no batch carried.
+      "activity.list": () => Effect.sync(() => ({ events: snapshots > 1 ? [comment(9)] : [], next: null, actorIds: ["me"] })),
+    } as unknown as CelloClient["Service"]
+    const atoms = makeCelloAtoms(Atom.runtime(Layer.succeed(CelloClient, fake)), { retryDelay: 0 })
+    const registry = AtomRegistry.make()
+    registry.mount(atoms.syncedAtom)
+    await Effect.runPromise(AtomRegistry.getResult(registry, atoms.syncedAtom))
+    const feed = atoms.activityFamily({ project: "CEL" })
+    registry.mount(feed)
+    expect((await Effect.runPromise(AtomRegistry.getResult(registry, feed))).events).toEqual([])
+    const until = (check: (f: { events: ReadonlyArray<StreamedEvent>; live: ReadonlySet<number> }) => boolean) =>
+      Effect.runPromise(AtomRegistry.toStreamResult(registry, feed).pipe(Stream.filter(check), Stream.runHead))
+
+    Effect.runSync(Queue.offer(events, comment(6, "other")))
+    Effect.runSync(Queue.offer(events, comment(7)))
+    const live = await until((f) => f.events.length > 0)
+    expect(live._tag === "Some" && [live.value.events.map((e) => e.seq), [...live.value.live]]).toEqual([[7], [7]])
+
+    Effect.runSync(Deferred.succeed(reset, undefined))
+    const reloaded = await until((f) => f.events.some((e) => e.seq === 9))
+    expect(reloaded._tag === "Some" && [reloaded.value.events.map((e) => e.seq), reloaded.value.live.size]).toEqual([[9], 0])
   })
 })

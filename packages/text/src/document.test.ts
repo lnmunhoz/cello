@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
   changedSections,
+  excerpt,
   isSlug,
   linkTargets,
   localFileTarget,
@@ -93,6 +94,15 @@ describe("frontmatter, title and summary", () => {
     expect(plainText("**Bold**, *em*, _em_, ~~gone~~, `code`, [link](x.md), ![alt](a.png), snake_case, a\\*b")).toBe(
       "Bold, em, em, gone, code, link, alt, snake_case, a*b",
     )
+  })
+})
+
+describe("excerpt", () => {
+  it("keeps the first line, without markdown marks, cut at a word near 60 characters", () => {
+    expect(excerpt("**Shipped** the `queue`")).toBe("Shipped the queue")
+    expect(excerpt("# Title\nbody")).toBe("Title")
+    expect(excerpt("word ".repeat(30))).toBe(`${"word ".repeat(12).trim()}…`)
+    expect(excerpt("\n\n  \nSecond")).toBe("Second")
   })
 })
 

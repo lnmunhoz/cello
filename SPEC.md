@@ -347,7 +347,7 @@ This is the part that makes Cello different, so it gets its own milestone (M3) a
 **After a refresh.** Markers come from the event log, so they survive reloads:
 
 - Cards changed in the last 10 minutes (adjustable) get a thin ring in the actor's color and a note like "moved by Claude · 2 min ago".
-- The Activity panel lists recent events by session. "Replay last 10 min" plays them on the board.
+- The Activity tab lists the project's changes, newest first, under day headers (CEL-45).
 
 ## UI
 
@@ -371,7 +371,7 @@ The starting point is this Linear board, which Lucas shared as the reference:
 - **No teams.** "Your teams" goes away. Projects sit directly in the sidebar, each opening to Issues and Docs.
 - **The workspace switcher** replaces "AS Mobbin ▾" at the top left, and only shows once there's a second workspace.
 - **A new Agents section** in the sidebar lists live agent sessions.
-- **Tabs become** Overview, Issues, Docs, Activity. Updates becomes Activity, the event feed with replay.
+- **Tabs become** Overview, Issues, Docs, Activity. Updates becomes Activity, the project's change log.
 - **The avatar slot on each card** (top right) shows who made or last changed it: an agent icon in the session's color, or you.
 - **Agent cursors** move over the board on top of all of this.
 - "Import issues", "Invite people" and "Connect GitHub" go away. GitHub comes back in M5 as commit and PR links.
@@ -430,7 +430,7 @@ Pulled from Mobbin and saved in `docs/reference/linear/`. Each one shows a scree
 - **Overview**: description, repo paths, counts by status, recent activity.
 - **Issues**: the task views below.
 - **Docs**: one tab for every document, with a kind filter (Doc, Spec, Page) and the newest first. All read in the page reader (see "Pages: built-in artifacts"). A spec also shows its linked tasks and their progress.
-- **Activity**: the event feed with replay.
+- **Activity**: the project's changes to tasks, docs, milestones and columns, newest first, filtered by source (CEL-45).
 
 **Task views** (like GitHub Projects)
 
@@ -801,7 +801,7 @@ M0 spikes are throwaway prototypes and aren't test-first. From M1 on, everything
 | **M0** | Spikes: **done 2026-11-14, all pass** | (a) Identity: Claude Code passes session id and pid; nested agents get their own; subagents share the parent's (`docs/internals/session-env.md`); Codex untested until its usage limit resets. (b) UI SDK drag: 59.5–60 fps with 50 cards, keyboard moves work; keep UI SDK. (c) Agent cursor: all behaviors work; pacing numbers set (`docs/internals/spike-board-ui.md`). (d) Effect slice: compiled CLI to browser in 78–81 ms; identity in RPC headers; the contract carries into M1 (`docs/internals/spike-effect-slice.md`). |
 | **M1** | Local board | Server, schema, workspaces, projects, statuses, tasks, labels, comments. Board with drag and drop, live sync between two browser tabs, task detail. |
 | **M2** | Agents (removed 2026-11-30, see docs/internals/task-board-not-agent-runner.md; the CLI, `cello guide` and provenance on cards stay as source) | The `cello` agent commands, `cello guide` and the skill, agent sessions, provenance on cards and in task detail, `cello init` and `cello install`, Agents section in the sidebar. |
-| **M3** | Watching agents | Presence, cursors, animation queues, recent-change rings, Activity tab, replay, a basic list layout, `cello search`. **v1 ends here.** |
+| **M3** | Watching agents | Presence, cursors, animation queues, recent-change rings, Activity tab (replay was dropped, CEL-45), a basic list layout, `cello search`. **v1 ends here.** |
 | **v1.1** | After two weeks of use | Pages first (`cello doc publish`, the reader, task links). Then, in the order use shows: table layout, grouping and sorting, saved views, Docs and Specs, version history, Inbox, command menu. |
 | **M5** | Git and GitHub | Post-commit hook, commit and PR links, optional one-way import of GitHub Issues. |
 

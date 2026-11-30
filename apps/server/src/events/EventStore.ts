@@ -1,19 +1,14 @@
 // The events table. `append` runs inside the caller's transaction; reads decode stored rows
-// through the contract's `decodeEvent`, so an unreadable row is a defect.
+// through the contract's `decodeEvent`, so an unreadable row is a defect, except in `activity`, which skips it.
 import type { Scope } from "@cello/contract/entities"
 import { CURRENT_SCHEMA_VERSION, decodeEvent, LEGACY_EVENT_TYPES, type CelloEvent, type EventBody } from "@cello/contract/events"
+import { ACTIVITY_EVENT_TYPES, MIGRATION_COMMAND_PREFIX } from "@cello/domain/activity"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as SqlClient from "effect/sql/SqlClient"
 import type { SqlError } from "effect/sql/SqlError"
 import type { ResolvedScope } from "./scope.ts"
-
-/**
- * How a migration marks the events it writes (CEL-113): their command id starts with this. They stay in
- * each entity's history but are left out of Recent activity, which would otherwise fill with them on deploy.
- */
-export const MIGRATION_COMMAND_PREFIX = "migration:"
 
 /** Where an event belongs and who caused it: everything in the envelope except `seq`. */
 export interface EventContext {
@@ -24,6 +19,16 @@ export interface EventContext {
   readonly source: string | null
   readonly workspaceId: string
   readonly projectId: string | null
+}
+
+/** A page of a project's activity to read (CEL-45); see `EventStore.activity`. */
+export interface ActivityRead {
+  readonly projectId: string
+  readonly workspaceId: string
+  /** Only events before this seq. */
+  readonly before?: number | undefined
+  readonly limit: number
+  readonly actorIds?: ReadonlyArray<string> | undefined
 }
 
 interface EventRow {
@@ -98,6 +103,15 @@ export class EventStore extends Context.Service<EventStore, {
   readonly latestSeq: Effect.Effect<number>
   /** A project's latest events on tasks and comments, newest first; not ones a migration wrote. */
   readonly recent: (projectId: string, limit: number) => Effect.Effect<ReadonlyArray<CelloEvent>>
+  /**
+   * A page of a project's activity (@cello/domain/activity's `isActivity`), newest first: up to `limit` of
+   * its own events, plus the workspace's column events between the oldest of those and `before` (on the
+   * last page, back to the project's first event). `next` is the oldest project event's seq when there's
+   * more. A row that doesn't decode is skipped with a warning.
+   */
+  readonly activity: (read: ActivityRead) => Effect.Effect<{ readonly events: ReadonlyArray<CelloEvent>; readonly next: number | null }>
+  /** Everyone with activity in a project. */
+  readonly activityActors: (projectId: string) => Effect.Effect<ReadonlyArray<string>>
 }>()("cello/EventStore") {}
 
 const make = Effect.gen(function* () {
@@ -156,7 +170,47 @@ const make = Effect.gen(function* () {
     return rows.map(decodeRow)
   }, Effect.orDie)
 
-  return EventStore.of({ append, history, resolveScope, readAfter, countAfter, latestSeq, recent })
+  // The SQL form of `isActivity`; the parity test in ActivityService.test.ts holds the two together.
+  const isActivity = (actorIds: ReadonlyArray<string> | undefined) =>
+    sql`${sql.in("type", ACTIVITY_EVENT_TYPES)} AND command_id NOT LIKE ${`${MIGRATION_COMMAND_PREFIX}%`}
+      AND NOT (type = 'task.moved' AND json_extract(payload, '$.from.statusId') IS json_extract(payload, '$.to.statusId'))
+      ${actorIds === undefined ? sql`` : sql`AND ${sql.in("actor_id", actorIds)}`}`
+
+  const readable = Effect.fnUntraced(function* (rows: ReadonlyArray<EventRow>) {
+    const events: CelloEvent[] = []
+    for (const row of rows) {
+      try {
+        events.push(decodeRow(row))
+      } catch (error) {
+        yield* Effect.logWarning(`Activity skipped event ${row.seq} (${row.type}): it doesn't decode`, error)
+      }
+    }
+    return events
+  })
+
+  const activity = Effect.fn("EventStore.activity")(function* (read: ActivityRead) {
+    const before = read.before ?? Number.MAX_SAFE_INTEGER
+    // One more than asked for says whether there's another page.
+    const rows = yield* sql<EventRow>`
+      SELECT * FROM events WHERE project_id = ${read.projectId} AND seq < ${before} AND ${isActivity(read.actorIds)}
+      ORDER BY seq DESC LIMIT ${read.limit + 1}`
+    const page = rows.slice(0, read.limit)
+    const next = rows.length > read.limit ? page.at(-1)!.seq : null
+    const from = next ?? (yield* sql<{ seq: number | null }>`SELECT MIN(seq) AS seq FROM events WHERE project_id = ${read.projectId}`)[0]!.seq
+    const columns = from === null ? [] : yield* sql<EventRow>`
+      SELECT * FROM events WHERE workspace_id = ${read.workspaceId} AND project_id IS NULL AND seq > ${from} AND seq < ${before}
+        AND ${isActivity(read.actorIds)}`
+    const events = [...page, ...columns].sort((a, b) => b.seq - a.seq)
+    return { events: yield* readable(events), next }
+  }, Effect.orDie)
+
+  const activityActors = Effect.fn("EventStore.activityActors")(function* (projectId: string) {
+    const rows = yield* sql<{ actor_id: string }>`
+      SELECT DISTINCT actor_id FROM events WHERE project_id = ${projectId} AND ${isActivity(undefined)}`
+    return rows.map((r) => r.actor_id)
+  }, Effect.orDie)
+
+  return EventStore.of({ append, history, resolveScope, readAfter, countAfter, latestSeq, recent, activity, activityActors })
 })
 
 export const layer = Layer.effect(EventStore, make)

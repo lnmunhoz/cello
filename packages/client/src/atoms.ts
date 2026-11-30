@@ -11,6 +11,7 @@ import * as Stream from "effect/Stream"
 import * as Atom from "effect/reactivity/Atom"
 import * as AsyncResult from "effect/reactivity/AsyncResult"
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry"
+import { type ActivityFeed, feedOf, withLive } from "./activity.ts"
 import { CelloClient, newCommandId } from "./client.ts"
 import { describeError } from "./commands/describeError.ts"
 import { begin, confirm, pendingOf, prune, rollback, view, type Patch, type Pending } from "./commands/optimistic.ts"
@@ -33,6 +34,12 @@ export interface CommandSpec<Args, A, E> {
   readonly onSuccess?: (registry: AtomRegistry.AtomRegistry) => void
   /** Errors the screen shows itself, so no toast. */
   readonly quiet?: (error: unknown) => boolean
+}
+
+/** Which activity to show: a project by key, and optionally only some actors' changes. */
+export interface ActivityQuery {
+  readonly project: string
+  readonly actorIds?: ReadonlyArray<string>
 }
 
 export interface CelloAtomsOptions {
@@ -397,13 +404,24 @@ export const makeCelloAtoms = (runtime: Atom.AtomRuntime<CelloClient, any>, opti
     }),
   }
 
-  /** A value loaded once with `load`, then kept current by `apply` over each batch of events (the same value: no change). */
+  /** Goes up each time a fresh snapshot replaces the synced state; 0 before the first. */
+  const epochAtom = Atom.make((get) => {
+    const synced = get(syncedAtom)
+    return AsyncResult.isSuccess(synced) ? synced.value.epoch : 0
+  })
+
+  /**
+   * A value loaded once with `load`, then kept current by `apply` over each batch of events (the same value:
+   * no change). `reloadOnSnapshot` loads it again after a fresh snapshot, whose gap no batch covers.
+   */
   const followed = <V>(
     load: (client: Client) => Effect.Effect<V, unknown>,
-    apply: (value: V, events: ReadonlyArray<CelloEvent>) => V,
+    apply: (value: V, events: ReadonlyArray<CelloEvent>, synced: Synced) => V,
+    options: { readonly reloadOnSnapshot?: boolean } = {},
   ) =>
-    runtime.atom((get) =>
-      Stream.unwrap(
+    runtime.atom((get) => {
+      if (options.reloadOnSnapshot) get(epochAtom)
+      return Stream.unwrap(
         Effect.gen(function* () {
           const first = yield* load(yield* CelloClient)
           return Stream.concat(
@@ -412,14 +430,40 @@ export const makeCelloAtoms = (runtime: Atom.AtomRuntime<CelloClient, any>, opti
               Stream.mapAccum(
                 () => first,
                 (value: V, synced: Synced) => {
-                  const next = apply(value, synced.batch)
+                  const next = apply(value, synced.batch, synced)
                   return [next, next === value ? [] : [next]] as const
                 },
               ),
             ),
           )
         }),
-      ))
+      )
+    })
+
+  /**
+   * A project's activity (CEL-45), by its key: page one, then each new change on top as it arrives, marked
+   * live (`activityRows` turns it into rows). `actorIds` keeps only those actors' changes. Loaded again
+   * after a fresh snapshot.
+   */
+  const activityFamily = Atom.family((query: ActivityQuery) =>
+    followed<ActivityFeed>(
+      (c) => c["activity.list"]({ project: { key: query.project }, ...(query.actorIds ? { actorIds: query.actorIds } : {}) }).pipe(Effect.map(feedOf)),
+      (feed, events, synced) => {
+        const project = projectByKey(synced.state, query.project)
+        return project ? withLive(feed, events, { projectId: project.id, actorIds: query.actorIds }) : feed
+      },
+      { reloadOnSnapshot: true },
+    ))
+
+  /** An older page of a project's activity, read once: `before` is the feed's `next`, then each page's. */
+  const activityPageFamily = Atom.family((query: ActivityQuery & { readonly before: number }) =>
+    runtime.atom(Effect.gen(function* () {
+      return yield* (yield* CelloClient)["activity.list"]({
+        project: { key: query.project },
+        before: query.before,
+        ...(query.actorIds ? { actorIds: query.actorIds } : {}),
+      })
+    })))
 
   /** A task's comments. */
   const commentsFamily = Atom.family((taskId: string) =>
@@ -558,6 +602,8 @@ export const makeCelloAtoms = (runtime: Atom.AtomRuntime<CelloClient, any>, opti
     documentHistoryFamily,
     searchFamily,
     taskDetailFamily,
+    activityFamily,
+    activityPageFamily,
     command,
   }
 }
