@@ -13,6 +13,7 @@ import * as DocumentService from "../document/DocumentService.ts"
 import * as EventLog from "../events/EventLog.ts"
 import * as InboxService from "../inbox/InboxService.ts"
 import * as LabelService from "../label/LabelService.ts"
+import * as LinkService from "../links/LinkService.ts"
 import * as MilestoneService from "../milestone/MilestoneService.ts"
 import * as ProfileService from "../profile/ProfileService.ts"
 import * as ProjectService from "../project/ProjectService.ts"
@@ -45,6 +46,7 @@ export const layer = CelloRpcs.toLayer(Effect.gen(function* () {
   const build = yield* BuildInfo.BuildInfo
   const builds = yield* BuildHistory.BuildHistory
   const search = yield* SearchService.SearchService
+  const links = yield* LinkService.LinkService
   const agents = yield* AgentService
   const activity = yield* ActivityService
   const agentLogs = yield* AgentLogService
@@ -114,6 +116,7 @@ export const layer = CelloRpcs.toLayer(Effect.gen(function* () {
     "server.build": () => build.get(),
     "builds.list": (page) => builds.list(page),
     "search.query": (input) => search.query(input),
+    "task.related": (input) => links.related(input),
     "comment.list": ({ taskId }) => comments.list(taskId),
     "comment.add": (input) => comments.add(input),
     "comment.edit": (input) => comments.edit(input),

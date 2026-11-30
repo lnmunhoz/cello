@@ -111,7 +111,8 @@ test("joins a running server: the board loads, openPanel shows a local page, ⌘
     link.remove()
   }, `${site.url}?from=board`)
   await panel.waitForURL(`${site.url}?from=board`)
-  expect(app.windows()).toHaveLength(3)
+  // No new window: the board, the panel's toolbar and page, and the find bar (CEL-203).
+  expect(app.windows()).toHaveLength(4)
 
   const toolbar = chrome.locator("html")
   await expect(toolbar).toHaveAttribute("data-panel", "open")
@@ -337,6 +338,101 @@ test("CEL-24: ⌘B in the board collapses the sidebar to a rail and expands it a
   await pressKey(app, VIEW.board, "b", [mod])
   await expect(sidebar).toHaveAttribute("data-sidebar", "expanded")
   await expectBoardFills(app, board)
+})
+
+test("CEL-203: ⌘F (Ctrl+F on Linux) finds text in the board and in the panel's page; Enter and ⌘G step through the matches, Esc closes", async ({}, testInfo) => {
+  const site = await testSite()
+  const dataDir = tempDir("cello-desktop-e2e-")
+  const server = await startCello(dataDir)
+  const app = await launchApp({ CELLO_PORT: String(server.port), CELLO_DATA_DIR: dataDir, CELLO_DESKTOP_USER_DATA: tempDir("cello-desktop-user-") })
+  const video = record(app, testInfo.title)
+  const { board, panel, find } = await appPages(app, server.url)
+  const field = find.getByLabel("Find in page")
+  const count = find.getByRole("status")
+
+  await video.caption("A task whose description says \"pancake\" three times")
+  await board.getByRole("button", { name: "New project" }).first().click()
+  await board.getByLabel("Name").fill("Find")
+  await board.getByLabel("Key").fill("FIND")
+  await board.getByRole("button", { name: "Create project" }).click()
+  await board.waitForURL(`${server.url}/FIND/issues`)
+  celloAsAgent(server.port, "task", "create", "Timer spec", "--project", "FIND", "--description",
+    "The pancake timer flips each pancake after 90 seconds.\n\nA second pancake waits for the first.")
+  await board.locator('[data-task-key="FIND-1"]').click()
+  await expect(board.getByText("A second pancake waits for the first.")).toBeVisible()
+  expect((await views(app)).find.visible).toBe(false)
+
+  await video.caption("⌘F: the find bar opens over the board, with the cursor in it")
+  await pressKey(app, VIEW.board, "f", [COMMAND_OR_CONTROL])
+  await expect.poll(async () => (await views(app)).find.visible).toBe(true)
+  await expect(field).toBeFocused()
+  const bar = (await views(app)).find.bounds
+  const boardBounds = (await views(app)).board.bounds
+  expect(bar.x + bar.width).toBeLessThanOrEqual(boardBounds.x + boardBounds.width)
+
+  await video.caption("Typing searches as you type: 1 of 3")
+  await field.pressSequentially("pancake")
+  await expect(count).toHaveText("1 of 3")
+  await screenshotWindow(app, path.join(SCREENSHOTS_DIR, "find-board.png"))
+
+  await video.caption("Enter goes to the next match, ⇧Enter back")
+  await field.press("Enter")
+  await expect(count).toHaveText("2 of 3")
+  await field.press("Shift+Enter")
+  await expect(count).toHaveText("1 of 3")
+
+  await video.caption("⌘G from the bar steps too")
+  await pressKey(app, VIEW.find, "g", [COMMAND_OR_CONTROL])
+  await expect(count).toHaveText("2 of 3")
+
+  await video.caption("A word that isn't there: No results")
+  await field.fill("waffle")
+  await expect(count).toHaveText("No results")
+
+  await video.caption("Esc closes the bar and gives the board its focus back")
+  await field.press("Escape")
+  await expect.poll(async () => (await views(app)).find.visible).toBe(false)
+  await expect.poll(() => app.evaluate(({ webContents }) => webContents.getFocusedWebContents()?.getURL() ?? "")).toContain(server.url)
+
+  await video.caption("The board's dark theme: ⌘F again and the bar is dark too, rounded, with no dark squares at its corners")
+  await board.getByRole("button", { name: "Use dark theme" }).click()
+  await pressKey(app, VIEW.board, "f", [COMMAND_OR_CONTROL])
+  await expect(find.locator("html")).toHaveClass(/dark/)
+  await field.fill("pancake")
+  // It carries on from the match left selected when the bar closed, as Chrome does.
+  await expect(count).toHaveText(/^[123] of 3$/)
+  await screenshotWindow(app, path.join(SCREENSHOTS_DIR, "find-board-dark.png"))
+  await field.press("Escape")
+  await board.getByRole("button", { name: "Use light theme" }).click()
+  await pressKey(app, VIEW.board, "f", [COMMAND_OR_CONTROL])
+  await expect(find.locator("html")).not.toHaveClass(/dark/)
+  await field.press("Escape")
+
+  await video.caption("The menu has Edit → Find with ⌘F, ⌘G and ⇧⌘G")
+  const findItems = await app.evaluate(({ Menu }) =>
+    ["find", "find-next", "find-previous"].map((id) => Menu.getApplicationMenu()?.getMenuItemById(id)?.accelerator ?? null))
+  expect(findItems).toEqual(["CmdOrCtrl+F", "CmdOrCtrl+G", "Shift+CmdOrCtrl+G"])
+  // Find joins Electron's own Edit menu, which keeps its standard items.
+  const editLabels = await app.evaluate(({ Menu }) =>
+    Menu.getApplicationMenu()?.items.find((item) => item.role?.toLowerCase() === "editmenu")?.submenu?.items.map((item) => item.label) ?? [])
+  expect(editLabels).toEqual(expect.arrayContaining(["Undo", "Copy", "Paste", "Find"]))
+
+  await video.caption("In the panel: ⌘F searches the panel's page, and the bar sits over it")
+  await board.evaluate(([url]) => window.celloDesktop!.openPanel(url!, "Local test page"), [site.url])
+  await panel.waitForURL(site.url)
+  await expect(panel.getByRole("heading", { name: "Cello panel test page" })).toBeVisible()
+  await pressKey(app, VIEW.page, "f", [COMMAND_OR_CONTROL])
+  await expect.poll(async () => (await views(app)).find.visible).toBe(true)
+  await field.fill("test page")
+  await expect(count).toHaveText("1 of 1")
+  const open = await views(app)
+  expect(open.find.bounds.x).toBeGreaterThanOrEqual(open.page.bounds.x)
+  expect(open.find.bounds.y).toBeGreaterThanOrEqual(open.page.bounds.y)
+  await screenshotWindow(app, path.join(SCREENSHOTS_DIR, "find-panel.png"))
+
+  await video.caption("Closing the panel closes its find bar")
+  await pressKey(app, VIEW.page, "\\", [COMMAND_OR_CONTROL])
+  await expect.poll(async () => (await views(app)).find.visible).toBe(false)
 })
 
 test("CEL-12, CEL-44, CEL-60: a screenshot clicked on the board opens in the image modal, and its Open in viewer in the board's side panel; a packet link to another site opens in the native panel beside the task", async ({}, testInfo) => {
@@ -866,7 +962,8 @@ test("CEL-81: when Keep Running's new server doesn't start, the app says so, sta
     const pages: Page[] = []
     app.on("window", (page) => {
       pages.push(page)
-      if (pages.length === 3) resolve(pages)
+      // The board, the panel's toolbar and page, and the find bar (CEL-203).
+      if (pages.length === 4) resolve(pages)
     })
   })
   await startQuit(app)

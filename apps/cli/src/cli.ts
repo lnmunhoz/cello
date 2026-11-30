@@ -61,6 +61,7 @@ import * as Flag from "effect/cli/Flag"
 import * as GlobalFlag from "effect/cli/GlobalFlag"
 import { agentsText, findAgent, logPrinter } from "./agents.ts"
 import { addAgentsSection, agentsFile, type AgentsResult } from "./agentsMd.ts"
+import { staleAgentsSection } from "./agentsStale.ts"
 import { roundLabel } from "@cello/client/sync/asks"
 import { alreadyDeliveredText, answerLines, askResultText, askSpecFromArgs, askSpecFromFile, roundsText } from "./ask.ts"
 import { buildsText } from "./builds.ts"
@@ -88,6 +89,7 @@ import { pageFiles } from "./pageFiles.ts"
 import { reconnecting, reconnectGrace } from "./reconnect.ts"
 import { contextProfileLines, profileLines, readinessLines, wroteLines } from "./profile.ts"
 import { machineFacts, readRepoFacts } from "./repoFacts.ts"
+import { relatedText } from "./related.ts"
 import { kindsOf, searchText } from "./search.ts"
 import { checkoutRootFor, repoRootFor } from "./repo.ts"
 import { installService, restartService, serviceStatus, uninstallService } from "./launchd.ts"
@@ -338,7 +340,11 @@ const context = Command.make("context", { project, json }, (input) =>
     // New comments are shown, not taken: subagents run this as their parent's session.
     const ctx = yield* withClient((client) => client["context"]({ project: ref }))
     if (input.json) return yield* printJson(ctx)
-    const now = (yield* CliEnv).now()
+    const { cwd, now: clock } = yield* CliEnv
+    const now = clock()
+    // The repo's "Tracking work in Cello" section, when this folder is the project's repo and a newer cello's text differs (CEL-214).
+    const checkout = ctx.project.repoPath !== null && repoRootFor(cwd) === ctx.project.repoPath ? checkoutRootFor(cwd) : null
+    const stale = checkout === null ? null : staleAgentsSection(checkout, GUIDE, ctx.project.key)
     const visible = ctx.statuses.filter((s) => !s.hidden).map((s) => s.name)
     const hidden = ctx.statuses.filter((s) => s.hidden).map((s) => s.name)
     const lines = [
@@ -356,6 +362,9 @@ const context = Command.make("context", { project, json }, (input) =>
         ? "Merge after approval  on: submit before you merge (attach the PR with --link when this project uses PRs); the human's Approve tells you to merge, then `cello task done KEY`"
         : "Merge after approval  off: merge before you submit; the human's Approve moves the task to Done",
       ...(ctx.profile ? contextProfileLines(ctx.profile) : []),
+      ...(stale === null
+        ? []
+        : [`${path.basename(stale).padEnd(10)}its "Tracking work in Cello" section is older than this cello's: run \`cello init --agents-md\` to bring it up to date`]),
     ]
     if (ctx.inbox.length) {
       const sentBack = ctx.inbox.find((i) => i.kind === "send_back")
@@ -394,7 +403,11 @@ const context = Command.make("context", { project, json }, (input) =>
     })).map((l) => `  ${l}`))
     if (ctx.recent.length === 0) lines.push("  none yet")
     yield* print(lines.join("\n"))
-  })).pipe(Command.withDescription("Start here: the project, its statuses, labels and open milestones, new comments for you, your claims and recent activity."))
+  })).pipe(Command.withDescription(
+    "Start here: the project, its statuses, labels and open milestones, new comments for you, your claims and recent activity. " +
+      "When this folder is the project's repo and the \"Tracking work in Cello\" section in its AGENTS.md (or CLAUDE.md) is older than this cello's, " +
+      "it says so in one line: `cello init --agents-md` brings it up to date. It only reads the file.",
+  ))
 
 /** " (Terminal · WezTerm)": where a session runs (CEL-137), when it's known. */
 const origin = (session: AgentSession) => {
@@ -1637,6 +1650,34 @@ const searchCommand = Command.make("search", {
     { command: "cello search stage --json | jq -r '.groups[] | select(.kind == \"task\") | .hits[].taskKey'", description: "The keys of matching tasks" },
   ]))
 
+// ── related (CEL-215) ───────────────────────────────────────────────────────────────────────────
+
+const relatedCommand = Command.make("related", {
+  key: Argument.String("key").pipe(Argument.withDescription("The task key, e.g. CEL-215.")),
+  depth: Flag.Int("depth").pipe(
+    Flag.withDefault(1),
+    Flag.withDescription("How many steps out to look: 1 (default) is what links to the task directly; 2 adds what those tasks and pages link to."),
+  ),
+  json: Flag.Boolean("json").pipe(
+    Flag.withDefault(false),
+    Flag.withDescription("Print the graph as JSON for scripts: root, depth, nodes (tasks, pages, questions, packets, URLs) and edges between them."),
+  ),
+}, (input) =>
+  Effect.gen(function* () {
+    const graph = yield* withClient((client) => client["task.related"]({ key: input.key, depth: input.depth }))
+    if (input.json) return yield* printJson(graph)
+    yield* print(relatedText(graph, { now: (yield* CliEnv).now() }))
+  })).pipe(Command.withDescription(
+    "Show what is linked to a task: its parent and subtasks, the tasks that name it (in a description, comment, review packet or question) " +
+      "and the ones it names, the pages linked to it, its questions and review packets with their PR links. " +
+      "Run it before you plan or build, to find the decisions, answers and packets around a task. " +
+      "--depth 2 adds what those tasks and pages are linked to. Archived tasks are left out.",
+  ), Command.withShortDescription("Show what is linked to a task: tasks, pages, questions, packets."), Command.withExamples([
+    { command: "cello related CEL-215", description: "Subtasks, tasks that name it, pages, questions and packets" },
+    { command: "cello related CEL-215 --depth 2", description: "Also what those tasks and pages are linked to" },
+    { command: "cello related CEL-215 --json | jq -r '.nodes[] | select(.type == \"document\") | .slug'", description: "The slugs of the pages linked to it" },
+  ]))
+
 // ── backups ─────────────────────────────────────────────────────────────────────────────────────
 
 const backupLines = (backup: Backup) => [
@@ -2436,7 +2477,7 @@ const service = Command.make("service").pipe(
 
 export const cello = Command.make("cello").pipe(
   Command.withDescription("A local task board for you and your coding agents."),
-  Command.withSubcommands([context, init, profile, task, label, milestone, waitCommand, inbox, agents, doc, openCommand, searchCommand, whoami, guide, test, startCommand, service, backup, restoreCommand, buildsCommand]),
+  Command.withSubcommands([context, init, profile, task, label, milestone, waitCommand, inbox, agents, doc, openCommand, searchCommand, relatedCommand, whoami, guide, test, startCommand, service, backup, restoreCommand, buildsCommand]),
   Command.withGlobalFlags([AgentFlag]),
 )
 

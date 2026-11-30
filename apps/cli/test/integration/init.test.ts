@@ -342,3 +342,96 @@ describe("cello init", () => {
       expect(fs.existsSync(path.join(repo, "CLAUDE.md"))).toBe(false)
     }).pipe(Effect.scoped))
 })
+
+// CEL-214: the section `cello init --agents-md` wrote into a repo's AGENTS.md goes stale when a new Cello
+// changes its text. `cello context`, the first command of a session, says so in one line, reading the file
+// and never writing it.
+describe("cello context flags an AGENTS.md section that is older than this cello's", () => {
+  /** The line `cello context` adds, for the file it names. */
+  const STALE = (file: string) =>
+    `${path.basename(file).padEnd(10)}its "Tracking work in Cello" section is older than this cello's: run \`cello init --agents-md\` to bring it up to date`
+
+  it.live("no line after `cello init --agents-md`; a changed line between the markers gets one, and `cello init --agents-md` clears it", () =>
+    Effect.gen(function* () {
+      const { dataDir, agent } = yield* setup
+      const repo = gitRepo(dataDir, "cello")
+      const file = path.join(repo, "AGENTS.md")
+      fs.writeFileSync(file, "# Cello\n\nOur rules.\n")
+      expect((yield* agent(repo)("init", "--agents-md")).failure).toBeNull()
+      const fresh = yield* agent(repo)("context")
+      expect(fresh.out).not.toContain("older than this cello's")
+
+      // An older cello wrote different words between the markers.
+      const written = fs.readFileSync(file, "utf8")
+      const edited = written.replace("`cello guide`", "`cello guide` (the old words)")
+      expect(edited).not.toBe(written)
+      fs.writeFileSync(file, edited)
+      const stale = yield* agent(repo)("context")
+      expect(stale.failure).toBeNull()
+      expect(stale.out).toContain(STALE(file))
+      // Read only: the file is as it was.
+      expect(fs.readFileSync(file, "utf8")).toBe(edited)
+      // The line comes with the project's facts, before the comments and claims.
+      expect(stale.out.indexOf(STALE(file))).toBeGreaterThan(stale.out.indexOf("Merge after approval"))
+      expect(stale.out.indexOf(STALE(file))).toBeLessThan(stale.out.indexOf("Claimed by you"))
+
+      expect((yield* agent(repo)("init", "--agents-md")).failure).toBeNull()
+      expect((yield* agent(repo)("context")).out).not.toContain("older than this cello's")
+    }).pipe(Effect.scoped))
+
+  it.live("an older section from before the markers, with no lines of its own, is stale too; CLAUDE.md is named when it holds it", () =>
+    Effect.gen(function* () {
+      const { dataDir, agent } = yield* setup
+      const repo = gitRepo(dataDir, "cello")
+      const file = path.join(repo, "CLAUDE.md")
+      fs.writeFileSync(
+        file,
+        "# Cello\n\n## Tracking work in Cello\n\nThis repo's tasks live in Cello, project **CEL** on Lucas's board. Agents use it only through the `cello` CLI.\n" +
+          "- Run `cello context` at the start of each session.\n",
+      )
+      yield* agent(repo)("init")
+      expect((yield* agent(repo)("context")).out).toContain(STALE(file))
+    }).pipe(Effect.scoped))
+
+  it.live("no section, a customised one, one that isn't Cello's, or no file at all: no line", () =>
+    Effect.gen(function* () {
+      const { dataDir, agent } = yield* setup
+      const repo = gitRepo(dataDir, "cello")
+      const file = path.join(repo, "AGENTS.md")
+      yield* agent(repo)("init")
+      // No file.
+      expect((yield* agent(repo)("context")).out).not.toContain("older than this cello's")
+      // No section.
+      fs.writeFileSync(file, "# Cello\n\nOur rules.\n")
+      expect((yield* agent(repo)("context")).out).not.toContain("older than this cello's")
+      // One of the repo's own, with lines Cello never wrote.
+      fs.writeFileSync(file, "# Cello\n\n## Tracking work in Cello\n\nRun `cello guide` first.\n\nWe also keep a spreadsheet of our own.\n")
+      expect((yield* agent(repo)("context")).out).not.toContain("older than this cello's")
+      // One that isn't Cello's.
+      fs.writeFileSync(file, "# Cello\n\n## Tracking work in Cello\n\nWe track work in a spreadsheet.\n")
+      expect((yield* agent(repo)("context")).out).not.toContain("older than this cello's")
+      // Markers that don't pair: Cello won't guess, and says nothing here either.
+      fs.writeFileSync(file, "# Cello\n\n<!-- cello:agents-md:start -->\nHalf a section.\n")
+      expect((yield* agent(repo)("context")).failure).toBeNull()
+      expect((yield* agent(repo)("context")).out).not.toContain("older than this cello's")
+    }).pipe(Effect.scoped))
+
+  it.live("--json is unchanged by it, and --project from another folder gets no line", () =>
+    Effect.gen(function* () {
+      const { dataDir, agent } = yield* setup
+      const repo = gitRepo(dataDir, "cello")
+      const file = path.join(repo, "AGENTS.md")
+      yield* agent(repo)("init")
+      fs.writeFileSync(file, "# Cello\n\nOur rules.\n")
+      yield* agent(repo)("init", "--agents-md")
+      const current = JSON.parse((yield* agent(repo)("context", "--json")).out)
+      fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace("`cello guide`", "`cello guide` (old)"))
+      const stale = JSON.parse((yield* agent(repo)("context", "--json")).out)
+      expect(Object.keys(stale)).toEqual(Object.keys(current))
+      expect(JSON.stringify(stale)).not.toContain("older than this cello's")
+      // Asked about a project by key from another folder, the repo's file isn't this folder's: no line.
+      const elsewhere = path.join(dataDir, "elsewhere")
+      fs.mkdirSync(elsewhere)
+      expect((yield* agent(elsewhere)("context", "--project", "CEL")).out).not.toContain("older than this cello's")
+    }).pipe(Effect.scoped))
+})

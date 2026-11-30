@@ -77,7 +77,7 @@ Steps 3 and 4 in one go: \`cello init --agents-md\`.
    - If the key is taken, it says which project has it: pick another, or leave \`--key\` out and Cello picks a free one (CEL, then CELL, CELLO, CEL2…).
    - \`--workspace Work\` puts it in another workspace, by name; the default is the first one.
    - Running it again in a linked repo inspects again: new detected values fill fields that are empty or were detected before, a value found again unchanged is left as it is, and fields an agent or the human set are kept (the report says which). A field that was detected before and isn't found this time (the repo changed, or an earlier version of Cello wrote a value it now leaves out) is cleared, and the report ends with \`Cleared app.url and e2e.web.videos: detected before, not found this time.\` A field an agent or the human set is never cleared. When it finds nothing at all (a worktree on a branch without the repo's files, a sparse or fresh checkout), it clears nothing and says \`Found nothing to detect here; kept the testing profile as it is.\` \`--skip-detect\` leaves the inspection out.
-4. **Tell the repo's agents.** \`cello init --agents-md\` adds this section, with the project's key in place of \`KEY\`, to the end of the AGENTS.md in the checkout you're in, or to CLAUDE.md if there's no AGENTS.md (creating it), between two markers: \`<!-- cello:agents-md:start sha256:… -->\` (a fingerprint of the text it wrote) and \`<!-- cello:agents-md:end -->\`. Run it again whenever Cello's text changes: it puts the current text between the markers and prints the lines that changed, or says it's already current. It changes nothing else in the file.
+4. **Tell the repo's agents.** \`cello init --agents-md\` adds this section, with the project's key in place of \`KEY\`, to the end of the AGENTS.md in the checkout you're in, or to CLAUDE.md if there's no AGENTS.md (creating it), between two markers: \`<!-- cello:agents-md:start sha256:… -->\` (a fingerprint of the text it wrote) and \`<!-- cello:agents-md:end -->\`. Run it again whenever Cello's text changes: it puts the current text between the markers and prints the lines that changed, or says it's already current. It changes nothing else in the file. \`cello context\` tells you when that's due: when this repo's section is older than this cello's, it adds a line saying so (\`AGENTS.md  its "Tracking work in Cello" section is older than this cello's: run \`cello init --agents-md\` to bring it up to date\`). It only reads the file, and says nothing for a repo with no section, a customised one or one that isn't Cello's.
    - **Everything between the markers is Cello's and gets rewritten.** Put the repo's own notes outside them (above the start marker or below the end one). If the text between them isn't exactly what Cello wrote (someone added a note, or it names another project's key), the command still rewrites it, but keeps the old file as \`AGENTS.md.bak\` first and says so.
    - **A section from before the markers** (a "Tracking work in Cello" heading that mentions \`cello guide\` or \`cello context\`) runs up to the next heading of any level, a setext heading or a \`---\` rule, so what follows it is never touched. What happens to it depends on whether anyone changed it:
      - **An earlier snippet, untouched** (every line is one Cello's snippet has had, with this project's key): it's replaced with the marked one. The command says so, prints what changed, and keeps the old file as \`AGENTS.md.bak\` (or \`CLAUDE.md.bak\`): delete it once you've looked.
@@ -376,6 +376,49 @@ More: \`--limit 20\` shows more per kind; \`--kind comment\` shows only one kind
 - **\`--kind\`** narrows it: \`task\`, \`comment\`, \`packet\`, \`page\` (pages, docs and specs alike), \`project\`, \`label\`, comma-separated.
 - **What's left out:** archived tasks and documents, deleted comments, packets replaced by a newer one, and archived projects. It searches the working folder's project; \`--project KEY\` searches another.
 - It sees a change the moment it's made: the index is updated in the same transaction as the change.
+
+## Related tasks, pages and packets
+
+\`cello related CEL-n\` shows what is linked to a task: the decisions, answers and reports around it. Run it before you plan or build, to find the page that explains the part you're about to change, the question the human already answered, and the packet that was sent back. \`cello search\` finds things by their words; \`cello related\` follows the links the board already holds.
+
+\`\`\`bash
+cello related CEL-215                    # what links to the task directly
+cello related CEL-215 --depth 2          # also what those tasks and pages link to
+cello related CEL-215 --json | jq -r '.nodes[] | select(.type == "document") | .slug'
+\`\`\`
+
+\`\`\`
+$ cello related CEL-215
+CEL-215  In Review  Links between tasks, pages, questions, packets and commits
+Parent
+  CEL-211  Done  Semantic search and a knowledge graph
+Subtasks (1)
+  CEL-216  Todo  Typed relations
+Mentions (1)
+  CEL-115  Todo  Show a task's commits  in the description
+Mentioned by (1)
+  CEL-210  Backlog  Graph view  in 2 comments
+Pages (1)
+  plan-links-between-tasks  page  Plan: links between tasks  linked
+Questions (1)
+  answered  Approve the CEL-215 plan  3h ago
+Review packets (1)
+  open  Links done  2h ago
+        https://github.com/lnmunhoz/cello/pull/9
+\`\`\`
+
+- **What counts as a link:**
+  - a subtask and its parent
+  - a page linked to a task (\`cello doc publish --task\`)
+  - a question or a review packet and the task it's on
+  - a packet's \`--link\` URLs
+  - a task key (\`CEL-12\`) written in a task's title or description, a comment, a review packet (summary, steps and the human's note), a question (its text, options and answers) or a page. The key must be upper case on word edges, as in \`cello search\`; it can be in any project.
+- **Depth.** \`--depth 1\` (default) lists what links to the task; \`--depth 2\` adds the tasks and pages those link to, under "Two steps away … through CEL-3". Only tasks and pages lead further: a packet, a question and a packet's URL are where a walk ends. At most 200 items; the last line says when it was cut.
+- **\`--json\`** prints the graph the app draws: \`root\`, \`depth\`, \`nodes\` (tasks, pages, questions, packets, URLs, each with its \`depth\`, \`title\` and what applies to it) and \`edges\` (\`kind\`: \`subtask\`, \`mention\`, \`page\`, \`ask\`, \`packet\` or \`link\`; \`from\`; \`to\`; and for a mention, \`via\`: where it was written). A kind or node type a newer Cello adds reads as \`other\`.
+- **What's left out:** archived tasks (unless it's the one you ask about), deleted comments, packets and questions that were replaced or withdrawn, archived pages, and keys that name no task.
+- **A key written before its task exists** doesn't link when the task is created; it links the next time the text is edited.
+- **Links follow each change:** they're updated in the same transaction as the task, comment, packet, question or page that holds them, so \`cello related\` is never behind.
+- **Commits** will appear here once Cello reads git history (CEL-115).
 
 ## Moving tasks
 
@@ -1273,7 +1316,7 @@ Generated from the CLI's own \`--help\` by \`bun run docs:cli\`. Don't edit it b
 
 ### cello context
 
-Start here: the project, its statuses, labels and open milestones, new comments for you, your claims and recent activity.
+Start here: the project, its statuses, labels and open milestones, new comments for you, your claims and recent activity. When this folder is the project's repo and the "Tracking work in Cello" section in its AGENTS.md (or CLAUDE.md) is older than this cello's, it says so in one line: \`cello init --agents-md\` brings it up to date. It only reads the file.
 
 \`\`\`
 cello context [flags]
@@ -1902,6 +1945,20 @@ cello search [flags] <query...>
 | \`--limit integer\` | How many hits to print per kind, best first (1 to 50). |
 | \`--project string\` | Project key, instead of the working folder's. |
 | \`--json\` | Print the results as JSON for scripts: query, terms, key, jump (the task a key names) and groups of hits with their matched ranges. |
+
+### cello related
+
+Show what is linked to a task: its parent and subtasks, the tasks that name it (in a description, comment, review packet or question) and the ones it names, the pages linked to it, its questions and review packets with their PR links. Run it before you plan or build, to find the decisions, answers and packets around a task. --depth 2 adds what those tasks and pages are linked to. Archived tasks are left out.
+
+\`\`\`
+cello related [flags] <key>
+\`\`\`
+
+| | |
+| --- | --- |
+| \`key string\` | The task key, e.g. CEL-215. |
+| \`--depth integer\` | How many steps out to look: 1 (default) is what links to the task directly; 2 adds what those tasks and pages link to. |
+| \`--json\` | Print the graph as JSON for scripts: root, depth, nodes (tasks, pages, questions, packets, URLs) and edges between them. |
 
 ### cello whoami
 
