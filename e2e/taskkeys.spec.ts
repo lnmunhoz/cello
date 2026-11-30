@@ -6,7 +6,7 @@ import * as os from "node:os"
 import * as path from "node:path"
 import type { Browser } from "@playwright/test"
 import { caption, captionWithUrl, createProject, expect, taskPanel, test, uniqueKey } from "./fixtures.ts"
-import { cello, SHOTS, WEB_URL } from "./packets.ts"
+import { cello, SHOTS, WEB_URL } from "./cli.ts"
 import { isReview } from "./recording.ts"
 
 // Review videos hold every step (e2e/recording.ts), which takes these flows past the default timeout.

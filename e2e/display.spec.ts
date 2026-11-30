@@ -4,7 +4,7 @@ import * as path from "node:path"
 import type { Locator, Page } from "@playwright/test"
 import type { PromiseClient } from "../packages/client/test/support/promiseClient.ts"
 import { caption, card, column, defaultWorkspace, dragCard, expect, newCommandId, seedProject, test, uniqueKey } from "./fixtures.ts"
-import { SHOTS, WEB_URL } from "./packets.ts"
+import { SHOTS, WEB_URL } from "./cli.ts"
 
 const display = (page: Page) => page.getByRole("button", { name: /^Display/ })
 

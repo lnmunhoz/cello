@@ -41,7 +41,6 @@ interface FieldRow {
   value: string
   source: ProfileSource
   actor_id: string
-  session_id: string | null
   updated_at: number
 }
 
@@ -51,7 +50,6 @@ const toField = (r: FieldRow): ProfileField => ({
   source: r.source,
   updatedAt: r.updated_at,
   actorId: r.actor_id,
-  sessionId: r.session_id,
 })
 
 const byOrder = (a: ProfileField, b: ProfileField) => compareFields(a.field, b.field)
@@ -63,7 +61,7 @@ const make = Effect.gen(function* () {
   const human = yield* Seed.HumanActor
 
   const fieldsOf = (projectId: string) =>
-    sql<FieldRow>`SELECT field, value, source, actor_id, session_id, updated_at FROM profile_fields WHERE project_id = ${projectId}`.pipe(
+    sql<FieldRow>`SELECT field, value, source, actor_id, updated_at FROM profile_fields WHERE project_id = ${projectId}`.pipe(
       Effect.map((rows) => rows.map(toField).sort(byOrder)),
     )
 
@@ -92,7 +90,7 @@ const make = Effect.gen(function* () {
 
     return yield* commands.write({ commandId: input.commandId, rpc: "profile.set" }, ({ now, caller, emit }) =>
       Effect.gen(function* () {
-        const source: ProfileSource = input.detected ? "detected" : caller.sessionId === null ? "human" : "agent"
+        const source: ProfileSource = input.detected ? "detected" : caller.source === null ? "human" : "agent"
         const current = new Map((yield* fieldsOf(project.id)).map((f) => [f.field, f]))
         const changes: Array<{ field: string; before: ProfileField | null; after: ProfileField | null }> = []
         const written: string[] = []
@@ -131,11 +129,11 @@ const make = Effect.gen(function* () {
             written.push(field)
             continue
           }
-          const after: ProfileField = { field, value, source, updatedAt: now, actorId: caller.actorId, sessionId: caller.sessionId }
+          const after: ProfileField = { field, value, source, updatedAt: now, actorId: caller.actorId }
           yield* sql`INSERT INTO profile_fields (project_id, field, value, source, actor_id, session_id, updated_at)
-            VALUES (${project.id}, ${field}, ${value}, ${source}, ${caller.actorId}, ${caller.sessionId}, ${now})
+            VALUES (${project.id}, ${field}, ${value}, ${source}, ${caller.actorId}, NULL, ${now})
             ON CONFLICT (project_id, field) DO UPDATE SET value = excluded.value, source = excluded.source,
-              actor_id = excluded.actor_id, session_id = excluded.session_id, updated_at = excluded.updated_at`
+              actor_id = excluded.actor_id, session_id = NULL, updated_at = excluded.updated_at`
           changes.push({ field, before, after })
           ;(before?.value === value ? confirmed : written).push(field)
         }

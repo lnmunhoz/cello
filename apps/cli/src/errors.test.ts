@@ -1,5 +1,5 @@
 // Errors say what to do next, from one table keyed by error tag.
-import { HumanOnly, KeyTaken, NotFound, ProfileFieldLocked, ReviewRequired, TaskClaimed } from "@cello/contract/errors"
+import { HumanOnly, KeyTaken, NotFound, ProfileFieldLocked } from "@cello/contract/errors"
 import { BackupFailed, RestoreBlocked, RestoreFailed } from "@cello/server/backup/offline"
 import { describe, expect, it } from "vitest"
 import { explain } from "./errors.ts"
@@ -8,23 +8,10 @@ const now = 1_800_000_000_000
 const where = { port: 4747, now }
 
 describe("explain", () => {
-  it("a claimed task names the holder, how recently it was active, and what to do", () => {
-    expect(explain(new TaskClaimed({ key: "CEL-3", holder: "Claude Code", sessionId: "9f2c1a7b-aaaa", lastSeenAt: now - 5_000 }), where)).toBe(
-      "CEL-3 is claimed by Claude Code session 9f2c1a7b (active now). Pick another task or run `cello task get CEL-3`.",
-    )
-    expect(explain(new TaskClaimed({ key: "CEL-3", holder: "Codex", sessionId: "s1", lastSeenAt: now - 3 * 60_000 }), where)).toContain(
-      "Codex session s1 (active 3m ago)",
-    )
-    expect(explain(new TaskClaimed({ key: "CEL-3", holder: "Lucas", sessionId: null, lastSeenAt: null }), where)).toBe(
-      "CEL-3 is claimed by Lucas. Pick another task or run `cello task get CEL-3`.",
-    )
-  })
-
-  it("a profile field the human set: who set it, to what, and to ask on the card (CEL-89)", () => {
+  it("a profile field the human set: who set it, to what, and to say so on the card (CEL-89)", () => {
     expect(explain(new ProfileFieldLocked({ field: "unit", value: "bun run test", human: "Ana Souza" }), where)).toBe(
-      "Ana Souza set unit (`bun run test`), so an agent can't change it. If it's wrong, ask them on the card " +
-        "on your task: `cello task ask <KEY-n> --title \"Change unit in the testing profile?\" --question \"…\" --option \"A\" --option \"B\"` " +
-        "(or --file ask.json; see `cello guide`, \"Questions for the human\"), and say so in your packet.",
+      "Ana Souza set unit (`bun run test`), so an agent can't change it. If it's wrong, say so in a comment on your task " +
+        "(`cello task comment <KEY-n> \"…\"`).",
     )
   })
 
@@ -50,23 +37,8 @@ describe("explain", () => {
     )
   })
 
-  it("moving to In Review without a packet points at `cello task submit`", () => {
-    expect(explain(new ReviewRequired({ key: "CEL-7", status: "In Review" }), where)).toBe(
-      "CEL-7 needs a review packet before it goes to In Review. Submit one instead: " +
-        "`cello task submit CEL-7 --summary \"what changed\" --step \"how to check it\" --attach demo.mp4`. See `cello guide`.",
-    )
-  })
-
-  it("only the human decides reviews", () => {
-    expect(explain(new HumanOnly({ action: "approve a review", human: "Lucas" }), where)).toBe(
-      "Only Lucas can approve a review. Leave the task in In Review; Lucas decides on the Review page.",
-    )
-  })
-
-  it("only the human closes and reopens milestones (CEL-113)", () => {
-    expect(explain(new HumanOnly({ action: "close a milestone", human: "Lucas" }), where)).toBe(
-      "Only Lucas can close a milestone. When its work looks done, say so on your task's card; Lucas closes it.",
-    )
+  it("an action only the human may take names them", () => {
+    expect(explain(new HumanOnly({ action: "upload a draft", human: "Lucas" }), where)).toBe("Only Lucas can upload a draft.")
   })
 
   it("a restore refused while Cello runs says nothing changed and how to stop it", () => {

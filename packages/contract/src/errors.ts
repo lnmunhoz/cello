@@ -27,34 +27,12 @@ export class SnapshotRequired extends Schema.TaggedError<SnapshotRequired>()("Sn
   latestSeq: Schema.Number,
 }) {}
 
-/** Another live session (or the human) holds the task's claim. */
-export class TaskClaimed extends Schema.TaggedError<TaskClaimed>()("TaskClaimed", {
-  key: Schema.String,
-  /** The holder's client ("Claude Code"), or the human's name. */
-  holder: Schema.String,
-  /** The holder's host session id (e.g. its CLAUDE_CODE_SESSION_ID); null for the human. */
-  sessionId: Schema.NullOr(Schema.String),
-  lastSeenAt: Schema.NullOr(Schema.Number),
-}) {}
-
-/** Only the human decides a review: approving it or sending it back. An agent may only pass on their approval from chat (`review.relayApproval`, CEL-169). */
+/** Only the human may do it (closing or reopening a milestone). */
 export class HumanOnly extends Schema.TaggedError<HumanOnly>()("HumanOnly", {
   /** What was refused, e.g. "approve a review". */
   action: Schema.String,
   /** The human's name. */
   human: Schema.String,
-}) {}
-
-/** An agent tried to move a task into In Review without an open review packet (`cello task submit`). */
-export class ReviewRequired extends Schema.TaggedError<ReviewRequired>()("ReviewRequired", {
-  key: Schema.String,
-  status: Schema.String,
-}) {}
-
-/** An agent tried to move a task into Needs input by hand: only `cello task ask` puts it there (CEL-47). */
-export class AskRequired extends Schema.TaggedError<AskRequired>()("AskRequired", {
-  key: Schema.String,
-  status: Schema.String,
 }) {}
 
 /**

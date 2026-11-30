@@ -9,14 +9,8 @@
 import type { Label, LabelGroup, Milestone, Priority, Scope, Task } from "@cello/contract/entities"
 import { byPosition } from "@cello/domain/milestone"
 import type { BoardState } from "./applyEvents.ts"
-import { openAskOf } from "./asks.ts"
-import { openReviewOf } from "./reviews.ts"
 
-/** Who holds the task's claim: an agent session, the human, or nobody. */
-export type Holder = "agent" | "human" | "nobody"
 export type Maker = "agent" | "human"
-/** Waiting on Lucas: an open review packet, or an agent's questions (Needs input). */
-export type Waiting = "review" | "input"
 export type Due = "overdue" | "week" | "none"
 export type Updated = "day" | "week"
 
@@ -26,11 +20,7 @@ export interface TaskFilter {
   /** Milestone names, lower case, and `none` for tasks without one (CEL-113). */
   readonly milestones: ReadonlyArray<string>
   readonly priority: ReadonlyArray<Priority>
-  readonly holder: ReadonlyArray<Holder>
-  /** Agent sessions by id: their claims match too, beside `holder` ("An agent" opens into these). */
-  readonly sessions: ReadonlyArray<string>
   readonly maker: ReadonlyArray<Maker>
-  readonly waiting: ReadonlyArray<Waiting>
   readonly due: ReadonlyArray<Due>
   readonly updated: Updated | null
   readonly text: string
@@ -43,23 +33,18 @@ export const EMPTY_FILTER: TaskFilter = {
   labels: [],
   milestones: [],
   priority: [],
-  holder: [],
-  sessions: [],
   maker: [],
-  waiting: [],
   due: [],
   updated: null,
   text: "",
 }
 
-export type FilterField = "labels" | "milestones" | "priority" | "holder" | "maker" | "waiting" | "due" | "updated" | "text"
+export type FilterField = "labels" | "milestones" | "priority" | "maker" | "due" | "updated" | "text"
 
-export const FIELDS: ReadonlyArray<FilterField> = ["labels", "milestones", "priority", "holder", "maker", "waiting", "due", "updated", "text"]
+export const FIELDS: ReadonlyArray<FilterField> = ["labels", "milestones", "priority", "maker", "due", "updated", "text"]
 
 export const isActive = (f: TaskFilter, field: FilterField): boolean => {
   switch (field) {
-    case "holder":
-      return f.holder.length > 0 || f.sessions.length > 0
     case "updated":
       return f.updated !== null
     case "text":
@@ -74,10 +59,9 @@ export const activeFields = (f: TaskFilter): FilterField[] => FIELDS.filter((fie
 /** Whether the filter narrows anything. */
 export const hasFilter = (f: TaskFilter): boolean => activeFields(f).length > 0
 
-export const clearField = (f: TaskFilter, field: FilterField): TaskFilter =>
-  field === "holder" ? { ...f, holder: [], sessions: [] } : { ...f, [field]: EMPTY_FILTER[field] }
+export const clearField = (f: TaskFilter, field: FilterField): TaskFilter => ({ ...f, [field]: EMPTY_FILTER[field] })
 
-/** What a match needs besides the task: the board (actors, reviews, asks), the labels in view by name, and today. */
+/** What a match needs besides the task: the board (its actors), the labels in view by name, and today. */
 export interface MatchContext {
   readonly board: BoardState
   /**
@@ -136,14 +120,7 @@ const isoDay = (ms: number): string => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
 }
 
-export const holderOf = (task: Task, board: BoardState): Holder => {
-  if (task.assigneeActorId === null) return "nobody"
-  if (task.assigneeSessionId !== null) return "agent"
-  return board.actors[task.assigneeActorId]?.kind === "agent" ? "agent" : "human"
-}
-
-export const makerOf = (task: Task, board: BoardState): Maker =>
-  task.createdBySessionId !== null || board.actors[task.createdByActorId]?.kind === "agent" ? "agent" : "human"
+export const makerOf = (task: Task, board: BoardState): Maker => (board.actors[task.createdByActorId]?.kind === "agent" ? "agent" : "human")
 
 /** Overdue, due within a week, no due date, or null (due later). */
 export const dueOf = (task: Task, now: number): Due | null => {
@@ -180,12 +157,7 @@ const check: Record<Exclude<FilterField, "labels">, (task: Task, f: TaskFilter, 
     return id === null ? none : ids.includes(id)
   },
   priority: (task, f) => f.priority.includes(task.priority),
-  holder: (task, f, c) =>
-    f.holder.includes(holderOf(task, c.board)) || (task.assigneeSessionId !== null && f.sessions.includes(task.assigneeSessionId)),
   maker: (task, f, c) => f.maker.includes(makerOf(task, c.board)),
-  waiting: (task, f, c) =>
-    (f.waiting.includes("review") && openReviewOf(c.board, task.id) !== undefined) ||
-    (f.waiting.includes("input") && openAskOf(c.board, task.id) !== undefined),
   due: (task, f, c) => {
     const due = dueOf(task, c.now)
     return due !== null && f.due.includes(due)
@@ -237,15 +209,12 @@ export const labelCount = (tasks: ReadonlyArray<Task>, f: TaskFilter, c: MatchCo
 
 // ---------- URL ----------
 
-/** The filter's search params: `?label=bug,agents&milestone=m3,none&priority=urgent&who=agent&session=<id>&by=human&waiting=review&due=overdue&updated=day&q=drag`. */
+/** The filter's search params: `?label=bug,agents&milestone=m3,none&priority=urgent&by=human&due=overdue&updated=day&q=drag`. */
 export interface FilterSearch {
   readonly label?: string
   readonly milestone?: string
   readonly priority?: string
-  readonly who?: string
-  readonly session?: string
   readonly by?: string
-  readonly waiting?: string
   readonly due?: string
   readonly updated?: Updated
   readonly q?: string
@@ -265,13 +234,7 @@ export const filterFromSearch = (s: Record<string, unknown>): TaskFilter => ({
     const entry = Object.entries(PRIORITY_WORDS).find(([, word]) => word === w)
     return entry ? [Number(entry[0]) as Priority] : []
   }),
-  holder: pick(words(s["who"]), ["agent", "human", "nobody"] as const),
-  // Ids, so their case stays.
-  sessions: typeof s["session"] === "string" && s["session"] !== ""
-    ? [...new Set(s["session"].split(",").map((v) => v.trim()).filter(Boolean))]
-    : [],
   maker: pick(words(s["by"]), ["agent", "human"] as const),
-  waiting: pick(words(s["waiting"]), ["review", "input"] as const),
   due: pick(words(s["due"]), ["overdue", "week", "none"] as const),
   updated: s["updated"] === "day" || s["updated"] === "week" ? s["updated"] : null,
   text: typeof s["q"] === "string" ? s["q"] : typeof s["q"] === "number" ? String(s["q"]) : "",
@@ -282,10 +245,7 @@ export const searchFromFilter = (f: TaskFilter): { [K in keyof Required<FilterSe
   label: f.labels.length ? f.labels.join(",") : undefined,
   milestone: f.milestones.length ? f.milestones.join(",") : undefined,
   priority: f.priority.length ? f.priority.map((p) => PRIORITY_WORDS[p]).join(",") : undefined,
-  who: f.holder.length ? f.holder.join(",") : undefined,
-  session: f.sessions.length ? f.sessions.join(",") : undefined,
   by: f.maker.length ? f.maker.join(",") : undefined,
-  waiting: f.waiting.length ? f.waiting.join(",") : undefined,
   due: f.due.length ? f.due.join(",") : undefined,
   updated: f.updated ?? undefined,
   q: f.text.trim() ? f.text : undefined,

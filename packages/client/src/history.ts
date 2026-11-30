@@ -1,50 +1,26 @@
 // One plain line per history event, for the task panel and `cello task get`.
 import type { BoardState } from "./sync/applyEvents.ts"
 import { isReadable, type StreamedEvent } from "@cello/contract/events"
-import { stageInfo } from "@cello/contract/stages"
-import { testRunWords } from "@cello/domain/testRun"
 import { andList } from "@cello/domain/words"
 
 const FIELD_NAMES: Record<string, string> = { title: "title", description: "description", priority: "priority", dueDate: "due date", parentId: "parent" }
 
 const MILESTONE_FIELDS: Record<string, string> = { name: "name", goal: "goal", targetDate: "target date", position: "place in the order" }
 
-const DECIDED = { approved: "approved the review", sent_back: "sent it back", superseded: "replaced the open review", withdrawn: "withdrew the review" }
-
-const WITHDRAWN = { agent: "withdrew the questions", moved: "moved it out of Needs input, withdrawing the questions", superseded: "replaced the open questions" }
-
-const TAKEN_BECAUSE = { holder_exited: " (its session had exited)", holder_idle: " (its session was quiet for 2 hours)", human: "" }
-
-/**
- * The names an event's line needs. `sessionName` names an agent session the event is about but didn't
- * write ("Claude Code session 7330433e": who a comment reopened the task for, CEL-110).
- */
+/** The names an event's line needs. */
 export type HistoryNames = Pick<BoardState, "actors" | "statuses" | "labels"> & {
-  readonly sessionName?: (sessionId: string) => string | undefined
   /** Milestones by id (CEL-113); without them a milestone reads as "a milestone". */
   readonly milestones?: BoardState["milestones"]
 }
 
 /**
- * Who did it, two ways (CEL-119): `subject` leads a line ("cello-builder (Sonnet 5.5), subagent of
- * d0d47d35," set the stage…, its closing comma included), `plain` is the name where it's possessive or
- * what Cello did to it ("Claude Code session d0d47d35's comment…", "Cello woke Claude Code session d0d47d35").
+ * `name`: who did it, when the caller knows better than the actor's name; else the actor's name, which is
+ * the change's source for an agent (CEL-232). An event this build can't read (a newer server's, CEL-135)
+ * says only that a change happened.
  */
-export interface EventDoer {
-  readonly subject: string
-  readonly plain: string
-}
-
-/**
- * `name`: who did it, when the caller knows better than the actor's name ("Claude Code session
- * 2fd0505c", "cello-builder · a13bfb89", CEL-55; or a subject and a plain name, CEL-119); else the actor's name.
- * An event this build can't read (a newer server's, CEL-135) says only that a change happened.
- */
-export const describeEvent = (e: StreamedEvent, state: HistoryNames, name?: string | EventDoer): string => {
+export const describeEvent = (e: StreamedEvent, state: HistoryNames, name?: string): string => {
   if (!isReadable(e)) return "A change this version of Cello can't show"
-  const fallback = state.actors[e.actorId]?.name ?? "Someone"
-  const who = typeof name === "object" ? name.subject : name ?? fallback
-  const plain = typeof name === "object" ? name.plain : name ?? fallback
+  const who = name ?? state.actors[e.actorId]?.name ?? "Someone"
   const status = (id: string) => state.statuses[id]?.name ?? "another status"
   const label = (id: string) => state.labels[id]?.name ?? "a label"
   const milestone = (id: string) => state.milestones?.[id]?.name ?? "a milestone"
@@ -87,24 +63,6 @@ export const describeEvent = (e: StreamedEvent, state: HistoryNames, name?: stri
       return `${who} archived it`
     case "task.unarchived":
       return `${who} restored it`
-    case "task.claimed":
-      return `${who} claimed it`
-    case "task.claim_taken":
-      return `${who} took over the claim${TAKEN_BECAUSE[e.reason]}`
-    case "task.released":
-      return `${who} released it`
-    case "task.claim_ended":
-      return `${plain}'s change ended the agent's claim`
-    case "task.reopened": {
-      const session = state.sessionName?.(e.session) ?? "the agent session that last held it"
-      return e.from === e.task.statusId ? `${plain}'s comment gave it back to ${session}` : `${plain}'s comment reopened it for ${session}`
-    }
-    case "task.stage_changed":
-      return e.after === null ? `${who} cleared the stage` : `${who} set the stage to ${stageInfo(e.after)?.label ?? e.after}`
-    case "session.seen":
-      return e.session.endedAt === null ? `${who} checked in` : `${plain}'s session ended`
-    case "agent.seen":
-      return e.agent.endedAt === null ? `${who} checked in` : `${who} finished`
     case "comment.added":
       return `${who} commented`
     case "comment.edited":
@@ -115,30 +73,6 @@ export const describeEvent = (e: StreamedEvent, state: HistoryNames, name?: stri
       return `${who} reacted ${e.reaction.emoji} to a comment`
     case "reaction.removed":
       return `${who} took back their ${e.reaction.emoji}`
-    case "comment.delivered": {
-      const human = Object.values(state.actors).find((a) => a.kind === "human")
-      return human ? `${who} took ${human.name}'s comment` : `${who} took a comment`
-    }
-    case "review.submitted":
-      return `${who} submitted a review`
-    case "review.decided": {
-      // Only a session can relay, and only an approval (CEL-169): the human's words, passed on by the agent.
-      if (e.decision === "approved" && e.sessionId !== null) {
-        const human = Object.values(state.actors).find((a) => a.kind === "human")
-        return `${human?.name ?? "The human"} approved in chat, relayed by ${plain}`
-      }
-      return `${who} ${DECIDED[e.decision]}`
-    }
-    case "review.withdrawn":
-      return `${who} moved it to ${status(e.to)}, withdrawing the open review`
-    case "ask.created": {
-      const count = e.ask.questions.length
-      return `${who} asked ${count === 1 ? "a question" : `${count} questions`}: “${e.ask.title}”`
-    }
-    case "ask.answered":
-      return `${who} answered “${e.ask.title}”`
-    case "ask.withdrawn":
-      return `${who} ${WITHDRAWN[e.reason]}`
     case "document.published":
       return `${who} published the ${e.document.kind} “${e.document.title}”`
     case "document.updated":
@@ -154,22 +88,44 @@ export const describeEvent = (e: StreamedEvent, state: HistoryNames, name?: stri
       }
       return `${who} changed the testing profile: ${e.changes.map((c) => `${verb(c)} ${c.field}`).join(", ")}`
     }
-    // A test run that ended on the task (CEL-181): the same words as the Agents page, with the spec files.
+    // Types Cello no longer writes (CEL-231/232/233): old rows keep a plain line; their details aren't kept.
+    case "task.claimed":
+    case "task.claim_taken":
+      return `${who} claimed it`
+    case "task.released":
+    case "task.claim_ended":
+      return `${who} released it`
+    case "task.reopened":
+      return `${who} reopened it`
+    case "task.stage_changed":
+      return `${who} changed the stage`
+    case "review.submitted":
+      return `${who} submitted a review`
+    case "review.decided":
+    case "review.withdrawn":
+      return `${who} closed a review`
+    case "ask.created":
+      return `${who} asked a question`
+    case "ask.answered":
+      return `${who} answered a question`
+    case "ask.withdrawn":
+      return `${who} withdrew a question`
+    case "comment.delivered":
+      return `${who} read a comment`
     case "tests.finished":
-      return `${who} ran ${e.run.label}: ${testRunWords(e.run, e.run.endedAt ?? e.ts, { targets: true }).slice(e.run.label.length + 1)}`
-    // Waking and orchestrate mode, which Cello no longer has (CEL-231): old rows keep a plain line, written as the session.
+      return `${who} ran tests`
+    case "session.seen":
+    case "agent.seen":
+      return `${who} checked in`
+    case "session.waiting":
+      return `${who} waited for a reply`
     case "session.wake_scheduled":
-      return `Cello scheduled a wake of ${plain}`
     case "session.not_woken":
-      return `Cello didn't wake ${plain}`
     case "session.run_started":
-      return `Cello woke ${plain}`
     case "session.run_ended":
-      return `${plain}'s woken run ended`
     case "session.orchestrating":
-      return `${who} changed orchestrate mode`
     case "wake.settings_changed":
-      return `${who} changed the wake settings`
+      return `${who} changed how Cello ran agents`
     default:
       return `${who} changed it`
   }

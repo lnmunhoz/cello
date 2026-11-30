@@ -7,10 +7,10 @@ import * as path from "node:path"
 import type { Browser, Page } from "@playwright/test"
 import { hideTerminal, showTerminal } from "./agentScreen.ts"
 import { agentAs, caption, expect, newCommandId, seedProject, test, uniqueKey } from "./fixtures.ts"
-import { celloAs, celloRun, SHOTS, WEB_URL } from "./packets.ts"
+import { celloAs, celloRun, SHOTS, WEB_URL } from "./cli.ts"
 import { isReview } from "./recording.ts"
 
-const SESSION = "e2e0profile-agent-session"
+const SESSION = "e2e0profile-agent-thread"
 
 test.beforeEach(() => {
   if (isReview(process.env)) test.setTimeout(240_000)
@@ -43,8 +43,8 @@ async function screenshots(browser: Browser, key: string) {
 test("CEL-89: the testing profile in Settings shows where each field came from; Lucas edits it, an agent can't overwrite what he set", async ({ page, browser, cello, baseURL }) => {
   const key = uniqueKey("PRF")
   await seedProject(cello, "Shop", key)
-  const agentClient = await agentAs(baseURL!, SESSION, process.pid)
-  // What `cello init` writes from detection, as the agent session that ran it.
+  const agentClient = await agentAs(baseURL!, "Claude Code")
+  // What `cello init` writes from detection, as the agent that ran it.
   await agentClient.run((c) =>
     c["profile.set"]({
       commandId: newCommandId(),
@@ -71,7 +71,7 @@ test("CEL-89: the testing profile in Settings shows where each field came from; 
   await expect(row(page, "typecheck").getByRole("textbox")).toHaveValue("")
   await expect(row(page, "ui.runsIn")).toContainText("Default")
 
-  await caption(page, "The dev server moved to 5199: the agent fixes app.url from its session, and the row follows live")
+  await caption(page, "The dev server moved to 5199: the agent fixes app.url, and the row follows live")
   const fixed = agent("profile", "set", "app.url", "http://localhost:5199", "--project", key)
   await showTerminal(page, `cello profile set app.url http://localhost:5199 --project ${key}`, fixed, { narrow: true })
   await expect(row(page, "app.url").getByRole("textbox")).toHaveValue("http://localhost:5199")

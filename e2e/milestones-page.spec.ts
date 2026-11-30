@@ -1,22 +1,16 @@
 // CEL-132, CEL-113 phase 2: the Milestones tab, a milestone's own page, and the board grouped by
 // milestone. Each test seeds its own project shaped like a real one: M1 closed, M2 nearly done and due in
-// 3 days, M3 four days late with an agent at work on it, M4 empty, and open tasks without a milestone.
+// 3 days, M3 four days late, M4 empty, and open tasks without a milestone.
 // Progress is derived on the client from the board's tasks, so every bar here moves as cards move, with
 // no reload.
-import { type ChildProcess, spawn } from "node:child_process"
 import * as fs from "node:fs"
 import * as path from "node:path"
 import type { Browser, Locator, Page } from "@playwright/test"
 import type { Milestone, Project, Status } from "../packages/contract/src/entities.ts"
 import { localDay } from "../packages/domain/src/milestone.ts"
-import { agentAs, caption, card, defaultWorkspace, expect, hold, newCommandId, seedProject, taskPanel, test, uniqueKey } from "./fixtures.ts"
+import { caption, card, defaultWorkspace, expect, hold, newCommandId, seedProject, taskPanel, test, uniqueKey } from "./fixtures.ts"
 import type { PromiseClient } from "../packages/client/test/support/promiseClient.ts"
-import { SHOTS, WEB_URL } from "./packets.ts"
-
-const children: ChildProcess[] = []
-test.afterAll(() => {
-  for (const child of children) child.kill()
-})
+import { SHOTS, WEB_URL } from "./cli.ts"
 
 /** A day `days` from today, as the app's due dates are written. */
 const inDays = (days: number) => localDay(Date.now() + days * 86_400_000)
@@ -35,11 +29,8 @@ interface Seeded {
   readonly tasks: Record<string, string>
 }
 
-/**
- * A project with four milestones and tasks in each status; an agent session (its process a child of this
- * test) claims M3's In Progress task and builds, so M3's row shows its mark.
- */
-async function seed(rpc: PromiseClient, baseURL: string, prefix: string, name: string): Promise<Seeded> {
+/** A project with four milestones and tasks in each status. */
+async function seed(rpc: PromiseClient, prefix: string, name: string): Promise<Seeded> {
   const key = uniqueKey(prefix)
   const project = await seedProject(rpc, name, key)
   const { statuses } = await defaultWorkspace(rpc)
@@ -56,7 +47,7 @@ async function seed(rpc: PromiseClient, baseURL: string, prefix: string, name: s
     ["Retire the old board", "Backlog", m.M1],
     ["Review page", "Done", m.M2],
     ["Evidence videos", "Done", m.M2],
-    ["Send back notes", "In Review", m.M2],
+    ["Send back notes", "In Progress", m.M2],
     ["Agent marks", "Done", m.M3],
     ["Live agent log", "In Progress", m.M3],
     ["Agents page", "Todo", m.M3],
@@ -73,11 +64,6 @@ async function seed(rpc: PromiseClient, baseURL: string, prefix: string, name: s
     tasks[title] = created.result.key
   }
   await rpc.run((c) => c["milestone.close"]({ commandId: newCommandId(), id: m.M1.id }))
-  const agentProcess = spawn("sleep", ["600"], { stdio: "ignore" })
-  children.push(agentProcess)
-  const agent = await agentAs(baseURL, `5b1e${key.toLowerCase()}-milestones`, agentProcess.pid!)
-  await agent.run((c) => c["task.claim"]({ commandId: newCommandId(), key: tasks["Live agent log"]! }))
-  await agent.run((c) => c["task.stage"]({ commandId: newCommandId(), key: tasks["Live agent log"]!, stage: "building" }))
   return { project, key, statuses, m, tasks }
 }
 
@@ -115,9 +101,9 @@ async function screenshots(browser: Browser, s: Seeded) {
   }
 }
 
-test("CEL-132: the Milestones tab: bars and numbers, due dates, an agent's mark; a card moving to Done fills the bar; All done: close M2?; drag to reorder; Closed and No milestone", async ({ page, cello: rpc, baseURL, browser }) => {
+test("CEL-132: the Milestones tab: bars and numbers, due dates; a card moving to Done fills the bar; All done: close M2?; drag to reorder; Closed and No milestone", async ({ page, cello: rpc, browser }) => {
   test.setTimeout(180_000)
-  const s = await seed(rpc, baseURL!, "MSPG", "Milestones tab")
+  const s = await seed(rpc, "MSPG", "Milestones tab")
 
   await page.goto(`/${s.key}/issues`)
   await caption(page, "The project's tabs have Milestones next to Issues")
@@ -139,9 +125,6 @@ test("CEL-132: the Milestones tab: bars and numbers, due dates, an agent's mark;
   await expect(row(page, "M3").locator("[data-due]")).toHaveText("4 days late")
   await expect(row(page, "M3").locator("[data-due]")).toHaveAttribute("data-due", "late")
   await expect(row(page, "M4").locator("[data-due]")).toHaveCount(0)
-
-  await caption(page, "An agent is building a task in M3: its mark shows on M3's row")
-  await expect(row(page, "M3").locator("[data-milestone-agents]")).toHaveAttribute("data-milestone-agents", "1")
 
   await caption(page, "No milestone counts the open tasks without one; M1 is closed, folded at the bottom")
   await expect(page.locator("[data-no-milestone]")).toContainText("No milestone · 2 open tasks")
@@ -201,9 +184,9 @@ test("CEL-132: the Milestones tab: bars and numbers, due dates, an agent's mark;
   await screenshots(browser, s)
 })
 
-test("CEL-132: a milestone's page: goal, date and bar; its tasks by status; Add a task opens it beside the page, already in M3; Edit; a task reopened after its milestone closed says so", async ({ page, cello: rpc, baseURL }) => {
+test("CEL-132: a milestone's page: goal, date and bar; its tasks by status; Add a task opens it beside the page, already in M3; Edit; a task reopened after its milestone closed says so", async ({ page, cello: rpc }) => {
   test.setTimeout(180_000)
-  const s = await seed(rpc, baseURL!, "MSON", "One milestone")
+  const s = await seed(rpc, "MSON", "One milestone")
 
   await page.goto(`/${s.key}/milestones`)
   await caption(page, "Open M3 from its row")
@@ -295,9 +278,9 @@ async function groupBy(page: Page, grouping: "Milestone" | "Status") {
   await page.keyboard.press("Escape")
 }
 
-test("CEL-132: the board grouped by milestone: a swimlane each, No milestone last; a card dragged to Done fills its lane's bar; one dragged into M4's lane goes in M4; a closed lane refuses with a toast", async ({ page, cello: rpc, baseURL }) => {
+test("CEL-132: the board grouped by milestone: a swimlane each, No milestone last; a card dragged to Done fills its lane's bar; one dragged into M4's lane goes in M4; a closed lane refuses with a toast", async ({ page, cello: rpc }) => {
   test.setTimeout(180_000)
-  const s = await seed(rpc, baseURL!, "MSBD", "Milestone lanes")
+  const s = await seed(rpc, "MSBD", "Milestone lanes")
 
   await page.goto(`/${s.key}/issues`)
   await roomForColumns(page)
@@ -311,7 +294,7 @@ test("CEL-132: the board grouped by milestone: a swimlane each, No milestone las
   await expect(lane(page, "M2").locator("[data-progress-text]")).toHaveText("2 of 3 done · 67%")
   await expect(laneColumn(page, "M2", "Done")).toBeInViewport({ ratio: 1 })
 
-  await caption(page, `Drag ${s.tasks["Send back notes"]} from In Review to Done in M2's lane: the lane's bar fills`)
+  await caption(page, `Drag ${s.tasks["Send back notes"]} from In Progress to Done in M2's lane: the lane's bar fills`)
   await dragTo(page, card(page, s.tasks["Send back notes"]!), laneColumn(page, "M2", "Done").locator('[role="list"]'), "below")
   await expect(laneColumn(page, "M2", "Done").locator(`[data-task-key="${s.tasks["Send back notes"]}"]`)).toBeVisible()
   await expect(lane(page, "M2").locator("[data-progress-text]")).toHaveText("3 of 3 done · 100%")
@@ -351,15 +334,14 @@ test("CEL-132: the board grouped by milestone: a swimlane each, No milestone las
 test.describe("in dark mode", () => {
   test.use({ colorScheme: "dark" })
 
-  test("CEL-132, dark: the Milestones tab, then the board grouped by milestone with a card moved into another lane", async ({ page, cello: rpc, baseURL }) => {
+  test("CEL-132, dark: the Milestones tab, then the board grouped by milestone with a card moved into another lane", async ({ page, cello: rpc }) => {
     test.setTimeout(180_000)
-    const s = await seed(rpc, baseURL!, "MSDK", "Milestones in the dark")
+    const s = await seed(rpc, "MSDK", "Milestones in the dark")
 
     await page.goto(`/${s.key}/milestones`)
     await page.getByRole("button", { name: "Collapse sidebar" }).click()
     await caption(page, "The Milestones tab in dark mode: each bar on a visible track, the counts lined up")
     await expect(rowNames(page)).toHaveText(["M2", "M3", "M4"])
-    await expect(row(page, "M3").locator("[data-milestone-agents-text]")).toHaveText("1 agent working")
     await hold(page)
 
     await caption(page, "The board, grouped by milestone")

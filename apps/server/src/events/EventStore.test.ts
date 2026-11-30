@@ -7,21 +7,7 @@ import { database } from "../testing/TestLayers.ts"
 import * as EventStore from "./EventStore.ts"
 
 const context = (commandId: string, ts: number): EventStore.EventContext => ({
-  ts, commandId, actorId: "human", sessionId: null, agentId: null, model: null, effort: null, workspaceId: "w", projectId: "p",
-})
-
-describe("tests.finished (CEL-181)", () => {
-  const run = { label: "unit tests", command: "bun run test", startedAt: 1, endedAt: 9, outcome: "failed" as const, background: false, progress: null }
-
-  it.effect("belongs to its task's history as entity `tests`, and stays out of Recent activity", () =>
-    Effect.gen(function* () {
-      const store = yield* EventStore.EventStore
-      expect(EventStore.entityOf({ type: "tests.finished", taskId: "t1", run })).toEqual({ type: "tests", id: "t1" })
-      yield* store.append({ type: "task.archived", id: "t1", version: 2 }, context("cmd-1", 1))
-      yield* store.append({ type: "tests.finished", taskId: "t1", run }, context("cmd-2", 2))
-      expect((yield* store.history("t1")).map((e) => e.type)).toEqual(["task.archived", "tests.finished"])
-      expect((yield* store.recent("p", 10)).map((e) => e.type)).toEqual(["task.archived"])
-    }).pipe(Effect.provide(EventStore.layer.pipe(Layer.provideMerge(database())))))
+  ts, commandId, actorId: "human", source: null, workspaceId: "w", projectId: "p",
 })
 
 describe("EventStore.recent", () => {
@@ -55,5 +41,49 @@ describe("events Cello no longer writes (CEL-231)", () => {
       expect(history.map((e) => e.type)).toEqual(["session.not_woken", "task.archived"])
       expect(history[0]).not.toHaveProperty("reason")
       expect((yield* store.readAfter({ workspaceId: "w", projectId: "p" }, 0)).map((e) => e.type)).toEqual(["session.not_woken", "task.archived"])
+    }).pipe(Effect.provide(EventStore.layer.pipe(Layer.provideMerge(database())))))
+})
+
+describe("each change's source (CEL-232)", () => {
+  it.effect("a new event stores the source it came from; the human's has none", () =>
+    Effect.gen(function* () {
+      const store = yield* EventStore.EventStore
+      yield* store.append({ type: "task.archived", id: "t1", version: 2 }, { ...context("cmd-1", 1), actorId: "a1", source: "Claude Code · T3 Code" })
+      yield* store.append({ type: "task.unarchived", id: "t1", version: 3 }, context("cmd-2", 2))
+      expect((yield* store.history("t1")).map((e) => [e.type, e.actorId, e.source])).toEqual([
+        ["task.archived", "a1", "Claude Code · T3 Code"],
+        ["task.unarchived", "human", null],
+      ])
+    }).pipe(Effect.provide(EventStore.layer.pipe(Layer.provideMerge(database())))))
+
+  it.effect("rows older builds wrote still load: their session columns are ignored, and removed event types keep only their envelope", () =>
+    Effect.gen(function* () {
+      const store = yield* EventStore.EventStore
+      const sql = yield* SqlClient.SqlClient
+      const old = (seq: number, type: string, entityType: string, payload: object) => sql`
+        INSERT INTO events (ts, type, entity_type, entity_id, workspace_id, project_id, command_id, actor_id, session_id,
+                            agent_id, model, effort, schema_version, payload, created_at)
+        VALUES (${seq}, ${type}, ${entityType}, 't1', 'w', 'p', ${`cmd-${seq}`}, 'agent-1', 's1', 'sub-1', 'claude-opus', 'high', 1,
+                ${JSON.stringify(payload)}, ${seq})`
+      yield* old(1, "task.archived", "task", { id: "t1", version: 2, sessionId: "s1" })
+      yield* old(2, "task.claimed", "task", { id: "t1", version: 3, sessionId: "s1", stage: "building" })
+      yield* old(3, "review.submitted", "review", { taskId: "t1", review: { id: "r1" } })
+      yield* old(4, "ask.created", "ask", { taskId: "t1", ask: { id: "q1" } })
+      yield* old(5, "tests.finished", "tests", { taskId: "t1", run: { label: "unit tests" } })
+      yield* old(6, "comment.delivered", "comment", { commentId: "c1", taskId: "t1" })
+
+      const history = yield* store.history("t1")
+      expect(history.map((e) => [e.type, e.actorId, e.source ?? null])).toEqual([
+        ["task.archived", "agent-1", null],
+        ["task.claimed", "agent-1", null],
+        ["review.submitted", "agent-1", null],
+        ["ask.created", "agent-1", null],
+        ["tests.finished", "agent-1", null],
+        ["comment.delivered", "agent-1", null],
+      ])
+      expect(history[0]).not.toHaveProperty("sessionId")
+      expect(history[1]).not.toHaveProperty("stage")
+      // None of the removed kinds fill Recent activity.
+      expect((yield* store.recent("p", 10)).map((e) => e.type)).toEqual(["task.archived"])
     }).pipe(Effect.provide(EventStore.layer.pipe(Layer.provideMerge(database())))))
 })

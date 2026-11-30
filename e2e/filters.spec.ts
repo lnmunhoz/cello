@@ -1,13 +1,12 @@
 // CEL-52: the filter panel on the Issues tab. Labels in their groups (any within a group, all across),
-// Area cut to its busiest 6 until Show all, "An agent" opening into the sessions holding claims, and
-// the filter kept per project on this device, shared by board and list, a link winning over it; the
+// Area cut to its busiest 6 until Show all, and the filter kept per project on this device, shared by board and list, a link winning over it; the
 // panel folding to a rail (⌘⇧F) and its sections folding, both kept on this device.
 import * as path from "node:path"
 import type { Locator, Page } from "@playwright/test"
-import { newCommandId, type PromiseClient } from "../packages/client/test/support/promiseClient.ts"
+import { newCommandId } from "../packages/client/test/support/promiseClient.ts"
 import { caption, captionWithUrl, defaultWorkspace, expect, seedProject, test, uniqueKey } from "./fixtures.ts"
 import { seedFilterBoard as seed, TASKS } from "./filterSeed.ts"
-import { SHOTS, WEB_URL } from "./packets.ts"
+import { SHOTS, WEB_URL } from "./cli.ts"
 
 const panel = (page: Page) => page.getByRole("complementary", { name: "Filters" })
 const option = (page: Page, id: string) => panel(page).locator(`[data-facet-option="${id}"]`)
@@ -40,8 +39,8 @@ test.beforeEach(async ({ context }) => {
   })
 })
 
-test("CEL-52: filter the board by kind and area: a bug and an area show the bugs in that area; Show all lists every area, and a picked one stays", async ({ page, cello, baseURL }) => {
-  const { key } = await seed(cello, baseURL!, "FLT")
+test("CEL-52: filter the board by kind and area: a bug and an area show the bugs in that area; Show all lists every area, and a picked one stays", async ({ page, cello }) => {
+  const { key } = await seed(cello, "FLT")
   await page.goto(`/${key}/issues`)
   await expectShown(boardCards(page), key, Array.from({ length: 30 }, (_, i) => i + 1))
 
@@ -94,56 +93,8 @@ test("CEL-52: filter the board by kind and area: a bug and an area show the bugs
   await expect(panel(page).locator('[data-label-group="area"] [data-facet-option]')).toHaveCount(6)
 })
 
-test("CEL-52: filter by who's working on it: An agent opens into the sessions holding claims, with their presence; ticking some makes its box a dash", async ({ page, cello, baseURL }) => {
-  // The server notices the gone session's process within 30 s: this test waits for it once, at the end.
-  test.setTimeout(Math.max(test.info().timeout, 90_000))
-  const { key } = await seed(cello, baseURL!, "WHO")
-  await page.goto(`/${key}/issues`)
-  await expectShown(boardCards(page), key, Array.from({ length: 30 }, (_, i) => i + 1))
-
-  await caption(page, "Working on it: An agent, Lucas, Nobody. The dots beside An agent are the sessions holding claims")
-  await expect(option(page, "who-agent").locator("[data-facet-count]")).toHaveText("5")
-  await expect(panel(page).locator("[data-session-dots]")).toBeVisible()
-
-  await caption(page, "Tick An agent: the five tasks agents hold")
-  await tick(page, "who-agent", "true")
-  await expectShown(boardCards(page), key, [26, 27, 28, 29, 30])
-
-  await caption(page, "Untick it, and open the sessions: each one with its presence, the panel a little wider")
-  await tick(page, "who-agent", "false")
-  await panel(page).getByRole("button", { name: "Show agent sessions" }).click()
-  await expect(option(page, "session-8a41c9e2")).toContainText("Claude Code · 8a41c9e2")
-  await expect(option(page, "session-8a41c9e2")).toContainText("active now")
-  await expect(option(page, "session-3f07b1d4")).toContainText("active now")
-  await expect(option(page, "session-c19e55a0")).toBeVisible()
-
-  await caption(page, "Tick session 8a41c9e2: only its two tasks, and An agent's box turns into a dash")
-  await tick(page, "session-8a41c9e2", "true")
-  await expectShown(boardCards(page), key, [26, 27])
-  await expect(option(page, "who-agent")).toHaveAttribute("aria-checked", "mixed")
-
-  await caption(page, "Add session 3f07b1d4: both sessions' tasks; still some of the agents")
-  await tick(page, "session-3f07b1d4", "true")
-  await expectShown(boardCards(page), key, [26, 27, 28, 29])
-  await expect(option(page, "who-agent")).toHaveAttribute("aria-checked", "mixed")
-
-  await caption(page, "Tick Lucas as well: his task joins them")
-  await tick(page, "who-human", "true")
-  await expectShown(boardCards(page), key, [24, 26, 27, 28, 29])
-
-  await caption(page, "Untick Lucas and add the last session: every session ticked is An agent")
-  await tick(page, "who-human", "false")
-  await tick(page, "session-c19e55a0", "true")
-  await expect(option(page, "who-agent")).toHaveAttribute("aria-checked", "true")
-  await expectShown(boardCards(page), key, [26, 27, 28, 29, 30])
-
-  await caption(page, "Within 30 s the server notices session c19e55a0's process is gone: its row says ended, last")
-  await expect(option(page, "session-c19e55a0")).toContainText("ended", { timeout: 45_000 })
-  await expect(panel(page).locator('[data-facet-option^="session-"]').last()).toHaveAttribute("data-facet-option", "session-c19e55a0")
-})
-
-test("CEL-52: the filter is kept per project across a reload, shared by the board and the list, not by other projects, and a link with a filter wins", async ({ page, cello, baseURL }) => {
-  const { key, k } = await seed(cello, baseURL!, "KEEP", "Cello filters")
+test("CEL-52: the filter is kept per project across a reload, shared by the board and the list, not by other projects, and a link with a filter wins", async ({ page, cello }) => {
+  const { key, k } = await seed(cello, "KEEP", "Cello filters")
   const other = { key: uniqueKey("TWO") }
   const second = await seedProject(cello, "Second project", other.key)
   const { statuses } = await defaultWorkspace(cello)
@@ -219,8 +170,8 @@ test("CEL-52: the filter is kept per project across a reload, shared by the boar
   await expect(panel(page).getByRole("button", { name: "Clear all" })).toHaveCount(0)
 })
 
-test("CEL-52: while filtered: the text box keeps up with typing and an edit mid-word, a drag lands next to its shown neighbour, and a new card is created as usual", async ({ page, cello, baseURL }) => {
-  const { key, k } = await seed(cello, baseURL!, "WHILE")
+test("CEL-52: while filtered: the text box keeps up with typing and an edit mid-word, a drag lands next to its shown neighbour, and a new card is created as usual", async ({ page, cello }) => {
+  const { key, k } = await seed(cello, "WHILE")
   await page.goto(`/${key}/issues`)
   await expectShown(boardCards(page), key, Array.from({ length: 30 }, (_, i) => i + 1))
   const box = panel(page).getByRole("searchbox", { name: "Filter by text" })
@@ -272,19 +223,19 @@ test("CEL-52: while filtered: the text box keeps up with typing and an edit mid-
   await expect(todo.last()).toContainText("Write the filter docs")
 })
 
-test("CEL-52: the panel folds to a rail counting the filters on, ⌘⇧F opens and folds it, sections fold, and a reload keeps it all", async ({ page, cello, baseURL }) => {
-  const { key } = await seed(cello, baseURL!, "RAIL")
-  await page.goto(`/${key}/issues?label=bug,agents&who=nobody`)
+test("CEL-52: the panel folds to a rail counting the filters on, ⌘⇧F opens and folds it, sections fold, and a reload keeps it all", async ({ page, cello }) => {
+  const { key } = await seed(cello, "RAIL")
+  await page.goto(`/${key}/issues?label=bug,agents&priority=none`)
   await expectShown(boardCards(page), key, [16, 17])
 
-  await caption(page, "Bugs in agents that nobody is on: 3 filters. Hide the panel: it folds to a rail")
+  await caption(page, "Bugs in agents with no priority: 3 filters. Hide the panel: it folds to a rail")
   await panel(page).getByRole("button", { name: "Hide filters" }).click()
   await expect(rail(page)).toBeVisible()
   await expect(openPanel(page)).toHaveCount(0)
   await expect(rail(page).locator("[data-filter-count]")).toHaveText("3")
   await expect(rail(page).locator('[data-rail-facet="labels"]')).toHaveAttribute("data-active", "")
-  await expect(rail(page).locator('[data-rail-facet="holder"]')).toHaveAttribute("data-active", "")
-  await expect(rail(page).locator('[data-rail-facet="priority"]')).not.toHaveAttribute("data-active")
+  await expect(rail(page).locator('[data-rail-facet="priority"]')).toHaveAttribute("data-active", "")
+  await expect(rail(page).locator('[data-rail-facet="maker"]')).not.toHaveAttribute("data-active")
   // The filter still applies with the panel folded.
   await expectShown(boardCards(page), key, [16, 17])
 
@@ -299,13 +250,13 @@ test("CEL-52: the panel folds to a rail counting the filters on, ⌘⇧F opens a
   await rail(page).locator('[data-rail-facet="labels"]').click()
   await expect(openPanel(page)).toBeVisible()
 
-  await caption(page, "Fold Area and Working on it: each heading still says what's picked there")
+  await caption(page, "Fold Area and Priority: each heading still says what's picked there")
   await fold(page, "Area")
-  await fold(page, "Working on it")
+  await fold(page, "Priority")
   await expect(panel(page).locator('[data-fold="Area"] [data-fold-summary]')).toHaveText("agents")
-  await expect(panel(page).locator('[data-fold="Working on it"] [data-fold-summary]')).toHaveText("Nobody")
+  await expect(panel(page).locator('[data-fold="Priority"] [data-fold-summary]')).toHaveText("No priority")
   await expect(option(page, "label-agents")).toHaveCount(0)
-  await expect(option(page, "who-nobody")).toHaveCount(0)
+  await expect(option(page, "priority-0")).toHaveCount(0)
   await expect(option(page, "label-bug")).toBeVisible()
 
   await caption(page, "Fold the panel to the rail and reload: the rail, its count and the filter are kept")
@@ -315,10 +266,10 @@ test("CEL-52: the panel folds to a rail counting the filters on, ⌘⇧F opens a
   await expect(rail(page).locator("[data-filter-count]")).toHaveText("3")
   await expectShown(boardCards(page), key, [16, 17])
 
-  await caption(page, "Open it: Area and Working on it are still folded")
+  await caption(page, "Open it: Area and Priority are still folded")
   await rail(page).getByRole("button", { name: "Show filters" }).click()
   await expect(panel(page).locator('[data-fold="Area"]')).toHaveAttribute("aria-expanded", "false")
-  await expect(panel(page).locator('[data-fold="Working on it"]')).toHaveAttribute("aria-expanded", "false")
+  await expect(panel(page).locator('[data-fold="Priority"]')).toHaveAttribute("aria-expanded", "false")
   await expect(panel(page).locator('[data-fold="Kind"]')).toHaveAttribute("aria-expanded", "true")
 
   await caption(page, "Unfold Area: its labels are back, agents still ticked")
@@ -327,8 +278,8 @@ test("CEL-52: the panel folds to a rail counting the filters on, ⌘⇧F opens a
   await expect(panel(page).locator('[data-fold="Area"] [data-fold-summary]')).toHaveCount(0)
 })
 
-test("CEL-113: filter by milestone: the Milestone section lists the open milestones in order and No milestone with counts; it filters the board and the list, combines with labels, and a reload keeps it", async ({ page, cello, baseURL, browser }) => {
-  const { key } = await seed(cello, baseURL!, "MLF")
+test("CEL-113: filter by milestone: the Milestone section lists the open milestones in order and No milestone with counts; it filters the board and the list, combines with labels, and a reload keeps it", async ({ page, cello, browser }) => {
+  const { key } = await seed(cello, "MLF")
   const rows = panel(page).locator('[data-facet="milestones"] [data-facet-option]')
   await page.goto(`/${key}/issues`)
   await expectShown(boardCards(page), key, Array.from({ length: 30 }, (_, i) => i + 1))
@@ -390,8 +341,8 @@ test("CEL-113: filter by milestone: the Milestone section lists the open milesto
   }
 })
 
-test("CEL-52: screenshots of the filter panel, light and dark", async ({ browser, cello, baseURL }) => {
-  const { key } = await seed(cello, baseURL!, "SHOT")
+test("CEL-52: screenshots of the filter panel, light and dark", async ({ browser, cello }) => {
+  const { key } = await seed(cello, "SHOT")
   for (const colorScheme of ["light", "dark"] as const) {
     // Its own unrecorded window, so the screenshots show no test cursor or captions.
     const context = await browser.newContext({ baseURL: WEB_URL, viewport: { width: 1440, height: 900 }, colorScheme })
@@ -416,22 +367,15 @@ test("CEL-52: screenshots of the filter panel, light and dark", async ({ browser
     await expect(panel(page).locator('[data-label-group="area"] [data-facet-option]')).toHaveCount(15)
     await shot("show-all-areas")
 
-    await page.goto(`/${key}/issues?session=${await sessionId(cello, "8a41c9e2-filters")}`)
-    await expectShown(boardCards(page), key, [26, 27])
-    await expect(option(page, "session-8a41c9e2")).toHaveAttribute("aria-checked", "true")
-    // Working on it at the top of the panel, so the sessions are in view.
-    await panel(page).locator('[data-facet="holder"]').evaluate((el) => el.scrollIntoView({ block: "start" }))
-    await shot("one-session")
-
     await page.goto(`/${key}/issues?layout=list&label=bug`)
     await expectShown(listRows(page), key, [12, 13, 14, 15, 16, 17])
     await shot("list-bugs")
 
-    await page.goto(`/${key}/issues?label=bug,agents&who=nobody`)
+    await page.goto(`/${key}/issues?label=bug,agents&priority=none`)
     await expectShown(boardCards(page), key, [16, 17])
     await fold(page, "Area")
-    await fold(page, "Working on it")
-    await expect(panel(page).locator('[data-fold="Working on it"] [data-fold-summary]')).toHaveText("Nobody")
+    await fold(page, "Priority")
+    await expect(panel(page).locator('[data-fold="Priority"] [data-fold-summary]')).toHaveText("No priority")
     await shot("folded-sections")
     await panel(page).getByRole("button", { name: "Hide filters" }).click()
     await expect(rail(page).locator("[data-filter-count]")).toHaveText("3")
@@ -439,9 +383,3 @@ test("CEL-52: screenshots of the filter panel, light and dark", async ({ browser
     await context.close()
   }
 })
-
-/** A session's id on the board, from its host's session id. */
-async function sessionId(cello: PromiseClient, external: string) {
-  const snapshot = await cello.run((c) => c["snapshot.get"]({}))
-  return snapshot.sessions.find((s) => s.externalId === external)!.id
-}

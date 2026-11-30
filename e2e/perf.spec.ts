@@ -1,22 +1,11 @@
 // M1 "Done when": a board with 200 tasks keeps 60 fps while dragging. Seeds 200 tasks through the RPC
 // client, drags a card across the columns for about 2 seconds, and counts animation frames meanwhile.
-// CEL-6 adds the same board with three agent sessions moving cards, so three cursors fly at once.
-// CEL-69 puts 40 working agents on a board: their marks spin while the main thread stays idle, and
-// stop when the agents end.
-import { type ChildProcess, spawn } from "node:child_process"
+// CEL-6 adds the same board with three agents (one per source) moving cards, so three cursors fly at once.
 import type { Page } from "@playwright/test"
-import { openClient } from "../packages/client/test/support/promiseClient.ts"
 import { agentAs, card, caption, column, defaultWorkspace, expect, newCommandId, seedLabels, seedProject, test, uniqueKey } from "./fixtures.ts"
 
-const COLUMNS = ["Todo", "In Progress", "In Review", "Done"]
-const AGENT_COLUMNS = ["Todo", "In Progress", "Done"]
+const COLUMNS = ["Todo", "In Progress", "Done"]
 const TITLES = ["Wire the SQLite store", "Draft the card drawer", "Fix due dates", "Polish theme tokens", "Add keyboard moves"]
-
-/** Processes a test started to stand for agent sessions: ended after it, whatever happened. */
-const children: ChildProcess[] = []
-test.afterEach(() => {
-  for (const child of children.splice(0)) child.kill()
-})
 
 /** Frame stats from requestAnimationFrame timestamps. */
 interface Frames {
@@ -98,7 +87,7 @@ test("performance: dragging a card across columns on a 200-task board stays near
     const box = (await column(page, name).boundingBox())!
     centers.push({ x: box.x + box.width / 2, y: box.y + 220 })
   }
-  // Todo → In Progress → In Review → Done and back, over and over.
+  // Todo → In Progress → Done and back, over and over.
   const path = [...centers.slice(1), ...centers.slice(0, -1).reverse()]
 
   // Main-thread time from Chrome, to see the headroom. CELLO_PERF_THROTTLE=4 slows the CPU 4x, like a slower machine.
@@ -137,12 +126,8 @@ test("performance: dragging a card across columns on a 200-task board stays near
 
 test("performance: a 200-task board with three agent cursors flying at once stays near 60 fps (CEL-6)", async ({ page, cello, baseURL }, testInfo) => {
   const { key, statuses, ids } = await board200(page, cello, "PERFC")
-  await caption(page, `200 tasks. Three agent sessions move cards for 2.5 seconds, counting frames`)
-  const url = `${baseURL!.replace(/^http/, "ws")}/rpc`
-  const agents = await Promise.all(
-    ["a1f0c3d2-perf-agent-one", "b2e1d4c3-perf-agent-two", "c3d2e5f4-perf-agent-three"].map((session) =>
-      openClient(url, { "x-cello-session": session, "x-cello-client": "Claude Code" })),
-  )
+  await caption(page, `200 tasks. Three agents move cards for 2.5 seconds, counting frames`)
+  const agents = await Promise.all(["Claude Code · T3 Code", "Codex", "CLI"].map((source) => agentAs(baseURL!, source)))
 
   // Notes every card a cursor carried (a copy flying over the board) and every "made N changes" notice,
   // so the frame rate below is measured with real flights, not skipped ones.
@@ -160,27 +145,26 @@ test("performance: a 200-task board with three agent cursors flying at once stay
     }).observe(document.body, { subtree: true, childList: true })
   })
 
-  // Each column's cards top to bottom, as seeded (card i is in column i % 4), kept up to date below.
+  // Each column's cards top to bottom, as seeded (card i is in column i % 3), kept up to date below.
   const columnOf = new Map(ids.map((id, i) => [id, COLUMNS[i % COLUMNS.length]!]))
   const tops = Object.fromEntries(COLUMNS.map((name) => [name, ids.filter((id) => columnOf.get(id) === name)]))
   // Each agent has two cards near the top of the board: Todo, In Progress and Done's first two rows.
   const own = [
-    [ids[0]!, ids[4]!],
-    [ids[1]!, ids[5]!],
-    [ids[3]!, ids[7]!],
+    [ids[0]!, ids[3]!],
+    [ids[1]!, ids[4]!],
+    [ids[2]!, ids[5]!],
   ]
 
   await startFrames(page)
   const started = Date.now()
-  // Each agent moves its cards in turn to the top of the next column (not In Review: agents get there
-  // only by submitting) for 2.5 s, so every move is a flight on screen, from the top rows to the top
+  // Each agent moves its cards in turn to the top of the next column for 2.5 s, so every move is a flight on screen, from the top rows to the top
   // rows, and three cursors carry cards at the same time.
   await Promise.all(
     agents.map(async (agent, a) => {
       for (let n = 0; Date.now() - started < 2500; n++) {
         const id = own[a]![n % 2]!
         const from = columnOf.get(id)!
-        const to = AGENT_COLUMNS[(AGENT_COLUMNS.indexOf(from) + 1) % AGENT_COLUMNS.length]!
+        const to = COLUMNS[(COLUMNS.indexOf(from) + 1) % COLUMNS.length]!
         const after = tops[to]![0] ?? null
         tops[from] = tops[from]!.filter((x) => x !== id)
         tops[to] = [id, ...tops[to]!]
@@ -219,103 +203,4 @@ test("performance: a 200-task board with three agent cursors flying at once stay
   await expect(page.locator("[data-agent-cursor]")).toHaveCount(0)
   await expect(page.locator("[data-agent-ghost], [data-agent-hole]")).toHaveCount(0)
   expect(await page.evaluate(() => document.getElementById("agent-cursor-styles")?.textContent ?? "")).toBe("")
-})
-
-test("performance: 40 working agents spinning stay near 60 fps (at least 55), with no long tasks, no extra layout and little extra style work, and nothing runs once they end (CEL-69)", async ({ page, cello, baseURL }, testInfo) => {
-  // The server's sweep notices the agents' processes are gone within 30 s: this test waits for it once.
-  test.setTimeout(Math.max(test.info().timeout, 120_000))
-  const key = uniqueKey("PERFA")
-  const project = await seedProject(cello, "Agent marks", key)
-  const { statuses } = await defaultWorkspace(cello)
-  // Each session's process is a child this test starts and ends, so the sessions can end on cue.
-  const processes = Array.from({ length: 4 }, () => spawn("sleep", ["600"], { stdio: "ignore" }))
-  children.push(...processes)
-  const agents = await Promise.all(
-    ["4a1b2c3d-perf-mark-one", "5b2c3d4e-perf-mark-two", "6c3d4e5f-perf-mark-three", "7d4e5f60-perf-mark-four"].map((s, i) =>
-      agentAs(baseURL!, s, processes[i]!.pid!)),
-  )
-  const keys = Array.from({ length: 40 }, (_, i) => `${key}-${i + 1}`)
-  for (const [i, taskKey] of keys.entries()) {
-    await cello.run((c) => c["task.create"]({ commandId: newCommandId(), projectId: project.id, title: `${TITLES[i % TITLES.length]} (${i + 1})`, statusId: statuses.Todo!.id }))
-    const agent = agents[i % agents.length]!
-    await agent.run((c) => c["task.claim"]({ commandId: newCommandId(), key: taskKey }))
-    await agent.run((c) => c["task.stage"]({ commandId: newCommandId(), key: taskKey, stage: "building" }))
-  }
-  await page.goto(`/${key}/issues`)
-  // An agent at work looks alive: each Building card's mark spins from the moment the board draws,
-  // and so does each session's in the sidebar's Agents working list.
-  await expect(page.locator('[data-task-key] [data-agent-mood="working"]')).toHaveCount(40)
-  await caption(page, "40 tasks with an agent building each: 40 marks spinning. Counting 150 frames, then again once the agents have ended")
-
-  const cdp = await page.context().newCDPSession(page)
-  await cdp.send("Performance.enable")
-  const metrics = async () => Object.fromEntries((await cdp.send("Performance.getMetrics")).metrics.map((m) => [m.name, m.value]))
-
-  /** 150 animation frames (2.5 s): their timing, long tasks meanwhile, and the main thread's busy time from Chrome. */
-  const measure = async () => {
-    const before = await metrics()
-    const frames = await page.evaluate(
-      () =>
-        new Promise<{ gaps: number[]; longTasks: number; animations: number }>((resolve) => {
-          let longTasks = 0
-          const observer = new PerformanceObserver((list) => (longTasks += list.getEntries().length))
-          observer.observe({ type: "longtask" })
-          const times: number[] = []
-          const tick = (t: number) => {
-            times.push(t)
-            if (times.length <= 150) return void requestAnimationFrame(tick)
-            observer.disconnect()
-            // The board's own animations: the sidebar lists every active agent in the workspace, and on
-            // the shared test server another spec's agent may be working there too.
-            const running = document
-              .getAnimations()
-              .filter((a) => a.playState === "running" && a.effect instanceof KeyframeEffect && a.effect.target?.closest("main") != null).length
-            resolve({ gaps: times.slice(1).map((x, i) => x - times[i]!), longTasks, animations: running })
-          }
-          requestAnimationFrame(tick)
-        }),
-    )
-    const after = await metrics()
-    const durationMs = frames.gaps.reduce((a, b) => a + b, 0)
-    const sorted = [...frames.gaps].sort((a, b) => a - b)
-    return {
-      animations: frames.animations,
-      averageFps: Math.round((frames.gaps.length / durationMs) * 1000 * 10) / 10,
-      p95FrameMs: Math.round(sorted[Math.floor(sorted.length * 0.95)]! * 10) / 10,
-      worstFrameMs: Math.round(sorted.at(-1)! * 10) / 10,
-      slowFrames: frames.gaps.filter((g) => g > 20).length,
-      longTasks: frames.longTasks,
-      // Main-thread time per frame, in ms: all of it, then style recalculation and layout.
-      taskMsPerFrame: Math.round(((after.TaskDuration! - before.TaskDuration!) * 1000 * 100) / frames.gaps.length) / 100,
-      styleMsPerFrame: Math.round(((after.RecalcStyleDuration! - before.RecalcStyleDuration!) * 1000 * 100) / frames.gaps.length) / 100,
-      layoutMsPerFrame: Math.round(((after.LayoutDuration! - before.LayoutDuration!) * 1000 * 100) / frames.gaps.length) / 100,
-    }
-  }
-
-  // Every working mark on the board spins: the 40 cards'.
-  const working = await page.locator('main [data-agent-mood="working"]').count()
-  expect(working).toBe(40)
-  const spinning = await measure()
-  // The agents end (their processes exit): within 30 s the server notices, the board shows them ended,
-  // and their marks rest. Nothing is left running.
-  for (const p of processes) p.kill()
-  await expect(page.locator('[data-task-key] .agent-mark[data-presence="ended"]')).toHaveCount(40, { timeout: 45_000 })
-  await expect(page.locator('main [data-agent-mood="working"]')).toHaveCount(0)
-  const still = await measure()
-  console.log(`[perf] agent marks spinning ${JSON.stringify(spinning)}`)
-  console.log(`[perf] agent marks still ${JSON.stringify(still)}`)
-  testInfo.annotations.push({ type: "perf", description: JSON.stringify({ spinning, still }) })
-  await caption(page, `Spinning: ${spinning.averageFps} fps, ${spinning.taskMsPerFrame} ms main thread a frame. Still: ${still.averageFps} fps, ${still.taskMsPerFrame} ms`)
-
-  // Two layers spin in each working mark (the body and the face), and nothing else runs.
-  expect(spinning.animations).toBe(2 * working)
-  expect(still.animations).toBe(0)
-  expect(spinning.averageFps).toBeGreaterThanOrEqual(55)
-  expect(spinning.longTasks).toBe(0)
-  // The marks animate transform and opacity only, which the compositor runs: an animation of a layout
-  // property (width, top, margin…) would show up as layout every frame, and as much more style work.
-  expect(spinning.layoutMsPerFrame).toBeLessThanOrEqual(still.layoutMsPerFrame + 0.1)
-  // Chrome still updates the animated elements' styles each frame: 0.6–0.7 ms for 80 animations here.
-  expect(spinning.styleMsPerFrame).toBeLessThanOrEqual(still.styleMsPerFrame + 1.5)
-  for (const agent of agents) await agent.close()
 })

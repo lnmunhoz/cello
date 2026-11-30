@@ -1,22 +1,14 @@
-// Where an agent session runs (CEL-137): a terminal (and which app, when TERM_PROGRAM said), the Claude
-// desktop app, an IDE, or an app built on the Agent SDK. It reads what the CLI reports for the session:
-// Claude Code's CLAUDE_CODE_ENTRYPOINT and TERM_PROGRAM. The Agents page, the task panel, comment receipts and the CLI all say it in these
-// words. An entrypoint it doesn't know is shown as it is, never guessed.
-/** What the origin reads from a session. */
-export interface OriginSession {
-  /** CLAUDE_CODE_ENTRYPOINT: `cli`, `claude-desktop`, `sdk-ts`… */
-  readonly entrypoint: string | null
-  /** TERM_PROGRAM where it was started: `WezTerm`, `iTerm.app`, `vscode`… */
-  readonly terminal?: string | null | undefined
-}
-
-export type OriginKind = "terminal" | "desktop" | "ide" | "sdk" | "headless" | "other"
-
-export interface Origin {
-  readonly kind: OriginKind
-  /** "Terminal · WezTerm", "Claude desktop". */
-  readonly label: string
-}
+// Where a change came from (CEL-232): the tool that ran the `cello` CLI, read from the environment the CLI
+// inherits from it. The CLI sends it as `x-cello-source`; the server keeps one actor per source, so its
+// name is what comments, history lines and the board's cursors say. Nothing per conversation: two Claude
+// Code threads in T3 Code are the same source.
+//
+// - T3 Code sets T3CODE_THREAD_ID in every thread's shell (Claude, Codex and the rest): "<tool> · T3 Code".
+// - Claude Code sets CLAUDECODE, CLAUDE_CODE_ENTRYPOINT and CLAUDE_CODE_SESSION_ID: "Claude Code", plus
+//   where it runs (its entrypoint, else TERM_PROGRAM): "Claude Code · Terminal · WezTerm".
+// - Codex sets CODEX_THREAD_ID, and CODEX_SANDBOX when sandboxed: "Codex".
+// - Anything else (a terminal, a script): "CLI".
+export type Env = Readonly<Record<string, string | undefined>>
 
 /** TERM_PROGRAM values with a better-known name; anything else reads as it is. */
 const TERMINALS: Readonly<Record<string, string>> = {
@@ -37,23 +29,48 @@ const IDES: ReadonlyArray<readonly [RegExp, string]> = [
   [/cursor/i, "Cursor"],
 ]
 
-const blank = (value: string | null | undefined): value is null | undefined => value == null || value.trim() === ""
-
-/** Where it runs: from its entrypoint, else its terminal app; null when neither says. */
-export const originOf = (session: OriginSession): Origin | null => {
-  const terminal = blank(session.terminal) ? null : terminalName(session.terminal.trim())
-  const entry = blank(session.entrypoint) ? null : session.entrypoint.trim()
-  if (entry === null || entry === "cli") {
-    if (entry === null && terminal === null) return null
-    return { kind: "terminal", label: terminal ? `Terminal · ${terminal}` : "Terminal" }
-  }
-  if (entry === "claude-desktop") return { kind: "desktop", label: "Claude desktop" }
-  if (entry === "sdk-ts" || entry === "sdk-py") return { kind: "sdk", label: "Agent SDK app" }
-  if (entry === "sdk-cli") return { kind: "headless", label: "Headless (claude -p)" }
-  const ide = IDES.find(([pattern]) => pattern.test(entry))
-  if (ide) return { kind: "ide", label: `IDE · ${ide[1]}` }
-  return { kind: "other", label: entry }
+const set = (env: Env, name: string): string | null => {
+  const value = env[name]?.trim()
+  return value ? value : null
 }
 
-/** Where it runs in one line: "Terminal · WezTerm", "Claude desktop"; null when unknown. */
-export const originText = (session: OriginSession): string | null => originOf(session)?.label ?? null
+/** Where Claude Code runs, from CLAUDE_CODE_ENTRYPOINT, else the terminal app; null when neither says. */
+const claudeWhere = (env: Env): string | null => {
+  const entry = set(env, "CLAUDE_CODE_ENTRYPOINT")
+  const terminal = set(env, "TERM_PROGRAM")
+  if (entry === null || entry === "cli") {
+    if (entry === null && terminal === null) return null
+    return terminal ? `Terminal · ${terminalName(terminal)}` : "Terminal"
+  }
+  if (entry === "claude-desktop") return "Claude desktop"
+  if (entry === "sdk-ts" || entry === "sdk-py") return "Agent SDK app"
+  if (entry === "sdk-cli") return "Headless (claude -p)"
+  const ide = IDES.find(([pattern]) => pattern.test(entry))
+  return ide ? `IDE · ${ide[1]}` : entry
+}
+
+const toolOf = (env: Env): "Claude Code" | "Codex" | null => {
+  if (set(env, "CLAUDECODE") || set(env, "CLAUDE_CODE_ENTRYPOINT") || set(env, "CLAUDE_CODE_SESSION_ID")) return "Claude Code"
+  if (set(env, "CODEX_THREAD_ID") || set(env, "CODEX_SANDBOX")) return "Codex"
+  return null
+}
+
+/** The source a CLI run reports: "Claude Code · T3 Code", "Claude Code · Terminal · WezTerm", "Codex", "CLI". */
+export const sourceOf = (env: Env): string => {
+  const tool = toolOf(env)
+  if (set(env, "T3CODE_THREAD_ID")) return tool ? `${tool} · T3 Code` : "T3 Code"
+  if (tool === "Claude Code") {
+    const where = claudeWhere(env)
+    return where ? `${tool} · ${where}` : tool
+  }
+  return tool ?? "CLI"
+}
+
+/** Longest source name kept: the labels above are short; anything longer is cut, never refused. */
+const MAX_SOURCE = 80
+
+/** A source from a request header as the server keeps it: no control characters, trimmed, capped; empty is none. */
+export const cleanSource = (value: string | null | undefined): string | null => {
+  const text = value?.replace(/[\u0000-\u001f\u007f-\u009f]/g, "").trim().slice(0, MAX_SOURCE).trim()
+  return text ? text : null
+}

@@ -1,10 +1,10 @@
-// What the CLI prints: who is calling, a project's context, task lists and one task in full. Each
+// What the CLI prints: a project's context, task lists and one task in full. Each
 // method returns everything one command needs, so a CLI command is one RPC call.
-import type { Actor, AgentSession, Milestone, Project, ProjectRef, Task } from "@cello/contract/entities"
+import type { Actor, Milestone, Project, ProjectRef } from "@cello/contract/entities"
 import { Invalid, NotFound } from "@cello/contract/errors"
 import type { CelloEvent } from "@cello/contract/events"
 import { Caller } from "@cello/contract/rpcs"
-import type { Activity, LabelList, MilestoneDetail, MilestoneList, MilestoneSummary, ProjectContext, TaskDetail, TaskList, TaskTimeline, Whoami } from "@cello/contract/views"
+import type { Activity, LabelList, MilestoneDetail, MilestoneList, MilestoneSummary, ProjectContext, TaskDetail, TaskList, TaskTimeline } from "@cello/contract/views"
 import { findMilestone, milestoneProgress } from "@cello/domain/milestone"
 import { isActiveCategory } from "@cello/domain/status"
 import * as Context from "effect/Context"
@@ -15,13 +15,9 @@ import { buildsNaming } from "../build/BuildHistory.ts"
 import * as CommentService from "../comment/CommentService.ts"
 import * as DocumentService from "../document/DocumentService.ts"
 import * as EventStore from "../events/EventStore.ts"
-import * as InboxService from "../inbox/InboxService.ts"
-import { selectActors, selectAsks, selectLabels, selectMilestones, selectProjects, selectReviews, selectStatuses, selectTasks } from "../persistence/rows.ts"
+import { selectActors, selectLabels, selectMilestones, selectProjects, selectStatuses, selectTasks } from "../persistence/rows.ts"
 import * as ProfileService from "../profile/ProfileService.ts"
 import * as ProjectService from "../project/ProjectService.ts"
-import { agentRuns } from "../session/agentRuns.ts"
-import { type AgentRef, AgentService } from "../session/AgentService.ts"
-import { SessionService } from "../session/SessionService.ts"
 import * as TaskService from "../task/TaskService.ts"
 
 export interface TaskListQuery {
@@ -30,15 +26,13 @@ export interface TaskListQuery {
   readonly label?: string
   /** A milestone by name, or "none" (CEL-113). */
   readonly milestone?: string
-  readonly mine?: boolean
 }
 
 export class ContextService extends Context.Service<ContextService, {
-  readonly whoami: (ref: ProjectRef) => Effect.Effect<Whoami, never, Caller>
   readonly context: (ref: ProjectRef) => Effect.Effect<ProjectContext, NotFound | Invalid, Caller>
-  readonly taskList: (query: TaskListQuery) => Effect.Effect<TaskList, NotFound | Invalid, Caller>
+  readonly taskList: (query: TaskListQuery) => Effect.Effect<TaskList, NotFound | Invalid>
   readonly taskDetail: (key: string) => Effect.Effect<TaskDetail, NotFound>
-  /** Every run of every subagent on the task, and the builds that name it (CEL-160), oldest first. */
+  /** The builds that name the task (CEL-160), oldest first. */
   readonly taskTimeline: (id: string) => Effect.Effect<TaskTimeline, NotFound>
   readonly labelList: (ref: ProjectRef) => Effect.Effect<LabelList, NotFound | Invalid>
   /** The project's milestones in order, closed ones too, each with its progress (CEL-113). */
@@ -57,17 +51,6 @@ const taskIdOf = (e: CelloEvent): { readonly taskId: string } | { readonly comme
       return { taskId: e.task.id }
     case "comment.added":
       return { taskId: e.comment.taskId }
-    case "comment.delivered":
-      return { taskId: e.taskId }
-    case "review.submitted":
-      return { taskId: e.review.taskId }
-    case "review.decided":
-    case "review.withdrawn":
-    case "ask.withdrawn":
-      return { taskId: e.taskId }
-    case "ask.created":
-    case "ask.answered":
-      return { taskId: e.ask.taskId }
     case "comment.edited":
     case "comment.deleted":
       return { commentId: e.id }
@@ -83,28 +66,19 @@ const make = Effect.gen(function* () {
   const projects = yield* ProjectService.ProjectService
   const tasks = yield* TaskService.TaskService
   const comments = yield* CommentService.CommentService
-  const sessions = yield* SessionService
-  const agents = yield* AgentService
   const store = yield* EventStore.EventStore
   const documents = yield* DocumentService.DocumentService
-  const inbox = yield* InboxService.InboxService
   const profiles = yield* ProfileService.ProfileService
 
-  const actorById = (id: string) =>
-    Effect.map(selectActors(sql), (actors) => actors.find((a) => a.id === id)!)
-
-  /** The names a project's ids point at, plus the sessions in `sessionIds` and the subagents in `agentRefs` (with theirs). */
-  const projectNames = (project: Project, sessionIds: ReadonlyArray<string | null>, agentRefs: ReadonlyArray<AgentRef> = []) =>
+  /** The names a project's ids point at. */
+  const projectNames = (project: Project) =>
     Effect.gen(function* () {
-      const named = yield* agents.byRefs(agentRefs)
       return {
         project,
         statuses: yield* selectStatuses(sql, sql`s.workspace_id = ${project.workspaceId}`),
         labels: yield* selectLabels(sql, sql`l.project_id = ${project.id} AND l.archived_at IS NULL`),
         milestones: yield* selectMilestones(sql, sql`m.project_id = ${project.id}`),
         actors: yield* selectActors(sql),
-        sessions: yield* sessions.byIds([...sessionIds.filter((id): id is string => id !== null), ...named.map((a) => a.sessionId)]),
-        agents: named,
       }
     })
 
@@ -125,19 +99,6 @@ const make = Effect.gen(function* () {
     const match = findMilestone(milestones, name, { projectKey: project.key, allowNone })
     return "found" in match ? Effect.succeed(match.found) : Effect.fail(new Invalid({ field: "milestone", reason: match.problem }))
   }
-
-  /** Sessions a set of tasks and events mention: assignees, last holders (CEL-110), creators, last changes and event authors. */
-  const sessionIdsOf = (taskRows: ReadonlyArray<Task>, events: ReadonlyArray<CelloEvent> = []) => [
-    ...taskRows.flatMap((t) => [t.assigneeSessionId, t.lastHolderSessionId ?? null, t.createdBySessionId, t.updatedBySessionId]),
-    ...events.flatMap((e) => (e.type === "task.reopened" ? [e.sessionId, e.session] : [e.sessionId])),
-  ]
-
-  /** Subagents (CEL-55) the rows name: whoever made a change or wrote a comment, under its session. */
-  const agentRefsOf = (rows: ReadonlyArray<{ readonly sessionId: string | null; readonly agentId?: string | null | undefined }>): AgentRef[] =>
-    rows.flatMap((r) => (r.sessionId !== null && r.agentId ? [{ sessionId: r.sessionId, agentId: r.agentId }] : []))
-
-  /** A task's last change, as an agent ref source. */
-  const lastChange = (t: Task) => ({ sessionId: t.updatedBySessionId, agentId: t.updatedByAgentId })
 
   const withKeys = (events: ReadonlyArray<CelloEvent>) =>
     Effect.gen(function* () {
@@ -164,49 +125,20 @@ const make = Effect.gen(function* () {
       })
     })
 
-  /** Tasks the caller holds: its session's claims, or for the human, tasks assigned to it with no session. */
-  const heldBy = (caller: Caller["Service"]) =>
-    caller.sessionId === null
-      ? sql`t.assignee_actor_id = ${caller.actorId} AND t.assignee_session_id IS NULL`
-      : sql`t.assignee_session_id = ${caller.sessionId}`
-
-  const whoami = Effect.fn("ContextService.whoami")(function* (ref: ProjectRef) {
-    const caller = yield* Caller
-    const [session] = caller.sessionId === null ? [] : yield* sessions.byIds([caller.sessionId])
-    const [agent] = caller.sessionId === null || !caller.agentId ? [] : yield* agents.byRefs([{ sessionId: caller.sessionId, agentId: caller.agentId }])
-    const project = yield* projects.resolve(ref).pipe(Effect.catch(() => Effect.succeed(null)))
-    return { actor: yield* actorById(caller.actorId), session: session ?? null, agent: agent ?? null, project }
-  }, Effect.catchTag("SqlError", Effect.die))
-
   const context = Effect.fn("ContextService.context")(function* (ref: ProjectRef) {
     const caller = yield* Caller
     const project = yield* projects.resolve(ref)
-    const claimed = yield* selectTasks(sql, sql`t.project_id = ${project.id} AND t.archived_at IS NULL AND ${heldBy(caller)}`)
-    const recent = yield* store.recent(project.id, RECENT)
-    // A claim the session holds again (claimed back, or a comment reopened the task for it, CEL-110) isn't lost.
-    const lost = caller.sessionId === null
-      ? []
-      : (yield* store.claimsLostBy(caller.sessionId, project.id, RECENT)).filter((e) => !(e.type === "task.claim_taken" || e.type === "task.claim_ended") || !claimed.some((t) => t.id === e.id))
-    const names = yield* projectNames(
-      project,
-      [caller.sessionId, ...sessionIdsOf(claimed, [...recent, ...lost])],
-      agentRefsOf([...claimed.map(lastChange), ...recent, ...lost]),
-    )
+    const names = yield* projectNames(project)
     return {
       ...names,
       actor: names.actors.find((a: Actor) => a.id === caller.actorId)!,
-      session: names.sessions.find((s: AgentSession) => s.id === caller.sessionId) ?? null,
-      claimed,
-      recent: yield* withKeys(recent),
-      lostClaims: yield* withKeys(lost),
-      inbox: yield* inbox.unread,
+      recent: yield* withKeys(yield* store.recent(project.id, RECENT)),
       profile: yield* profiles.get({ key: project.key }),
       openMilestones: yield* summaries(project, names.milestones.filter((m) => m.state === "open")),
     }
   }, Effect.catchTag("SqlError", Effect.die))
 
   const taskList = Effect.fn("ContextService.taskList")(function* (query: TaskListQuery) {
-    const caller = yield* Caller
     const project = yield* projects.resolve(query.project)
     const statuses = yield* selectStatuses(sql, sql`s.workspace_id = ${project.workspaceId}`)
     const labels = yield* selectLabels(sql, sql`l.project_id = ${project.id} AND l.archived_at IS NULL`)
@@ -229,15 +161,12 @@ const make = Effect.gen(function* () {
       : yield* milestoneNamed(project, yield* selectMilestones(sql, sql`m.project_id = ${project.id}`), query.milestone, true)
     const open = new Set(statuses.filter((s) => isActiveCategory(s.category)).map((s) => s.id))
     const order = new Map(statuses.map((s, i) => [s.id, i]))
-    const rows = (yield* selectTasks(
-      sql,
-      query.mine ? sql`t.project_id = ${project.id} AND t.archived_at IS NULL AND ${heldBy(caller)}` : sql`t.project_id = ${project.id} AND t.archived_at IS NULL`,
-    )).filter((t) =>
+    const rows = (yield* selectTasks(sql, sql`t.project_id = ${project.id} AND t.archived_at IS NULL`)).filter((t) =>
       (status ? t.statusId === status.id : open.has(t.statusId)) && (label === undefined || t.labelIds.includes(label.id)) &&
       (milestone === undefined || t.milestoneId === (milestone?.id ?? null))
     )
     const sorted = [...rows].sort((a, b) => order.get(a.statusId)! - order.get(b.statusId)! || (a.position < b.position ? -1 : 1))
-    return { ...(yield* projectNames(project, sessionIdsOf(sorted), agentRefsOf(sorted.map(lastChange)))), tasks: sorted }
+    return { ...(yield* projectNames(project)), tasks: sorted }
   }, Effect.catchTag("SqlError", Effect.die))
 
   const taskDetail = Effect.fn("ContextService.taskDetail")(function* (key: string) {
@@ -245,41 +174,13 @@ const make = Effect.gen(function* () {
     const [project] = yield* selectProjects(sql, sql`p.id = ${task.projectId}`)
     const history = yield* tasks.history(task.id)
     const list = yield* comments.list(task.id)
-    const reviews = yield* selectReviews(sql, sql`r.task_id = ${task.id}`)
-    const asks = yield* selectAsks(sql, sql`a.task_id = ${task.id}`)
-    const reactions = list.flatMap((c) => c.reactions ?? [])
-    const names = yield* projectNames(project!, [
-      ...sessionIdsOf([task], history),
-      ...list.map((c) => c.sessionId),
-      ...reactions.map((r) => r.sessionId),
-      ...reviews.map((r) => r.sessionId),
-      ...asks.map((a) => a.sessionId),
-    ], [
-      ...agentRefsOf([lastChange(task), ...history, ...list, ...reactions]),
-      // The agents on it (CEL-55), working or done: the panel and `cello task get` name them.
-      ...(yield* agents.onTask(task.id)),
-    ])
-    return { ...names, task, comments: list, reviews, asks, documents: yield* documents.ofTask(task.id), history }
+    return { ...(yield* projectNames(project!)), task, comments: list, documents: yield* documents.ofTask(task.id), history }
   }, Effect.catchTag("SqlError", Effect.die))
 
   const taskTimeline = Effect.fn("ContextService.taskTimeline")(function* (id: string) {
     const [task] = yield* selectTasks(sql, sql`t.id = ${id}`)
     if (!task) return yield* Effect.fail(new NotFound({ entity: "task", id }))
-    const runs = []
-    for (const agent of yield* agents.onTask(id)) {
-      const seen = (yield* store.history(`${agent.sessionId}/${agent.agentId}`)).flatMap((e) => (e.type === "agent.seen" ? [{ ts: e.ts, agent: e.agent }] : []))
-      for (const run of agentRuns(agent, seen)) {
-        runs.push({
-          sessionId: agent.sessionId,
-          agentId: agent.agentId,
-          agentType: agent.agentType,
-          model: agent.model ?? null,
-          effort: agent.effort ?? null,
-          ...run,
-        })
-      }
-    }
-    return { runs: runs.sort((a, b) => a.startedAt - b.startedAt), releases: yield* buildsNaming(sql, task.key) }
+    return { releases: yield* buildsNaming(sql, task.key) }
   }, Effect.catchTag("SqlError", Effect.die))
 
   const labelList = Effect.fn("ContextService.labelList")(function* (ref: ProjectRef) {
@@ -307,14 +208,14 @@ const make = Effect.gen(function* () {
     const rows = (yield* selectTasks(sql, sql`t.project_id = ${project.id} AND t.milestone_id = ${milestone.id} AND t.archived_at IS NULL`))
       .sort((a, b) => order.get(a.statusId)! - order.get(b.statusId)! || (a.position < b.position ? -1 : 1))
     return {
-      ...(yield* projectNames(project, sessionIdsOf(rows), agentRefsOf(rows.map(lastChange)))),
+      ...(yield* projectNames(project)),
       milestone,
       progress: milestoneProgress(rows, statuses),
       tasks: rows,
     }
   }, Effect.catchTag("SqlError", Effect.die))
 
-  return ContextService.of({ whoami, context, taskList, taskDetail, taskTimeline, labelList, milestoneList, milestoneDetail })
+  return ContextService.of({ context, taskList, taskDetail, taskTimeline, labelList, milestoneList, milestoneDetail })
 })
 
 export const layer = Layer.effect(ContextService, make)

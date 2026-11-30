@@ -136,8 +136,6 @@ function Bar({ chosen, layout, onClose, onToggleSidebar }: { chosen: BarLayout; 
           params: { projectKey: target.projectKey, number: String(target.number) },
           search: target.comment ? { comment: target.comment } : {},
         })
-      case "review":
-        return void navigate({ to: "/review", search: { open: target.key } })
       case "page":
         return void navigate({ to: "/$projectKey/pages/$slug", params: { projectKey: target.projectKey, slug: target.slug } })
       case "issues":

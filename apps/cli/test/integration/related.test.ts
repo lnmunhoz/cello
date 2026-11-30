@@ -1,12 +1,11 @@
 // `cello related` against a real server (CEL-215): an agent sees what is linked to a task (its subtasks, the
-// tasks and comments that name it, its pages, questions and packets), what's two steps away with --depth 2,
+// tasks and comments that name it, its pages), what's two steps away with --depth 2,
 // the same as JSON for scripts, and links that follow an edit. A task that isn't there and a depth that
 // isn't 1 or 2 say what to do.
 import * as fs from "node:fs"
 import * as path from "node:path"
 import { newCommandId } from "@cello/client/client"
 import { TaskGraph } from "@cello/contract/links"
-import { writeText } from "@cello/server/testing/media"
 import { startServer, tempDataDir } from "@cello/server/testing/servers"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
@@ -26,7 +25,7 @@ const setup = Effect.gen(function* () {
   return { agent: cello({ port, env: claude, cwd: repo }), repo }
 })
 
-/** CEL-1 with a subtask, a task and a comment naming it, a page also linked to CEL-4, and a packet with a PR link. */
+/** CEL-1 (In Progress) with a subtask, a task and a comment naming it, and a page also linked to CEL-4. */
 const board = Effect.gen(function* () {
   const { agent, repo } = yield* setup
   yield* agent("task", "create", "Root")
@@ -36,13 +35,7 @@ const board = Effect.gen(function* () {
   yield* agent("task", "comment", "CEL-3", "Also CEL-1.")
   fs.writeFileSync(path.join(repo, "plan.md"), "# Plan\n\nStart with CEL-1.\n")
   yield* agent("doc", "publish", "plan.md", "--task", "CEL-1", "--task", "CEL-4")
-  yield* agent("task", "claim", "CEL-1")
-  writeText(repo, "vitest.log", "Tests  12 passed (12)")
-  const submitted = yield* agent(
-    "task", "submit", "CEL-1", "--summary", "Links done", "--step", "Run it", "--attach", "vitest.log",
-    "--link", "https://github.com/lnmunhoz/cello/pull/9",
-  )
-  expect(submitted.failure).toBeNull()
+  yield* agent("task", "move", "CEL-1", "In Progress")
   return { agent }
 })
 
@@ -53,16 +46,13 @@ describe("cello related", () => {
       const one = yield* agent("related", "CEL-1")
       expect(one.failure).toBeNull()
       expect(one.out.split("\n")).toEqual([
-        "CEL-1  In Review  Root",
+        "CEL-1  In Progress  Root",
         "Subtasks (1)",
         "  CEL-2  Todo  Child",
         "Mentioned by (1)",
         "  CEL-3  Todo  Names the root  in the description and a comment",
         "Pages (1)",
         "  plan  page  Plan  linked",
-        "Review packets (1)",
-        "  open  Links done  just now",
-        "        https://github.com/lnmunhoz/cello/pull/9",
       ])
 
       const two = yield* agent("related", "CEL-1", "--depth", "2")
@@ -70,7 +60,7 @@ describe("cello related", () => {
       expect(two.out.split("\n").slice(0, -2)).toEqual(one.out.split("\n"))
 
       // From the other end: CEL-2 sees its parent; a task nothing links to says so.
-      expect((yield* agent("related", "CEL-2")).out.split("\n")).toEqual(["CEL-2  Todo  Child", "Parent", "  CEL-1  In Review  Root"])
+      expect((yield* agent("related", "CEL-2")).out.split("\n")).toEqual(["CEL-2  Todo  Child", "Parent", "  CEL-1  In Progress  Root"])
       yield* agent("task", "create", "Alone")
       expect((yield* agent("related", "CEL-5")).out).toBe("CEL-5  Todo  Alone\n\nNothing links to CEL-5 yet.")
     }).pipe(Effect.scoped))
@@ -83,9 +73,9 @@ describe("cello related", () => {
       const graph = Schema.decodeUnknownSync(TaskGraph)(JSON.parse(printed.out))
       expect(graph).toMatchObject({ depth: 1, truncated: false })
       expect(graph.nodes[0]).toMatchObject({ id: graph.root, type: "task", key: "CEL-1", depth: 0 })
-      expect(graph.nodes.map((n) => n.type)).toEqual(["task", "task", "task", "document", "packet", "url"])
-      expect(graph.edges.map((e) => e.kind)).toEqual(["link", "mention", "packet", "page", "subtask"])
-      expect(JSON.parse((yield* agent("related", "CEL-1", "--depth", "2", "--json")).out).nodes).toHaveLength(7)
+      expect(graph.nodes.map((n) => n.type)).toEqual(["task", "task", "task", "document"])
+      expect(graph.edges.map((e) => e.kind)).toEqual(["mention", "page", "subtask"])
+      expect(JSON.parse((yield* agent("related", "CEL-1", "--depth", "2", "--json")).out).nodes).toHaveLength(5)
     }).pipe(Effect.scoped))
 
   it.live("links follow an edit: take the key out of a description and the task is no longer mentioned by it", () =>

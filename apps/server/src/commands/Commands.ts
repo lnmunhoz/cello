@@ -26,18 +26,11 @@ export interface WriteContext {
   /** Appends an event in this command's transaction. */
   readonly emit: (
     body: EventBody,
-    /**
-     * `agentId` (CEL-181) credits the event to that subagent of the caller's session instead of the caller's
-     * own agent: a test runner reports as its session, for a run that was a subagent's. Left out, the caller's.
-     */
-    where: { readonly workspaceId: string; readonly projectId: string | null; readonly agentId?: string | null },
+    where: { readonly workspaceId: string; readonly projectId: string | null },
   ) => Effect.Effect<CelloEvent, SqlError>
 }
 
-/**
- * `receipt: false` is for the server's own bookkeeping (a session checking in, CEL-35): no client
- * retries it, so there's no receipt to look up or keep.
- */
+/** `receipt: false` is for the server's own bookkeeping: no client retries it, so there's no receipt to look up or keep. */
 export interface Command {
   readonly commandId: string
   readonly rpc: string
@@ -85,10 +78,7 @@ const make = Effect.gen(function* () {
             ts: now,
             commandId: command.commandId,
             actorId: caller.actorId,
-            sessionId: caller.sessionId,
-            agentId: where.agentId === undefined ? caller.agentId ?? null : where.agentId,
-            model: caller.model ?? null,
-            effort: caller.effort ?? null,
+            source: caller.source,
             workspaceId: where.workspaceId,
             projectId: where.projectId,
           }).pipe(Effect.tap((event) => Effect.sync(() => events.push(event))))

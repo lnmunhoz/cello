@@ -1,6 +1,4 @@
 import { createRootRoute, createRoute, createRouter, Navigate, notFound, redirect, retainSearchParams, useParams } from "@tanstack/react-router"
-import { AgentsPage } from "../agents/AgentsPage.tsx"
-import { parseAgentsSearch } from "../agents/layout.ts"
 import { DocsPage } from "../docs/DocsPage.tsx"
 import { PageReader } from "../docs/PageReader.tsx"
 import { parseDocsSearch, parsePageSearch } from "../docs/search.ts"
@@ -12,8 +10,6 @@ import { MilestonesPage } from "../milestones/MilestonesPage.tsx"
 import { ComingSoon } from "../project/ComingSoon.tsx"
 import { Overview } from "../project/Overview.tsx"
 import { ProjectLayout } from "../project/ProjectLayout.tsx"
-import { parseReviewSearch } from "../review/queue.ts"
-import { ReviewPage } from "../review/ReviewPage.tsx"
 import { BuildsPage } from "../settings/BuildsPage.tsx"
 import { ProjectSettings } from "../settings/ProjectSettings.tsx"
 import { parseSettingsSearch } from "../settings/search.ts"
@@ -53,8 +49,6 @@ const builds = createRoute({ getParentRoute: () => root, path: "/builds", compon
 // Settings → Releases (CEL-140): Cello.app's releases on GitHub, and one release's notes (What's new).
 const releases = createRoute({ getParentRoute: () => root, path: "/releases", component: ReleasesPage })
 const release = createRoute({ getParentRoute: () => root, path: "/releases/$version", component: ReleaseNotesPage })
-// `?open=CEL-12`: the packet open on the Review page, so a reload or a link keeps it.
-const review = createRoute({ getParentRoute: () => root, path: "/review", component: ReviewPage, validateSearch: parseReviewSearch })
 
 // `?layout=list` picks the Issues layout, `?order=newest` its ordering and `?group=milestone` the board's swimlanes (CEL-132); every link inside the project keeps them, so opening and closing tasks stays as it was.
 const project = createRoute({
@@ -79,7 +73,7 @@ const docs = createRoute({ getParentRoute: () => project, path: "docs", componen
 // The reader for every kind of document.
 const page = createRoute({ getParentRoute: () => project, path: "pages/$slug", component: PageReader, validateSearch: parsePageSearch })
 const activity = createRoute({ getParentRoute: () => project, path: "activity", component: () => <ComingSoon what="Activity" when="M3" /> })
-// A project's own settings (CEL-164): its labels, testing profile, waking agents and merge setting.
+// A project's own settings (CEL-164): its labels and testing profile.
 const projectSettings = createRoute({ getParentRoute: () => project, path: "settings", component: ProjectSettings })
 // The same component as `issues`, so opening a task keeps the page mounted. `?view=full` shows the task as a full page.
 const task = createRoute({
@@ -107,10 +101,7 @@ const milestoneTask = createRoute({
   },
 })
 
-// The Agents page (CEL-65): `?open=session:…` or `?open=agent:…/…`, the open row, so a reload or a link keeps it.
-const agents = createRoute({ getParentRoute: () => root, path: "/agents", component: AgentsPage, validateSearch: parseAgentsSearch })
-
-const routeTree = root.addChildren([home, settings, builds, releases, release, review, agents, project.addChildren([projectIndex, overview, issues, milestones, milestone, milestoneTask, docs, page, activity, projectSettings, task])])
+const routeTree = root.addChildren([home, settings, builds, releases, release, project.addChildren([projectIndex, overview, issues, milestones, milestone, milestoneTask, docs, page, activity, projectSettings, task])])
 
 // An address no route matches shows a Not found screen with a way back, in the layout around it.
 export const router = createRouter({ routeTree, defaultPreload: false, defaultNotFoundComponent: RouteNotFound })

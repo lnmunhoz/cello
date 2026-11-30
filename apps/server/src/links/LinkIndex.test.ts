@@ -4,27 +4,20 @@
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as SqlClient from "effect/sql/SqlClient"
-import * as AskService from "../ask/AskService.ts"
 import * as CommentService from "../comment/CommentService.ts"
 import * as DocumentService from "../document/DocumentService.ts"
 import * as ProjectService from "../project/ProjectService.ts"
-import * as ReviewService from "../review/ReviewService.ts"
 import * as TaskService from "../task/TaskService.ts"
 import { cmd, setupProject } from "../testing/fixtures.ts"
-import { writePng } from "../testing/media.ts"
-import { tempDataDir } from "../testing/tempDir.ts"
 import { asAgent, asHuman, services } from "../testing/TestLayers.ts"
 import * as LinkIndex from "./LinkIndex.ts"
 
 const run = <A, E>(effect: Effect.Effect<A, E, any>) =>
-  asHuman(effect).pipe(Effect.provide(services({ ffmpeg: null })), Effect.scoped) as Effect.Effect<A, E>
+  asHuman(effect).pipe(Effect.provide(services()), Effect.scoped) as Effect.Effect<A, E>
 
-const agent = asAgent({ session: "session-links", client: "Claude Code", pid: process.pid })
+const agent = asAgent("Claude Code")
 
-/**
- * A board to link: CEL-1 to CEL-3 and THAI-1, THAI-2 in two projects. CEL-3 is `parentId`-able; the agent claimed
- * CEL-1 so it can submit packets and ask.
- */
+/** A board to link: CEL-1 to CEL-3 and THAI-1, THAI-2 in two projects. CEL-3 is `parentId`-able. */
 const setup = Effect.gen(function* () {
   const tasks = yield* TaskService.TaskService
   const { project, status, workspace } = yield* setupProject
@@ -36,8 +29,7 @@ const setup = Effect.gen(function* () {
   const cel3 = yield* make(project.id, "Third")
   const thai1 = yield* make(thai.id, "Other one")
   const thai2 = yield* make(thai.id, "Other two")
-  const claimed = (yield* agent(tasks.claim({ commandId: cmd(), key: cel1.key }))).result
-  return { tasks, project, thai, status, make, cel1: claimed, cel2, cel3, thai1, thai2, files: yield* tempDataDir }
+  return { tasks, project, thai, status, make, cel1, cel2, cel3, thai1, thai2 }
 })
 
 /**
@@ -139,93 +131,43 @@ describe("links from comments", () => {
     })))
 })
 
-describe("links from review packets", () => {
-  const submit = (key: string, files: string, extra: Partial<ReviewService.SubmitReview> = {}) =>
-    agent((Effect.gen(function* () {
-      return yield* (yield* ReviewService.ReviewService).submit({
-        commandId: cmd(),
-        key,
-        summary: "Adds links, after CEL-2",
-        steps: ["Run it", "Compare with THAI-1"],
-        files: [{ path: writePng(files, `shot-${cmd()}.png`) }],
-        links: [{ url: "https://github.com/lnmunhoz/cello/pull/9", caption: "The PR" }, { url: "https://example.com/report" }],
-        ...extra,
-      })
-    })))
+// Cello no longer makes packets or questions (CEL-233), but the rows older builds stored keep their links: the
+// triggers queue them like any other source.
+describe("links from packets and questions older builds stored", () => {
+  /** Writes old rows straight into SQLite, then flushes the queue as a write would. */
+  const old = (write: (sql: SqlClient.SqlClient, actorId: string) => Effect.Effect<unknown, unknown>) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const [actor] = yield* sql<{ id: string }>`SELECT id FROM actors ORDER BY created_at LIMIT 1`
+      yield* sql.withTransaction(Effect.andThen(write(sql, actor!.id), LinkIndex.flushPending(sql, 1)))
+    }).pipe(Effect.orDie)
 
-  it.effect("a packet links to its task, to each URL, and to the tasks named in its summary and steps; Lucas's note when he sends it back", () =>
+  it.effect("a packet links to its task, to each URL, and to the tasks named in its summary, steps and note; a superseded one has none", () =>
     run(Effect.gen(function* () {
-      const { cel1, files } = yield* setup
-      yield* submit(cel1.key, files)
+      const { cel1 } = yield* setup
+      yield* old((sql, actor) => Effect.gen(function* () {
+        yield* sql`INSERT INTO reviews (id, task_id, summary, steps, actor_id, created_at, decided_at, decision, decision_note)
+          VALUES ('r1', ${cel1.id}, 'Adds links, after CEL-2', '["Run it", "Compare with THAI-1"]', ${actor}, 1, 2, 'sent_back', 'Look at CEL-3 first')`
+        yield* sql`INSERT INTO attachments (id, task_id, review_id, kind, name, url, actor_id, created_at)
+          VALUES ('l1', ${cel1.id}, 'r1', 'link', 'The PR', 'https://github.com/lnmunhoz/cello/pull/9', ${actor}, 1)`
+      }))
       expect(yield* lines).toEqual([
-        "link packet@CEL-1 > https://example.com/report [CEL]",
         "link packet@CEL-1 > https://github.com/lnmunhoz/cello/pull/9 [CEL]",
         "mention packet@CEL-1 > CEL-2 [CEL]",
+        "mention packet@CEL-1 > CEL-3 [CEL]",
         "mention packet@CEL-1 > THAI-1 [CEL]",
         "packet packet@CEL-1 > CEL-1 [CEL]",
       ])
-
-      yield* (yield* ReviewService.ReviewService).sendBack({ commandId: cmd(), key: cel1.key, note: "Look at CEL-3 first" })
-      expect(yield* lines).toContain("mention packet@CEL-1 > CEL-3 [CEL]")
-      expect(yield* lines).toContain("packet packet@CEL-1 > CEL-1 [CEL]")
-    })))
-
-  it.effect("a packet that replaces an open one takes over all its links", () =>
-    run(Effect.gen(function* () {
-      const { cel1, files } = yield* setup
-      yield* submit(cel1.key, files)
-      yield* submit(cel1.key, files, { summary: "Second try", steps: ["Run it"], links: [] })
-      expect(yield* lines).toEqual(["packet packet@CEL-1 > CEL-1 [CEL]"])
-    })))
-
-  it.effect("a withdrawn packet (the task left In Review another way) has no links", () =>
-    run(Effect.gen(function* () {
-      const { tasks, cel1, files, status } = yield* setup
-      yield* submit(cel1.key, files)
-      yield* tasks.move({ commandId: cmd(), id: cel1.id, statusId: status["Todo"]!.id })
-      const sql = yield* SqlClient.SqlClient
-      expect(yield* sql`SELECT decision FROM reviews`).toEqual([{ decision: "withdrawn" }])
+      yield* old((sql) => sql`UPDATE reviews SET decision = 'superseded' WHERE id = 'r1'`)
       expect(yield* lines).toEqual([])
     })))
-})
 
-describe("links from questions", () => {
-  const ask = (key: string, extra: Partial<AskService.CreateAsk> = {}) =>
-    agent((Effect.gen(function* () {
-      return yield* (yield* AskService.AskService).create({
-        commandId: cmd(),
-        key,
-        title: "Which way, after CEL-2?",
-        intro: "",
-        questions: [{ prompt: "Which?", options: [{ label: "A", recommended: true, because: "Fast.\nCEL-3 needs it" }, { label: "B", description: "Simple, see THAI-1" }] }],
-        files: [],
-        links: [],
-        ...extra,
-      })
-    })))
-
-  it.effect("a question links to its task and to the tasks named in its title, text and options, even right after a newline", () =>
+  it.effect("a question links to its task and to the tasks named in its title, options, answers and note; a withdrawn one has none", () =>
     run(Effect.gen(function* () {
       const { cel1 } = yield* setup
-      yield* ask(cel1.key)
-      expect(yield* lines).toEqual([
-        "ask ask@CEL-1 > CEL-1 [CEL]",
-        "mention ask@CEL-1 > CEL-2 [CEL]",
-        "mention ask@CEL-1 > CEL-3 [CEL]",
-        "mention ask@CEL-1 > THAI-1 [CEL]",
-      ])
-    })))
-
-  it.effect("answering keeps its links and adds the tasks named in the answers and the note", () =>
-    run(Effect.gen(function* () {
-      const { cel1 } = yield* setup
-      const { result } = yield* ask(cel1.key)
-      yield* (yield* AskService.AskService).answer({
-        commandId: cmd(),
-        askId: result.ask.id,
-        answers: [{ questionId: "q1", optionIds: ["q1o1"], comment: "Mind THAI-2" }],
-        note: "Then do CEL-4",
-      })
+      const questions = JSON.stringify([{ prompt: "Which?", options: [{ label: "A", because: "Fast.\nCEL-3 needs it" }] }])
+      yield* old((sql, actor) => sql`INSERT INTO asks (id, task_id, actor_id, title, intro, questions, state, created_at, answers, note)
+        VALUES ('q1', ${cel1.id}, ${actor}, 'Which way, after CEL-2?', '', ${questions}, 'answered', 1, '[{"comment": "Mind THAI-2"}]', 'Then do THAI-1')`)
       expect(yield* lines).toEqual([
         "ask ask@CEL-1 > CEL-1 [CEL]",
         "mention ask@CEL-1 > CEL-2 [CEL]",
@@ -233,19 +175,8 @@ describe("links from questions", () => {
         "mention ask@CEL-1 > THAI-1 [CEL]",
         "mention ask@CEL-1 > THAI-2 [CEL]",
       ])
-    })))
-
-  it.effect("a withdrawn question, and one a newer question replaced, have no links", () =>
-    run(Effect.gen(function* () {
-      const { cel1 } = yield* setup
-      yield* ask(cel1.key)
-      yield* agent((yield* AskService.AskService).withdraw({ commandId: cmd(), key: cel1.key }))
+      yield* old((sql) => sql`UPDATE asks SET state = 'withdrawn' WHERE id = 'q1'`)
       expect(yield* lines).toEqual([])
-
-      yield* ask(cel1.key)
-      yield* ask(cel1.key, { title: "Second question", questions: [{ prompt: "Again?", options: [{ label: "Yes" }] }] })
-      // The first of these is superseded: only the open one's task link is left.
-      expect(yield* lines).toEqual(["ask ask@CEL-1 > CEL-1 [CEL]"])
     })))
 })
 
@@ -277,10 +208,10 @@ describe("LinkIndex never fails on odd data", () => {
   it.effect("steps that aren't JSON, JSON nested far deeper than a stack, and text of any shape link what they can and don't throw", () =>
     run(Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
-      const { cel1, files } = yield* setup
-      const { result } = yield* agent((yield* ReviewService.ReviewService).submit({
-        commandId: cmd(), key: cel1.key, summary: "Summary, see CEL-2", steps: ["Step"], files: [{ path: writePng(files, "a.png") }], links: [],
-      }))
+      const { cel1 } = yield* setup
+      const [actor] = yield* sql<{ id: string }>`SELECT id FROM actors ORDER BY created_at LIMIT 1`
+      yield* sql`INSERT INTO reviews (id, task_id, summary, steps, actor_id, created_at) VALUES ('r1', ${cel1.id}, 'Summary, see CEL-2', '["Step"]', ${actor!.id}, 1)`
+      const result = { review: { id: "r1" } }
       const deep = "[".repeat(200_000) + "]".repeat(200_000)
       for (const steps of ["not json", deep, '{"a": null, "b": [1, true, "CEL-3"]}', "", "\u0000\ud800"]) {
         yield* sql`UPDATE reviews SET steps = ${steps} WHERE id = ${result.review.id}`

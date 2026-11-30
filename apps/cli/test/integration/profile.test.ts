@@ -4,9 +4,11 @@
 // don't depend on the computer running the test.
 import * as fs from "node:fs"
 import * as path from "node:path"
+import { newCommandId } from "@cello/client/client"
 import { startServer, tempDataDir } from "@cello/server/testing/servers"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
+import { connect } from "../../../server/test/integration/harness.ts"
 import { cello, gitRepo } from "./cli.ts"
 
 const claude = { CLAUDE_CODE_SESSION_ID: "2fd0505c-417a-4167-acfe-2d66080fcae0", CLAUDE_PID: String(process.pid) }
@@ -41,7 +43,15 @@ const setup = Effect.gen(function* () {
   fs.mkdirSync(path.join(browsers, "chromium-1200"), { recursive: true })
   const machine = { HOME: home, PATH: bin, PLAYWRIGHT_BROWSERS_PATH: browsers }
   const agent = (cwd: string) => cello({ port, env: { ...claude, ...machine }, cwd })
-  const me = (cwd: string) => cello({ port, env: { CELLO_SESSION: "me", ...machine }, cwd })
+  const human = yield* connect(port)
+  /** The human changes the profile on the board: `set` fields to values, or `unset` them. */
+  const me = (change: { readonly set?: ReadonlyArray<readonly [string, string]>; readonly unset?: ReadonlyArray<string> }) =>
+    human["profile.set"]({
+      commandId: newCommandId(),
+      project: { key: "SHO" },
+      set: (change.set ?? []).map(([field, value]) => ({ field, value })),
+      ...(change.unset ? { unset: change.unset } : {}),
+    })
   return { dataDir, port, agent, me }
 })
 
@@ -114,7 +124,7 @@ describe("cello init's testing report (CEL-89)", () => {
       write(repo, VITE_APP)
       yield* agent(repo)("init")
       expect((yield* agent(repo)("profile", "set", "app.url", "http://127.0.0.1:5199")).out).toBe("Set app.url to `http://127.0.0.1:5199`.")
-      expect((yield* me(repo)("profile", "set", "unit", "bun run test:unit")).out).toBe("Set unit to `bun run test:unit`.")
+      yield* me({ set: [["unit", "bun run test:unit"]] })
       const again = JSON.parse((yield* agent(repo)("init", "--json")).out)
       expect(again).toMatchObject({ created: false, testing: { kept: ["unit", "app.url"], detection: { stack: ["web (Vite)"] } } })
       // Nothing new was found, so nothing was written.
@@ -169,25 +179,23 @@ describe("cello init's testing report (CEL-89)", () => {
 })
 
 describe("cello profile (CEL-89)", () => {
-  it.live("set and unset fields; an agent is refused a field the human set and told to ask on the card; the human overwrites", () =>
+  it.live("set and unset fields; an agent is refused a field the human set and told to say so on the card; the human overwrites", () =>
     Effect.gen(function* () {
       const { dataDir, agent, me } = yield* setup
       const repo = gitRepo(dataDir, "shop")
       yield* agent(repo)("init", "--skip-detect")
       expect((yield* agent(repo)("profile", "set", "e2e.web.run", "bun run test:e2e")).out).toBe("Set e2e.web.run to `bun run test:e2e`.")
       expect((yield* agent(repo)("profile", "set", "e2e.web.run", "bun run test:e2e")).out).toBe("Confirmed e2e.web.run: `bun run test:e2e`.")
-      expect((yield* me(repo)("profile", "set", "install", "bun install")).out).toBe("Set install to `bun install`.")
+      yield* me({ set: [["install", "bun install"]] })
       expect(yield* agent(repo)("profile", "set", "install", "npm ci")).toEqual({
         out: "",
-        failure: "Lucas set install (`bun install`), so an agent can't change it. If it's wrong, ask them on the card " +
-          "on your task: `cello task ask <KEY-n> --title \"Change install in the testing profile?\" --question \"…\" --option \"A\" --option \"B\"` " +
-          "(or --file ask.json; see `cello guide`, \"Questions for the human\"), and say so in your packet.",
+        failure: "Lucas set install (`bun install`), so an agent can't change it. If it's wrong, say so in a comment on your task " +
+          "(`cello task comment <KEY-n> \"…\"`).",
       })
       expect((yield* agent(repo)("profile", "unset", "install")).failure).toContain("Lucas set install (`bun install`)")
       expect((yield* agent(repo)("profile", "set", "deploy", "x")).failure).toMatch(/^Unknown field "deploy"\. Fields: install, unit/)
       expect((yield* agent(repo)("profile", "set", "ui.runsIn", "vm")).failure).toBe('The value of ui.runsIn must be "local" or "docker", not "vm".')
-      expect((yield* me(repo)("profile", "unset", "e2e.web.run")).out).toBe("Unset e2e.web.run.")
-      expect((yield* me(repo)("profile", "unset", "e2e.web.run")).out).toBe("e2e.web.run wasn't set.")
+      yield* me({ unset: ["e2e.web.run"] })
       const shown = JSON.parse((yield* agent(repo)("profile", "--json")).out)
       expect(shown.fields).toMatchObject([{ field: "install", value: "bun install", source: "human" }])
     }).pipe(Effect.scoped))
@@ -205,6 +213,6 @@ describe("cello profile (CEL-89)", () => {
         "  install              bun install  (detected)",
       ].join("\n"))
       expect(out).toContain("  missing: typecheck\n")
-      expect(out).toMatch(/just now\s+Claude Code session 2fd0505c unset the testing profile's typecheck/)
+      expect(out).toMatch(/just now\s+Claude Code unset the testing profile's typecheck/)
     }).pipe(Effect.scoped))
 })

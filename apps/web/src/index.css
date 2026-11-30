@@ -3,36 +3,6 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/*
- * A page with room for a review packet marks its scroll area `@container/packet`. When that area is at
- * least 72rem (1152 px) wide, `packet-wide:` applies: the packet splits in two (summary and steps on the left,
- * evidence on the right) and the page widens. 1152 px is where the text column still gets about 460 px
- * (a readable line beside a diagram) and the evidence about 550 px (a 16:9 video 310 px tall); the
- * default 240 px sidebar on a 1440 px window leaves about 1190 px, so a laptop-sized window splits.
- * Measured on the panel, not the window, so the sidebar and the viewer change it. Without the container
- * (the task panel's pinned packet) `packet-wide:` never applies.
- */
-@custom-variant packet-wide {
-  @container packet (width >= 72rem) {
-    @slot;
-  }
-}
-
-/*
- * The content column of a page that is a packet container (Review, Agents, a task opened full page while
- * it is in review): 3xl (768 px) of content, 1536 px once `packet-wide:` applies, and the page's 2rem of
- * padding on each side. It is never centred (CEL-163): it keeps the same left edge at every width, so it
- * doesn't jump to the middle when a side panel narrows the page below the `packet-wide:` width.
- */
-@utility packet-column {
-  box-sizing: content-box;
-  max-width: var(--container-3xl);
-  padding-inline: --spacing(8);
-  @variant packet-wide {
-    max-width: 1536px;
-  }
-}
-
 /* Colors are tokens; both themes redefine them. Components use the utilities below (bg-surface, text-muted…). */
 :root {
   --canvas: #f4f4f5;
@@ -615,59 +585,6 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .presence-ripple {
     display: none;
-  }
-}
-
-/*
- * A card while an agent works on its task (CEL-76, presence/Activity.tsx): a thin static edge in the
- * agent's colour; per check-in a soft flash of the edge and one turn of the status icon's half fill
- * (components/ui/StatusIcon.tsx). Both end invisible or where they started, with no fill: nothing is
- * left running or held. Reduced motion keeps the edge and drops both motions.
- */
-.activity-edge {
-  position: absolute;
-  left: -1px;
-  top: 10px;
-  bottom: 10px;
-  width: 2px;
-  border-radius: 9999px;
-  opacity: 0.75;
-  pointer-events: none;
-}
-/* Opacity only (no blur or shadow), so the flash costs the main thread nothing while cards fly about. */
-.activity-edge-flash {
-  position: absolute;
-  inset: -3px -1px;
-  border-radius: 9999px;
-  opacity: 0;
-  animation: activity-edge-flash 0.9s ease-out;
-}
-@keyframes activity-edge-flash {
-  from {
-    opacity: 0.9;
-  }
-  to {
-    opacity: 0;
-  }
-}
-.status-turn {
-  transform-origin: 7px 7px;
-  animation: status-turn 0.9s cubic-bezier(0.45, 0, 0.25, 1);
-}
-@keyframes status-turn {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .activity-edge-flash {
-    display: none;
-  }
-  .status-turn {
-    animation: none;
   }
 }
 

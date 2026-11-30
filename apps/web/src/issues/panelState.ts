@@ -36,8 +36,6 @@ export interface PickedNames {
   readonly labels: ReadonlyMap<string, string>
   /** Lower-case milestone name → the name as written (CEL-113). */
   readonly milestones: ReadonlyMap<string, string>
-  /** Session id → "Claude Code · 8a41c9e2". */
-  readonly sessions: ReadonlyMap<string, string>
   /** The human's first name. */
   readonly me: string
 }
@@ -49,8 +47,6 @@ export interface Picked {
 
 /** The Milestone section's row for tasks without one. */
 export const NO_MILESTONE_NAME = "No milestone"
-const HOLDER = { agent: "An agent", nobody: "Nobody" } as const
-const WAITING = { review: "Open review packet", input: "Needs your input" } as const
 const DUE = { overdue: "Overdue", week: "Due this week", none: "No due date" } as const
 const UPDATED = { day: "In the last 24 hours", week: "In the last 7 days" } as const
 
@@ -60,10 +56,7 @@ export const pickedValues = (f: TaskFilter, names: PickedNames): Picked[] => {
   return [
     ...f.labels.map((l): Picked => ({ field: "labels", name: names.labels.get(l) ?? l })),
     ...f.milestones.map((m): Picked => ({ field: "milestones", name: m === NO_MILESTONE ? NO_MILESTONE_NAME : names.milestones.get(m) ?? m })),
-    ...f.holder.map((h): Picked => ({ field: "holder", name: h === "human" ? names.me : HOLDER[h] })),
-    ...f.sessions.map((s): Picked => ({ field: "holder", name: names.sessions.get(s) ?? s })),
     ...f.priority.map((p): Picked => ({ field: "priority", name: PRIORITY_LABELS[p] })),
-    ...f.waiting.map((w): Picked => ({ field: "waiting", name: WAITING[w] })),
     ...f.maker.map((m): Picked => ({ field: "maker", name: m === "human" ? names.me : "An agent" })),
     ...f.due.map((d): Picked => ({ field: "due", name: DUE[d] })),
     ...(f.updated ? [{ field: "updated" as const, name: UPDATED[f.updated] }] : []),

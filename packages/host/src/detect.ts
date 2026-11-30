@@ -1,6 +1,6 @@
 // How a repo tests, worked out from its files (CEL-89): the stack, package manager, unit runner,
 // typecheck, e2e tool and its folders, how to start the app, and a readiness report per kind of
-// evidence a review packet needs. Plain code over file names and contents, no AI; reading the repo and
+// evidence needs. Plain code over file names and contents, no AI; reading the repo and
 // checking the machine (ffmpeg, Docker, Playwright's browsers) happens in the CLI, which passes the
 // facts in. The result is a first draft of the project's testing profile, not the truth: agents and
 // Lucas correct it later. A value it can't settle from the files (a variable with no default, a run that

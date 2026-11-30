@@ -258,11 +258,11 @@ describe("apply-cel56-labels against a real server", () => {
       expect(snapshot.labels.find((l) => l.name === "M2")!.color).toBe("#F59E0B")
       const groupOf = (name: string) => snapshot.labels.find((l) => l.name === name)!.group
       expect([groupOf("bug"), groupOf("server"), groupOf("cli"), groupOf("M2"), groupOf("ui")]).toEqual(["kind", "area", "area", "milestone", "none"])
-      // Credited to the agent session that ran it.
+      // Credited to the tool that ran it.
       const relabel = (yield* human["task.history"]({ id: snapshot.tasks.find((t) => t.key === "CEL-3")!.id })).at(-1)!
-      expect(relabel).toMatchObject({ type: "task.labels_changed", sessionId: expect.any(String) })
+      expect(relabel).toMatchObject({ type: "task.labels_changed", source: expect.stringMatching(/^Claude Code/) })
 
-      // Again, the way the orchestrator runs it: a process running `cello` from source.
+      // Again, as a process running `cello` from source.
       const proc = Bun.spawn(["bun", SCRIPT, "--project", "CEL"], {
         cwd: repo,
         env: { PATH: process.env.PATH, HOME: TEST_HOME, CELLO_PORT: String(port), CELLO_CLI: `bun ${BIN}`, ...env },

@@ -8,7 +8,6 @@ import { connect } from "../../../server/test/integration/harness.ts"
 import { cello, gitRepo } from "./cli.ts"
 
 const claude = { CLAUDE_CODE_SESSION_ID: "2fd0505c-417a-4167-acfe-2d66080fcae0", CLAUDE_PID: String(process.pid) }
-const rival = { CLAUDE_CODE_SESSION_ID: "9f2c1a7b-rival", CLAUDE_PID: String(process.pid) }
 
 /** Project CEL linked to a git repo, with CEL-1 "Sidebar" described "Old notes". */
 const setup = Effect.gen(function* () {
@@ -22,8 +21,6 @@ const setup = Effect.gen(function* () {
   return {
     human,
     agent: cello({ port, env: claude, cwd: path.join(repo, "src") }),
-    other: cello({ port, env: rival, cwd: repo }),
-    me: cello({ port, env: { CELLO_SESSION: "me" }, cwd: repo }),
     piped: (stdin: string) => cello({ port, env: claude, cwd: repo, stdin }),
   }
 })
@@ -76,15 +73,5 @@ describe("cello task edit", () => {
     Effect.gen(function* () {
       const { agent } = yield* setup
       expect((yield* agent("task", "edit", "CEL-99", "--title", "Nope")).failure).toBe("No task CEL-99. Run `cello task list` to see open tasks.")
-    }).pipe(Effect.scoped))
-
-  it.live("isn't claim-gated: an agent may edit a task another session holds, which keeps its claim; Lucas's edit ends it", () =>
-    Effect.gen(function* () {
-      const { agent, other, me } = yield* setup
-      yield* other("task", "claim", "CEL-1")
-      expect((yield* agent("task", "edit", "CEL-1", "--title", "Sidebar, by another agent")).failure).toBeNull()
-      expect((yield* agent("task", "get", "CEL-1")).out).toContain("Claimed by: Claude Code session 9f2c1a7b")
-      expect((yield* me("task", "edit", "CEL-1", "--title", "Sidebar, by Lucas")).out).toBe("Edited CEL-1  Sidebar, by Lucas")
-      expect((yield* other("context")).out).toContain("Claims you lost\n  CEL-1  ended when Lucas changed it")
     }).pipe(Effect.scoped))
 })

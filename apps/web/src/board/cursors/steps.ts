@@ -1,35 +1,30 @@
 // Which board events get an agent cursor, and what kind of step each one plays. Pure.
-import { agentKey } from "@cello/contract/entities"
 import type { CelloEvent } from "@cello/contract/events"
 import { commentGist } from "@cello/domain/comment"
 import type { StepKind } from "./pacing.ts"
 
-/** What an agent session did to a card, before the board decides how to show it. */
+/** What an agent did to a card, before the board decides how to show it. */
 export interface Change {
-  /** The agent session, or `<session>/<agent>` for its subagent (CEL-55): its cursor and its lane in the queue. */
+  /**
+   * The agent actor: the server keeps one per source ("Claude Code · T3 Code", "Codex", "CLI"), so it's
+   * one cursor per source, and the changes of every thread from that tool queue on it (CEL-232).
+   */
   readonly lane: string
   readonly actorId: string
   /** The task. */
   readonly card: string
   readonly kind: StepKind
-  /** What a bubble says: the start of a comment, or "Claimed". */
+  /** What a bubble says: the start of a comment. */
   readonly note: string | null
 }
 
-/** Where a card was on the board before an event, if the board showed it. */
-export type Before = (taskId: string) => { readonly statusId: string; readonly position: string } | undefined
-
-const claimNote = { "task.claimed": "Claimed", "task.claim_taken": "Took over", "task.released": "Released" } as const
-
 /**
- * The change an event shows on `projectId`'s board, or null for none. Only agent sessions get a
- * cursor: Lucas's own changes, from this tab or any other, carry no session.
+ * The change an event shows on `projectId`'s board, or null for none. Only agents get a cursor: the
+ * human's own changes, from this tab or any other, don't.
  */
-export const changeOf = (e: CelloEvent, projectId: string, before: Before): Change | null => {
-  if (e.sessionId === null || e.projectId !== projectId) return null
-  // Each subagent of a session gets its own cursor (CEL-55): `<session>/<agent>`, as agentKey.
-  const lane = e.agentId ? agentKey(e.sessionId, e.agentId) : e.sessionId
-  const change = (card: string, kind: StepKind, note: string | null = null): Change => ({ lane, actorId: e.actorId, card, kind, note })
+export const changeOf = (e: CelloEvent, projectId: string, isAgent: (actorId: string) => boolean): Change | null => {
+  if (e.projectId !== projectId || !isAgent(e.actorId)) return null
+  const change = (card: string, kind: StepKind, note: string | null = null): Change => ({ lane: e.actorId, actorId: e.actorId, card, kind, note })
   switch (e.type) {
     case "task.created":
       return change(e.task.id, "create")
@@ -41,14 +36,6 @@ export const changeOf = (e: CelloEvent, projectId: string, before: Before): Chan
       return change(e.id, "field")
     case "comment.added":
       return change(e.comment.taskId, "comment", excerpt(commentGist(e.comment)))
-    case "task.claimed":
-    case "task.claim_taken":
-    case "task.released": {
-      // A claim may also move the card to a started column: then it flies like a move.
-      const was = before(e.id)
-      const moved = was !== undefined && (was.statusId !== e.task.statusId || was.position !== e.task.position)
-      return change(e.id, moved ? "move" : "claim", claimNote[e.type])
-    }
     default:
       return null
   }

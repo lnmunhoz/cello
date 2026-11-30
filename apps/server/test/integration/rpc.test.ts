@@ -3,7 +3,7 @@
 import { newCommandId } from "@cello/client/client"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
-import { AGENT_IDENTITY, connect, startServer, tempDataDir } from "./harness.ts"
+import { AGENT_SOURCE, connect, startServer, tempDataDir } from "./harness.ts"
 
 describe("rpc", () => {
   it.live("tagged errors and command receipts work over the wire", () =>
@@ -20,7 +20,7 @@ describe("rpc", () => {
 
       const { result: task } = yield* client["task.create"]({ commandId: newCommandId(), projectId: first.result.id, title: "T" })
       // An agent edits the task; this client's stale version is now a conflict naming the agent.
-      const agent = yield* connect(port, AGENT_IDENTITY)
+      const agent = yield* connect(port, AGENT_SOURCE)
       yield* agent["task.update"]({ commandId: newCommandId(), id: task.id, expectedVersion: 1, title: "T2" })
       const conflict = yield* Effect.flip(
         client["task.update"]({ commandId: newCommandId(), id: task.id, expectedVersion: 1, title: "T3" }),

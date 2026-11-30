@@ -8,12 +8,8 @@ import { Chip } from "../components/ui/Chip.tsx"
 import { PriorityIcon } from "../components/ui/PriorityIcon.tsx"
 import { StatusIcon } from "../components/ui/StatusIcon.tsx"
 import { formatDue } from "../lib/format.ts"
-import { RowCreated, RowWork, StageChip } from "../presence/Presence.tsx"
-import { stepOf } from "../presence/model.ts"
-import { useNow } from "../presence/useNow.ts"
-import { QuestionsBadge } from "../ask/QuestionsBadge.tsx"
-import { EvidenceBadge } from "../review/EvidenceBadge.tsx"
 import { CommentCount } from "../task/CommentCount.tsx"
+import { RowCreated } from "../task/Provenance.tsx"
 
 const MAX_LABELS = 3
 
@@ -30,8 +26,6 @@ export interface ListRowProps {
   readonly current: boolean
   /** The one row Tab lands on; the arrow keys move it. */
   readonly tabbable: boolean
-  /** In Progress grouped by stage (CEL-35): a stage column before the title, instead of the word at the right. */
-  readonly stageColumn?: boolean
   /** A milestone's page (CEL-132): the task opens beside that page instead of the Issues tab. `none` is No milestone's. */
   readonly milestoneId?: string
   /** Said after the title, such as "reopened after M3 closed" (CEL-132). */
@@ -41,11 +35,11 @@ export interface ListRowProps {
 }
 
 /**
- * One task in the list, after Linear's: priority, key, status, title › parent, who's on it and its
- * stage, labels, due date, and who created it (the whole provenance on hover).
+ * One task in the list, after Linear's: priority, key, status, title › parent, comments, labels, due
+ * date, and who created it.
  */
-export function ListRow({ task, board, project, keyChars, current, tabbable, stageColumn = false, milestoneId, note, onFocus, onKeyDown }: ListRowProps) {
-  const body = <RowBody task={task} board={board} keyChars={keyChars} stageColumn={stageColumn} note={note} />
+export function ListRow({ task, board, project, keyChars, current, tabbable, milestoneId, note, onFocus, onKeyDown }: ListRowProps) {
+  const body = <RowBody task={task} board={board} keyChars={keyChars} note={note} />
   // A task still being created has no number to open yet.
   if (task.number === 0) {
     return (
@@ -73,12 +67,10 @@ export function ListRow({ task, board, project, keyChars, current, tabbable, sta
   )
 }
 
-function RowBody({ task, board, keyChars, stageColumn, note }: { task: Task; board: BoardState; keyChars: number; stageColumn: boolean; note: ReactNode }) {
+function RowBody({ task, board, keyChars, note }: { task: Task; board: BoardState; keyChars: number; note: ReactNode }) {
   const status = board.statuses[task.statusId]
   const parent = parentOf(board, task)
   const labels = labelsOf(board, task)
-  // The stage column says what the row's lane is: the stage, or Working (CEL-105).
-  const stage = stepOf(board, task, useNow())
   return (
     <>
       <span className="flex w-3.5 shrink-0 justify-center">{task.priority > 0 ? <PriorityIcon priority={task.priority} /> : null}</span>
@@ -86,7 +78,6 @@ function RowBody({ task, board, keyChars, stageColumn, note }: { task: Task; boa
         {task.key}
       </span>
       {status ? <StatusIcon category={status.category} color={status.color} /> : null}
-      {stageColumn ? <span className="flex w-[124px] shrink-0" data-stage-column>{stage ? <StageChip stage={stage} /> : null}</span> : null}
       <span className="flex min-w-0 flex-1 items-center gap-1.5">
         <span className="min-w-0 truncate font-medium text-ink" data-row-title>
           {task.title}
@@ -102,10 +93,7 @@ function RowBody({ task, board, keyChars, stageColumn, note }: { task: Task; boa
         ) : null}
         {note}
       </span>
-      <RowWork task={task} board={board} stage={!stageColumn} />
       <span className="flex shrink-0 items-center gap-1.5">
-        <QuestionsBadge task={task} board={board} />
-        <EvidenceBadge task={task} board={board} />
         <CommentCount task={task} />
         {labels.slice(0, MAX_LABELS).map((l) => (
           <Chip key={l.id} color={l.color}>

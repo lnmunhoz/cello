@@ -8,7 +8,7 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Queue from "effect/Queue"
 import * as TestClock from "effect/testing/TestClock"
-import * as AssetStore from "../review/AssetStore.ts"
+import * as AssetStore from "../attachment/AssetStore.ts"
 import { database } from "../testing/TestLayers.ts"
 import { tempDataDir } from "../testing/tempDir.ts"
 import * as BackupSchedule from "./BackupSchedule.ts"
@@ -16,7 +16,7 @@ import * as BackupService from "./BackupService.ts"
 
 const dataFolder = Layer.unwrap(Effect.map(tempDataDir, (dir) =>
   BackupService.layer({ dir: path.join(dir, "backups") }).pipe(
-    Layer.provideMerge(Layer.succeed(AssetStore.AssetStore, AssetStore.make({ dir: path.join(dir, "assets"), ffmpeg: null }))),
+    Layer.provideMerge(Layer.succeed(AssetStore.AssetStore, AssetStore.make({ dir: path.join(dir, "assets") }))),
     Layer.provideMerge(database()),
   )))
 

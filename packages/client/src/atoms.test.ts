@@ -19,8 +19,7 @@ const status = (id: string, position: string): Status => ({
 })
 const task: Task = {
   id: "t1", projectId: "p1", number: 1, key: "CEL-1", title: "First", description: "", statusId: "todo", priority: 0,
-  position: "a0", dueDate: null, parentId: null, labelIds: [], assigneeActorId: null, assigneeSessionId: null,
-  createdByActorId: "me", createdBySessionId: null, updatedByActorId: null, updatedBySessionId: null, stage: null, commentCount: 0, lastCommentAt: null, version: 2, createdAt: 1, updatedAt: 1, archivedAt: null,
+  position: "a0", dueDate: null, parentId: null, labelIds: [], createdByActorId: "me", updatedByActorId: null, commentCount: 0, lastCommentAt: null, version: 2, createdAt: 1, updatedAt: 1, archivedAt: null,
 }
 const snapshot: Snapshot = {
   seq: 5,
@@ -30,9 +29,6 @@ const snapshot: Snapshot = {
   statuses: [status("todo", "a0"), status("done", "a1")],
   labels: [],
   tasks: [task],
-  sessions: [], agents: [],
-  reviews: [],
-  asks: [],
   documents: [],
 }
 
@@ -120,7 +116,7 @@ describe("command atoms", () => {
     await Effect.runPromise(AtomRegistry.getResult(registry, atoms.historyFamily("t1")))
     expect(fetches).toBe(1) // the server hasn't written it yet
 
-    const envelope = { ts: 6, actorId: "me", sessionId: null, workspaceId: "w1", projectId: "p1", schemaVersion: 1 }
+    const envelope = { ts: 6, actorId: "me", workspaceId: "w1", projectId: "p1", schemaVersion: 1 }
     const applied = (seq: number) =>
       Effect.runPromise(AtomRegistry.toStreamResult(registry, atoms.syncedAtom).pipe(Stream.filter((s) => s.state.seq >= seq), Stream.runHead))
 
@@ -139,86 +135,6 @@ describe("command atoms", () => {
     expect(fetches).toBe(2)
   })
 
-  // CEL-181: a finished test run isn't a change to the task, so its version stays; the history is fetched again
-  // for it all the same, and only for the task it's on.
-  it("fetch a task's history again when a test run finishes on it, not for another task's", async () => {
-    const events = Effect.runSync(Queue.unbounded<CelloEvent>())
-    let fetches = 0
-    const fake = {
-      "snapshot.get": () => Effect.succeed(snapshot),
-      "events.subscribe": () => Stream.fromQueue(events),
-      "comment.list": () => Effect.succeed([]),
-      "task.history": () => Effect.sync(() => (fetches++, [])),
-    } as unknown as CelloClient["Service"]
-    const atoms = makeCelloAtoms(Atom.runtime(Layer.succeed(CelloClient, fake)))
-    const registry = AtomRegistry.make()
-    registry.mount(atoms.boardAtom)
-    await Effect.runPromise(AtomRegistry.getResult(registry, atoms.boardAtom))
-    registry.mount(atoms.historyFamily("t1"))
-    await Effect.runPromise(AtomRegistry.getResult(registry, atoms.historyFamily("t1")))
-    expect(fetches).toBe(1)
-
-    const run = { label: "unit tests", command: "bun run test", startedAt: 1, endedAt: 9, outcome: "passed", background: false, progress: null }
-    const envelope = { ts: 6, actorId: "me", sessionId: "s1", workspaceId: "w1", projectId: "p1", schemaVersion: 1 }
-    let seq = 5
-    const finished = async (taskId: string) => {
-      seq += 1
-      Effect.runSync(Queue.offer(events, { ...envelope, seq, commandId: `c${seq}`, type: "tests.finished", taskId, run } as unknown as CelloEvent))
-      await Effect.runPromise(AtomRegistry.toStreamResult(registry, atoms.syncedAtom).pipe(Stream.filter((s) => s.state.seq >= seq), Stream.runHead))
-      await Effect.runPromise(AtomRegistry.getResult(registry, atoms.historyFamily("t1")))
-    }
-    await finished("t2")
-    expect(fetches).toBe(1)
-    await finished("t1")
-    expect(fetches).toBe(2)
-    // The task's version didn't move.
-    expect((await Effect.runPromise(AtomRegistry.getResult(registry, atoms.boardAtom))).tasks["t1"]?.version).toBe(2)
-  })
-
-  // CEL-160: the comment thread's runs and releases come from task.timeline, fetched again when an agent on
-  // the task starts, finishes or leaves a verdict, not on every check-in.
-  it("fetch a task's timeline again when an agent on it finishes or leaves a verdict, not on a check-in or another task's agent", async () => {
-    const events = Effect.runSync(Queue.unbounded<CelloEvent>())
-    let fetches = 0
-    const fake = {
-      "snapshot.get": () => Effect.succeed(snapshot),
-      "events.subscribe": () => Stream.fromQueue(events),
-      "task.timeline": () => Effect.sync(() => (fetches++, { runs: [], releases: [] })),
-    } as unknown as CelloClient["Service"]
-    const atoms = makeCelloAtoms(Atom.runtime(Layer.succeed(CelloClient, fake)))
-    const registry = AtomRegistry.make()
-    registry.mount(atoms.boardAtom)
-    await Effect.runPromise(AtomRegistry.getResult(registry, atoms.boardAtom))
-    registry.mount(atoms.timelineFamily("t1"))
-    await Effect.runPromise(AtomRegistry.getResult(registry, atoms.timelineFamily("t1")))
-    expect(fetches).toBe(1)
-
-    const envelope = { ts: 6, actorId: "me", sessionId: null, workspaceId: "w1", projectId: null, schemaVersion: 1 }
-    const agent = (taskId: string | null, over: Record<string, unknown> = {}) => ({
-      sessionId: "s1", agentId: "a1", agentType: "cello-code-reviewer", taskId, description: null, startedAt: 1, lastSeenAt: 1, endedAt: null, verdict: null, ...over,
-    })
-    let seq = 5
-    const seen = async (body: unknown) => {
-      seq += 1
-      Effect.runSync(Queue.offer(events, { ...envelope, seq, commandId: `c${seq}`, type: "agent.seen", agent: body } as unknown as CelloEvent))
-      await Effect.runPromise(AtomRegistry.toStreamResult(registry, atoms.syncedAtom).pipe(Stream.filter((s) => s.state.seq >= seq), Stream.runHead))
-      await Effect.runPromise(AtomRegistry.getResult(registry, atoms.timelineFamily("t1")))
-    }
-
-    // An agent that joins the task is news; so is its finish, with the verdict.
-    await seen(agent("t1"))
-    expect(fetches).toBe(2)
-    // A check-in that only moves lastSeenAt, and another task's agent, are not.
-    await seen(agent("t1", { lastSeenAt: 50 }))
-    await seen(agent("t2", { agentId: "a2", endedAt: 9, verdict: "merge" }))
-    expect(fetches).toBe(2)
-    await seen(agent("t1", { lastSeenAt: 90, endedAt: 90, verdict: "fix_first" }))
-    expect(fetches).toBe(3)
-    // Resumed: endedAt clears.
-    await seen(agent("t1", { lastSeenAt: 120 }))
-    expect(fetches).toBe(4)
-  })
-
   // CEL-160: a release is a build the server records when it starts on it; a thread open at that moment shows it.
   it("fetch a task's timeline again when the server comes up on a new build, not on the same build again or a check-in", async () => {
     const build = (commit: string) => ({ version: "0.2.0", commit, startedAt: 1, web: { version: "0.2.0", commit, builtAt: 1, changes: [] } })
@@ -230,7 +146,7 @@ describe("command atoms", () => {
       "snapshot.get": () => Effect.succeed(snapshot),
       "events.subscribe": () => Stream.fromQueue(events),
       "server.build": () => Effect.sync(() => build(++asked <= 2 ? "aaaaaaa" : "bbbbbbb")),
-      "task.timeline": () => Effect.sync(() => (fetches++, { runs: [], releases: [] })),
+      "task.timeline": () => Effect.sync(() => (fetches++, { releases: [] })),
     } as unknown as CelloClient["Service"]
     const atoms = makeCelloAtoms(Atom.runtime(Layer.succeed(CelloClient, fake)))
     const registry = AtomRegistry.make()
@@ -255,7 +171,7 @@ describe("command atoms", () => {
     expect(fetches).toBe(settled + 1)
   })
 
-  it("an old server without task.timeline gives a thread with no runs or releases, not an error", async () => {
+  it("an old server without task.timeline gives a thread with no releases, not an error", async () => {
     const fake = {
       "snapshot.get": () => Effect.succeed(snapshot),
       "events.subscribe": () => Stream.never,
@@ -266,7 +182,7 @@ describe("command atoms", () => {
     registry.mount(atoms.boardAtom)
     await Effect.runPromise(AtomRegistry.getResult(registry, atoms.boardAtom))
     registry.mount(atoms.timelineFamily("t1"))
-    expect(await Effect.runPromise(AtomRegistry.getResult(registry, atoms.timelineFamily("t1")))).toEqual({ runs: [], releases: [] })
+    expect(await Effect.runPromise(AtomRegistry.getResult(registry, atoms.timelineFamily("t1")))).toEqual({ releases: [] })
   })
 
   it("fetch a page's body again when it gets a new version, not when another document changes", async () => {
@@ -274,8 +190,7 @@ describe("command atoms", () => {
     const project = { id: "p1", workspaceId: "w1", name: "Cello", key: "CEL", color: "#000", description: "", repoPath: null, createdAt: 1, updatedAt: 1, archivedAt: null }
     const doc = (id: string, version: number) => ({
       id, workspaceId: "w1", projectId: "p1", kind: "page" as const, slug: id, title: id, summary: "", version, tasks: [],
-      createdByActorId: "a1", createdBySessionId: null, updatedByActorId: "a1", updatedBySessionId: null,
-      updatedBy: { name: "Claude Code", color: "#7C3AED", session: null }, createdAt: 1, updatedAt: version, archivedAt: null,
+      createdByActorId: "a1", updatedByActorId: "a1", updatedBy: { name: "Claude Code", color: "#7C3AED", session: null }, createdAt: 1, updatedAt: version, archivedAt: null,
     })
     const fetched: string[] = []
     const fake = {
@@ -296,7 +211,7 @@ describe("command atoms", () => {
     expect((await Effect.runPromise(AtomRegistry.getResult(registry, page))).body).toBe("# report")
     expect(fetched).toEqual(["CEL/report"])
 
-    const envelope = { ts: 6, actorId: "a1", sessionId: null, workspaceId: "w1", projectId: "p1", schemaVersion: 1 }
+    const envelope = { ts: 6, actorId: "a1", workspaceId: "w1", projectId: "p1", schemaVersion: 1 }
     const applied = (seq: number) =>
       Effect.runPromise(AtomRegistry.toStreamResult(registry, atoms.syncedAtom).pipe(Stream.filter((s) => s.state.seq >= seq), Stream.runHead))
     Effect.runSync(Queue.offer(events, { ...envelope, seq: 6, commandId: "c6", type: "document.updated", id: "other", version: 2, document: doc("other", 2) } as CelloEvent))

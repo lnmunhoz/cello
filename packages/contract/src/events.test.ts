@@ -7,7 +7,7 @@ const envelope = {
   ts: 1_700_000_000_000,
   commandId: "cmd-1",
   actorId: "actor-1",
-  sessionId: null,
+  source: null,
   workspaceId: "ws-1",
   projectId: "p-1",
 }
@@ -27,7 +27,7 @@ describe("decodeEvent", () => {
     if (event.type === "task.updated") expect(event.after.title).toBe("New")
   })
 
-  it("reads a task stored before CEL-5/35 with no stage and no last change as null", () => {
+  it("reads a task stored before CEL-5/35 with no last change as null, and ignores the claim and session fields older builds stored", () => {
     const task = {
       id: "t-1", projectId: "p-1", number: 1, key: "CEL-1", title: "Old", description: "", statusId: "s-1", priority: 0,
       position: "a0", dueDate: null, parentId: null, labelIds: [], assigneeActorId: null, assigneeSessionId: null,
@@ -35,7 +35,8 @@ describe("decodeEvent", () => {
     }
     const event = decodeEvent({ ...envelope, schemaVersion: 1, type: "task.created", task })
     if (event.type !== "task.created") throw new Error(event.type)
-    expect(event.task).toMatchObject({ stage: null, updatedByActorId: null, updatedBySessionId: null, commentCount: 0, lastCommentAt: null })
+    expect(event.task).toMatchObject({ updatedByActorId: null, commentCount: 0, lastCommentAt: null })
+    for (const field of ["assigneeActorId", "assigneeSessionId", "createdBySessionId", "stage"]) expect(event.task).not.toHaveProperty(field)
   })
 
   it("leaves a task stored before milestones (CEL-113) without one, and decodes the milestone events", () => {
@@ -53,18 +54,6 @@ describe("decodeEvent", () => {
     const changed = decodeEvent({ ...envelope, schemaVersion: 1, type: "task.milestone_changed", id: "t-1", version: 2, before: null, after: "m-1", fromLabels: ["M3", "M2"] })
     expect(changed.type === "task.milestone_changed" && changed.fromLabels).toEqual(["M3", "M2"])
     expect(() => decodeEvent({ ...envelope, schemaVersion: 1, type: "milestone.created", milestone: { ...milestone, state: "done" } })).toThrow()
-  })
-
-  it("reads the stage `designing`, stored while it existed (CEL-105), as `planning`, its new name", () => {
-    const changed = decodeEvent({ ...envelope, schemaVersion: 1, type: "task.stage_changed", id: "t-1", version: 3, before: "designing", after: "designing" })
-    expect(changed.type === "task.stage_changed" && [changed.before, changed.after]).toEqual(["planning", "planning"])
-    const task = {
-      id: "t-1", projectId: "p-1", number: 1, key: "CEL-1", title: "Old", description: "", statusId: "s-1", priority: 0,
-      position: "a0", dueDate: null, parentId: null, labelIds: [], assigneeActorId: null, assigneeSessionId: null,
-      createdByActorId: "actor-1", createdBySessionId: null, version: 1, createdAt: 1, updatedAt: 1, archivedAt: null, stage: "designing",
-    }
-    const claimed = decodeEvent({ ...envelope, schemaVersion: 1, type: "task.claimed", id: "t-1", version: 2, task })
-    expect(claimed.type === "task.claimed" && claimed.task.stage).toBe("planning")
   })
 
   it("comment edits and deletes name their task; ones stored before they did still decode", () => {
@@ -93,75 +82,6 @@ describe("decodeEvent", () => {
     expect(now.type === "label.created" && now.label.projectId).toBe("p-1")
   })
 
-  it("decodes a stage change and a session check-in, and refuses a stage that isn't in the list", () => {
-    const changed = decodeEvent({ ...envelope, schemaVersion: 1, type: "task.stage_changed", id: "t-1", version: 3, before: null, after: "review" })
-    expect(changed.type === "task.stage_changed" && changed.after).toBe("review")
-    expect(() =>
-      decodeEvent({ ...envelope, schemaVersion: 1, type: "task.stage_changed", id: "t-1", version: 3, before: null, after: "deploying" })
-    ).toThrow()
-    const session = {
-      id: "s-1", actorId: "actor-2", externalId: "2fd0505c-aaaa", clientName: "Claude Code", entrypoint: "cli", cwd: "/repo",
-      pid: 42, startedAt: 1, lastSeenAt: 2, endedAt: null,
-    }
-    const seen = decodeEvent({ ...envelope, projectId: null, schemaVersion: 1, type: "session.seen", session })
-    expect(seen.type === "session.seen" && seen.session.lastSeenAt).toBe(2)
-  })
-
-  it("decodes a submitted review with its attachments, and a decision", () => {
-    const attachment = {
-      id: "a-1",
-      taskId: "t-1",
-      reviewId: "r-1",
-      kind: "video",
-      name: "demo.mp4",
-      url: null,
-      caption: "The flow",
-      mime: "video/mp4",
-      bytes: 1024,
-      hasPoster: true,
-      actorId: "actor-1",
-      sessionId: null,
-      createdAt: 1,
-      deletedAt: null,
-    }
-    const review = {
-      id: "r-1",
-      taskId: "t-1",
-      summary: "Adds **review packets**",
-      steps: ["Open /review", "Approve"],
-      attachments: [attachment],
-      actorId: "actor-1",
-      author: { name: "Claude Code", session: "2fd0505c" },
-      sessionId: null,
-      createdAt: 1,
-      decidedAt: null,
-      decision: null,
-      decisionNote: null,
-    }
-    const submitted = decodeEvent({ ...envelope, schemaVersion: 1, type: "review.submitted", review })
-    expect(submitted.type === "review.submitted" && submitted.review.attachments[0]?.kind).toBe("video")
-    // Stored before asks existed (CEL-47): the attachment has no askId, and decodes with null.
-    expect(submitted.type === "review.submitted" && submitted.review.attachments[0]?.askId).toBeNull()
-    const decided = decodeEvent({ ...envelope, schemaVersion: 1, type: "review.decided", id: "r-1", taskId: "t-1", decision: "sent_back", note: "Fix the poster" })
-    expect(decided).toMatchObject({ decision: "sent_back", note: "Fix the poster" })
-    expect(() => decodeEvent({ ...envelope, schemaVersion: 1, type: "review.decided", id: "r-1", taskId: "t-1", decision: "maybe", note: null })).toThrow()
-    // An approval passed on from chat (CEL-169) says which session relayed it; older events, and the human's own, don't.
-    expect(decided).not.toHaveProperty("relayedBy")
-    const relayed = decodeEvent({
-      ...envelope, schemaVersion: 1, type: "review.decided", id: "r-1", taskId: "t-1", decision: "approved", note: "Approved, commit",
-      relayedBy: { name: "Claude Code", session: "3fd1f460" },
-    })
-    expect(relayed).toMatchObject({ decision: "approved", relayedBy: { name: "Claude Code", session: "3fd1f460" } })
-    expect(decodeEvent({ ...envelope, schemaVersion: 1, type: "review.submitted", review: { ...review, decision: "approved", decidedAt: 2, relayedBy: { name: "Claude Code", session: "3fd1f460" } } }))
-      .toMatchObject({ review: { relayedBy: { session: "3fd1f460" } } })
-    expect(submitted.type === "review.submitted" && submitted.review).not.toHaveProperty("relayedBy")
-    // A plain move out of In Review closes the packet undecided (CEL-71), saying where the task went.
-    const withdrawn = decodeEvent({ ...envelope, schemaVersion: 1, type: "review.withdrawn", id: "r-1", taskId: "t-1", to: "s-progress" })
-    expect(withdrawn).toMatchObject({ type: "review.withdrawn", id: "r-1", taskId: "t-1", to: "s-progress" })
-    expect(decodeEvent({ ...envelope, schemaVersion: 1, type: "review.submitted", review: { ...review, decision: "withdrawn", decidedAt: 2 } }))
-      .toMatchObject({ review: { decision: "withdrawn" } })
-  })
-
   it("decodes document events, which carry the document without its body", () => {
     const document = {
       id: "d-1",
@@ -188,43 +108,6 @@ describe("decodeEvent", () => {
     expect(() => decodeEvent({ ...envelope, schemaVersion: 1, type: "document.published", document: { ...document, kind: "memo" } })).toThrow()
   })
 
-  it("decodes asks: created with questions, answered with the answers, withdrawn with a reason", () => {
-    const ask = {
-      id: "k-1",
-      taskId: "t-1",
-      title: "Search layout",
-      intro: "",
-      questions: [{ id: "q1", prompt: "Which?", kind: "one", options: [{ id: "q1o1", label: "Peek", description: "", imageId: null, recommended: true, because: "Long text" }] }],
-      attachments: [],
-      actorId: "actor-1",
-      sessionId: "s-1",
-      author: { name: "Claude Code", session: "2fd0505c" },
-      state: "open",
-      createdAt: 1,
-      answeredAt: null,
-      answers: null,
-      withdrawnAt: null,
-      withdrawnBy: null,
-    }
-    expect(decodeEvent({ ...envelope, schemaVersion: 1, type: "ask.created", ask })).toMatchObject({ ask: { questions: [{ kind: "one" }] } })
-    const answers = { questions: [{ questionId: "q1", optionIds: ["q1o1"], none: false, comment: "", attachments: [] }], note: "", noteAttachments: [] }
-    expect(decodeEvent({ ...envelope, schemaVersion: 1, type: "ask.answered", ask: { ...ask, state: "answered", answeredAt: 2, answers } }))
-      .toMatchObject({ ask: { answers: { questions: [{ optionIds: ["q1o1"] }] } } })
-    expect(decodeEvent({ ...envelope, schemaVersion: 1, type: "ask.withdrawn", id: "k-1", taskId: "t-1", reason: "moved" })).toMatchObject({ reason: "moved" })
-    expect(() => decodeEvent({ ...envelope, schemaVersion: 1, type: "ask.withdrawn", id: "k-1", taskId: "t-1", reason: "bored" })).toThrow()
-  })
-
-  it("decodes a finished test run on a task (CEL-181), with or without the run's task, and refuses one with no run", () => {
-    const run = { label: "web e2e", command: "bun run test:e2e -- e2e/pages.spec.ts", startedAt: 1, endedAt: 9, outcome: "passed", background: true, progress: null }
-    const event = decodeEvent({ ...envelope, schemaVersion: 1, type: "tests.finished", taskId: "t-1", run })
-    expect(event.type === "tests.finished" && event.run.outcome).toBe("passed")
-    expect(event.type === "tests.finished" && event.run.taskId).toBeUndefined()
-    expect(decodeEvent({ ...envelope, schemaVersion: 1, type: "tests.finished", taskId: "t-1", run: { ...run, taskId: "t-1" } })).toMatchObject({ run: { taskId: "t-1" } })
-    // It round-trips: what a store writes is what a client reads.
-    expect(Schema.encodeSync(CelloEvent)(event as never)).toMatchObject({ type: "tests.finished", taskId: "t-1", run: { label: "web e2e" } })
-    expect(() => decodeEvent({ ...envelope, schemaVersion: 1, type: "tests.finished", taskId: "t-1" })).toThrow()
-  })
-
   it("fails loudly on an unknown schema version", () => {
     expect(() => decodeEvent({ ...envelope, schemaVersion: 99, type: "task.archived", id: "t-1", version: 3 })).toThrow(
       UnknownSchemaVersion,
@@ -238,6 +121,28 @@ describe("decodeEvent", () => {
     })
     expect(event).toEqual({ ...envelope, schemaVersion: 1, type: "session.not_woken" })
     for (const type of LEGACY_EVENT_TYPES) expect(decodeEvent({ ...envelope, schemaVersion: 1, type }).type).toBe(type)
+  })
+
+  // CEL-232/233 removed claims, stages, review packets, questions, the inbox, sessions and test runs. Their rows
+  // stay too, and the session, subagent and model fields every older event carried are no longer read.
+  it("decodes claims, packets, questions and test runs older builds wrote as their envelope, and drops the old session fields", () => {
+    const old = { ...envelope, sessionId: "s-1", agentId: "a-1", model: "claude-opus", effort: "high", schemaVersion: 1 }
+    for (const [type, payload] of [
+      ["task.claimed", { id: "t-1", version: 2, task: { id: "t-1" } }],
+      ["task.stage_changed", { id: "t-1", version: 3, before: null, after: "review" }],
+      ["review.submitted", { review: { id: "r-1", taskId: "t-1" } }],
+      ["ask.answered", { ask: { id: "k-1" } }],
+      ["tests.finished", { taskId: "t-1", run: { label: "unit" } }],
+      ["comment.delivered", { commentId: "c-1" }],
+      ["session.seen", { session: { id: "s-1" } }],
+    ] as const) {
+      expect(decodeEvent({ ...old, type, ...payload })).toEqual({ ...envelope, schemaVersion: 1, type })
+    }
+    const archived = decodeEvent({ ...old, type: "task.archived", id: "t-1", version: 3 })
+    expect(archived).toEqual({ ...envelope, schemaVersion: 1, type: "task.archived", id: "t-1", version: 3 })
+    // A new event says where it came from.
+    expect(decodeEvent({ ...envelope, source: "Claude Code · T3 Code", schemaVersion: 1, type: "task.archived", id: "t-1", version: 3 }))
+      .toMatchObject({ source: "Claude Code · T3 Code" })
   })
 
   it("rejects a payload that doesn't match its type", () => {
@@ -265,8 +170,6 @@ describe("StreamedEvent", () => {
 
   it("reads a known type in a shape this build can't read, or a newer schema version, as unreadable too", () => {
     expect(decode({ ...envelope, schemaVersion: 1, type: "task.archived" })).toEqual(unreadable("task.archived"))
-    expect(decode({ ...envelope, schemaVersion: 1, type: "session.waiting", session: "s-1", on: true }))
-      .toEqual(unreadable("session.waiting"))
     expect(decode({ ...archived, schemaVersion: 2 })).toEqual(unreadable("task.archived"))
   })
 

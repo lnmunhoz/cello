@@ -6,7 +6,7 @@ import * as path from "node:path"
 import { type Backup, type BackupAssets, BackupManifest } from "@cello/contract/backups"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
-import { sha256File } from "../review/AssetStore.ts"
+import { sha256File } from "../attachment/AssetStore.ts"
 import { type FileFacts, isBackupId, linkOrCopy } from "./rules.ts"
 
 export const MANIFEST_FILE = "manifest.json"

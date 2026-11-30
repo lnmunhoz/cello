@@ -445,6 +445,10 @@ const withoutLaterAdditions = (rows: Record<string, unknown>): Record<string, un
       t,
       (rows[t] as ReadonlyArray<Record<string, unknown>>).map(({ model: _m, effort: _e, ...row }) => row),
     ])),
+    // 0032's source (CEL-232): events written before it have none.
+    ...("events" in rows
+      ? { events: (rows["events"] as ReadonlyArray<Record<string, unknown>>).map(({ model: _m, effort: _e, source: _s, ...row }) => row) }
+      : {}),
   }
 }
 
@@ -524,7 +528,7 @@ describe("migration 0011_agents", () => {
         tasks: strip(strip(strip(after.tasks, "updated_by_agent_id"), "last_holder_session_id"), "milestone_id"),
         // 0022's model and effort (CEL-119): nothing written before it has one.
         comments: strip(strip(strip(after.comments, "agent_id"), "model"), "effort"),
-        events: strip(strip(strip(after.events, "agent_id"), "model"), "effort"),
+        events: strip(strip(strip(strip(after.events, "agent_id"), "model"), "effort"), "source"),
         // 0029's relayed session (CEL-169): approvals decided before it were all the human's own.
         reviews: strip(after.reviews, "relayed_session_id"),
       }).toEqual(before)

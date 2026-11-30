@@ -28,9 +28,8 @@ export const screenshotsFrom = (
   return { accepted, refused }
 }
 
-/** Where a box's screenshots are uploaded: an ask's answers, or a task's comment box. */
-export const uploadUrl = (to: { readonly askId: string } | { readonly taskId: string }): string =>
-  "askId" in to ? `/asks/${encodeURIComponent(to.askId)}/uploads` : `/tasks/${encodeURIComponent(to.taskId)}/uploads`
+/** Where a task's comment box uploads its screenshots. */
+export const uploadUrl = (taskId: string): string => `/tasks/${encodeURIComponent(taskId)}/uploads`
 
 /** Uploads a pasted or dropped screenshot; the server answers with its draft attachment, or why it refused it. */
 export const uploadScreenshot = async (url: string, file: Blob, name: string): Promise<Attachment> => {

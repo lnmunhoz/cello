@@ -1,8 +1,6 @@
 // Every error a command can end with, as one sentence that says what to do next. One table, keyed
 // by error tag; commands fail with CliFailure carrying that sentence.
 import * as Data from "effect/Data"
-import { shortSession } from "@cello/domain/session"
-import { ago } from "./format.ts"
 
 /** A command's failure, already explained. `cello` prints the message to stderr and exits 1. */
 export class CliFailure extends Data.TaggedError("CliFailure")<{ readonly message: string }> {}
@@ -17,11 +15,6 @@ export interface Where {
 export const explain = (error: unknown, where: Where): string => {
   const e = (typeof error === "object" && error !== null ? error : {}) as Tagged
   switch (e._tag) {
-    case "TaskClaimed": {
-      if (e.sessionId === null) return `${e.key} is claimed by ${e.holder}. Pick another task or run \`cello task get ${e.key}\`.`
-      const active = e.lastSeenAt === null || where.now - e.lastSeenAt < 60_000 ? "active now" : `active ${ago(e.lastSeenAt, where.now)}`
-      return `${e.key} is claimed by ${e.holder} session ${shortSession(e.sessionId)} (${active}). Pick another task or run \`cello task get ${e.key}\`.`
-    }
     case "NotFound":
       switch (e.entity) {
         case "task":
@@ -45,24 +38,11 @@ export const explain = (error: unknown, where: Where): string => {
       return `The key ${e.key} is taken by ${e.projectName}. Pick another with --key, or leave --key out and Cello picks a free one.`
     case "VersionConflict":
       return `It was changed by ${e.changedBy} in the meantime. Run the command again.`
-    case "ReviewRequired":
-      return `${e.key} needs a review packet before it goes to ${e.status}. Submit one instead: ` +
-        `\`cello task submit ${e.key} --summary "what changed" --step "how to check it" --attach demo.mp4\`. See \`cello guide\`.`
-    case "AskRequired":
-      return `${e.key} goes to ${e.status} only with questions for the human. Ask them instead: ` +
-        `\`cello task ask ${e.key} --title "what to decide" --question "…" --option "A" --option "B"\` (or --file ask.json). See \`cello guide\`.`
     case "HumanOnly":
-      if (e.action === "answer an ask") {
-        return `Only ${e.human} can answer the questions, on the card. Wait with \`cello wait\`, or let the hook deliver the answers.`
-      }
-      if (String(e.action).endsWith("a milestone")) {
-        return `Only ${e.human} can ${e.action}. When its work looks done, say so on your task's card; ${e.human} closes it.`
-      }
-      return `Only ${e.human} can ${e.action}. Leave the task in In Review; ${e.human} decides on the Review page.`
+      return `Only ${e.human} can ${e.action}.`
     case "ProfileFieldLocked":
-      return `${e.human} set ${e.field} (\`${e.value}\`), so an agent can't change it. If it's wrong, ask them on the card ` +
-        `on your task: \`cello task ask <KEY-n> --title "Change ${e.field} in the testing profile?" --question "…" --option "A" --option "B"\` ` +
-        "(or --file ask.json; see `cello guide`, \"Questions for the human\"), and say so in your packet."
+      return `${e.human} set ${e.field} (\`${e.value}\`), so an agent can't change it. If it's wrong, say so in a comment on your task ` +
+        `(\`cello task comment <KEY-n> "…"\`).`
     case "RpcClientError":
       // Connected, then cut off: the server stopped mid-command, and a write it had started still commits.
       if (["SocketCloseError", "SocketReadError", "SocketWriteError"].includes(e.reason?._tag)) {

@@ -144,7 +144,7 @@ describe("migration 0024_milestones", () => {
       expect(created).toMatchObject({
         type: "milestone.created",
         actorId: "h",
-        sessionId: null,
+        source: null,
         workspaceId: "w",
         projectId: "cel",
         milestone: { id: m2.id, projectId: "cel", name: "M2", goal: "", targetDate: null, position: m2.position, state: "open", closedAt: null },

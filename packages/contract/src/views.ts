@@ -2,22 +2,10 @@
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { BuildRecord } from "./build.ts"
-import { Actor, AgentSession, Ask, Comment, DeliveryVia, DocumentSummary, Id, InboxItems, Label, Milestone, Millis, Project, Review, ReviewVerdictSeen, SessionAgent, Status, Task, TestingProfile } from "./entities.ts"
+import { Actor, Comment, DocumentSummary, Label, Milestone, Project, Status, Task, TestingProfile } from "./entities.ts"
 import { StreamedEvent } from "./events.ts"
 
-/**
- * Who the server sees: the actor, its agent session (null for the human), the session's subagent making
- * the call when it said so (CEL-55), and the project if one resolved.
- */
-export const Whoami = Schema.Struct({
-  actor: Actor,
-  session: Schema.NullOr(AgentSession),
-  agent: Schema.NullOr(SessionAgent).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
-  project: Schema.NullOr(Project),
-})
-export type Whoami = typeof Whoami.Type
-
-/** A project with the names a command needs to print ids: statuses, labels, milestones, actors, sessions and their subagents. */
+/** A project with the names a command needs to print ids: statuses, labels, milestones and actors (sources). */
 const projectFields = {
   project: Project,
   statuses: Schema.Array(Status),
@@ -25,9 +13,6 @@ const projectFields = {
   /** The project's milestones in order, closed ones too (CEL-113); a server from before them sends none. */
   milestones: Schema.Array(Milestone).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
   actors: Schema.Array(Actor),
-  sessions: Schema.Array(AgentSession),
-  /** The subagents the tasks, comments and events name (CEL-55); their sessions are in `sessions`. */
-  agents: Schema.Array(SessionAgent),
 }
 
 /**
@@ -37,7 +22,6 @@ const projectFields = {
 export const MilestoneProgress = Schema.Struct({
   total: Schema.Number,
   done: Schema.Number,
-  inReview: Schema.Number,
   inProgress: Schema.Number,
   todo: Schema.Number,
   backlog: Schema.Number,
@@ -59,19 +43,10 @@ export type Activity = typeof Activity.Type
 
 export const ProjectContext = Schema.Struct({
   ...projectFields,
+  /** The caller: the human, or the source the CLI was run from. */
   actor: Actor,
-  session: Schema.NullOr(AgentSession),
-  /** Tasks this caller holds: assigned to its session (or, for the human, to the human with no session). */
-  claimed: Schema.Array(Task),
   /** The project's latest events, newest first. */
   recent: Schema.Array(Activity),
-  /** Claims this session lost, newest first: taken over by another session, or ended by a human change. */
-  lostClaims: Schema.Array(Activity),
-  /**
-   * New comments waiting in this session's inbox, from every project, oldest first (empty for the
-   * human). Showing them doesn't mark them read: subagents share their parent's session.
-   */
-  inbox: InboxItems,
   /**
    * The project's testing profile (CEL-89): how to test the repo and collect evidence. Optional so a
    * newer CLI still reads an older server's context.
@@ -81,47 +56,6 @@ export const ProjectContext = Schema.Struct({
   openMilestones: Schema.optionalKey(Schema.Array(MilestoneSummary)),
 })
 export type ProjectContext = typeof ProjectContext.Type
-
-/** What `inbox.take` hands an agent session (`cello inbox`, the hook): the human's comments on tasks it claimed. */
-export const Inbox = Schema.Struct({
-  /** The caller's session; null for the human, who has no inbox. */
-  session: Schema.NullOr(AgentSession),
-  /** The new items this call handed over, now marked read, oldest first. Another call never gets them. */
-  items: InboxItems,
-  /** The latest items read before, oldest first; empty when only new ones were asked for. */
-  earlier: InboxItems,
-  /**
-   * The keys of the tasks the session holds a claim on now (CEL-74): comments on them come to it, so
-   * the Stop hook asks it to wait for them when it goes idle. Empty for the human. Optional, like
-   * `human`, so a newer CLI still reads an older server's inbox: read it as `claimed ?? []`.
-   */
-  claimed: Schema.optionalKey(Schema.Array(Schema.String)),
-  /** The human's name, for what the hook and `cello inbox --wait` tell the agent (CEL-74). */
-  human: Schema.optionalKey(Schema.String),
-})
-export type Inbox = typeof Inbox.Type
-
-/** When and how an ask's answers reached the calling session before a wait could hand them over (CEL-78). */
-export const AnswersDelivered = Schema.Struct({
-  /** Its hook, `cello inbox`, or another wait; null for answers taken before Cello kept track of how. */
-  via: Schema.NullOr(DeliveryVia),
-  at: Millis,
-})
-export type AnswersDelivered = typeof AnswersDelivered.Type
-
-/**
- * What `ask.wait` returns: the task's latest ask, closed, and `alreadyDelivered` when its answers reached
- * the calling session before (its hook or `cello inbox` took them while the wait was reconnecting, or an
- * earlier wait handed them over), so the CLI doesn't print them a second time. Null when this wait
- * handed them over, for the human, for a session they weren't sent to, and for an ask that wasn't
- * answered. The ask's own fields stay at the top, and the field is optional, so a CLI and a server of
- * different versions still read each other: read it as `alreadyDelivered ?? null`.
- */
-export const AskWaited = Schema.Struct({
-  ...Ask.fields,
-  alreadyDelivered: Schema.optionalKey(Schema.NullOr(AnswersDelivered)),
-})
-export type AskWaited = typeof AskWaited.Type
 
 export const TaskList = Schema.Struct({ ...projectFields, tasks: Schema.Array(Task) })
 export type TaskList = typeof TaskList.Type
@@ -135,29 +69,11 @@ export const TaskHistory = Schema.Array(StreamedEvent)
 export type TaskHistory = typeof TaskHistory.Type
 
 /**
- * One run of a subagent on a task (CEL-160): it started, and finished or didn't yet. A subagent that
- * finished and was resumed has one run each time; a reviewer's `verdict` is the one it left at the end of
- * the run, null when it left none or hasn't finished. `model` and `effort` are the agent's latest.
- */
-export const AgentRun = Schema.Struct({
-  sessionId: Id,
-  agentId: Schema.String,
-  agentType: Schema.NullOr(Schema.String),
-  model: Schema.NullOr(Schema.String),
-  effort: Schema.NullOr(Schema.String),
-  startedAt: Millis,
-  endedAt: Schema.NullOr(Millis),
-  verdict: Schema.NullOr(ReviewVerdictSeen),
-})
-export type AgentRun = typeof AgentRun.Type
-
-/**
- * What happened on a task beyond its own events (CEL-160): `task.timeline`. Every run of every subagent
- * on it, oldest first, and the builds that name it in their changes (the release that took it live, and
- * any that shipped a fix later), oldest first. The comment thread weaves these between its comments.
+ * What happened on a task beyond its own events (CEL-160): `task.timeline`. The builds that name it in
+ * their changes (the release that took it live, and any that shipped a fix later), oldest first. The
+ * comment thread weaves these between its comments.
  */
 export const TaskTimeline = Schema.Struct({
-  runs: Schema.Array(AgentRun),
   releases: Schema.Array(BuildRecord),
 })
 export type TaskTimeline = typeof TaskTimeline.Type
@@ -166,10 +82,6 @@ export const TaskDetail = Schema.Struct({
   ...projectFields,
   task: Task,
   comments: Schema.Array(Comment),
-  /** Every review packet, oldest first. */
-  reviews: Schema.Array(Review),
-  /** Every ask (questions for Lucas, CEL-47) with its answers, oldest first. */
-  asks: Schema.Array(Ask),
   /** Documents linked to the task that aren't archived, newest first. */
   documents: Schema.Array(DocumentSummary),
   /** Every event about the task, oldest first. */

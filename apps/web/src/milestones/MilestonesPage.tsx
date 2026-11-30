@@ -14,10 +14,10 @@ import { findMove } from "../board/moves.ts"
 import { Button } from "../components/ui/Button.tsx"
 import { commands } from "../lib/cello.ts"
 import { useBoard, useWorkspaceId } from "../lib/hooks.ts"
-import { useNow } from "../presence/useNow.ts"
+import { useNow } from "../lib/useNow.ts"
 import { CloseSuggestion } from "./CloseSuggestion.tsx"
 import { MilestoneDialog } from "./MilestoneDialog.tsx"
-import { closedWords, DueWords, MilestoneAgents, ProgressBar, ProgressNumbers } from "./parts.tsx"
+import { closedWords, DueWords, ProgressBar, ProgressNumbers } from "./parts.tsx"
 
 /** The one list of open milestones the rows are dragged in. */
 const OPEN = "open"
@@ -125,7 +125,6 @@ function MilestoneRow({ board, workspaceId, project, milestone: m }: { board: Bo
           </span>
           {m.goal ? <span className="truncate text-muted">· {plainText(m.goal)}</span> : null}
         </span>
-        <MilestoneAgents board={board} workspaceId={workspaceId} milestoneId={m.id} />
         <DueWords milestone={m} />
       </div>
       <div className="flex items-center gap-3 pl-5.5">

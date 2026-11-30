@@ -3,7 +3,6 @@
 import { matchesAll, searchTerms, wordPrefixRanges, type Range } from "@cello/text/search"
 import {
   BookOpenIcon,
-  ClipboardCheckIcon,
   FolderIcon,
   LayoutGridIcon,
   LayoutListIcon,
@@ -21,7 +20,6 @@ import { LAYOUT_NAMES, type BarLayout } from "./layout.ts"
 
 export type ActionId =
   | "new-task"
-  | "review"
   | "issues"
   | "docs"
   | "project-settings"
@@ -49,8 +47,6 @@ export interface ActionSpec {
 export interface ActionContext {
   /** The project on screen, else the workspace's first; null when there's none. */
   readonly project: { readonly name: string } | null
-  /** Packets waiting on the Review page. */
-  readonly waiting: number
   readonly workspaces: number
   readonly dark: boolean
   readonly layout: BarLayout
@@ -72,12 +68,11 @@ export const actionSpecs = (ctx: ActionContext): ActionSpec[] => {
         opensList: title === "",
       }]
       : []),
-    { id: "review", label: "Go to Review", icon: ClipboardCheckIcon, keywords: ["packets", "inbox", "approve"], ...(ctx.waiting > 0 ? { meta: `${ctx.waiting} waiting` } : {}) },
     ...(ctx.project
       ? [
         { id: "issues" as const, label: `Go to ${ctx.project.name} issues`, icon: LayoutGridIcon, keywords: ["board", "list", "tasks"] },
         { id: "docs" as const, label: `Go to ${ctx.project.name} docs`, icon: BookOpenIcon, keywords: ["pages", "specs", "documents"] },
-        { id: "project-settings" as const, label: `Go to ${ctx.project.name} settings`, icon: Settings2Icon, keywords: ["preferences", "labels", "testing", "profile", "waking", "merging"] },
+        { id: "project-settings" as const, label: `Go to ${ctx.project.name} settings`, icon: Settings2Icon, keywords: ["preferences", "labels", "testing", "profile"] },
       ]
       : []),
     { id: "switch-project", label: "Switch project…", icon: FolderIcon, keywords: ["open", "project", "go"], opensList: true },

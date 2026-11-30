@@ -1,13 +1,13 @@
 // CEL-60: Cello's own pages and text files open in the side panel beside the board, rendered natively
 // (the page reader, a text view), never as a website: from a task's Pages list, from a link in a
-// comment and from a link inside a page; a packet's text evidence (a terminal transcript, markdown)
-// opens there too. The panel resizes and remembers its width, expands to the full page and closes.
+// comment and from a link inside a page; text files a page links (a terminal transcript, markdown, a
+// diff) open there too. The panel resizes and remembers its width, expands to the full page and closes.
 import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
 import type { Browser, Locator, Page } from "@playwright/test"
 import { caption, captionWithUrl, card, createProject, expect, taskPanel, test, uniqueKey } from "./fixtures.ts"
-import { cello, SHOTS, WEB_URL } from "./packets.ts"
+import { cello, SHOTS, WEB_URL } from "./cli.ts"
 
 const viewerOf = (page: Page) => page.getByRole("complementary", { name: "Viewer" })
 
@@ -21,6 +21,12 @@ async function dragEdge(page: Page, dx: number) {
   await page.mouse.down()
   await page.mouse.move(x + dx, y, { steps: 12 })
   await page.mouse.up()
+}
+
+/** `title`, the page on `key`'s task, opened from the task panel's Pages list, then its link `link`. */
+async function openFromPage(page: Page, key: string, title: string, link: string) {
+  await taskPanel(page, key).getByRole("region", { name: "Pages" }).getByRole("link", { name: new RegExp(title) }).click()
+  await viewerOf(page).getByRole("link", { name: link, exact: true }).click()
 }
 
 const width = async (page: Page) => Math.round((await viewerOf(page).boundingBox())!.width)
@@ -175,14 +181,13 @@ test("CEL-60: a Cello page opens in the side panel from the task's Pages list an
   fs.rmSync(dir, { recursive: true, force: true })
 })
 
-test("CEL-60: a packet's text evidence (a terminal transcript, markdown) opens in the side panel as text, with Copy and Download", async ({ page, browser }) => {
+test("CEL-60: text files a page links (a terminal transcript, markdown) open in the side panel as text, with Copy and Download", async ({ page, browser }) => {
   const key = uniqueKey("TXT")
   await createProject(page, "Text evidence", key)
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"])
 
-  await caption(page, "An agent submits a packet with a terminal transcript and a markdown file")
+  await caption(page, "An agent publishes a page on the task that links a terminal transcript, a markdown file and a big log")
   cello("task", "create", "Text evidence in the side panel", "--project", key)
-  cello("task", "claim", `${key}-1`)
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cello-e2e-textevidence-"))
   const transcript = path.join(dir, "transcript.txt")
   fs.writeFileSync(transcript, TRANSCRIPT)
@@ -190,29 +195,22 @@ test("CEL-60: a packet's text evidence (a terminal transcript, markdown) opens i
   fs.writeFileSync(release, "# Release notes\n\nText evidence opens **beside the board**.\n\n- Transcripts in monospace\n- Markdown like a page\n")
   const bigLog = path.join(dir, "full-test.log")
   fs.writeFileSync(bigLog, BIG_LOG)
-  cello(
-    "task", "submit", `${key}-1`,
-    "--summary", "Text evidence opens in the side panel.",
-    "--step", "Open the transcript from the packet",
-    "--attach", transcript, "--caption", "Terminal transcript",
-    "--attach", release, "--caption", "Release notes",
-    "--attach", bigLog, "--caption", "Full test log",
-  )
+  const evidence = path.join(dir, "text-evidence.md")
+  fs.writeFileSync(evidence, "# Text evidence\n\n[The transcript](transcript.txt), [the release notes](release-notes.md) and [the full test log](full-test.log).\n")
+  cello("doc", "publish", evidence, "--project", key, "--task", `${key}-1`)
 
-  await caption(page, "Open the task; its packet lists the files")
+  await caption(page, "Open the task, then its page")
   await card(page, `${key}-1`).click()
   const panel = taskPanel(page, `${key}-1`)
-  const packet = panel.getByRole("region", { name: "Review packet" })
   const viewer = viewerOf(page)
 
   await caption(page, "Click the transcript: it shows in the side panel, in monospace, wrapped, without colour codes")
-  await packet.getByRole("link", { name: "Open transcript.txt" }).click()
+  await openFromPage(page, `${key}-1`, "Text evidence", "The transcript")
   const text = viewer.locator("pre[data-text-view=plain]")
   await expect(text).toContainText("Test Files  2 passed (2)")
   expect(await text.textContent()).not.toContain("\u001b")
   expect(await text.evaluate((el) => getComputedStyle(el).whiteSpace)).toBe("pre-wrap")
   expect(await text.evaluate((el) => getComputedStyle(el).fontFamily)).toMatch(/mono/i)
-  await expect(viewer.getByRole("heading", { name: "Terminal transcript" })).toBeVisible()
   await expect(panel).toHaveAttribute("data-placement", "page")
 
   await caption(page, "Copy puts the text, without colour codes, on the clipboard; Download saves it as transcript.txt")
@@ -226,7 +224,7 @@ test("CEL-60: a packet's text evidence (a terminal transcript, markdown) opens i
   await caption(page, "Close it, then open the markdown file: it reads like a page")
   await viewer.getByRole("button", { name: "Close viewer" }).click()
   await expect(panel).toBeVisible()
-  await packet.getByRole("link", { name: "Open release-notes.md" }).click()
+  await openFromPage(page, `${key}-1`, "Text evidence", "the release notes")
   const markdown = viewer.locator("[data-text-view=markdown]")
   await expect(markdown.getByRole("heading", { name: "Release notes" })).toBeVisible()
   await expect(markdown.locator("strong")).toHaveText("beside the board")
@@ -234,7 +232,7 @@ test("CEL-60: a packet's text evidence (a terminal transcript, markdown) opens i
 
   await caption(page, "A 1.5 MB log: the panel shows its first 1 MB and says so; Copy copies what's shown")
   await viewer.getByRole("button", { name: "Close viewer" }).click()
-  await packet.getByRole("link", { name: "Open full-test.log" }).click()
+  await openFromPage(page, `${key}-1`, "Text evidence", "the full test log")
   await expect(viewer.getByRole("note")).toHaveText("Showing the first 1 MB. Download for all of it.")
   const big = viewer.locator("pre[data-text-view=plain]")
   await expect(big).toContainText("line 000001 ")
@@ -252,7 +250,7 @@ test("CEL-60: a packet's text evidence (a terminal transcript, markdown) opens i
 
   for (const scheme of ["light", "dark"] as const) {
     await still(browser, key, "transcript", scheme, async (p) => {
-      await taskPanel(p, `${key}-1`).getByRole("region", { name: "Review packet" }).getByRole("link", { name: "Open transcript.txt" }).click()
+      await openFromPage(p, `${key}-1`, "Text evidence", "The transcript")
       await expect(viewerOf(p).locator("pre[data-text-view=plain]")).toContainText("56 passed")
     })
   }
@@ -364,32 +362,32 @@ const BIG_DIFF = [
   "",
 ].join("\n")
 
-/** A task with a packet whose evidence is `thai-138-diff.txt`, opened from the task panel's packet list. Returns the temp folder to remove. */
-function submitDiffPacket(key: string) {
+/** A task with a page that links `thai-138-diff.txt`. Returns the temp folder to remove. */
+function publishDiffPage(key: string) {
   cello("task", "create", "Diff evidence in the side panel", "--project", key)
-  cello("task", "claim", `${key}-1`)
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cello-e2e-diff-"))
-  const file = path.join(dir, "thai-138-diff.txt")
-  fs.writeFileSync(file, THAI_138_DIFF)
-  cello("task", "submit", `${key}-1`, "--summary", "A diff as evidence.", "--step", "Open the diff from the packet", "--attach", file, "--caption", "The diff")
+  fs.writeFileSync(path.join(dir, "thai-138-diff.txt"), THAI_138_DIFF)
+  const file = path.join(dir, "diff-evidence.md")
+  fs.writeFileSync(file, "# Diff evidence\n\nThe change is in [the diff](thai-138-diff.txt).\n")
+  cello("doc", "publish", file, "--project", key, "--task", `${key}-1`)
   return dir
 }
 
-const openDiff = (page: Page, key: string) =>
-  taskPanel(page, `${key}-1`).getByRole("region", { name: "Review packet" }).getByRole("link", { name: "Open thai-138-diff.txt" }).click()
+/** The diff, from the task's page, in the side panel. */
+const openDiff = (page: Page, key: string) => openFromPage(page, `${key}-1`, "Diff evidence", "the diff")
 
 const showAs = (page: Page, name: "Unified" | "Split" | "Raw") => viewerOf(page).getByRole("radio", { name })
 
 const background = (locator: Locator) => locator.evaluate((el) => getComputedStyle(el).backgroundColor)
 
-test("CEL-173: a diff in a packet opens as a diff view: files with their status and counts, hunks, line numbers, red and green lines; Raw shows the text; it wraps at the narrowest width", async ({ page, browser }) => {
+test("CEL-173: a diff a page links opens as a diff view: files with their status and counts, hunks, line numbers, red and green lines; Raw shows the text; it wraps at the narrowest width", async ({ page, browser }) => {
   const key = uniqueKey("DIF")
   await createProject(page, "Diff evidence", key)
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"])
 
-  await caption(page, "An agent submits a packet whose evidence is a git diff, saved as thai-138-diff.txt")
-  const dir = submitDiffPacket(key)
-  await caption(page, "Open the task and click the diff in its packet")
+  await caption(page, "An agent publishes a page on the task that links a git diff, saved as thai-138-diff.txt")
+  const dir = publishDiffPage(key)
+  await caption(page, "Open the task, its page, then the diff")
   await card(page, `${key}-1`).click()
   await openDiff(page, key)
   const viewer = viewerOf(page)
@@ -447,7 +445,7 @@ test("CEL-173: a diff in a packet opens as a diff view: files with their status 
   await expect(viewer.locator("[data-diff-summary]")).toContainText("6 files changed")
   await expect(showAs(page, "Split")).toBeVisible()
 
-  await caption(page, "A diff in a packet opens in the side panel as a diff, not as plain text")
+  await caption(page, "A diff opens in the side panel as a diff, not as plain text")
 
   for (const scheme of ["light", "dark"] as const) {
     await still(browser, key, "diff", scheme, async (p) => {
@@ -477,8 +475,8 @@ test("CEL-173: Split puts the old lines on the left and the new on the right, ro
   const key = uniqueKey("SPL")
   await createProject(page, "Split diff", key)
 
-  await caption(page, "The same diff as packet evidence")
-  const dir = submitDiffPacket(key)
+  await caption(page, "The same diff, from a page")
+  const dir = publishDiffPage(key)
   await card(page, `${key}-1`).click()
   await openDiff(page, key)
   const viewer = viewerOf(page)

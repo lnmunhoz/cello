@@ -4,11 +4,9 @@
 import { type FilterField, isActive, type TaskFilter } from "@cello/client/sync/filters"
 import { useShortcut, useShortcutHint } from "@ui-sdk/react/shortcuts"
 import {
-  BotIcon,
   CalendarIcon,
   ClockIcon,
   ListFilterIcon,
-  MessageCircleQuestionIcon,
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
   PenLineIcon,
@@ -61,9 +59,7 @@ interface RailHint {
 
 const SECTIONS: ReadonlyArray<{ field: FilterField; name: string; icon: ReactNode }> = [
   { field: "labels", name: "Label", icon: <TagIcon aria-hidden className="size-4" /> },
-  { field: "holder", name: "Working on it", icon: <BotIcon aria-hidden className="size-4" /> },
   { field: "priority", name: "Priority", icon: <SignalHighIcon aria-hidden className="size-4" /> },
-  { field: "waiting", name: "Waiting on you", icon: <MessageCircleQuestionIcon aria-hidden className="size-4" /> },
   { field: "maker", name: "Created by", icon: <PenLineIcon aria-hidden className="size-4" /> },
   { field: "due", name: "Due date", icon: <CalendarIcon aria-hidden className="size-4" /> },
   { field: "updated", name: "Updated", icon: <ClockIcon aria-hidden className="size-4" /> },

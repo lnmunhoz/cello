@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest"
 import { addScreenshot, commentDraftKey, EMPTY_COMMENT, readCommentDraft, removeScreenshot, toComment } from "./commentDraft.ts"
 
 const shot = (id: string): Attachment => ({
-  id, taskId: "t", reviewId: null, askId: null, kind: "image", name: `${id}.png`, url: null, caption: "", mime: "image/png", bytes: 1,
-  hasPoster: false, actorId: "h", sessionId: null, createdAt: 1, deletedAt: null,
+  id, taskId: "t", kind: "image", name: `${id}.png`, url: null, caption: "", mime: "image/png", bytes: 1,
+  hasPoster: false, actorId: "h", createdAt: 1, deletedAt: null,
 })
 
 describe("a comment being written (CEL-73)", () => {

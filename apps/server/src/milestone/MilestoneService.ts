@@ -1,10 +1,9 @@
 // Milestones (CEL-113): a project's goals, each with an optional goal line and target date, in the order
-// the human sets. Names are unique in the project, ignoring case. Agents may create and edit them;
-// closing and reopening are the human's only (HumanOnly, like approving a review), so a milestone is
-// never closed behind his back. Tasks join one with TaskService.setMilestone; progress is computed from
+// the human sets. Names are unique in the project, ignoring case. Anyone may create, edit, close and
+// reopen them, from the board or the CLI; each change records its source. Tasks join one with TaskService.setMilestone; progress is computed from
 // them (@cello/domain/milestone), never stored. A milestone's events are its project's.
 import type { Milestone } from "@cello/contract/entities"
-import { HumanOnly, Invalid, NotFound } from "@cello/contract/errors"
+import { Invalid, NotFound } from "@cello/contract/errors"
 import type { Caller } from "@cello/contract/rpcs"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
@@ -13,7 +12,6 @@ import * as SqlClient from "effect/sql/SqlClient"
 import * as Commands from "../commands/Commands.ts"
 import { newId } from "../persistence/ids.ts"
 import { selectMilestones } from "../persistence/rows.ts"
-import * as Seed from "../persistence/Seed.ts"
 import { place } from "../position/placement.ts"
 import { requireText } from "../validation.ts"
 
@@ -44,10 +42,10 @@ export class MilestoneService extends Context.Service<MilestoneService, {
   /** A new milestone, last in the project's order. */
   readonly create: (input: CreateMilestone) => Write<NotFound | Invalid>
   readonly update: (input: UpdateMilestone) => Write<NotFound | Invalid>
-  /** The human's only; closing a closed one changes nothing. Its tasks stay in it. */
-  readonly close: (input: ById) => Write<NotFound | HumanOnly>
-  /** The human's only; reopening an open one changes nothing. */
-  readonly reopen: (input: ById) => Write<NotFound | HumanOnly>
+  /** Closing a closed one changes nothing. Its tasks stay in it. */
+  readonly close: (input: ById) => Write<NotFound>
+  /** Reopening an open one changes nothing. */
+  readonly reopen: (input: ById) => Write<NotFound>
 }>()("cello/MilestoneService") {}
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/
@@ -65,7 +63,6 @@ const requireDate = (value: string | null): Effect.Effect<string | null, Invalid
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient
   const commands = yield* Commands.Commands
-  const human = yield* Seed.HumanActor
 
   const load = (id: string) =>
     selectMilestones(sql, sql`m.id = ${id}`).pipe(
@@ -154,12 +151,8 @@ const make = Effect.gen(function* () {
 
   const setState = (rpc: "milestone.close" | "milestone.reopen", closing: boolean) =>
     Effect.fn(`MilestoneService.${closing ? "close" : "reopen"}`)(function* (input: ById) {
-      return yield* commands.write({ commandId: input.commandId, rpc }, ({ now, caller, emit }) =>
+      return yield* commands.write({ commandId: input.commandId, rpc }, ({ now, emit }) =>
         Effect.gen(function* () {
-          // Like deciding a review: a milestone is done when the human says so.
-          if (caller.sessionId !== null) {
-            return yield* new HumanOnly({ action: closing ? "close a milestone" : "reopen a milestone", human: human.name })
-          }
           const current = yield* load(input.id)
           if ((current.state === "closed") === closing) return current
           const project = yield* projectOf(current.projectId)

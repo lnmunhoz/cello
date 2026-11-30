@@ -153,7 +153,7 @@ describe("cello init", () => {
       const repo = gitRepo(dataDir, "cello")
       expect((yield* agent(repo)("init", "--workspace", "Nope")).failure).toBe('No workspace named "Nope". Workspaces: Personal, Work.')
       expect((yield* agent(repo)("init", "--workspace", "work")).failure).toBeNull()
-      const created = yield* human["whoami"]({ project: { repoPath: repo } })
+      const created = yield* human["label.list"]({ project: { repoPath: repo } })
       expect(created.project).toMatchObject({ key: "CEL", workspaceId: work.id })
     }).pipe(Effect.scoped))
 
@@ -371,9 +371,9 @@ describe("cello context flags an AGENTS.md section that is older than this cello
       expect(stale.out).toContain(STALE(file))
       // Read only: the file is as it was.
       expect(fs.readFileSync(file, "utf8")).toBe(edited)
-      // The line comes with the project's facts, before the comments and claims.
-      expect(stale.out.indexOf(STALE(file))).toBeGreaterThan(stale.out.indexOf("Merge after approval"))
-      expect(stale.out.indexOf(STALE(file))).toBeLessThan(stale.out.indexOf("Claimed by you"))
+      // The line comes with the project's facts, before the recent activity.
+      expect(stale.out.indexOf(STALE(file))).toBeGreaterThan(stale.out.indexOf("Statuses"))
+      expect(stale.out.indexOf(STALE(file))).toBeLessThan(stale.out.indexOf("Recent activity"))
 
       expect((yield* agent(repo)("init", "--agents-md")).failure).toBeNull()
       expect((yield* agent(repo)("context")).out).not.toContain("older than this cello's")

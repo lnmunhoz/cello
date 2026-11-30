@@ -1,7 +1,7 @@
 // CEL-142: the card a task link shows on hover or focus. Rendered to markup: no DOM in unit tests (the
 // hover itself, its delay, Esc and the click-through are e2e/taskpreview.spec.ts).
 import type { BoardState } from "@cello/client/sync/applyEvents"
-import type { AgentSession, Ask, Review, Status, Task } from "@cello/contract/entities"
+import type { Status, Task } from "@cello/contract/entities"
 import { RegistryProvider } from "@effect/atom-react"
 import * as AsyncResult from "effect/reactivity/AsyncResult"
 import { createElement } from "react"
@@ -19,31 +19,16 @@ const status = (id: string, name: string, category: Status["category"], color: s
 })
 const task = (id: string, number: number, extra: Partial<Task> = {}): Task => ({
   id, projectId: "p1", number, key: `THAI-${number}`, title: `Task ${number}`, description: "", statusId: "todo", priority: 0, position: "a0",
-  dueDate: null, parentId: null, labelIds: [], assigneeActorId: null, assigneeSessionId: null, createdByActorId: "me", createdBySessionId: null,
-  updatedByActorId: null, updatedBySessionId: null, stage: null, commentCount: 0, lastCommentAt: null, version: 1, createdAt: now - 86_400_000, updatedAt: now - 86_400_000, archivedAt: null, ...extra,
+  dueDate: null, parentId: null, labelIds: [], createdByActorId: "me", updatedByActorId: null, commentCount: 0, lastCommentAt: null, version: 1, createdAt: now - 86_400_000, updatedAt: now - 86_400_000, archivedAt: null, ...extra,
 })
-const session: AgentSession = {
-  id: "s1", actorId: "claude", externalId: "8a41c9e2-417a", clientName: "Claude Code", entrypoint: "cli", cwd: null, pid: 1,
-  startedAt: now - 3_600_000, lastSeenAt: now - 5_000, endedAt: null,
-}
-const ask: Ask = {
-  id: "k1", taskId: "t2", title: "Which import first?", intro: "", attachments: [], actorId: "claude", sessionId: "s1",
-  questions: [{ id: "q1", prompt: "Import first?", kind: "text", options: [] }, { id: "q2", prompt: "Export too?", kind: "text", options: [] }],
-  author: { name: "Claude Code", session: "8a41c9e2" }, state: "open", createdAt: now, answeredAt: null, answers: null, withdrawnAt: null, withdrawnBy: null,
-}
-const packet: Review = {
-  id: "r1", taskId: "t3", summary: "", steps: [], attachments: [], actorId: "claude", sessionId: "s1", author: { name: "Claude Code", session: "8a41c9e2" },
-  createdAt: now, decidedAt: null, decision: null, decisionNote: null,
-}
-
 const tasks = [
   task("t1", 96, {
     title: "Show baht prices", priority: 2, labelIds: ["bug"], milestoneId: "m1",
     description: "Prices read in **baht** on the plan page.\n\nSee THAI-2 for the import.\n\nA third paragraph.\n\nA fourth that stays out.",
   }),
   task("t2", 2, {
-    title: "Import the bookmarks", statusId: "needs", assigneeActorId: "claude", assigneeSessionId: "s1", stage: "building",
-    version: 3, updatedByActorId: "claude", updatedBySessionId: "s1", updatedAt: now - 4 * 60_000,
+    title: "Import the bookmarks", statusId: "review",
+    version: 3, updatedByActorId: "claude", updatedAt: now - 4 * 60_000,
   }),
   task("t3", 3, { statusId: "review" }),
 ]
@@ -51,25 +36,19 @@ const board: BoardState = {
   seq: 1,
   actors: {
     me: { id: "me", kind: "human", name: "Lucas N. Munhoz", client: null, color: "#5e6ad2", createdAt: 1 },
-    claude: { id: "claude", kind: "agent", name: "Claude Code", client: "Claude Code", color: "#10b981", createdAt: 1 },
+    claude: { id: "claude", kind: "agent", name: "Claude Code · Terminal", client: "Claude Code", color: "#10b981", createdAt: 1 },
   },
   workspaces: {},
-  projects: { p1: { id: "p1", workspaceId: "w1", name: "Thai Lookup", key: "THAI", color: "#000", description: "", repoPath: null, mergeAfterApproval: false, createdAt: 1, updatedAt: 1, archivedAt: null } },
+  projects: { p1: { id: "p1", workspaceId: "w1", name: "Thai Lookup", key: "THAI", color: "#000", description: "", repoPath: null, createdAt: 1, updatedAt: 1, archivedAt: null } },
   statuses: {
     todo: status("todo", "Todo", "unstarted", "#999999"),
-    needs: status("needs", "Needs input", "waiting", "#e2653b"),
     review: status("review", "In Review", "started", "#f2c94c"),
   },
   labels: { bug: { id: "bug", workspaceId: "w1", projectId: "p1", name: "Bug", color: "#eb5757", group: "none", createdAt: 1, updatedAt: 1, archivedAt: null } },
   milestones: { m1: { id: "m1", projectId: "p1", name: "Launch", goal: "", targetDate: null, position: "a0", state: "open", closedAt: null, createdAt: 1, updatedAt: 1 } },
   tasks: Object.fromEntries(tasks.map((t) => [t.id, t])),
-  sessions: { s1: session },
-  agents: {},
-  reviews: { r1: packet },
-  asks: { k1: ask },
   documents: {},
-  testOutcomes: {},
-}
+  }
 
 const render = (key: string) =>
   renderToStaticMarkup(
@@ -100,10 +79,6 @@ describe("TaskPreview", () => {
     expect(html).toContain(">Launch<")
   })
 
-  it("says Nobody when nobody is on it", () => {
-    expect(partAt(html, "data-preview-work")).toMatch(/^<[^>]*>.*Nobody on it/)
-  })
-
   it("renders the first lines of its description, task keys linked, and leaves the rest out", () => {
     const description = partAt(html, "data-preview-description")
     expect(description).toContain("<strong>baht</strong>")
@@ -114,28 +89,8 @@ describe("TaskPreview", () => {
   })
 
   it("says who created it and who changed it last", () => {
-    expect(html).toMatch(/data-provenance[^>]*>Lucas created /)
-    expect(render("THAI-2")).toMatch(/data-provenance[^>]*>Lucas created · 8a41c9e2 changed 4m ago</)
-  })
-
-  it("with an agent on it: the agent's mark and name, where its session runs, and the stage", () => {
-    const work = partAt(render("THAI-2"), "data-preview-work")
-    expect(work).toContain('class="agent-mark"')
-    expect(work).toMatch(/8a41c9e2<\/span>/)
-    expect(work).toContain('data-origin="terminal"')
-    expect(work).toContain('data-stage="building"')
-  })
-
-  it("an open ask: Needs your input, with how many questions and the ask's title", () => {
-    const waiting = partAt(render("THAI-2"), "data-preview-ask")
-    expect(waiting).toContain("Needs your input · 2 questions")
-    expect(waiting).toContain("Which import first?")
-    expect(html).not.toContain("data-preview-ask")
-  })
-
-  it("an open review packet: waiting for your review", () => {
-    expect(partAt(render("THAI-3"), "data-preview-review")).toContain("Review packet waiting for you")
-    expect(html).not.toContain("data-preview-review")
+    expect(html).toMatch(/data-provenance[^>]*>You created /)
+    expect(render("THAI-2")).toMatch(/data-provenance[^>]*>You created · Claude Code · Terminal changed 4 min ago</)
   })
 
   it("no description: no description part", () => {

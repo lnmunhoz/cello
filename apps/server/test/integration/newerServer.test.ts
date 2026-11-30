@@ -21,7 +21,7 @@ import * as RpcServer from "effect/rpc/RpcServer"
 import { CelloClient, makeClientLayer } from "@cello/client/client"
 import { follow, sourceFromClient, type Synced } from "@cello/client/sync/follow"
 
-const envelope = { ts: 1, commandId: "c", actorId: "me", sessionId: null, workspaceId: "w1", projectId: null, schemaVersion: 1 as const }
+const envelope = { ts: 1, commandId: "c", actorId: "me", source: null, workspaceId: "w1", projectId: null, schemaVersion: 1 as const }
 const workspace = (id: string, position: string): Workspace => ({ id, name: id, slug: id, position, createdAt: 1, updatedAt: 1, archivedAt: null })
 
 /**
@@ -33,7 +33,7 @@ const FutureEvent = Schema.Struct({
   ts: Schema.Number,
   commandId: Schema.String,
   actorId: Schema.String,
-  sessionId: Schema.NullOr(Schema.String),
+  source: Schema.NullOr(Schema.String),
   workspaceId: Schema.String,
   projectId: Schema.NullOr(Schema.String),
   schemaVersion: Schema.Literal(1),
@@ -54,7 +54,7 @@ const NewerRpcs = RpcGroup.make(
 
 const snapshot: Snapshot = {
   seq: 10, actors: [], workspaces: [workspace("w1", "a0")], projects: [], statuses: [], labels: [], tasks: [],
-  sessions: [], agents: [], reviews: [], asks: [], documents: [],
+  documents: [],
 }
 
 /** Serves the snapshot, then a known event, the new type, and another known event; then stays open. */

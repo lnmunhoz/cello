@@ -18,8 +18,8 @@ import * as Commands from "../commands/Commands.ts"
 import { newId } from "../persistence/ids.ts"
 import { selectDocuments } from "../persistence/rows.ts"
 import * as ProjectService from "../project/ProjectService.ts"
-import * as AssetStore from "../review/AssetStore.ts"
-import { type CheckedFile, checkFile } from "../review/evidence.ts"
+import * as AssetStore from "../attachment/AssetStore.ts"
+import { type CheckedFile, checkFile } from "../attachment/evidence.ts"
 import * as TaskService from "../task/TaskService.ts"
 import { assetResolver } from "./assets.ts"
 
@@ -66,11 +66,9 @@ interface VersionRow {
   summary: string
   body: string
   actor_id: string
-  session_id: string | null
   created_at: number
   author_name: string
   author_color: string
-  author_session: string | null
 }
 
 const unique = (values: ReadonlyArray<string>) => [...new Set(values)]
@@ -103,8 +101,8 @@ const make = Effect.gen(function* () {
   /** Versions of a document with their authors; `version` picks one. */
   const versionRows = (documentId: string, version?: number) =>
     sql<VersionRow>`
-      SELECT v.*, a.name AS author_name, a.color AS author_color, s.external_id AS author_session
-      FROM document_versions v JOIN actors a ON a.id = v.actor_id LEFT JOIN agent_sessions s ON s.id = v.session_id
+      SELECT v.*, a.name AS author_name, a.color AS author_color
+      FROM document_versions v JOIN actors a ON a.id = v.actor_id
       WHERE ${sql.and([sql`v.document_id = ${documentId}`, ...(version === undefined ? [] : [sql`v.version = ${version}`])])}
       ORDER BY v.version DESC`
 
@@ -167,8 +165,8 @@ const make = Effect.gen(function* () {
         const newLinks = linked.filter((t) => !existing?.tasks.some((l) => l.id === t.id))
 
         const saveVersion = (version: number) =>
-          sql`INSERT INTO document_versions (document_id, version, kind, title, summary, body, actor_id, session_id, created_at)
-            VALUES (${id}, ${version}, ${kind}, ${title}, ${summary}, ${text}, ${caller.actorId}, ${caller.sessionId}, ${now})`
+          sql`INSERT INTO document_versions (document_id, version, kind, title, summary, body, actor_id, created_at)
+            VALUES (${id}, ${version}, ${kind}, ${title}, ${summary}, ${text}, ${caller.actorId}, ${now})`
 
         if (existing !== undefined) {
           const before = yield* bodyOf(id)
@@ -178,25 +176,24 @@ const make = Effect.gen(function* () {
           const version = changed ? existing.version + 1 : existing.version
           yield* sql`UPDATE documents SET kind = ${kind}, title = ${title}, summary = ${summary}, body = ${text}, version = ${version},
               source_path = COALESCE(${sourcePath ?? null}, source_path), updated_by_actor_id = ${caller.actorId},
-              updated_by_session_id = ${caller.sessionId}, updated_at = ${now}, archived_at = NULL
+              updated_at = ${now}, archived_at = NULL
             WHERE id = ${id}`
           if (changed) yield* saveVersion(version)
         } else {
           const newSlug = slug ?? (yield* freeSlug(project, slugify(title) || "page"))
           yield* sql`INSERT INTO documents (id, workspace_id, project_id, kind, slug, title, summary, body, source_path, version,
-                                            created_by_actor_id, created_by_session_id, updated_by_actor_id, updated_by_session_id,
-                                            created_at, updated_at)
+                                            created_by_actor_id, updated_by_actor_id, created_at, updated_at)
             VALUES (${id}, ${project.workspaceId}, ${project.id}, ${kind}, ${newSlug}, ${title}, ${summary}, ${text}, ${sourcePath ?? null}, 1,
-                    ${caller.actorId}, ${caller.sessionId}, ${caller.actorId}, ${caller.sessionId}, ${now}, ${now})`
+                    ${caller.actorId}, ${caller.actorId}, ${now}, ${now})`
           yield* saveVersion(1)
         }
 
         for (const file of fresh) {
           const relative = yield* assets.copyIn(file.source, path.join("documents", id), file.id)
           copied.push(relative)
-          yield* sql`INSERT INTO attachments (id, document_id, kind, name, path, mime, bytes, sha256, actor_id, session_id, created_at)
+          yield* sql`INSERT INTO attachments (id, document_id, kind, name, path, mime, bytes, sha256, actor_id, created_at)
             VALUES (${file.id}, ${id}, ${file.kind}, ${path.basename(file.source)}, ${relative}, ${file.mime}, ${file.bytes}, ${file.sha256},
-                    ${caller.actorId}, ${caller.sessionId}, ${now})`
+                    ${caller.actorId}, ${now})`
         }
         for (const task of newLinks) {
           yield* sql`INSERT INTO document_tasks (document_id, task_id, created_at) VALUES (${id}, ${task.id}, ${now})`
@@ -226,8 +223,7 @@ const make = Effect.gen(function* () {
       body: row.body,
       files: yield* filesOf(document.id),
       updatedByActorId: row.actor_id,
-      updatedBySessionId: row.session_id,
-      updatedBy: { name: row.author_name, color: row.author_color, session: row.author_session },
+      updatedBy: { name: row.author_name, color: row.author_color },
       updatedAt: row.created_at,
     } satisfies Document
   }, Effect.catchTag("SqlError", Effect.die))
@@ -248,8 +244,7 @@ const make = Effect.gen(function* () {
       title: r.title,
       summary: r.summary,
       actorId: r.actor_id,
-      sessionId: r.session_id,
-      author: { name: r.author_name, color: r.author_color, session: r.author_session },
+      author: { name: r.author_name, color: r.author_color },
       createdAt: r.created_at,
     }))
   }, Effect.catchTag("SqlError", Effect.die))

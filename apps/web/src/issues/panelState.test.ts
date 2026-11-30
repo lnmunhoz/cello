@@ -5,7 +5,6 @@ import { foldedKeys, isPanelOpen, panelValue, pickedValues, toggleFold } from ".
 const names = {
   labels: new Map([["bug", "bug"], ["agents", "agents"], ["someday", "Someday"]]),
   milestones: new Map([["m3", "M3"]]),
-  sessions: new Map([["s1", "Claude Code · 8a41c9e2"]]),
   me: "Lucas",
 }
 
@@ -29,13 +28,13 @@ describe("folded sections", () => {
     expect(foldedKeys(null)).toEqual([])
     expect(foldedKeys("not json")).toEqual([])
     expect(foldedKeys('{"area":true}')).toEqual([])
-    expect(foldedKeys('["group-area", 3, "holder"]')).toEqual(["group-area", "holder"])
+    expect(foldedKeys('["group-area", 3, "maker"]')).toEqual(["group-area", "maker"])
   })
 
   it("folds a key, and unfolds it again, keeping the others", () => {
     expect(toggleFold([], "group-area")).toEqual(["group-area"])
-    expect(toggleFold(["group-area"], "holder")).toEqual(["group-area", "holder"])
-    expect(toggleFold(["group-area", "holder"], "group-area")).toEqual(["holder"])
+    expect(toggleFold(["group-area"], "maker")).toEqual(["group-area", "maker"])
+    expect(toggleFold(["group-area", "maker"], "group-area")).toEqual(["maker"])
   })
 })
 
@@ -45,9 +44,8 @@ describe("what's picked, for the rail's count and a folded heading", () => {
       ...EMPTY_FILTER,
       labels: ["bug", "someday"],
       milestones: ["m3", "none"],
-      holder: ["nobody", "human"],
-      sessions: ["s1"],
       priority: [1],
+      maker: ["human"],
       due: ["overdue"],
       updated: "day",
       text: " drag ",
@@ -57,10 +55,8 @@ describe("what's picked, for the rail's count and a folded heading", () => {
       { field: "labels", name: "Someday" },
       { field: "milestones", name: "M3" },
       { field: "milestones", name: "No milestone" },
-      { field: "holder", name: "Nobody" },
-      { field: "holder", name: "Lucas" },
-      { field: "holder", name: "Claude Code · 8a41c9e2" },
       { field: "priority", name: "Urgent" },
+      { field: "maker", name: "Lucas" },
       { field: "due", name: "Overdue" },
       { field: "updated", name: "In the last 24 hours" },
       { field: "text", name: "“drag”" },

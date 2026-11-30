@@ -1,6 +1,6 @@
 // CEL-48: a Mermaid diagram opens in the image modal the way a screenshot does (CEL-44). A click, or
 // Enter on the focused diagram, opens it fitted, drawn again as vector in the current theme; the wheel,
-// +/− and a double-click zoom it, a drag pans it, ←/→ step through the page's or packet's other images
+// +/− and a double-click zoom it, a drag pans it, ←/→ step through the page's other images
 // and diagrams in document order, and Esc closes it with the focus back on the diagram. A diagram that
 // didn't render isn't a button.
 import * as fs from "node:fs"
@@ -8,7 +8,7 @@ import * as os from "node:os"
 import * as path from "node:path"
 import type { Browser, Locator, Page } from "@playwright/test"
 import { caption, createProject, expect, test, uniqueKey } from "./fixtures.ts"
-import { cello, SHOTS, submitDiagramPacket, WEB_URL } from "./packets.ts"
+import { cello, SHOTS, WEB_URL } from "./cli.ts"
 import { isReview } from "./recording.ts"
 
 test.beforeEach(() => {
@@ -170,69 +170,5 @@ test("CEL-48: a diagram in a page opens in the image modal: crisp vector in the 
 
   for (const colorScheme of ["light", "dark"] as const) await screenshotZoomedDiagram(browser, key, colorScheme)
   await caption(page, "Diagrams zoom like screenshots, sharp at every size")
-  fs.rmSync(dir, { recursive: true, force: true })
-})
-
-test("CEL-48: a diagram in a review packet's summary opens in the image modal; it zooms and pans, → steps to the packet's screenshot, and Esc gives the focus back to the diagram", async ({
-  page,
-}) => {
-  const key = uniqueKey("DGP")
-  await createProject(page, "Diagram packet", key)
-  await caption(page, "An agent submits a packet whose summary explains the flow with a diagram")
-  const { dir } = await submitDiagramPacket(page, key, "Diagrams open in the image modal")
-
-  await page.goto(`/review?open=${key}-1`)
-  const item = page.getByRole("article", { name: new RegExp(`${key}-1`) })
-  const diagram = item.getByRole("button", { name: "Diagram: An agent runs cello task submit" })
-  await expect(diagram.locator("svg")).toBeVisible()
-
-  await caption(page, "Click the summary's diagram: it opens fitted, 1 of 2 (the diagram, then the screenshot)")
-  await diagram.click()
-  const modal = modalOf(page)
-  await expect(modal).toHaveAccessibleName("Diagram: An agent runs cello task submit")
-  await expect(modal.locator("[data-image-count]")).toHaveText("1 of 2")
-  const sheet = sheetOf(modal)
-  await expect(sheet.locator("svg")).toBeVisible()
-
-  await caption(page, "Press + three times: it zooms in")
-  const fitPercent = await percent(modal)
-  for (let i = 0; i < 3; i++) await page.keyboard.press("+")
-  await expect(modal.locator("[data-image-stage]")).toHaveAttribute("data-zoomed", "")
-  expect(await percent(modal)).toBeGreaterThan(fitPercent * 2)
-
-  await caption(page, "Scroll with two fingers on a trackpad: it pans")
-  const scrolled = await placementOf(sheet)
-  const placed = (await sheet.getAttribute("style"))!
-  await page.mouse.move(720, 450)
-  await page.mouse.wheel(40, 25)
-  await expect(sheet).not.toHaveAttribute("style", placed)
-  const panned = await placementOf(sheet)
-  expect(panned.x - scrolled.x).toBeCloseTo(-40, 0)
-  expect(panned.y - scrolled.y).toBeCloseTo(-25, 0)
-
-  await caption(page, "Press →: the packet's screenshot, The board, 2 of 2")
-  await page.keyboard.press("ArrowRight")
-  await expect(modal).toHaveAccessibleName("The board")
-  await expect(modal.locator("[data-image-count]")).toHaveText("2 of 2")
-  await expect(modal.locator("img[data-modal-image]")).toBeVisible()
-
-  await caption(page, "← goes back to the diagram, fitted again")
-  await page.keyboard.press("ArrowLeft")
-  await expect(modal).toHaveAccessibleName("Diagram: An agent runs cello task submit")
-  await expect(modal.locator("[data-image-stage]")).not.toHaveAttribute("data-zoomed", "")
-
-  await caption(page, "Esc closes it; the focus is back on the diagram in the summary")
-  await page.keyboard.press("Escape")
-  await expect(modal).toHaveCount(0)
-  await expect(diagram).toBeFocused()
-
-  await caption(page, "Clicking the screenshot steps back to the diagram with ←")
-  await item.getByRole("button", { name: "Open The board" }).click()
-  await expect(modal.locator("[data-image-count]")).toHaveText("2 of 2")
-  await page.keyboard.press("ArrowLeft")
-  await expect(modal).toHaveAccessibleName("Diagram: An agent runs cello task submit")
-  await page.keyboard.press("Escape")
-  await expect(item.getByRole("button", { name: "Open The board" })).toBeFocused()
-  await caption(page, "A packet's diagrams and screenshots are one gallery")
   fs.rmSync(dir, { recursive: true, force: true })
 })

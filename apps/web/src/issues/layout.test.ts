@@ -14,10 +14,10 @@ describe("issues layout in the URL", () => {
   })
 
   it("keeps the filter's params beside the layout (CEL-52), and drops values it doesn't know", () => {
-    expect(parseIssuesSearch({ layout: "list", label: "bug,agents", who: "agent,martian", q: "drag" })).toEqual({
+    expect(parseIssuesSearch({ layout: "list", label: "bug,agents", by: "agent,martian", q: "drag" })).toEqual({
       layout: "list",
       label: "bug,agents",
-      who: "agent",
+      by: "agent",
       q: "drag",
     })
   })

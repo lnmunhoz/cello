@@ -2,10 +2,7 @@
 // (`== web-e2e`, printed by the container script before each step), Playwright's total ("Running 13
 // tests using 1 worker") and its list reporter's line per test ("✓   7 e2e/board.spec.ts:40:1 › title
 // (2.1s)", ✘ for a failure, - for a skip), and Vitest's line per file. The runner writes it to
-// progress.json in the run folder as it changes, and hands it to the board with `cello test progress`.
-// Its shape is the contract's TestProgress (`current`: the spec file the last test ended in; `failures`:
-// each one as it happened, "e2e/board.spec.ts:40 › drags a card").
-import type { TestProgress } from "../../packages/contract/src/entities.ts"
+// progress.json in the run folder as it changes.
 
 /** The progress file's name in the run folder. */
 export const PROGRESS_FILE = "progress.json"
@@ -16,7 +13,22 @@ const MAX_FAILURES = 20
 /** Longer lines are cut before they're read: the test-line pattern backtracks, so an absurd line would take long. */
 export const MAX_LINE = 2000
 
-export type RunProgress = TestProgress
+export interface RunProgress {
+  readonly stage: string | null
+  readonly passed: number
+  readonly failed: number
+  readonly skipped: number
+  /** Null until the runner knows it. */
+  readonly total: number | null
+  /** The spec file the last test ended in. */
+  readonly current: string | null
+  /** Each failure as it happened, "e2e/board.spec.ts:40 › drags a card". */
+  readonly failures: ReadonlyArray<string>
+  readonly done: boolean
+  readonly outcome: "passed" | "failed" | "stopped" | null
+  /** The run's results folder (summary.txt, logs/, videos). */
+  readonly folder: string | null
+}
 
 export const startProgress = (folder: string): RunProgress => ({
   stage: null, passed: 0, failed: 0, skipped: 0, total: null, current: null, failures: [], done: false, outcome: null, folder,

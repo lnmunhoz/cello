@@ -1,28 +1,16 @@
 import type { BoardState } from "@cello/client/sync/applyEvents"
 import { EMPTY_FILTER, matchContext } from "@cello/client/sync/filters"
-import type { AgentSession, Label, LabelGroup, Milestone, Task } from "@cello/contract/entities"
+import type { Label, LabelGroup, Milestone, Task } from "@cello/contract/entities"
 import { describe, expect, it } from "vitest"
-import {
-  agentBox,
-  claimSessions,
-  filterKey,
-  filterSummary,
-  labelSections,
-  milestoneRows,
-  sanitize,
-  shownFilter,
-  toggleAgent,
-  toggleSession,
-  TOP_AREAS,
-} from "./facets.ts"
+import { filterKey, filterSummary, labelSections, milestoneRows, sanitize, shownFilter, TOP_AREAS } from "./facets.ts"
 
 const label = (name: string, group: LabelGroup): Label => ({
   id: `l-${name}`, workspaceId: "w1", projectId: "p1", name, color: "#000", group, createdAt: 0, updatedAt: 0, archivedAt: null,
 })
 const task = (n: number, labels: ReadonlyArray<string>, extra: Partial<Task> = {}): Task => ({
   id: `t${n}`, projectId: "p1", number: n, key: `CEL-${n}`, title: `T${n}`, description: "", statusId: "todo", priority: 0, position: "a0", commentCount: 0, lastCommentAt: null,
-  dueDate: null, parentId: null, labelIds: labels.map((l) => `l-${l}`), assigneeActorId: null, assigneeSessionId: null,
-  createdByActorId: "me", createdBySessionId: null, updatedByActorId: null, updatedBySessionId: null, stage: null, version: 1,
+  dueDate: null, parentId: null, labelIds: labels.map((l) => `l-${l}`),
+  createdByActorId: "me", updatedByActorId: null, version: 1,
   createdAt: 1, updatedAt: 1, archivedAt: null, ...extra,
 })
 
@@ -100,63 +88,6 @@ describe("milestoneRows: the Milestone section's rows (CEL-113)", () => {
   })
 })
 
-const session = (id: string, lastSeenAt: number, endedAt: number | null = null): AgentSession => ({
-  id, actorId: "claude", externalId: `${id}-ext`, clientName: "Claude Code", entrypoint: null, cwd: null, pid: 1, startedAt: 0, lastSeenAt, endedAt,
-})
-const now = 10 * 60 * 60_000
-
-describe("claimSessions: who holds claims in the project, live first", () => {
-  it("active, then quiet, then ended; picked sessions show even without a claim", () => {
-    const board = {
-      sessions: {
-        quiet: session("quiet", now - 12 * 60_000),
-        live: session("live", now - 60_000),
-        gone: session("gone", now - 60_000, now - 30_000),
-        other: session("other", now),
-        released: session("released", now),
-      },
-    } as unknown as BoardState
-    const held = [
-      task(1, [], { assigneeActorId: "claude", assigneeSessionId: "gone" }),
-      task(2, [], { assigneeActorId: "claude", assigneeSessionId: "quiet" }),
-      task(3, [], { assigneeActorId: "claude", assigneeSessionId: "live" }),
-      task(4, [], { assigneeActorId: "claude", assigneeSessionId: "live" }),
-      task(5, [], { assigneeActorId: "claude", assigneeSessionId: "unknown" }),
-    ]
-    expect(claimSessions(board, held, [], now).map((s) => s.id)).toEqual(["live", "quiet", "gone"])
-    expect(claimSessions(board, held, ["released"], now).map((s) => s.id)).toEqual(["released", "live", "quiet", "gone"])
-  })
-})
-
-describe("An agent and its sessions", () => {
-  const listed = ["s1", "s2", "s3"]
-
-  it("ticking An agent picks every agent; again, none", () => {
-    const on = toggleAgent({ ...EMPTY_FILTER, sessions: ["s1"] })
-    expect(on).toMatchObject({ holder: ["agent"], sessions: [] })
-    expect(agentBox(on)).toBe("on")
-    expect(toggleAgent(on)).toMatchObject({ holder: [], sessions: [] })
-  })
-
-  it("ticking some sessions makes the box a dash; ticking them all is An agent", () => {
-    const one = toggleSession(EMPTY_FILTER, "s1", listed)
-    expect(one.sessions).toEqual(["s1"])
-    expect(agentBox(one)).toBe("some")
-    const two = toggleSession(one, "s2", listed)
-    expect(agentBox(two)).toBe("some")
-    const all = toggleSession(two, "s3", listed)
-    expect(all).toMatchObject({ holder: ["agent"], sessions: [] })
-    expect(toggleSession(one, "s1", listed)).toMatchObject({ sessions: [] })
-    expect(agentBox(EMPTY_FILTER)).toBe("off")
-  })
-
-  it("unticking one session while An agent is on keeps the others", () => {
-    const f = toggleSession({ ...EMPTY_FILTER, holder: ["agent", "nobody"] }, "s2", listed)
-    expect(f).toMatchObject({ holder: ["nobody"], sessions: ["s1", "s3"] })
-    expect(agentBox(f)).toBe("some")
-  })
-})
-
 describe("the filter shown, and kept per project on this device", () => {
   it("says how much a filter shows where the panel is hidden: Filtered: 6 of 30", () => {
     expect(filterSummary(6, 30)).toBe("Filtered: 6 of 30 tasks")
@@ -174,19 +105,17 @@ describe("the filter shown, and kept per project on this device", () => {
     expect(shownFilter({}, EMPTY_FILTER)).toEqual(EMPTY_FILTER)
   })
 
-  it("labels, milestones and sessions the board doesn't have are dropped; No milestone stays", () => {
+  it("labels and milestones the board doesn't have are dropped; No milestone stays", () => {
     const board = {
       labels: Object.fromEntries(labels.map((l) => [l.id, l])),
       milestones: Object.fromEntries(milestones.map((m) => [m.id, m])),
-      sessions: { s1: session("s1", now) },
     } as unknown as BoardState
-    const c = matchContext(board, { projectId: "p1" }, now)
-    expect(sanitize({ ...EMPTY_FILTER, labels: ["bug", "gone"], milestones: ["m1", "m9", "none"], sessions: ["s1", "s9"], holder: ["human"] }, c)).toEqual({
+    const c = matchContext(board, { projectId: "p1" }, Date.now())
+    expect(sanitize({ ...EMPTY_FILTER, labels: ["bug", "gone"], milestones: ["m1", "m9", "none"], maker: ["human"] }, c)).toEqual({
       ...EMPTY_FILTER,
       labels: ["bug"],
       milestones: ["m1", "none"],
-      sessions: ["s1"],
-      holder: ["human"],
+      maker: ["human"],
     })
   })
 })
