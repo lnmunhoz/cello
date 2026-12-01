@@ -27,8 +27,18 @@ export const defaultDataDir = (home: string): string => path.join(home, ".cello"
 /** Where the server's lock file is, inside its data folder. */
 export const lockPath = (dataDir: string): string => path.join(dataDir, LOCK_FILE)
 
+/** The address the server listens on unless told otherwise. */
+export const LOOPBACK_HOST = "127.0.0.1"
+
+/** The host names a page on this machine reaches the server by (its Host and Origin). */
+export const LOOPBACK_NAMES: ReadonlyArray<string> = [LOOPBACK_HOST, "localhost"]
+
+/** An address only this machine can reach: 127.0.0.0/8, ::1 or localhost. */
+export const isLoopback = (host: string): boolean =>
+  LOOPBACK_NAMES.includes(host.toLowerCase()) || /^127(\.\d{1,3}){3}$/.test(host) || host === "::1" || host === "[::1]"
+
 /** Where a running server answers: it only listens on the loopback address. */
-export const serverUrl = (port: number): string => `http://127.0.0.1:${port}`
+export const serverUrl = (port: number): string => `http://${LOOPBACK_HOST}:${port}`
 
 export interface LockInfo {
   readonly pid: number

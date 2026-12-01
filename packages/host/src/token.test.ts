@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { isTokenText, MIN_SERVER_TOKEN_LENGTH } from "./token.ts"
+import { isServerToken, isTokenText, MIN_SERVER_TOKEN_LENGTH } from "./token.ts"
 
 // One rule for the box's token, which the CLI sends in a header and the board keeps in a cookie.
 describe("isTokenText", () => {
@@ -14,7 +14,12 @@ describe("isTokenText", () => {
     }
   })
 
-  it("the server's token is at least 32 characters", () => {
-    expect(MIN_SERVER_TOKEN_LENGTH).toBe(32)
+  // There's no rate limit on guesses, so the server's token carries the weight: what `openssl rand -hex 32` makes.
+  it("the server's token is at least 64 characters, and not one character repeated", () => {
+    expect(MIN_SERVER_TOKEN_LENGTH).toBe(64)
+    expect(isServerToken("0123456789abcdef".repeat(4))).toBe(true)
+    expect(isServerToken("0123456789abcdef".repeat(4).slice(1))).toBe(false)
+    expect(isServerToken("a".repeat(80))).toBe(false)
+    expect(isServerToken(`${"0123456789abcdef".repeat(4)};`)).toBe(false)
   })
 })

@@ -1,6 +1,7 @@
 // CEL-237: a server with a token needs it on every request (Bearer header or the cello_token cookie) except
 // /login; AllowedOrigins answers first. Without a token, nothing about the server changes.
 import * as fs from "node:fs"
+import * as net from "node:net"
 import * as path from "node:path"
 import * as BunSocket from "@effect/platform-bun/BunSocket"
 import { CelloClient, makeClientLayer } from "@cello/client/client"
@@ -44,6 +45,24 @@ const handshake = (port: number, headers: Record<string, string>) =>
         ws.close()
       }
       ws.onerror = () => resolve("refused")
+    })
+  )
+
+/** Sends `lines` as a raw HTTP/1.1 request, exactly as written (fetch would tidy the path), and reads the status. */
+const rawStatus = (port: number, lines: ReadonlyArray<string>) =>
+  Effect.promise(() =>
+    new Promise<number>((resolve, reject) => {
+      let text = ""
+      const socket = net.connect(port, "127.0.0.1", () => socket.write([...lines, `Host: 127.0.0.1:${port}`, "", ""].join("\r\n")))
+      socket.on("data", (chunk) => {
+        text += chunk.toString()
+        const status = /^HTTP\/1\.1 (\d{3})/.exec(text)
+        if (status) {
+          resolve(Number(status[1]))
+          socket.destroy()
+        }
+      })
+      socket.on("error", reject)
     })
   )
 
@@ -95,6 +114,22 @@ describe("a board with a token", () => {
         location: "/",
         cookie: `cello_token=${TOKEN}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=34560000`,
       })
+    }).pipe(Effect.scoped))
+
+  it.live("opens only GET and POST on exactly /login: `//x/login` and other methods need the token", () =>
+    Effect.gen(function* () {
+      const { port, get } = yield* tokenBoard
+      // The router matches `//x/login` as itself, but URL parsing makes its path /login.
+      expect(yield* rawStatus(port, ["GET //x/login HTTP/1.1"])).toBe(401)
+      expect(yield* rawStatus(port, [
+        "GET //rpc/login HTTP/1.1",
+        "Connection: Upgrade",
+        "Upgrade: websocket",
+        "Sec-WebSocket-Version: 13",
+        "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==",
+      ])).toBe(401)
+      expect(yield* rawStatus(port, ["GET /login?next=/ HTTP/1.1"])).toBe(200)
+      for (const method of ["PUT", "DELETE", "PATCH"]) expect((yield* get("/login", { method })).status).toBe(401)
     }).pipe(Effect.scoped))
 
   it.live("checks the origin first: a foreign page gets 403 with or without the token", () =>

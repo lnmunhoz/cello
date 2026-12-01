@@ -5,7 +5,9 @@ import * as fs from "node:fs"
 import * as path from "node:path"
 import * as BunSocket from "@effect/platform-bun/BunSocket"
 import { CelloClient, makeClientLayer, newCommandId } from "@cello/client/client"
+import { parseCa } from "@cello/host/boardCa"
 import { configPath } from "@cello/host/endpoint"
+import { TEST_INTERMEDIATE, TEST_LEAF, TEST_LEAF_KEY, TEST_OTHER_ROOT, TEST_ROOT } from "@cello/host/testing/tls"
 import { APP_VERSION } from "@cello/release/version"
 import { startServer, tempDataDir } from "@cello/server/testing/servers"
 import { describe, expect, it } from "@effect/vitest"
@@ -17,7 +19,7 @@ import * as Scope from "effect/Scope"
 import { cello } from "./cli.ts"
 
 /** The box's token. */
-const TOKEN = "b0x".repeat(16)
+const TOKEN = "b0x".repeat(22)
 
 /** The board's own human, connected with the token. */
 const connectHuman = (port: number) =>
@@ -208,5 +210,53 @@ describe("cello remote", () => {
       expect((yield* run("task", "list", "--project", "CEL")).failure).toBe(
         `config.json must be mode 600: run \`chmod 600 ${configPath(home)}\`.`,
       )
+    }).pipe(Effect.scoped))
+})
+
+describe("a pinned certificate", () => {
+  /** An https server on 127.0.0.1 with the test chain; it isn't a board, so a WebSocket gets past TLS and no further. */
+  const tlsBoard = Effect.acquireRelease(
+    Effect.sync(() =>
+      Bun.serve({
+        port: 0,
+        hostname: "127.0.0.1",
+        tls: { cert: `${TEST_LEAF}${TEST_INTERMEDIATE}`, key: TEST_LEAF_KEY },
+        fetch: () => new Response("not a board", { status: 404 }),
+      })
+    ),
+    (server) => Effect.promise(() => server.stop(true)),
+  )
+
+  it.live("set pins --ca, or refuses a board no root this Mac trusts signs; commands then trust only the pinned root", () =>
+    Effect.gen(function* () {
+      const { port, dir, env, fileEnv, home } = yield* setup
+      const box = yield* tlsBoard
+      const url = `https://127.0.0.1:${box.port}`
+      const set = (...args: string[]) => cello({ port, cwd: dir, env, stdin: `${TOKEN}\n` })("remote", "set", url, ...args)
+      const status = () => cello({ port, cwd: dir, env: fileEnv, readsConfigFile: true })("remote", "status")
+
+      // The test root is in no system store.
+      const refused = yield* set()
+      expect(refused.failure).toContain(`No certificate this Mac trusts signed ${url}'s`)
+      expect(refused.failure).toContain("nothing was saved")
+      expect(fs.existsSync(configPath(home))).toBe(false)
+
+      fs.writeFileSync(path.join(dir, "root.pem"), TEST_ROOT)
+      const saved = yield* set("--ca", "root.pem")
+      // Past TLS: the server answers the handshake with its 404.
+      expect(saved.failure).toMatch(new RegExp(`^Saved ${url.replace(/\./g, "\\.")} in .*, but: Can't reach the board at .*101`))
+      expect(JSON.parse(fs.readFileSync(configPath(home), "utf8"))).toEqual({ url, token: TOKEN, ca: parseCa(TEST_ROOT) })
+      const pinned = (yield* status()).out.split("\n")
+      expect(pinned[1]).toMatch(/^Pinned {4}CN=Cello Test Root \(SHA-256 [0-9A-F:]{95}\)$/)
+      expect(pinned[2]).toContain("101")
+
+      // A root with the same name but another key: TLS refuses before the token goes out.
+      const config = JSON.parse(fs.readFileSync(configPath(home), "utf8"))
+      fs.writeFileSync(configPath(home), JSON.stringify({ ...config, ca: TEST_OTHER_ROOT }), { mode: 0o600 })
+      const other = (yield* status()).out.split("\n")[2]!
+      expect(other).toContain(`Can't reach the board at ${url}`)
+      expect(other).toContain("certificate")
+
+      expect((yield* set("--ca", "missing.pem")).failure).toBe("Can't read --ca missing.pem.")
     }).pipe(Effect.scoped))
 })

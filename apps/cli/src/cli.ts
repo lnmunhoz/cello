@@ -60,7 +60,7 @@ import { contextMilestones, milestoneHeader, milestoneLine, milestoneListText, p
 import { openTarget } from "./open.ts"
 import { pageFiles } from "./pageFiles.ts"
 import { relatedText } from "./related.ts"
-import { clearRemote, diskFiles, remoteStatusText, saveRemote, tlsFor, webSocketWithTls } from "./remote.ts"
+import { clearRemote, diskFiles, parseRemote, pinnedRootFor, remoteStatusText, saveRemote, tlsFor, webSocketWithTls } from "./remote.ts"
 import { kindsOf, searchText } from "./search.ts"
 import { repoRootFor } from "./repo.ts"
 import { installService, restartService, serviceStatus, uninstallService } from "./launchd.ts"
@@ -85,7 +85,7 @@ const endpointOf = Effect.gen(function* () {
 /** The `Authorization` header a remote board needs; none for the local server. */
 const authHeaders = (endpoint: Endpoint): Record<string, string> => endpoint.kind === "remote" ? { authorization: `Bearer ${endpoint.token}` } : {}
 
-/** The WebSocket to a board, with the token and, for an https board, this machine's trusted CAs (tlsFor). */
+/** The WebSocket to a board, with the token and, for an https board, the CA it must chain to (tlsFor). */
 const boardSocket = (endpoint: Endpoint) => {
   const options = { headers: authHeaders(endpoint) }
   const boardTls = tlsFor(endpoint)
@@ -1352,7 +1352,7 @@ const startCommand = Command.make("start", {}, () => start).pipe(
   Command.withDescription(
     "Run the Cello server on 127.0.0.1:4747 with data in ~/.cello (CELLO_PORT, CELLO_DATA_DIR), serving its built-in web app, or every file in CELLO_WEB_DIR " +
       "when that folder has an index.html. To serve other machines (the box), set CELLO_HOST (the address to listen on), CELLO_ALLOWED_HOSTS (the names a " +
-      "proxy serves it under, like cello.box) and CELLO_SERVER_TOKEN or CELLO_SERVER_TOKEN_FILE (at least 32 characters); it refuses to listen beyond this machine without a token.",
+      "proxy serves it under, like cello.box) and CELLO_SERVER_TOKEN or CELLO_SERVER_TOKEN_FILE (at least 64 characters); it refuses to listen beyond this machine without a token.",
   ),
 )
 
@@ -1481,26 +1481,39 @@ const boardBuild = (endpoint: Endpoint, checkVersion: boolean) =>
 
 const remoteSet = Command.make("set", {
   url: Argument.String("url").pipe(Argument.withDescription("The board's address, e.g. https://cello.box.")),
+  ca: Flag.String("ca").pipe(
+    Flag.optional,
+    Flag.withDescription("A PEM file with the root CA to pin, instead of the trusted root that signed the board's certificate."),
+  ),
 }, (input) =>
   Effect.gen(function* () {
-    const { env, readStdin } = yield* CliEnv
-    const token = yield* Effect.promise(readStdin)
-    const { file, endpoint } = yield* Effect.try({
-      try: () => saveRemote(homeOf(env), input.url, token, diskFiles),
-      catch: (error) => new CliFailure({ message: (error as Error).message }),
+    const { env, cwd, readStdin } = yield* CliEnv
+    const failure = (error: unknown) => new CliFailure({ message: (error as Error).message })
+    const stdin = yield* Effect.promise(readStdin)
+    const { url, token } = yield* Effect.try({ try: () => parseRemote(input.url, stdin), catch: failure })
+    const given = yield* Option.match(input.ca, {
+      onNone: () => Effect.succeed(undefined),
+      onSome: (file) => Effect.try({ try: () => fs.readFileSync(path.resolve(cwd, file), "utf8"), catch: () => new CliFailure({ message: `Can't read --ca ${file}.` }) }),
     })
+    // Pinned before anything is saved: a board no trusted root signs saves nothing.
+    const ca = yield* Effect.tryPromise({ try: () => pinnedRootFor(url, given), catch: failure })
+    const { file, endpoint } = yield* Effect.try({ try: () => saveRemote(homeOf(env), { url, token, ca }, diskFiles), catch: failure })
     const build = yield* boardBuild(endpoint, true).pipe(
       Effect.mapError((error) => new CliFailure({ message: `Saved ${endpoint.httpUrl} in ${file}, but: ${error.message}` })),
     )
     yield* print(`Saved ${endpoint.httpUrl} in ${file}. Every cello command now uses that board (Cello ${build.version}).`)
   })).pipe(
     Command.withDescription(
-      "Use the board on another machine (the box) for every command: reads the token from stdin, saves the address and token in " +
-        "~/.config/cello/config.json (mode 600), then checks that the board answers. CELLO_URL and CELLO_TOKEN override the file; " +
-        "CELLO_PORT or CELLO_DATA_DIR make a run ignore it, so dev servers and tests stay local.",
+      "Use the board on another machine (the box) for every command: reads the token from stdin, pins the root CA that signed an " +
+        "https board's certificate (one this Mac trusts, or --ca), saves the address, token and root in ~/.config/cello/config.json " +
+        "(mode 600), then checks that the board answers. From then on the CLI trusts only that root for the board. CELLO_URL and " +
+        "CELLO_TOKEN override the file; CELLO_PORT or CELLO_DATA_DIR make a run ignore it, so dev servers and tests stay local.",
     ),
     Command.withShortDescription("Use the board on another machine; the token comes on stdin."),
-    Command.withExamples([{ command: "cello remote set https://cello.box < token.txt", description: "Save the box's address and token" }]),
+    Command.withExamples([
+      { command: "cello remote set https://cello.box < token.txt", description: "Save the box's address and token, pinning its root CA" },
+      { command: "cello remote set https://cello.box --ca root.crt < token.txt", description: "Pin this root CA instead" },
+    ]),
   )
 
 const remoteClear = Command.make("clear", {}, () =>
@@ -1520,7 +1533,7 @@ const remoteStatus = Command.make("status", {}, () =>
       server,
       cli: { version: build?.version ?? VERSION, commit: build?.commit ?? null },
     }))
-  })).pipe(Command.withDescription("Show which board commands use, where that setting comes from, the board's version and this cello's."))
+  })).pipe(Command.withDescription("Show which board commands use, where that setting comes from, the root CA pinned for it (subject and SHA-256 fingerprint), the board's version and this cello's."))
 
 const remote = Command.make("remote").pipe(
   Command.withDescription("The board on another machine (the box) that commands use instead of this Mac's server: set, clear, status."),

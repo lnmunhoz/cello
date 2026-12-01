@@ -1,7 +1,16 @@
 import { describe, expect, it } from "vitest"
-import { AUTH_COOKIE, isAuthorized, isPageRequest, LOGIN_LIMIT, rateLimit, sameToken, sessionCookie } from "./Auth.ts"
+import { AUTH_COOKIE, isAuthorized, isLoginRequest, isPageRequest, sameToken, sessionCookie } from "./Auth.ts"
 
 const TOKEN = "t".repeat(64)
+
+describe("isLoginRequest", () => {
+  it("is GET or POST on exactly /login, with or without a query", () => {
+    expect(isLoginRequest("GET", "/login")).toBe(true)
+    expect(isLoginRequest("POST", "/login?next=/")).toBe(true)
+    for (const url of ["//x/login", "//login", "/login/", "/x/login", "/LOGIN"]) expect(isLoginRequest("GET", url)).toBe(false)
+    for (const method of ["PUT", "DELETE", "OPTIONS", "HEAD"]) expect(isLoginRequest(method, "/login")).toBe(false)
+  })
+})
 
 describe("sameToken", () => {
   it("is true only for the exact token", () => {
@@ -46,14 +55,3 @@ describe("sessionCookie", () => {
   })
 })
 
-describe("rateLimit", () => {
-  it("allows 10 tries a minute, then refuses until the oldest is a minute old", () => {
-    expect(LOGIN_LIMIT).toEqual({ tries: 10, perMillis: 60_000 })
-    const allow = rateLimit(LOGIN_LIMIT)
-    for (let i = 0; i < 10; i++) expect(allow(1_000 + i)).toBe(true)
-    expect(allow(1_010)).toBe(false)
-    expect(allow(60_999)).toBe(false)
-    expect(allow(61_000)).toBe(true)
-    expect(allow(61_000)).toBe(false)
-  })
-})

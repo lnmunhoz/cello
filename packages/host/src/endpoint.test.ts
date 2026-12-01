@@ -2,7 +2,9 @@ import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
 import { describe, expect, it } from "vitest"
+import { parseCa } from "./boardCa.ts"
 import { configPath, type ConfigFile, localEndpoint, parseBoardUrl, readConfigFile, resolveEndpoint } from "./endpoint.ts"
+import { TEST_OTHER_ROOT, TEST_ROOT } from "./testing/tls.ts"
 
 const HOME = "/Users/lucas"
 const CONFIG = "/Users/lucas/.config/cello/config.json"
@@ -11,7 +13,8 @@ const saved = (value: unknown, mode = 0o100600): Record<string, ConfigFile> => (
 })
 /** A reader over `files`; it never touches the disk, so no test reads the real ~/.config/cello. */
 const reader = (files: Record<string, ConfigFile> = {}) => (file: string) => files[file]
-const box = saved({ url: "https://cello.box", token: "saved-token" })
+const box = saved({ url: "https://cello.box", token: "saved-token", ca: TEST_ROOT })
+const PINNED = parseCa(TEST_ROOT)!
 
 describe("resolveEndpoint", () => {
   it("is the local server on 4747 with no setting", () => {
@@ -30,6 +33,7 @@ describe("resolveEndpoint", () => {
       httpUrl: "https://cello.box",
       wsUrl: "wss://cello.box/rpc",
       token: "saved-token",
+      ca: PINNED,
     })
   })
 
@@ -88,10 +92,40 @@ describe("resolveEndpoint", () => {
   })
 })
 
+describe("the pinned certificate", () => {
+  const caFile = { "/tmp/ca.pem": { text: TEST_OTHER_ROOT, mode: 0o100644 } }
+
+  it("is the file's for its own board, even when CELLO_URL and CELLO_TOKEN name it", () => {
+    expect(resolveEndpoint({ HOME, CELLO_URL: "https://cello.box", CELLO_TOKEN: "env-token", CELLO_CA: "/tmp/ca.pem" }, reader({ ...box, ...caFile })))
+      .toMatchObject({ token: "env-token", ca: PINNED })
+  })
+
+  it("is CELLO_CA for any other CELLO_URL, else none, so the system's certificates apply", () => {
+    expect(resolveEndpoint({ HOME, CELLO_URL: "https://other.box", CELLO_TOKEN: "t", CELLO_CA: "/tmp/ca.pem" }, reader({ ...box, ...caFile })))
+      .toMatchObject({ httpUrl: "https://other.box", ca: parseCa(TEST_OTHER_ROOT) })
+    expect(resolveEndpoint({ HOME, CELLO_URL: "https://other.box", CELLO_TOKEN: "t" }, reader(box))).toMatchObject({ ca: undefined })
+    expect(() => resolveEndpoint({ HOME, CELLO_URL: "https://other.box", CELLO_TOKEN: "t", CELLO_CA: "/tmp/nope.pem" }, reader()))
+      .toThrow("CELLO_CA must be a PEM certificate file; can't use /tmp/nope.pem.")
+    expect(() => resolveEndpoint({ HOME, CELLO_URL: "https://other.box", CELLO_TOKEN: "t", CELLO_CA: "/tmp/ca.pem" }, reader({ "/tmp/ca.pem": { text: "junk", mode: 0 } })))
+      .toThrow("CELLO_CA must be a PEM certificate file")
+  })
+
+  it("must be in a saved https setting: one saved before pinning is refused", () => {
+    expect(() => resolveEndpoint({ HOME }, reader(saved({ url: "https://cello.box", token: "t" })))).toThrow(
+      "config.json has no pinned certificate for https://cello.box: run `cello remote set` again to pin the board's certificate.",
+    )
+    expect(() => resolveEndpoint({ HOME }, reader(saved({ url: "https://cello.box", token: "t", ca: "junk" })))).toThrow(
+      "config.json is not valid: ca is not a PEM certificate",
+    )
+    // Plain http has no certificate to pin.
+    expect(resolveEndpoint({ HOME }, reader(saved({ url: "http://cello.box:8080", token: "t" })))).toMatchObject({ httpUrl: "http://cello.box:8080", ca: undefined })
+  })
+})
+
 describe("tokens", () => {
   it("are trimmed, and a blank one counts as missing", () => {
     expect(resolveEndpoint({ HOME, CELLO_URL: "https://cello.box", CELLO_TOKEN: "  env-token\n" }, reader())).toMatchObject({ token: "env-token" })
-    expect(resolveEndpoint({ HOME }, reader(saved({ url: "https://cello.box", token: " saved-token\n" })))).toMatchObject({ token: "saved-token" })
+    expect(resolveEndpoint({ HOME }, reader(saved({ url: "https://cello.box", token: " saved-token\n", ca: TEST_ROOT })))).toMatchObject({ token: "saved-token" })
     // A blank CELLO_TOKEN falls back to the file's, as if it weren't set.
     expect(resolveEndpoint({ HOME, CELLO_URL: "https://cello.box", CELLO_TOKEN: "  " }, reader(box))).toMatchObject({ token: "saved-token" })
     expect(() => resolveEndpoint({ HOME, CELLO_URL: "https://cello.box", CELLO_TOKEN: " \t" }, reader())).toThrow("CELLO_URL is set but no token")

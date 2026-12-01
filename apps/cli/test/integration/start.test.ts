@@ -176,7 +176,7 @@ describe("cello start", () => {
   it.live("CEL-237: with a token it prints the same banner, never the token, and every request needs it", () =>
     Effect.gen(function* () {
       const dataDir = yield* tempDataDir
-      const token = "f".repeat(64)
+      const token = "f00d".repeat(16)
       const proc = yield* spawnStart({ CELLO_DATA_DIR: path.join(dataDir, "data"), CELLO_PORT: "0", CELLO_SERVER_TOKEN: token })
       const banner = yield* readUntil(proc.stdout, RUNNING)
       const port = Number(RUNNING.exec(banner)![1])
@@ -198,7 +198,7 @@ describe("cello start", () => {
       expect((yield* run({ CELLO_HOST: "0.0.0.0" })).failure).toBe(
         "CELLO_HOST=0.0.0.0 lets other machines reach the board: set CELLO_SERVER_TOKEN (or CELLO_SERVER_TOKEN_FILE) too. Make one with `openssl rand -hex 32`.",
       )
-      expect((yield* run({ CELLO_HOST: "0.0.0.0", CELLO_SERVER_TOKEN: "short" })).failure).toContain("at least 32 characters")
+      expect((yield* run({ CELLO_HOST: "0.0.0.0", CELLO_SERVER_TOKEN: "short" })).failure).toContain("at least 64 characters")
       const missing = path.join(dataDir, "no-token")
       expect((yield* run({ CELLO_HOST: "0.0.0.0", CELLO_SERVER_TOKEN_FILE: missing })).failure).toBe(`Couldn't read CELLO_SERVER_TOKEN_FILE (${missing}).`)
       expect(fs.readdirSync(dataDir)).toEqual([])

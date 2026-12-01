@@ -3,12 +3,20 @@
 // caller passes the reader, so tests never read the real config file.
 import * as fs from "node:fs"
 import * as path from "node:path"
+import { parseCa } from "./boardCa.ts"
 import { homeOf, portOf, serverUrl } from "./serverLock.ts"
 import { isTokenText, TOKEN_CHARACTERS } from "./token.ts"
 
 export type Endpoint =
   | { readonly kind: "local"; readonly port: number; readonly httpUrl: string; readonly wsUrl: string }
-  | { readonly kind: "remote"; readonly httpUrl: string; readonly wsUrl: string; readonly token: string }
+  | {
+    readonly kind: "remote"
+    readonly httpUrl: string
+    readonly wsUrl: string
+    readonly token: string
+    /** The one root CA (PEM) an https board's certificate must chain to; undefined: the system's certificates. */
+    readonly ca: string | undefined
+  }
 
 /** A config file's text and its `stat` mode. */
 export interface ConfigFile {
@@ -39,8 +47,8 @@ const withWs = (httpUrl: string) => `${httpUrl.replace(/^http/, "ws")}/rpc`
 /** The server on this machine, on `port`. */
 export const localEndpoint = (port: number): Endpoint => ({ kind: "local", port, httpUrl: serverUrl(port), wsUrl: withWs(serverUrl(port)) })
 
-/** A board elsewhere, at `httpUrl` (as parseBoardUrl gives it), reached with `token`. */
-export const remoteEndpoint = (httpUrl: string, token: string): Endpoint => ({ kind: "remote", httpUrl, wsUrl: withWs(httpUrl), token })
+/** A board elsewhere, at `httpUrl` (as parseBoardUrl gives it), reached with `token`, its certificate signed by `ca`. */
+export const remoteEndpoint = (httpUrl: string, token: string, ca?: string): Endpoint => ({ kind: "remote", httpUrl, wsUrl: withWs(httpUrl), token, ca })
 
 /**
  * The file's text and mode; undefined when it can't be read at all (missing, a file where its folder should be,
@@ -60,7 +68,7 @@ const savedConfig = (file: string, readFile: (path: string) => ConfigFile | unde
   // The token is a password to the whole board.
   if ((found.mode & 0o077) !== 0) throw new EndpointError(`config.json must be mode 600: run \`chmod 600 ${file}\`.`)
   const invalid = (reason: string) => new EndpointError(`config.json is not valid: ${reason} (${file}). Run \`cello remote set\` again, or \`cello remote clear\`.`)
-  let value: { url?: unknown; token?: unknown }
+  let value: { url?: unknown; token?: unknown; ca?: unknown }
   try {
     value = JSON.parse(found.text) ?? {}
   } catch {
@@ -72,14 +80,28 @@ const savedConfig = (file: string, readFile: (path: string) => ConfigFile | unde
   const token = typeof value.token === "string" ? value.token.trim() : ""
   if (token === "") throw invalid("token is missing")
   if (!isTokenText(token)) throw invalid(`the token has a character a token can't have: ${TOKEN_CHARACTERS}`)
-  return { url, token }
+  const ca = typeof value.ca === "string" ? parseCa(value.ca) : undefined
+  if (ca === null) throw invalid("ca is not a PEM certificate")
+  if (ca === undefined && url.startsWith("https:")) {
+    throw new EndpointError(`config.json has no pinned certificate for ${url}: run \`cello remote set\` again to pin the board's certificate.`)
+  }
+  return { url, token, ca }
+}
+
+/** The certificate in the file CELLO_CA names, for a CELLO_URL board with none pinned; undefined when it's unset. */
+const envCa = (file: string | undefined, readFile: (path: string) => ConfigFile | undefined) => {
+  if (!file) return undefined
+  const ca = parseCa(readFile(file)?.text ?? "")
+  if (ca === null) throw new EndpointError(`CELLO_CA must be a PEM certificate file; can't use ${file}.`)
+  return ca
 }
 
 /**
  * The board this run talks to, by the first rule that applies: CELLO_URL (its token from CELLO_TOKEN, else the
  * file); else ~/.config/cello/config.json, unless CELLO_PORT or CELLO_DATA_DIR is set (dev servers and tests
- * stay local); else the local server on CELLO_PORT, 4747 by default. Throws an EndpointError for a setting
- * it can't use.
+ * stay local); else the local server on CELLO_PORT, 4747 by default. An https board's certificate must chain to
+ * the root the file pinned for it; a CELLO_URL board the file doesn't name uses CELLO_CA, else the system's
+ * certificates. Throws an EndpointError for a setting it can't use.
  */
 export const resolveEndpoint = (env: Readonly<Record<string, string | undefined>>, readFile: (path: string) => ConfigFile | undefined): Endpoint => {
   const fileApplies = !env.CELLO_PORT && !env.CELLO_DATA_DIR
@@ -87,16 +109,16 @@ export const resolveEndpoint = (env: Readonly<Record<string, string | undefined>
   if (env.CELLO_URL) {
     const url = parseBoardUrl(env.CELLO_URL)
     if (url === null) throw new EndpointError(`CELLO_URL must be an http or https address, like https://cello.box; it is "${env.CELLO_URL}".`)
-    // The file's token only goes to the host it was saved for.
-    const sameOrigin = (config: { url: string } | undefined) => config !== undefined && new URL(config.url).origin === new URL(url).origin
     // Trimmed, so a blank CELLO_TOKEN counts as unset.
     const fromEnv = env.CELLO_TOKEN?.trim() || undefined
     if (fromEnv !== undefined && !isTokenText(fromEnv)) throw new EndpointError(`CELLO_TOKEN has a character a token can't have: ${TOKEN_CHARACTERS}.`)
-    const config = fromEnv ? undefined : saved()
-    const token = fromEnv ?? (sameOrigin(config) ? config!.token : undefined)
+    // The file's token and pinned certificate only go to the board they were saved for.
+    const config = saved()
+    const same = config !== undefined && config.url === url ? config : undefined
+    const token = fromEnv ?? same?.token
     if (!token) throw new EndpointError("CELLO_URL is set but no token: set CELLO_TOKEN too, or save one with `cello remote set`.")
-    return remoteEndpoint(url, token)
+    return remoteEndpoint(url, token, same?.ca ?? envCa(env.CELLO_CA, readFile))
   }
   const config = saved()
-  return config ? remoteEndpoint(config.url, config.token) : localEndpoint(portOf(env))
+  return config ? remoteEndpoint(config.url, config.token, config.ca) : localEndpoint(portOf(env))
 }

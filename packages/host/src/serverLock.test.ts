@@ -2,7 +2,7 @@ import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
 import { describe, expect, it } from "vitest"
-import { DB_FILE, DEFAULT_PORT, defaultDataDir, homeOf, LOCK_FILE, lockPath, parseLock, portOf, readLock, serverUrl } from "./serverLock.ts"
+import { DB_FILE, DEFAULT_PORT, defaultDataDir, homeOf, isLoopback, LOCK_FILE, LOOPBACK_HOST, LOOPBACK_NAMES, lockPath, parseLock, portOf, readLock, serverUrl } from "./serverLock.ts"
 
 // These values decide where the human's live board is read from (`cello start`, the desktop app, the background
 // service). They are pinned here byte for byte; change one only on purpose, with a migration for existing boards.
@@ -17,6 +17,18 @@ describe("the defaults a board is found by", () => {
   it("puts the lock file inside the data folder, and the server's address on 127.0.0.1", () => {
     expect(lockPath("/Users/lucas/.cello")).toBe("/Users/lucas/.cello/server.lock")
     expect(serverUrl(4747)).toBe("http://127.0.0.1:4747")
+  })
+})
+
+describe("loopback", () => {
+  it("is where the server listens by default, and the names a local page uses", () => {
+    expect(LOOPBACK_HOST).toBe("127.0.0.1")
+    expect(LOOPBACK_NAMES).toEqual(["127.0.0.1", "localhost"])
+  })
+
+  it("isLoopback is 127.0.0.0/8, ::1 and localhost", () => {
+    for (const host of ["127.0.0.1", "127.1.2.3", "::1", "[::1]", "localhost", "LOCALHOST"]) expect(isLoopback(host)).toBe(true)
+    for (const host of ["0.0.0.0", "::", "192.168.1.2", "100.64.0.1", "cello.box", "127.0.0.1.evil", "1270.0.0.1"]) expect(isLoopback(host)).toBe(false)
   })
 })
 

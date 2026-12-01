@@ -1,8 +1,8 @@
 import { serverUrl } from "@cello/host/serverLock"
 import { describe, expect, it } from "vitest"
-import { DEFAULT_HOST, isLoopback, listenFromEnv, listenProblem, listenUrl } from "./listen.ts"
+import { DEFAULT_HOST, listenFromEnv, listenProblem, listenUrl } from "./listen.ts"
 
-const TOKEN = "a".repeat(64)
+const TOKEN = "0123456789abcdef".repeat(4)
 const noFile = (file: string): string => {
   throw new Error(`read ${file}`)
 }
@@ -23,7 +23,7 @@ describe("listenFromEnv", () => {
     const files = { "/run/secrets/token": `  ${TOKEN}\n` } as Record<string, string>
     const read = (file: string) => files[file] ?? noFile(file)
     expect(listenFromEnv({ CELLO_SERVER_TOKEN_FILE: "/run/secrets/token" }, read).token).toBe(TOKEN)
-    expect(listenFromEnv({ CELLO_SERVER_TOKEN_FILE: "/run/secrets/token", CELLO_SERVER_TOKEN: "b".repeat(40) }, read).token).toBe("b".repeat(40))
+    expect(listenFromEnv({ CELLO_SERVER_TOKEN_FILE: "/run/secrets/token", CELLO_SERVER_TOKEN: "b".repeat(70) }, read).token).toBe("b".repeat(70))
   })
 
   it("says which file it couldn't read, never what's in it", () => {
@@ -31,12 +31,6 @@ describe("listenFromEnv", () => {
   })
 })
 
-describe("isLoopback", () => {
-  it("is 127.0.0.0/8, ::1 and localhost", () => {
-    for (const host of ["127.0.0.1", "127.1.2.3", "::1", "[::1]", "localhost", "LOCALHOST"]) expect(isLoopback(host)).toBe(true)
-    for (const host of ["0.0.0.0", "::", "192.168.1.2", "100.64.0.1", "cello.box", "127.0.0.1.evil", "1270.0.0.1"]) expect(isLoopback(host)).toBe(false)
-  })
-})
 
 describe("listenProblem (fails closed)", () => {
   it("is nothing for the default: loopback, no token", () => {
@@ -58,17 +52,19 @@ describe("listenProblem (fails closed)", () => {
     )
   })
 
-  it("refuses a short token, or one a cookie can't carry, without printing it", () => {
-    const short = "s".repeat(31)
+  it("refuses a short token, one character repeated, or one a cookie can't carry, without printing it", () => {
+    const short = TOKEN.slice(1)
     const problem = listenProblem({ host: "0.0.0.0", allowedHosts: [], token: short })
     expect(problem).toBe(
-      "The token must be at least 32 characters, with no spaces, quotes, commas, semicolons or backslashes. Make one with `openssl rand -hex 32`.",
+      "The token must be at least 64 characters, not one character repeated, with no spaces, quotes, commas, semicolons or backslashes. " +
+        "Make one with `openssl rand -hex 32`.",
     )
+    expect(listenProblem({ host: "127.0.0.1", allowedHosts: [], token: "s".repeat(64) })).toBe(problem)
     expect(problem).not.toContain(short)
     expect(listenProblem({ host: "127.0.0.1", allowedHosts: [], token: "" })).toBe(problem)
     expect(listenProblem({ host: "127.0.0.1", allowedHosts: [], token: `${TOKEN};x` })).toBe(problem)
     expect(listenProblem({ host: "127.0.0.1", allowedHosts: [], token: `${TOKEN} x` })).toBe(problem)
-    expect(listenProblem({ host: "127.0.0.1", allowedHosts: [], token: "s".repeat(32) })).toBeNull()
+    expect(listenProblem({ host: "127.0.0.1", allowedHosts: [], token: TOKEN })).toBeNull()
   })
 
   it("refuses an allowed host with a scheme, a port or a path", () => {

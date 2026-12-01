@@ -24,6 +24,7 @@ export const sameToken = (given: string | undefined, token: string): boolean =>
 
 /** Does the request carry the token, as a Bearer header or the cookie? */
 export const isAuthorized = (headers: Headers, cookies: Headers, token: string): boolean => {
+  // Effect 4.1.4 parses Bearer only inside HttpApi security, not for a router middleware.
   const bearer = /^Bearer (.+)$/i.exec(headers["authorization"] ?? "")?.[1]
   return sameToken(bearer, token) || sameToken(cookies[AUTH_COOKIE], token)
 }
@@ -36,26 +37,19 @@ export const isPageRequest = (method: string, headers: Headers): boolean =>
 export const sessionCookie = (token: string): string =>
   `${AUTH_COOKIE}=${token}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${COOKIE_MAX_AGE}`
 
-export const LOGIN_LIMIT = { tries: 10, perMillis: 60_000 } as const
-
-/** A sliding-window limiter: `allow(now)` is true and counts the try while fewer than `tries` fell in the last `perMillis`. */
-export const rateLimit = (limit: { readonly tries: number; readonly perMillis: number }) => {
-  const tries: number[] = []
-  return (now: number): boolean => {
-    while (tries.length > 0 && tries[0]! <= now - limit.perMillis) tries.shift()
-    if (tries.length >= limit.tries) return false
-    tries.push(now)
-    return true
-  }
-}
-
-const pathnameOf = (url: string): string | null => URL.parse(url, "http://cello.local")?.pathname ?? null
+/**
+ * GET or POST on exactly /login, the only requests open without the token. The path is the request line's up to
+ * the query, as the router matches it: URL parsing would read `//x/login` as host x, path /login, while the
+ * router serves the web app for it.
+ */
+export const isLoginRequest = (method: string, url: string): boolean =>
+  (method === "GET" || method === "POST") && url.split("?")[0] === LOGIN_PATH
 
 /** Global HTTP middleware: lets through /login and requests with the token; the rest get 302 /login or 401. */
 export const layer = (token: string) => HttpRouter.middleware(
   (httpEffect) =>
     Effect.flatMap(Effect.service(HttpServerRequest.HttpServerRequest), (request) =>
-      pathnameOf(request.url) === LOGIN_PATH || isAuthorized(request.headers, request.cookies, token)
+      isLoginRequest(request.method, request.url) || isAuthorized(request.headers, request.cookies, token)
         ? httpEffect
         : Effect.succeed(isPageRequest(request.method, request.headers)
           ? HttpServerResponse.redirect(LOGIN_PATH, { status: 302 })

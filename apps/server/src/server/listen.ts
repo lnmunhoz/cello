@@ -4,7 +4,8 @@
 //   CELLO_HOST           the bind address; default 127.0.0.1
 //   CELLO_ALLOWED_HOSTS  host names, comma-separated, accepted as Host on 443 with origin https://<host>
 //   CELLO_SERVER_TOKEN   the token, or CELLO_SERVER_TOKEN_FILE: a file holding it (trimmed)
-import { isTokenText, MIN_SERVER_TOKEN_LENGTH } from "@cello/host/token"
+import { isLoopback, LOOPBACK_HOST } from "@cello/host/serverLock"
+import { isServerToken, MIN_SERVER_TOKEN_LENGTH } from "@cello/host/token"
 import * as Schema from "effect/Schema"
 
 type Env = Readonly<Record<string, string | undefined>>
@@ -16,7 +17,7 @@ export interface Listen {
   readonly token: string | undefined
 }
 
-export const DEFAULT_HOST = "127.0.0.1"
+export const DEFAULT_HOST = LOOPBACK_HOST
 
 const MAKE_ONE = "Make one with `openssl rand -hex 32`."
 
@@ -38,10 +39,6 @@ export const listenFromEnv = (env: Env, readFile: (file: string) => string): Lis
   }
 }
 
-/** 127.0.0.0/8, ::1 and localhost: only this machine can reach them. */
-export const isLoopback = (host: string): boolean =>
-  /^127(\.\d{1,3}){3}$/.test(host) || host === "::1" || host === "[::1]" || host.toLowerCase() === "localhost"
-
 const HOST_NAME = /^[a-z0-9.-]+$/
 
 /** Why the server must not start with `listen`, or null. Never quotes the token. */
@@ -53,10 +50,11 @@ export const listenProblem = (listen: Listen): string | null => {
     if (listen.allowedHosts.length > 0) return `CELLO_ALLOWED_HOSTS lets other machines reach the board: set CELLO_SERVER_TOKEN (or CELLO_SERVER_TOKEN_FILE) too. ${MAKE_ONE}`
     return null
   }
-  // Cookie-safe (isTokenText), since the board's cookie holds the raw token.
-  return listen.token.length >= MIN_SERVER_TOKEN_LENGTH && isTokenText(listen.token)
+  // Cookie-safe too, since the board's cookie holds the raw token.
+  return isServerToken(listen.token)
     ? null
-    : `The token must be at least 32 characters, with no spaces, quotes, commas, semicolons or backslashes. ${MAKE_ONE}`
+    : `The token must be at least ${MIN_SERVER_TOKEN_LENGTH} characters, not one character repeated, with no spaces, quotes, commas, semicolons ` +
+      `or backslashes. ${MAKE_ONE}`
 }
 
 /** The address the startup banner prints. For 127.0.0.1 it's serverUrl's, which the desktop app's parseBanner reads. */
