@@ -58,6 +58,7 @@ export interface MoveTask extends Neighbors {
 export interface SetTaskLabels {
   readonly commandId: string
   readonly id: string
+  readonly expectedVersion?: number
   readonly add: ReadonlyArray<string>
   readonly remove: ReadonlyArray<string>
 }
@@ -65,6 +66,7 @@ export interface SetTaskLabels {
 export interface SetTaskMilestone {
   readonly commandId: string
   readonly id: string
+  readonly expectedVersion?: number
   /** null takes it out of its milestone. */
   readonly milestoneId: string | null
 }
@@ -76,12 +78,12 @@ export class TaskService extends Context.Service<TaskService, {
   readonly create: (input: CreateTask) => Write<NotFound | Invalid>
   readonly update: (input: UpdateTask) => Write<NotFound | Invalid | VersionConflict>
   readonly move: (input: MoveTask) => Write<NotFound | Invalid | VersionConflict>
-  readonly setLabels: (input: SetTaskLabels) => Write<NotFound | Invalid>
+  readonly setLabels: (input: SetTaskLabels) => Write<NotFound | Invalid | VersionConflict>
   /**
    * Puts the task in a milestone (CEL-113), at most one, or takes it out (null). Only an open milestone
    * of the task's own project.
    */
-  readonly setMilestone: (input: SetTaskMilestone) => Write<NotFound | Invalid>
+  readonly setMilestone: (input: SetTaskMilestone) => Write<NotFound | Invalid | VersionConflict>
   readonly archive: (input: ById) => Write<NotFound | Invalid>
   readonly unarchive: (input: ById) => Write<NotFound | Invalid>
   readonly history: (id: string) => Effect.Effect<ReadonlyArray<CelloEvent>, NotFound>
@@ -384,6 +386,7 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const { now, emit } = context
         const current = yield* load(input.id)
+        yield* checkVersion(current, input.expectedVersion, context.caller)
         const workspaceId = yield* workspaceOf(current.projectId)
         const added = [...new Set(input.add)].filter((id) => !current.labelIds.includes(id))
         const removed = [...new Set(input.remove)].filter((id) => current.labelIds.includes(id))
@@ -408,6 +411,7 @@ const make = Effect.gen(function* () {
     return yield* commands.write({ commandId: input.commandId, rpc: "task.setMilestone" }, (context) =>
       Effect.gen(function* () {
         const current = yield* load(input.id)
+        yield* checkVersion(current, input.expectedVersion, context.caller)
         const before = current.milestoneId ?? null
         if (before === input.milestoneId) return current
         if (input.milestoneId !== null) yield* requireMilestone(current.projectId, input.milestoneId)

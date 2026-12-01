@@ -240,17 +240,18 @@ export const CelloRpcs = RpcGroup.make(
     success: write(Task),
     error: Schema.Union([NotFound, Invalid, VersionConflict]),
   }),
+  // `expectedVersion` (CEL-153): as task.move's. A server older than it drops the field and doesn't check.
   Rpc.make("task.setLabels", {
-    payload: { commandId, id: Id, add: Schema.Array(Id), remove: Schema.Array(Id) },
+    payload: { commandId, id: Id, expectedVersion: Schema.optionalKey(Schema.Number), add: Schema.Array(Id), remove: Schema.Array(Id) },
     success: write(Task),
-    error: Schema.Union([NotFound, Invalid]),
+    error: Schema.Union([NotFound, Invalid, VersionConflict]),
   }),
   // At most one milestone per task (CEL-113); null takes it out. Only an open milestone of the task's
   // own project.
   Rpc.make("task.setMilestone", {
-    payload: { commandId, id: Id, milestoneId: Schema.NullOr(Id) },
+    payload: { commandId, id: Id, expectedVersion: Schema.optionalKey(Schema.Number), milestoneId: Schema.NullOr(Id) },
     success: write(Task),
-    error: Schema.Union([NotFound, Invalid]),
+    error: Schema.Union([NotFound, Invalid, VersionConflict]),
   }),
   Rpc.make("task.archive", { payload: { commandId, id: Id }, success: write(Task), error: Schema.Union([NotFound, Invalid]) }),
   Rpc.make("task.unarchive", { payload: { commandId, id: Id }, success: write(Task), error: Schema.Union([NotFound, Invalid]) }),

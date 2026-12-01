@@ -4,6 +4,7 @@ import * as Exit from "effect/Exit"
 import * as SqlClient from "effect/sql/SqlClient"
 import { Caller } from "@cello/contract/rpcs"
 import * as LabelService from "../label/LabelService.ts"
+import * as MilestoneService from "../milestone/MilestoneService.ts"
 import * as ProjectService from "../project/ProjectService.ts"
 import * as StatusService from "../status/StatusService.ts"
 import { cmd, setupProject } from "../testing/fixtures.ts"
@@ -323,6 +324,35 @@ describe("TaskService labels and archiving", () => {
       expect(result.version).toBe(2)
       const noop = yield* tasks.setLabels({ commandId: cmd(), id: task.id, add: [ui.id], remove: [] })
       expect(noop.seq).toBeNull()
+    })))
+
+  // CEL-153: chat's preview carries the version it showed; labels and milestone check it on the server.
+  it.effect("setLabels and setMilestone with a stale expectedVersion fail when someone else changed the task; a replay returns its receipt", () =>
+    run(Effect.gen(function* () {
+      const tasks = yield* TaskService.TaskService
+      const sql = yield* SqlClient.SqlClient
+      const { project } = yield* setupProject
+      const { result: ui } = yield* (yield* LabelService.LabelService).create({ commandId: cmd(), projectId: project.id, name: "UI", color: "#00FF00" })
+      const { result: m3 } = yield* (yield* MilestoneService.MilestoneService).create({ commandId: cmd(), projectId: project.id, name: "M3" })
+      const { result: task } = yield* tasks.create({ commandId: cmd(), projectId: project.id, title: "T" })
+      const labelled = cmd()
+      yield* tasks.setLabels({ commandId: labelled, id: task.id, expectedVersion: 1, add: [ui.id], remove: [] })
+
+      yield* sql`INSERT INTO actors (id, kind, name, client, color, created_at)
+        VALUES ('claude', 'agent', 'Claude', 'Claude Code', '#D97706', 0)`.pipe(Effect.orDie)
+      yield* tasks.update({ commandId: cmd(), id: task.id, expectedVersion: 2, title: "By Claude" }).pipe(
+        Effect.provideService(Caller, { actorId: "claude", source: null }),
+      )
+
+      const labels = yield* Effect.flip(tasks.setLabels({ commandId: cmd(), id: task.id, expectedVersion: 2, add: [], remove: [ui.id] }))
+      expect(labels).toMatchObject({ _tag: "VersionConflict", currentVersion: 3, changedBy: "Claude" })
+      const milestone = yield* Effect.flip(tasks.setMilestone({ commandId: cmd(), id: task.id, expectedVersion: 2, milestoneId: m3.id }))
+      expect(milestone).toMatchObject({ _tag: "VersionConflict", currentVersion: 3, changedBy: "Claude" })
+      // The receipt comes first: a replay of a write that committed isn't refused for what changed after it.
+      const replay = yield* tasks.setLabels({ commandId: labelled, id: task.id, expectedVersion: 1, add: [ui.id], remove: [] })
+      expect(replay.result.version).toBe(2)
+      // Left out, nothing is checked.
+      expect((yield* tasks.setMilestone({ commandId: cmd(), id: task.id, milestoneId: m3.id })).result.milestoneId).toBe(m3.id)
     })))
 
   it.effect("a label from another project is refused (CEL-80), on create and on setLabels, and nothing changes", () =>
