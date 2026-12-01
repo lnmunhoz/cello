@@ -34,6 +34,16 @@ docker compose logs cello                          # Cello is running at http://
 - **The port** is published on `127.0.0.1` only, so nothing but Caddy on the same machine reaches it. 8113 was free on the box; any free loopback port works if it matches the Caddy block.
 - **`hostname: cello`** stays fixed: the server's lock is keyed by host name, and a recreated container with a new one would never take over a lock left by a crash.
 
+Once the Caddy block below is in, check it from the Mac (on the tailnet):
+
+```bash
+curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' -H 'Accept: text/html' -k https://cello.box/   # 302 https://cello.box/login
+curl -s -o /dev/null -w '%{http_code}\n' -k https://cello.box/auth/check                              # 401: no token
+```
+
+- **Only a browser gets the redirect.** A page request without a token answers 302 to `/login` only when it sends `Accept: text/html`; a plain `curl` gets 401.
+- **Test from the tailnet, not `127.0.0.1` on the box.** Caddy listens on the box's Tailscale address only, so `--resolve cello.box:443:127.0.0.1` finds nothing. On the box itself use `--resolve cello.box:443:<the box's Tailscale IP>`.
+
 ## The Caddy block
 
 Caddy runs in `~/box-gateway` on the host network and proxies `*.box` names to loopback ports. CoreDNS there already answers every `*.box` name, so only Caddy needs the new site. Add to `~/box-gateway/Caddyfile`:
@@ -69,6 +79,11 @@ CELLO_BUILD_COMMIT=$(git -C src rev-parse --short HEAD) docker compose build
 docker compose up -d
 ```
 
+- **Rebuild the desktop app too.** A deploy or release updates the Mac's `cello`, but not the Cello Dev app around it. The app reads `~/.config/cello/config.json` itself, so it has to be at least as new as the box. Run this in the repo, then quit the app (⌘Q) and open it again:
+  ```bash
+  cd apps/desktop && bun run package -- --install    # installs /Applications/Cello Dev.app
+  ```
+  An app older than CEL-237 (0.8) knows nothing about remote boards: it starts its own server on `~/.cello` and fails with "was opened by a newer Cello" or shows the old local board.
 - **Update the box together with the Mac's `cello`.** A CLI an older minor version than the board (0.8 against 0.9) is refused; one a patch behind only gets a warning. And `cello doc publish` and `cello task comment --attach` upload files (`POST /uploads`) since CEL-237: a `cello` from before that can't attach files to a newer box, and a newer one gets "older than this cello and can't take uploads" from an older box.
 - **A release with the board on the box** (`bun run release` on the Mac) puts the new `cello` live on the Mac, restarts no service (there is none after the move), and prints these commands for the box.
 
@@ -85,19 +100,22 @@ docker compose stop cello && docker compose run --rm cello restore <id> && docke
 
 Run it in order, once, after "Set it up on the box": that started an empty board, which the restore below replaces.
 
-1. Check that each project's repo path equals `git rev-parse --show-toplevel` of that path. List any that don't.
-2. Stop the local board: `cello service uninstall`, then quit the app. Check that `~/.cello/server.lock` is gone.
-3. Back up the Mac's board: `CELLO_DATA_DIR=~/.cello cello backup`. `CELLO_DATA_DIR` makes `cello` ignore a remote board set earlier, so this always backs up the Mac's own board. With its server down it reads the database straight from disk and writes one consistent copy (`VACUUM INTO`) to `~/.cello/backups/<id>`. Note the id it prints.
-4. On the box, stop the empty board: `cd ~/cello-docker && docker compose stop cello`.
-5. Copy the backup into the box's backups: `rsync -a ~/.cello/backups/<id> box:cello-docker/data/backups/`.
-6. On the box, restore it:
+1. Check that each project's repo path is its real folder, with no symlink in it. Run `cello context` in each repo and compare the path it prints with `git rev-parse --show-toplevel`. The Mac's server resolves symlinks in a saved path; the box can't, because the folder isn't there. A project saved as `~/projects/ThaiLookup/…` while `~/projects/ThaiLookup` links to `~/home/ThaiLookup` stops matching after the move: `cello` in that repo says it isn't a project, and `cello init` would make a second one. Nothing in the CLI changes a saved path yet, so fix those in step 7, in the restored database, while the box's server is stopped.
+2. Rebuild the desktop app from the same commit as the box ("Update the box"), so it opens the remote board instead of starting its own server.
+3. Stop the local board: `cello service uninstall`, then quit the app. Check that `~/.cello/server.lock` is gone.
+4. Back up the Mac's board: `CELLO_DATA_DIR=~/.cello cello backup`. `CELLO_DATA_DIR` makes `cello` ignore a remote board set earlier, so this always backs up the Mac's own board. With its server down it reads the database straight from disk and writes one consistent copy (`VACUUM INTO`) to `~/.cello/backups/<id>`. Note the id it prints.
+5. On the box, stop the empty board: `cd ~/cello-docker && docker compose stop cello`.
+6. Copy the backup into the box's backups: `rsync -a ~/.cello/backups/<id> box:cello-docker/data/backups/`.
+7. On the box, restore it:
    ```bash
    sudo chown -R 1000:1000 data
    docker compose run --rm cello restore <id>
+   # only for projects step 1 found saved through a symlink, before starting the server again:
+   sqlite3 data/cello.db "UPDATE project_repos SET path = replace(path, '/Users/you/projects/Link/', '/Users/you/real/Link/') WHERE path LIKE '/Users/you/projects/Link/%'"
    docker compose up -d
    ```
    `restore` checks the database (`PRAGMA integrity_check`) before it swaps anything in, keeps a safety backup of the empty board, and reports the files it copied against the backup's count. Never copy a `cello.db` over `data/` by hand: SQLite would replay the old board's `-wal` file onto it.
-7. Point the Mac at the box (next section), then check with `cello remote status`, `cello context` and `cello task list`.
+8. Point the Mac at the box (next section), then check with `cello remote status`, and `cello context` and `cello task list` in each repo. Open Cello Dev: its footer shows the box's build.
 
 `~/.cello` stays untouched for 2 weeks as the rollback copy.
 
