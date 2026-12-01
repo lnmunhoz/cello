@@ -26,9 +26,8 @@ export const toolPolicy = (toolName: string, mcpServer: { readonly name: string;
   return write === undefined ? { behavior: "deny", message: "That tool isn't available." } : { behavior: "card", tool: write }
 }
 
-export const CANCELLED = "Cancelled by Lucas; ask how to narrow it."
-export const CLOSED = "The card closed before Lucas decided (chat stopped or moved on). Ask again if it's still wanted."
-export const NOT_APPROVED = "This change wasn't approved."
+/** A write's result when its card was cancelled, closed undecided, or never approved (the panel hides those rows). */
+export { CARD_CANCELLED as CANCELLED, CARD_CLOSED as CLOSED, NOT_APPROVED } from "@cello/domain/chat"
 
 /** What was approved for one tool call: the input as approved, its command ids' base and the versions the card showed. */
 export interface Approval {
