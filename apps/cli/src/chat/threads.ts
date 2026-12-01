@@ -5,7 +5,8 @@
 import * as path from "node:path"
 import { type ChatItem, MAX_TITLE, parseItemResult, WRITE_TOOLS } from "@cello/domain/chat"
 import { plain } from "./boardContext.ts"
-import { startSummary, writeRowSummary } from "./tools.ts"
+import { startSummary } from "./tools.ts"
+import { writeRowSummary } from "./writeTools.ts"
 
 /** The board's origin as a folder name: `127.0.0.1-4747`, `cello.box`. localhost is 127.0.0.1. */
 export const boardKey = (httpUrl: string): string => {

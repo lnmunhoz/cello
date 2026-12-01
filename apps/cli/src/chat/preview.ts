@@ -9,7 +9,8 @@ import * as Effect from "effect/Effect"
 import { TaskActions } from "../actions/TaskActions.ts"
 import type { ChatScope } from "./boardContext.ts"
 import type { WriteTool } from "./policy.ts"
-import { projectRef, type WriteInput } from "./tools.ts"
+import { projectRef } from "./tools.ts"
+import type { WriteInput } from "./writeTools.ts"
 
 type Row = ApprovalRequested["rows"][number]
 type Change = Row["changes"][number]

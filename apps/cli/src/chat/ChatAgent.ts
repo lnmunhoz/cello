@@ -29,7 +29,8 @@ import { approvalBook, CANCELLED, cardQueue, CLOSED, toolPolicy, type WriteTool 
 import { previewOf } from "./preview.ts"
 import { SYSTEM_PROMPT } from "./prompt.ts"
 import { chatFolder, itemsOf, seedText, threadsOf, threadTitle } from "./threads.ts"
-import { type ChatTool, keptInput, parseWriteInput, readTools, startSummary, toolErrorText, type WriteResult, writeTools } from "./tools.ts"
+import { type ChatTool, readTools, startSummary, toolErrorText, type WriteResult } from "./tools.ts"
+import { keptInput, parseWriteInput, writeTools } from "./writeTools.ts"
 
 type Env = Readonly<Record<string, string | undefined>>
 type Found = Extract<ClaudeProbe, { kind: "found" }>

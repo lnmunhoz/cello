@@ -3,7 +3,8 @@ import * as Effect from "effect/Effect"
 import { describe, expect, it } from "vitest"
 import { VersionConflict } from "@cello/contract/errors"
 import { OutcomeUnknown } from "../actions/TaskActions.ts"
-import { cut, failureText, keptInput, parseWriteInput, readTools, writeRowSummary } from "./tools.ts"
+import { cut, readTools } from "./tools.ts"
+import { failureText, keptInput, parseWriteInput, writeRowSummary } from "./writeTools.ts"
 
 describe("cut: long board text for the model", () => {
   it("cuts by character, never through an emoji's two halves", () => {
