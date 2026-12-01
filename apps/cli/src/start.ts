@@ -1,6 +1,6 @@
 // `cello start`: the server on 127.0.0.1:${CELLO_PORT:-4747} with data in ${CELLO_DATA_DIR:-~/.cello},
 // serving the built web app on the same port (CELLO_WEB_DIR's, else the built-in one). Runs until stopped.
-// CELLO_HOST, CELLO_ALLOWED_HOSTS and CELLO_TOKEN(_FILE) serve it to other machines (@cello/server/server/listen).
+// CELLO_HOST, CELLO_ALLOWED_HOSTS and CELLO_SERVER_TOKEN(_FILE) serve it to other machines (@cello/server/server/listen).
 import * as fs from "node:fs"
 import { gitUserName } from "@cello/server/humanName"
 import * as Server from "@cello/server/server"

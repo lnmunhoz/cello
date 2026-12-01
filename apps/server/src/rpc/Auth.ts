@@ -1,4 +1,4 @@
-// The shared token (CEL-237), on only when the server has one (CELLO_TOKEN): a board other machines reach,
+// The shared token (CEL-237), on only when the server has one (CELLO_SERVER_TOKEN): a board other machines reach,
 // such as the box behind Caddy. Every request needs it, /rpc, /attachments, uploads and the web app alike,
 // as `Authorization: Bearer <token>` (the CLI) or the `cello_token` cookie (browsers, set by /login). Only
 // /login is open. A page load without it goes to /login; anything else gets 401. AllowedOrigins runs first,

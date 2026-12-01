@@ -31,6 +31,12 @@ describe("saveRemote (cello remote set)", () => {
     const { files, io } = memory()
     expect(() => saveRemote(HOME, "cello.box", "t", io)).toThrow("Give the board's address with http:// or https://, like https://cello.box.")
     expect(() => saveRemote(HOME, "https://cello.box", " \n", io)).toThrow("No token on stdin")
+    for (const bad of ["two words\n", "bell\u0007\n", "tökén\n", "a,b"]) {
+      expect(() => saveRemote(HOME, "https://cello.box", bad, io)).toThrow(
+        "The token on stdin has a character a token can't have: a space, a control or non-ASCII character, a quote, a comma, a semicolon or a backslash.",
+      )
+    }
+    expect(() => saveRemote(HOME, "https://cello.box/board", "t", io)).toThrow("Give the board's address")
     expect(files.size).toBe(0)
   })
 })

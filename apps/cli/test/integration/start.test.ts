@@ -177,7 +177,7 @@ describe("cello start", () => {
     Effect.gen(function* () {
       const dataDir = yield* tempDataDir
       const token = "f".repeat(64)
-      const proc = yield* spawnStart({ CELLO_DATA_DIR: path.join(dataDir, "data"), CELLO_PORT: "0", CELLO_TOKEN: token })
+      const proc = yield* spawnStart({ CELLO_DATA_DIR: path.join(dataDir, "data"), CELLO_PORT: "0", CELLO_SERVER_TOKEN: token })
       const banner = yield* readUntil(proc.stdout, RUNNING)
       const port = Number(RUNNING.exec(banner)![1])
       expect(banner).toContain(`\nCello is running at http://127.0.0.1:${port} (data in ${path.join(dataDir, "data")}`)
@@ -196,11 +196,11 @@ describe("cello start", () => {
       const dataDir = yield* tempDataDir
       const run = (env: Record<string, string>) => cello({ port: 0, cwd: dataDir, env: { CELLO_DATA_DIR: dataDir, ...env } })("start")
       expect((yield* run({ CELLO_HOST: "0.0.0.0" })).failure).toBe(
-        "CELLO_HOST=0.0.0.0 lets other machines reach the board: set CELLO_TOKEN (or CELLO_TOKEN_FILE) too. Make one with `openssl rand -hex 32`.",
+        "CELLO_HOST=0.0.0.0 lets other machines reach the board: set CELLO_SERVER_TOKEN (or CELLO_SERVER_TOKEN_FILE) too. Make one with `openssl rand -hex 32`.",
       )
-      expect((yield* run({ CELLO_HOST: "0.0.0.0", CELLO_TOKEN: "short" })).failure).toContain("at least 32 characters")
+      expect((yield* run({ CELLO_HOST: "0.0.0.0", CELLO_SERVER_TOKEN: "short" })).failure).toContain("at least 32 characters")
       const missing = path.join(dataDir, "no-token")
-      expect((yield* run({ CELLO_HOST: "0.0.0.0", CELLO_TOKEN_FILE: missing })).failure).toBe(`Couldn't read CELLO_TOKEN_FILE (${missing}).`)
+      expect((yield* run({ CELLO_HOST: "0.0.0.0", CELLO_SERVER_TOKEN_FILE: missing })).failure).toBe(`Couldn't read CELLO_SERVER_TOKEN_FILE (${missing}).`)
       expect(fs.readdirSync(dataDir)).toEqual([])
     }))
 

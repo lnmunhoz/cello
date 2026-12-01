@@ -137,7 +137,7 @@ const boxVersionCheck = (client: CelloClient["Service"]) =>
 /** Runs `use` with a client connected to this run's board: connectTo with endpointOf. */
 const withClient = <A, E, B = never>(
   use: (client: CelloClient["Service"]) => Effect.Effect<A, E | CliFailure, CelloClient>,
-  options: { readonly whenDown?: Effect.Effect<B, unknown, CliEnv> } = {},
+  options: { readonly whenDown?: Effect.Effect<B, unknown, CliEnv>; readonly checkVersion?: boolean } = {},
 ) => Effect.flatMap(endpointOf, (endpoint) => connectTo(endpoint, use, options))
 
 /** The project a command is about: --project, else the repository the working folder is in. */
@@ -1144,7 +1144,8 @@ const backupCreate = Command.make("backup", { json: backupJson }, (input) =>
     const taken = yield* connectTo(
       endpoint,
       (client) => Effect.map(client["backup.create"]({}), (backup) => ({ backup, direct: false })),
-      { whenDown: Effect.map(backupOffline({ dataDir }), (backup) => ({ backup, direct: true })) },
+      // Never refused for an old box: the refusal itself says to back up first.
+      { whenDown: Effect.map(backupOffline({ dataDir }), (backup) => ({ backup, direct: true })), checkVersion: false },
     ).pipe(
       // The server's disk failing is a defect there, and arrives here as one.
       Effect.catchDefect((defect) =>
@@ -1174,7 +1175,7 @@ const backupList = Command.make("list", {
 }, (input) =>
   Effect.gen(function* () {
     const dataDir = dataDirOf((yield* CliEnv).env)
-    const backups = yield* withClient((client) => client["backup.list"]({}), { whenDown: listBackups({ dataDir }) })
+    const backups = yield* withClient((client) => client["backup.list"]({}), { whenDown: listBackups({ dataDir }), checkVersion: false })
     if (input.json) return yield* printJson(backups)
     if (backups.length === 0) {
       return yield* print(`No backups in ${path.join(dataDir, BACKUPS_DIR)} yet. Take one with \`cello backup\`; the server also takes one every day.`)
@@ -1351,7 +1352,7 @@ const startCommand = Command.make("start", {}, () => start).pipe(
   Command.withDescription(
     "Run the Cello server on 127.0.0.1:4747 with data in ~/.cello (CELLO_PORT, CELLO_DATA_DIR), serving its built-in web app, or every file in CELLO_WEB_DIR " +
       "when that folder has an index.html. To serve other machines (the box), set CELLO_HOST (the address to listen on), CELLO_ALLOWED_HOSTS (the names a " +
-      "proxy serves it under, like cello.box) and CELLO_TOKEN or CELLO_TOKEN_FILE (at least 32 characters); it refuses to listen beyond this machine without a token.",
+      "proxy serves it under, like cello.box) and CELLO_SERVER_TOKEN or CELLO_SERVER_TOKEN_FILE (at least 32 characters); it refuses to listen beyond this machine without a token.",
   ),
 )
 

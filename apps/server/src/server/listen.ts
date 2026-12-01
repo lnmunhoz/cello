@@ -3,7 +3,8 @@
 // board on this Mac, exactly as before. It fails closed: a board other machines can reach needs a token.
 //   CELLO_HOST           the bind address; default 127.0.0.1
 //   CELLO_ALLOWED_HOSTS  host names, comma-separated, accepted as Host on 443 with origin https://<host>
-//   CELLO_TOKEN          the token, or CELLO_TOKEN_FILE: a file holding it (trimmed)
+//   CELLO_SERVER_TOKEN   the token, or CELLO_SERVER_TOKEN_FILE: a file holding it (trimmed)
+import { isTokenText, MIN_SERVER_TOKEN_LENGTH } from "@cello/host/token"
 import * as Schema from "effect/Schema"
 
 type Env = Readonly<Record<string, string | undefined>>
@@ -19,21 +20,21 @@ export const DEFAULT_HOST = "127.0.0.1"
 
 const MAKE_ONE = "Make one with `openssl rand -hex 32`."
 
-/** The settings in `env`; throws when CELLO_TOKEN_FILE can't be read. The message names the file, never its text. */
+/** The settings in `env`; throws when CELLO_SERVER_TOKEN_FILE can't be read. The message names the file, never its text. */
 export const listenFromEnv = (env: Env, readFile: (file: string) => string): Listen => {
   const fromFile = () => {
-    const file = env.CELLO_TOKEN_FILE
+    const file = env.CELLO_SERVER_TOKEN_FILE
     if (!file) return undefined
     try {
       return readFile(file).trim()
     } catch {
-      throw new Error(`Couldn't read CELLO_TOKEN_FILE (${file}).`)
+      throw new Error(`Couldn't read CELLO_SERVER_TOKEN_FILE (${file}).`)
     }
   }
   return {
     host: env.CELLO_HOST || DEFAULT_HOST,
     allowedHosts: (env.CELLO_ALLOWED_HOSTS ?? "").split(",").map((host) => host.trim().toLowerCase()).filter((host) => host !== ""),
-    token: env.CELLO_TOKEN || fromFile(),
+    token: env.CELLO_SERVER_TOKEN || fromFile(),
   }
 }
 
@@ -41,8 +42,6 @@ export const listenFromEnv = (env: Env, readFile: (file: string) => string): Lis
 export const isLoopback = (host: string): boolean =>
   /^127(\.\d{1,3}){3}$/.test(host) || host === "::1" || host === "[::1]" || host.toLowerCase() === "localhost"
 
-/** Cookie-safe (RFC 6265 cookie-octets), since the board's cookie holds the raw token. */
-const GOOD_TOKEN = /^[\x21\x23-\x2b\x2d-\x3a\x3c-\x5b\x5d-\x7e]{32,}$/
 const HOST_NAME = /^[a-z0-9.-]+$/
 
 /** Why the server must not start with `listen`, or null. Never quotes the token. */
@@ -50,11 +49,12 @@ export const listenProblem = (listen: Listen): string | null => {
   const badHost = listen.allowedHosts.find((host) => !HOST_NAME.test(host))
   if (badHost !== undefined) return `CELLO_ALLOWED_HOSTS takes host names like cello.box, without a scheme, port or path: "${badHost}".`
   if (listen.token === undefined) {
-    if (!isLoopback(listen.host)) return `CELLO_HOST=${listen.host} lets other machines reach the board: set CELLO_TOKEN (or CELLO_TOKEN_FILE) too. ${MAKE_ONE}`
-    if (listen.allowedHosts.length > 0) return `CELLO_ALLOWED_HOSTS lets other machines reach the board: set CELLO_TOKEN (or CELLO_TOKEN_FILE) too. ${MAKE_ONE}`
+    if (!isLoopback(listen.host)) return `CELLO_HOST=${listen.host} lets other machines reach the board: set CELLO_SERVER_TOKEN (or CELLO_SERVER_TOKEN_FILE) too. ${MAKE_ONE}`
+    if (listen.allowedHosts.length > 0) return `CELLO_ALLOWED_HOSTS lets other machines reach the board: set CELLO_SERVER_TOKEN (or CELLO_SERVER_TOKEN_FILE) too. ${MAKE_ONE}`
     return null
   }
-  return GOOD_TOKEN.test(listen.token)
+  // Cookie-safe (isTokenText), since the board's cookie holds the raw token.
+  return listen.token.length >= MIN_SERVER_TOKEN_LENGTH && isTokenText(listen.token)
     ? null
     : `The token must be at least 32 characters, with no spaces, quotes, commas, semicolons or backslashes. ${MAKE_ONE}`
 }

@@ -235,7 +235,9 @@ cello remote clear                               # back to this Mac's server
 - **The setting** lives in \`~/.config/cello/config.json\` as \`{ "url": …, "token": … }\`. It must be mode 600; \`cello remote set\` writes it that way.
 - **\`CELLO_URL\` wins over the file**, with its token from \`CELLO_TOKEN\`, else from the file when the file's address has the same origin. \`CELLO_PORT\` or \`CELLO_DATA_DIR\` makes a run ignore the file, so dev servers and tests stay local.
 - **Nothing falls back to this Mac.** With the board down, every command fails with \`Can't reach the board at <url>\`, \`cello backup\` included. Nothing is queued.
-- **The board must be at least as new as this cello.** An older one is refused, since it would drop fields it doesn't know.
+- **The address is the bare origin**, \`https://host\` or \`https://host:port\`, with no path: page links already start with the project key.
+- **The token is trimmed**, and a blank one counts as missing. One with whitespace inside, a control or non-ASCII character, a quote, a comma, a semicolon or a backslash is refused, and the message never prints it.
+- **The board must be at least as new as this cello.** An older one is refused, since it would drop fields it doesn't know. \`cello backup\`, \`cello backup list\` and \`cello remote status\` skip the check, so you can back up before updating the box.
 - **\`cello restore\` always restores this Mac's data folder** and never reads the setting, so the rollback works with it still in place. On the box: \`docker compose stop cello && docker compose run --rm cello restore <id> && docker compose up -d\`.
 - **TLS:** for an https board, \`cello\` trusts the certificates this Mac trusts (the system keychain), so a box behind Caddy's internal CA works once the Mac trusts Caddy's root. Nothing needs setting. If it still fails with \`unable to get local issuer certificate\`, the root isn't in the keychain: add it there, or as a fallback point \`NODE_EXTRA_CA_CERTS\` at the exported root.
 
@@ -244,7 +246,7 @@ cello remote clear                               # back to this Mac's server
 \`cello start\` serves only this machine unless told otherwise. On the box it runs with a token:
 
 \`\`\`bash
-CELLO_HOST=0.0.0.0 CELLO_ALLOWED_HOSTS=cello.box CELLO_TOKEN_FILE=/run/secrets/cello cello start
+CELLO_HOST=0.0.0.0 CELLO_ALLOWED_HOSTS=cello.box CELLO_SERVER_TOKEN_FILE=/run/secrets/cello cello start
 \`\`\`
 
 - **It fails closed.** It refuses to start with \`CELLO_HOST\` beyond loopback, or with \`CELLO_ALLOWED_HOSTS\`, unless a token of at least 32 characters is set. It never prints the token.
@@ -302,7 +304,7 @@ Every \`cello\` command sends its source, read from the variables the calling to
 | \`CELLO_BUILD_COMMIT\` | The commit a build records when it's made outside a git checkout. |
 | \`CELLO_HOST\` | The address \`cello start\` listens on, \`127.0.0.1\` by default. Any address other machines can reach needs a token. |
 | \`CELLO_ALLOWED_HOSTS\` | Host names a proxy serves the board under, comma-separated, like \`cello.box\`. Each is accepted as \`cello.box\` or \`cello.box:443\`, from pages at exactly \`https://cello.box\`. Needs a token. |
-| \`CELLO_TOKEN\`, \`CELLO_TOKEN_FILE\` | For \`cello start\`: the token every request must carry, or a file holding it. At least 32 characters; make one with \`openssl rand -hex 32\`. Unset, the board needs no token, as on the Mac. |
+| \`CELLO_SERVER_TOKEN\`, \`CELLO_SERVER_TOKEN_FILE\` | For \`cello start\`: the token every request must carry, or a file holding it. At least 32 characters; make one with \`openssl rand -hex 32\`. Unset, the board needs no token, as on the Mac. |
 
 Change the board only through \`cello\`. Never open, copy or edit \`~/.cello\` directly.
 
@@ -764,7 +766,7 @@ cello guide [flags]
 
 ### cello start
 
-Run the Cello server on 127.0.0.1:4747 with data in ~/.cello (CELLO_PORT, CELLO_DATA_DIR), serving its built-in web app, or every file in CELLO_WEB_DIR when that folder has an index.html. To serve other machines (the box), set CELLO_HOST (the address to listen on), CELLO_ALLOWED_HOSTS (the names a proxy serves it under, like cello.box) and CELLO_TOKEN or CELLO_TOKEN_FILE (at least 32 characters); it refuses to listen beyond this machine without a token.
+Run the Cello server on 127.0.0.1:4747 with data in ~/.cello (CELLO_PORT, CELLO_DATA_DIR), serving its built-in web app, or every file in CELLO_WEB_DIR when that folder has an index.html. To serve other machines (the box), set CELLO_HOST (the address to listen on), CELLO_ALLOWED_HOSTS (the names a proxy serves it under, like cello.box) and CELLO_SERVER_TOKEN or CELLO_SERVER_TOKEN_FILE (at least 32 characters); it refuses to listen beyond this machine without a token.
 
 \`\`\`
 cello start [flags]

@@ -44,7 +44,7 @@ describe("resolveEndpoint", () => {
   })
 
   it("never sends the file's token to another host than the one it was saved for", () => {
-    for (const other of ["https://other.box", "http://cello.box", "https://cello.box:8443", "https://evil.example/cello.box"]) {
+    for (const other of ["https://other.box", "http://cello.box", "https://cello.box:8443", "https://cello.box.evil.example"]) {
       expect(() => resolveEndpoint({ HOME, CELLO_URL: other }, reader(box))).toThrow("CELLO_URL is set but no token")
     }
   })
@@ -79,11 +79,38 @@ describe("resolveEndpoint", () => {
     expect(message).not.toContain("s3cret")
     expect(() => resolveEndpoint({ HOME }, reader(saved({ token: "t" })))).toThrow("config.json is not valid: url must be an http or https address")
     expect(() => resolveEndpoint({ HOME }, reader(saved({ url: "https://cello.box", token: "" })))).toThrow("config.json is not valid: token is missing")
+    expect(() => resolveEndpoint({ HOME }, reader(saved({ url: "https://cello.box", token: " \n" })))).toThrow("config.json is not valid: token is missing")
   })
 
   it("fails on a file group or others can read", () => {
     expect(() => resolveEndpoint({ HOME }, reader(saved({ url: "https://cello.box", token: "t" }, 0o100644)))).toThrow("config.json must be mode 600")
     expect(() => resolveEndpoint({ HOME }, reader(saved({ url: "https://cello.box", token: "t" }, 0o100640)))).toThrow("config.json must be mode 600")
+  })
+})
+
+describe("tokens", () => {
+  it("are trimmed, and a blank one counts as missing", () => {
+    expect(resolveEndpoint({ HOME, CELLO_URL: "https://cello.box", CELLO_TOKEN: "  env-token\n" }, reader())).toMatchObject({ token: "env-token" })
+    expect(resolveEndpoint({ HOME }, reader(saved({ url: "https://cello.box", token: " saved-token\n" })))).toMatchObject({ token: "saved-token" })
+    // A blank CELLO_TOKEN falls back to the file's, as if it weren't set.
+    expect(resolveEndpoint({ HOME, CELLO_URL: "https://cello.box", CELLO_TOKEN: "  " }, reader(box))).toMatchObject({ token: "saved-token" })
+    expect(() => resolveEndpoint({ HOME, CELLO_URL: "https://cello.box", CELLO_TOKEN: " \t" }, reader())).toThrow("CELLO_URL is set but no token")
+  })
+
+  it("refuse a character a token can't have, without printing the token", () => {
+    const messageOf = (run: () => unknown) => {
+      try {
+        run()
+      } catch (error) {
+        return (error as Error).message
+      }
+      return ""
+    }
+    const fromEnv = messageOf(() => resolveEndpoint({ HOME, CELLO_URL: "https://cello.box", CELLO_TOKEN: "sec ret-tok" }, reader()))
+    expect(fromEnv).toBe("CELLO_TOKEN has a character a token can't have: a space, a control or non-ASCII character, a quote, a comma, a semicolon or a backslash.")
+    const fromFile = messageOf(() => resolveEndpoint({ HOME }, reader(saved({ url: "https://cello.box", token: "sec\u0007ret-tök" }))))
+    expect(fromFile).toContain("config.json is not valid: the token has a character a token can't have")
+    expect(fromFile).not.toContain("ret")
   })
 })
 
@@ -95,8 +122,11 @@ describe("parseBoardUrl", () => {
     expect(parseBoardUrl("cello.box")).toBeNull()
   })
 
-  it("keeps a path prefix, and refuses a query, a fragment or a user name and password", () => {
-    expect(parseBoardUrl("https://cello.box/prefix/")).toBe("https://cello.box/prefix")
+  // Page links already start with the project key, so a path prefix would be doubled.
+  it("is the bare origin: refuses a path, a query, a fragment or a user name and password", () => {
+    expect(parseBoardUrl("https://cello.box:8443/")).toBe("https://cello.box:8443")
+    expect(parseBoardUrl("https://cello.box/prefix/")).toBeNull()
+    expect(parseBoardUrl("https://cello.box/prefix")).toBeNull()
     expect(parseBoardUrl("https://cello.box?x=1")).toBeNull()
     expect(parseBoardUrl("https://cello.box/#a")).toBeNull()
     expect(parseBoardUrl("https://u:pw@cello.box")).toBeNull()

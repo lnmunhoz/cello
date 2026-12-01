@@ -1,7 +1,7 @@
 // Server entry: lock, migrations, seed, HTTP + /rpc. Config comes from the environment:
 //   CELLO_DATA_DIR  required; dev uses <repo>/.cello, production ~/.cello
 //   CELLO_PORT      default 4747
-//   CELLO_HOST, CELLO_ALLOWED_HOSTS, CELLO_TOKEN, CELLO_TOKEN_FILE  serving other machines: server/listen.ts
+//   CELLO_HOST, CELLO_ALLOWED_HOSTS, CELLO_SERVER_TOKEN, CELLO_SERVER_TOKEN_FILE  serving other machines: server/listen.ts
 //   CELLO_BUILD_COMMIT  the commit `server.build` reports; default: this checkout's HEAD
 import * as fs from "node:fs"
 import { DEFAULT_PORT } from "@cello/host/serverLock"

@@ -2,7 +2,7 @@
 import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
-import { DEFAULT_PORT } from "@cello/host/serverLock"
+import { DEFAULT_PORT, portOf } from "@cello/host/serverLock"
 import { readConfigFile, resolveEndpoint } from "@cello/host/endpoint"
 import { tempDataDir } from "@cello/server/testing/servers"
 import * as BunServices from "@effect/platform-bun/BunServices"
@@ -47,6 +47,11 @@ export const cello = (options: {
   readonly open?: (link: string) => Promise<void>
   /** The command this `cello` runs as (`cello service install` writes it into the plist). */
   readonly self?: ReadonlyArray<string>
+  /**
+   * Lets CELLO_PORT and CELLO_DATA_DIR be unset, so the command reads ~/.config/cello/config.json under the
+   * test's HOME, as long as the board it resolves isn't local and the command isn't `start` or `service`.
+   */
+  readonly readsConfigFile?: true
 }) =>
   (...args: string[]): Effect.Effect<Output> =>
     Effect.gen(function* () {
@@ -63,6 +68,10 @@ export const cello = (options: {
         },
       })
       const env = { CELLO_PORT: String(options.port), HOME: TEST_HOME, CELLO_DATA_DIR: path.join(TEST_HOME, ".cello"), ...options.env }
+      // Never the human's real home: its config.json would point the command at a real board.
+      const home = env.HOME ? path.resolve(options.cwd, env.HOME) : ""
+      const tmp = [os.tmpdir(), fs.realpathSync(os.tmpdir())]
+      if (!tmp.some((dir) => home.startsWith(dir + path.sep))) throw new Error(`A test command needs a HOME inside ${os.tmpdir()}; it is "${env.HOME ?? ""}".`)
       // The human's live board answers on 4747: a test that would reach it fails here instead.
       const endpoint = (() => {
         try {
@@ -71,7 +80,8 @@ export const cello = (options: {
           return null // the command itself reports a setting it can't use
         }
       })()
-      if (endpoint?.kind === "local" && endpoint.port === DEFAULT_PORT) throw new Error("A test command would reach the live board on 4747: set CELLO_PORT.")
+      const fileTest = options.readsConfigFile === true && endpoint?.kind !== "local" && args[0] !== "start" && args[0] !== "service"
+      if (portOf(env) === DEFAULT_PORT && !fileTest) throw new Error("A test command would reach the live board on 4747: set CELLO_PORT.")
       const exit = yield* run(args).pipe(
         Effect.provideService(CliEnv, {
           env,

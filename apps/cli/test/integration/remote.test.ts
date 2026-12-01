@@ -34,13 +34,16 @@ const setup = Effect.gen(function* () {
   const workspaceId = (yield* human["snapshot.get"]({})).workspaces[0]!.id
   yield* human["project.create"]({ commandId: newCommandId(), workspaceId, name: "Cello", key: "CEL" })
   const home = path.join(dir, "home")
-  // This machine's data folder: CELLO_PORT and CELLO_DATA_DIR are left empty, since either makes a run ignore the config file.
+  // This machine's data folder, the default under HOME.
   const localData = path.join(home, ".cello")
   const url = `http://127.0.0.1:${port}`
-  const env = { HOME: home, CELLO_PORT: "", CELLO_DATA_DIR: "" }
+  // CELLO_PORT=1, where nothing answers, keeps every run off the live board's 4747 and makes it ignore the config
+  // file. fileEnv leaves CELLO_PORT and CELLO_DATA_DIR unset, for the runs that test the file (readsConfigFile).
+  const env = { HOME: home, CELLO_PORT: "1", CELLO_DATA_DIR: "" }
+  const fileEnv = { HOME: home, CELLO_PORT: "", CELLO_DATA_DIR: "" }
   const run = (extra: Record<string, string> = {}, stdin?: string) =>
     cello({ port, cwd: dir, env: { ...env, CELLO_URL: url, CELLO_TOKEN: TOKEN, ...extra }, ...(stdin === undefined ? {} : { stdin }) })
-  return { dir, port, url, home, localData, env, run, stop: Scope.close(running, Exit.void) }
+  return { dir, port, url, home, localData, env, fileEnv, run, stop: Scope.close(running, Exit.void) }
 })
 
 describe("CELLO_URL", () => {
@@ -108,10 +111,10 @@ describe("restore", () => {
   // The rollback restores the Mac's frozen copy while the remote setting is still in place.
   it.live("stays on this machine's data folder with a remote board set, and never reads the config file", () =>
     Effect.gen(function* () {
-      const { run, home, localData } = yield* setup
+      const { port, dir, fileEnv, home, localData } = yield* setup
       fs.mkdirSync(path.dirname(configPath(home)), { recursive: true })
       fs.writeFileSync(configPath(home), "not json", { mode: 0o644 }) // would fail any command that read it
-      expect((yield* run()("restore", "20261115-120000")).failure).toBe(
+      expect((yield* cello({ port, cwd: dir, env: fileEnv, readsConfigFile: true })("restore", "20261115-120000")).failure).toBe(
         `No backup 20261115-120000 in ${path.join(localData, "backups")}. Run \`cello backup list\` to see them.`,
       )
     }).pipe(Effect.scoped))
@@ -131,18 +134,31 @@ describe("the version check", () => {
       expect((yield* as(APP_VERSION)("task", "list", "--project", "CEL")).out).not.toContain("Not made")
       expect((yield* as("0.0.1")("task", "list", "--project", "CEL")).failure).toBeNull()
     }).pipe(Effect.scoped))
+
+  it.live("lets backup, backup list and remote status through, since the refusal says to back up first", () =>
+    Effect.gen(function* () {
+      const { port, dir, env, url } = yield* setup
+      const as = (version: string) =>
+        cello({ port, cwd: dir, env: { ...env, CELLO_URL: url, CELLO_TOKEN: TOKEN }, build: { commit: null, version } })
+      const taken = yield* as("99.0.0")("backup", "--json")
+      expect(taken.failure).toBeNull()
+      const { id } = JSON.parse(taken.out) as { id: string }
+      const listed = yield* as("99.0.0")("backup", "list", "--json")
+      expect(listed.failure).toBeNull()
+      expect((JSON.parse(listed.out) as Array<{ id: string }>).map((b) => b.id)).toContain(id)
+      expect((yield* as("99.0.0")("remote", "status")).failure).toBeNull()
+    }).pipe(Effect.scoped))
 })
 
 describe("cello remote", () => {
   it.live("set saves the address and token (mode 600) and checks the board; commands then use it; clear goes back to this Mac", () =>
     Effect.gen(function* () {
-      const { port, dir, env, url, home } = yield* setup
-      const run = () => cello({ port, cwd: dir, env, build: { commit: "c602f25aaaa" } })
-      // `remote set` checks the board it saves; CELLO_PORT=1 only keeps the harness's live-board guard happy before the file exists.
-      const set = (stdin: string) => cello({ port, cwd: dir, env: { ...env, CELLO_PORT: "1" }, stdin })
+      const { port, dir, env, fileEnv, url, home } = yield* setup
+      const run = () => cello({ port, cwd: dir, env: fileEnv, readsConfigFile: true, build: { commit: "c602f25aaaa" } })
+      // `remote set` writes the file and checks the board it saved, never the one CELLO_PORT names.
+      const set = (stdin: string) => cello({ port, cwd: dir, env, stdin })
 
-      // Port 1, where nothing answers: a test never reaches the real board on 4747.
-      expect((yield* cello({ port, cwd: dir, env: { ...env, CELLO_PORT: "1" }, build: { commit: "c602f25aaaa" } })("remote", "status")).out).toBe([
+      expect((yield* cello({ port, cwd: dir, env, build: { commit: "c602f25aaaa" } })("remote", "status")).out).toBe([
         "Board     http://127.0.0.1:1 (this Mac; no remote set)",
         "Server    Cello isn't running on 127.0.0.1:1. Start it with `cello start`.",
         `This CLI  Cello ${APP_VERSION} (build c602f25)`,
@@ -163,16 +179,19 @@ describe("cello remote", () => {
 
       expect((yield* run()("remote", "clear")).out).toBe("Removed the remote board; cello uses this Mac's server again.")
       expect(fs.existsSync(file)).toBe(false)
-      // CELLO_PORT=1: with no file the run would be local, and the harness keeps tests off the live board's 4747.
-      expect((yield* cello({ port, cwd: dir, env: { ...env, CELLO_PORT: "1" } })("remote", "clear")).out).toBe("No remote board was set; nothing to remove.")
+      expect((yield* cello({ port, cwd: dir, env })("remote", "clear")).out).toBe("No remote board was set; nothing to remove.")
     }).pipe(Effect.scoped))
 
-  it.live("set refuses an empty token or a bad address and saves nothing; a board that doesn't answer is saved but reported", () =>
+  it.live("set refuses an empty or malformed token or a bad address and saves nothing; a board that doesn't answer is saved but reported", () =>
     Effect.gen(function* () {
       const { port, dir, env, url, home, stop } = yield* setup
-      const run = (stdin: string) => cello({ port, cwd: dir, env: { ...env, CELLO_PORT: "1" }, stdin })
+      const run = (stdin: string) => cello({ port, cwd: dir, env, stdin })
       expect((yield* run("")("remote", "set", url)).failure).toBe("No token on stdin. Pipe it in: `cello remote set https://cello.box < token.txt`.")
       expect((yield* run("t")("remote", "set", "cello.box")).failure).toBe("Give the board's address with http:// or https://, like https://cello.box.")
+      expect((yield* run("t")("remote", "set", `${url}/cello`)).failure).toBe("Give the board's address with http:// or https://, like https://cello.box.")
+      const spaced = yield* run("sec ret\n")("remote", "set", url)
+      expect(spaced.failure).toContain("The token on stdin has a character a token can't have")
+      expect(spaced.failure).not.toContain("sec ret")
       expect(fs.existsSync(configPath(home))).toBe(false)
       yield* stop
       expect((yield* run("t")("remote", "set", url)).failure).toMatch(new RegExp(`^Saved ${url.replace(/\./g, "\\.")} in .*, but: Can't reach the board at `))
@@ -181,11 +200,12 @@ describe("cello remote", () => {
 
   it.live("a config file others can read fails every command with how to fix it", () =>
     Effect.gen(function* () {
-      const { port, dir, env, home } = yield* setup
+      const { port, dir, fileEnv, home } = yield* setup
       fs.mkdirSync(path.dirname(configPath(home)), { recursive: true })
       fs.writeFileSync(configPath(home), JSON.stringify({ url: "https://cello.box", token: "t" }), { mode: 0o644 })
       // CELLO_URL without a token reads the token from the file; were the file skipped, port 1 answers nothing.
-      expect((yield* cello({ port, cwd: dir, env: { ...env, CELLO_URL: "http://127.0.0.1:1" } })("task", "list", "--project", "CEL")).failure).toBe(
+      const run = cello({ port, cwd: dir, env: { ...fileEnv, CELLO_URL: "http://127.0.0.1:1" }, readsConfigFile: true })
+      expect((yield* run("task", "list", "--project", "CEL")).failure).toBe(
         `config.json must be mode 600: run \`chmod 600 ${configPath(home)}\`.`,
       )
     }).pipe(Effect.scoped))

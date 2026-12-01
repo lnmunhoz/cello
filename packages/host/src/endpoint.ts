@@ -4,6 +4,7 @@
 import * as fs from "node:fs"
 import * as path from "node:path"
 import { homeOf, portOf, serverUrl } from "./serverLock.ts"
+import { isTokenText, TOKEN_CHARACTERS } from "./token.ts"
 
 export type Endpoint =
   | { readonly kind: "local"; readonly port: number; readonly httpUrl: string; readonly wsUrl: string }
@@ -22,14 +23,15 @@ export class EndpointError extends Error {}
 export const configPath = (home: string): string => path.join(home, ".config", "cello", "config.json")
 
 /**
- * A board's web address, its origin and path without the trailing slash; null unless it's http or https, or
- * when it has a query, a fragment or a user name (the token goes in a header, never in the address).
+ * A board's web address, the bare origin (`https://host[:port]`); null unless it's http or https with no path
+ * but `/`, query, fragment or user name. Page links already start with the project key, so a path prefix would
+ * be doubled, and the token goes in a header, never in the address.
  */
 export const parseBoardUrl = (raw: string): string | null => {
   const url = URL.parse(raw.trim())
   if (!url || (url.protocol !== "http:" && url.protocol !== "https:")) return null
-  if (url.search || url.hash || url.username || url.password || raw.includes("?") || raw.includes("#")) return null
-  return `${url.origin}${url.pathname}`.replace(/\/+$/, "")
+  if (url.pathname !== "/" || url.search || url.hash || url.username || url.password || raw.includes("?") || raw.includes("#")) return null
+  return url.origin
 }
 
 const withWs = (httpUrl: string) => `${httpUrl.replace(/^http/, "ws")}/rpc`
@@ -67,8 +69,10 @@ const savedConfig = (file: string, readFile: (path: string) => ConfigFile | unde
   }
   const url = typeof value.url === "string" ? parseBoardUrl(value.url) : null
   if (url === null) throw invalid("url must be an http or https address")
-  if (typeof value.token !== "string" || value.token === "") throw invalid("token is missing")
-  return { url, token: value.token }
+  const token = typeof value.token === "string" ? value.token.trim() : ""
+  if (token === "") throw invalid("token is missing")
+  if (!isTokenText(token)) throw invalid(`the token has a character a token can't have: ${TOKEN_CHARACTERS}`)
+  return { url, token }
 }
 
 /**
@@ -85,8 +89,11 @@ export const resolveEndpoint = (env: Readonly<Record<string, string | undefined>
     if (url === null) throw new EndpointError(`CELLO_URL must be an http or https address, like https://cello.box; it is "${env.CELLO_URL}".`)
     // The file's token only goes to the host it was saved for.
     const sameOrigin = (config: { url: string } | undefined) => config !== undefined && new URL(config.url).origin === new URL(url).origin
-    const config = env.CELLO_TOKEN ? undefined : saved()
-    const token = env.CELLO_TOKEN || (sameOrigin(config) ? config!.token : undefined)
+    // Trimmed, so a blank CELLO_TOKEN counts as unset.
+    const fromEnv = env.CELLO_TOKEN?.trim() || undefined
+    if (fromEnv !== undefined && !isTokenText(fromEnv)) throw new EndpointError(`CELLO_TOKEN has a character a token can't have: ${TOKEN_CHARACTERS}.`)
+    const config = fromEnv ? undefined : saved()
+    const token = fromEnv ?? (sameOrigin(config) ? config!.token : undefined)
     if (!token) throw new EndpointError("CELLO_URL is set but no token: set CELLO_TOKEN too, or save one with `cello remote set`.")
     return remoteEndpoint(url, token)
   }

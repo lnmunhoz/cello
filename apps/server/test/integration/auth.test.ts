@@ -110,7 +110,7 @@ describe("a board with a token", () => {
       const dataDir = yield* tempDataDir
       const error = yield* Effect.flip(Effect.scoped(startServer(dataDir, { host: "0.0.0.0" })))
       expect(error).toMatchObject({ _tag: "ListenRefused" })
-      expect(error.message).toContain("set CELLO_TOKEN")
+      expect(error.message).toContain("set CELLO_SERVER_TOKEN")
       expect(fs.readdirSync(dataDir)).toEqual([])
     }))
 })

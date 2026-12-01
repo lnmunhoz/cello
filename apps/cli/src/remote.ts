@@ -5,6 +5,7 @@ import * as fs from "node:fs"
 import * as tls from "node:tls"
 import type * as Socket from "effect/socket/Socket"
 import { type ConfigFile, configPath, type Endpoint, EndpointError, parseBoardUrl, readConfigFile, remoteEndpoint } from "@cello/host/endpoint"
+import { isTokenText, TOKEN_CHARACTERS } from "@cello/host/token"
 import { shortCommit } from "@cello/release/build"
 import { writeFileAtomically } from "./atomicWrite.ts"
 
@@ -33,6 +34,7 @@ export const saveRemote = (home: string, rawUrl: string, rawToken: string, files
   if (url === null) throw new EndpointError("Give the board's address with http:// or https://, like https://cello.box.")
   const token = rawToken.trim()
   if (token === "") throw new EndpointError("No token on stdin. Pipe it in: `cello remote set https://cello.box < token.txt`.")
+  if (!isTokenText(token)) throw new EndpointError(`The token on stdin has a character a token can't have: ${TOKEN_CHARACTERS}.`)
   const file = configPath(home)
   files.write(file, `${JSON.stringify({ url, token }, null, 2)}\n`)
   return { file, endpoint: remoteEndpoint(url, token) }
