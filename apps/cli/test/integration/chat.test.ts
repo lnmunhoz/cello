@@ -1079,3 +1079,123 @@ describe("Cello chat writes", () => {
       expect((yield* human["task.get"]({ key: "CEL-1" })).task.archivedAt).not.toBeNull()
     }).pipe(Effect.scoped))
 })
+
+describe("Cello chat approval modes", () => {
+  const columnOf = (human: Effect.Success<ReturnType<typeof setup>>["human"], key: string) =>
+    Effect.map(human["task.get"]({ key }), ({ task, statuses }) => statuses.find((st) => st.id === task.statusId)!.name)
+
+  it.live("auto: a create, a change and a comment run with no decision; each card still shows, marked auto, and each row says what it did", () =>
+    Effect.gen(function* () {
+      const seen: ToolAnswer[] = []
+      // One call id each: they share a thread.
+      const calls: Array<[string, Record<string, unknown>]> = [
+        ["task_create", { items: [{ title: "Dark mode" }] }],
+        ["task_change", { items: [{ key: "CEL-1", column: "Todo" }] }],
+        ["task_comment", { key: "CEL-2", body: "Looks good" }],
+      ]
+      const { agent, next, send, human, events } = yield* setup(calls.map(([tool, args], i): Script =>
+        async function* ({ call }) {
+          const answer = await call(`tu${i}`, tool, args)
+          seen.push(answer)
+          yield toolResult(`tu${i}`, answer)
+          yield* reply("Done.")({} as Turn)
+        }
+      ))
+      yield* agent.setApprovalMode("auto")
+      expect(yield* next("approvalModeChanged")).toEqual({ kind: "approvalModeChanged", mode: "auto" })
+      for (const text of ["File it", "Move it", "Comment"]) {
+        yield* send(text)
+        yield* next("turnEnded")
+      }
+      const cards = events.filter((e) => e.kind === "approvalRequested")
+      expect(cards.map((c) => [c.title, c.auto])).toEqual([["Create 1 task in CEL", true], ["Move CEL-1 to Todo", true], ["Comment on CEL-2", true]])
+      expect(events.filter((e) => e.kind === "approvalResolved").map((e) => [e.outcome, e.kept])).toEqual([["approved", 1], ["approved", 1], ["approved", 1]])
+      expect(events.filter((e) => e.kind === "toolFinished").map((e) => [e.ok, e.summary])).toEqual([
+        [true, "Created CEL-3 in Backlog"],
+        [true, "Moved CEL-1 to Todo"],
+        [true, "Commented on CEL-2"],
+      ])
+      expect(seen.every((s) => !s.denied && !s.isError)).toBe(true)
+      expect((yield* human["task.get"]({ key: "CEL-3" })).task.title).toBe("Dark mode")
+      expect(yield* columnOf(human, "CEL-1")).toBe("Todo")
+      expect((yield* human["task.get"]({ key: "CEL-2" })).comments.map((c) => c.body)).toEqual(["Looks good"])
+      const folded = events.reduce(applyChatEvent, initialChatState)
+      expect(folded).toMatchObject({ approvalMode: "auto", openCard: null })
+      expect(folded.items.filter((i) => i.kind === "card")).toEqual(cards.map((c) => ({ kind: "card", title: c.title, outcome: "approved", auto: true })))
+    }).pipe(Effect.scoped))
+
+  it.live("auto: an archive still asks, and waits for the decision", () =>
+    Effect.gen(function* () {
+      const seen: ToolAnswer[] = []
+      const { agent, next, send, human } = yield* setup([useTool("task_archive", { keys: ["CEL-1"] }, seen)])
+      yield* agent.setApprovalMode("auto")
+      yield* send("Archive it")
+      const card = yield* next("approvalRequested")
+      expect(card.auto).toBeUndefined()
+      expect((yield* human["task.get"]({ key: "CEL-1" })).task.archivedAt).toBeNull()
+      yield* agent.decide({ kind: "decide", requestId: card.requestId, allow: true })
+      yield* next("turnEnded")
+      expect((yield* human["task.get"]({ key: "CEL-1" })).task.archivedAt).not.toBeNull()
+    }).pipe(Effect.scoped))
+
+  it.live("auto: a board older than this CLI still refuses the write, with no card", () =>
+    Effect.gen(function* () {
+      const seen: ToolAnswer[] = []
+      const { agent, next, send, events, human } = yield* setup([useTool("task_comment", { key: "CEL-1", body: "hi" }, seen)], { version: "0.10.0" })
+      yield* agent.setApprovalMode("auto")
+      yield* send("Comment")
+      yield* next("turnEnded")
+      expect(seen[0]).toMatchObject({ denied: true, text: expect.stringContaining("update it to 0.10.0") })
+      expect(events.some((e) => e.kind === "approvalRequested")).toBe(false)
+      expect((yield* human["task.get"]({ key: "CEL-1" })).comments).toEqual([])
+    }).pipe(Effect.scoped))
+
+  it.live("a switch takes effect from the next call: a card already open still waits; back to ask, the next asks again", () =>
+    Effect.gen(function* () {
+      const calls = ["one", "two", "three"].map((body) => ({ args: { key: "CEL-1", body } }))
+      let go: () => void = () => {}
+      const later = new Promise<void>((resolve) => (go = resolve))
+      const { agent, next, send, human, events } = yield* setup([
+        async function* ({ call }) {
+          const first = call("tu1", "task_comment", calls[0]!.args)
+          // The second call arrives only after the switch to auto.
+          await later
+          const second = await call("tu2", "task_comment", calls[1]!.args)
+          await first
+          yield toolResult("tu2", second)
+          yield* reply("Done.")({} as Turn)
+        },
+        // Its own call id: the thread's command ids come from it.
+        async function* ({ call }) {
+          yield toolResult("tu3", await call("tu3", "task_comment", calls[2]!.args))
+          yield* reply("Done.")({} as Turn)
+        },
+      ])
+      yield* send("Comment twice")
+      const open = yield* next("approvalRequested")
+      expect(open.auto).toBeUndefined()
+      yield* agent.setApprovalMode("auto")
+      go()
+      // Nothing approved the open card: the second waits behind it.
+      expect(events.filter((e) => e.kind === "approvalResolved")).toEqual([])
+      yield* agent.decide({ kind: "decide", requestId: open.requestId, allow: true })
+      expect(yield* next("approvalRequested")).toMatchObject({ toolUseId: "tu2", auto: true })
+      yield* next("turnEnded")
+      yield* agent.setApprovalMode("ask")
+      yield* send("Once more")
+      const asks = yield* next("approvalRequested")
+      expect(asks).toMatchObject({ toolUseId: "tu3" })
+      expect(asks.auto).toBeUndefined()
+      yield* agent.decide({ kind: "decide", requestId: asks.requestId, allow: true })
+      yield* next("turnEnded")
+      expect((yield* human["task.get"]({ key: "CEL-1" })).comments.map((c) => c.body).sort()).toEqual(["one", "three", "two"])
+      expect(events.filter((e) => e.kind === "approvalModeChanged").map((e) => e.mode)).toEqual(["auto", "ask"])
+    }).pipe(Effect.scoped))
+
+  it.live("setting the mode it already has says nothing", () =>
+    Effect.gen(function* () {
+      const { agent, events } = yield* setup([])
+      yield* agent.setApprovalMode("ask")
+      expect(events.some((e) => e.kind === "approvalModeChanged")).toBe(false)
+    }).pipe(Effect.scoped))
+})

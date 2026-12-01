@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { approvalBook, type CardAnswer, cardQueue, toolPolicy } from "./policy.ts"
+import { approvalBook, appliesAtOnce, type CardAnswer, cardQueue, toolPolicy } from "./policy.ts"
 
 describe("toolPolicy", () => {
   const cello = { name: "cello", source: "sdk" }
@@ -27,6 +27,17 @@ describe("toolPolicy", () => {
 
   it("denies a cello tool it doesn't know", () => {
     expect(toolPolicy("mcp__cello__task_delete", cello)).toEqual({ behavior: "deny", message: "That tool isn't available." })
+  })
+})
+
+describe("appliesAtOnce: which writes skip the card", () => {
+  it("in ask mode, none", () => {
+    for (const tool of ["task_create", "task_change", "task_comment", "task_archive"] as const) expect(appliesAtOnce("ask", tool)).toBe(false)
+  })
+
+  it("in auto mode, creates, changes and comments; an archive still asks", () => {
+    expect(["task_create", "task_change", "task_comment"].every((tool) => appliesAtOnce("auto", tool as never))).toBe(true)
+    expect(appliesAtOnce("auto", "task_archive")).toBe(false)
   })
 })
 
@@ -195,6 +206,37 @@ describe("cardQueue", () => {
     ready()
     await shown
     expect(events).toEqual([])
+  })
+
+  it("an auto card shows marked auto and is approved with every row at once; the next still waits for its write", async () => {
+    const { events, queue, reach } = setup()
+    const runs: string[] = []
+    const first = queue.ask(shows("one", runs), signal(), true)
+    void queue.ask(shows("two", runs), signal())
+    expect(await first).toEqual({ outcome: "approved", kept: [0, 1, 2] })
+    await reach(2)
+    expect(events).toEqual([
+      expect.objectContaining({ kind: "approvalRequested", title: "one", auto: true }),
+      expect.objectContaining({ kind: "approvalResolved", outcome: "approved", kept: 3 }),
+    ])
+    expect(runs).toEqual(["one"])
+    queue.written()
+    await reach(3)
+    expect(events.at(-1)).toMatchObject({ kind: "approvalRequested", title: "two" })
+    expect(events.at(-1)).not.toHaveProperty("auto")
+  })
+
+  it("an auto card waits its turn behind a card waiting for a decision, and a refused one shows nothing", async () => {
+    const { events, queue, open, reach } = setup()
+    void queue.ask(shows("asks"), signal())
+    const auto = queue.ask(shows("auto"), signal(), true)
+    await reach(1)
+    expect(events.map((e) => e.title)).toEqual(["asks"])
+    queue.decide(open().requestId, false, undefined)
+    expect(await auto).toEqual({ outcome: "approved", kept: [0, 1, 2] })
+    queue.written()
+    expect(await queue.ask(async () => ({ deny: "Old board." }), signal(), true)).toEqual({ outcome: "refused", message: "Old board." })
+    expect(events.map((e) => e.title ?? e.outcome)).toEqual(["asks", "cancelled", "auto", "approved"])
   })
 
   it("closeAll closes the open card and every waiting one, showing none of the waiting", async () => {

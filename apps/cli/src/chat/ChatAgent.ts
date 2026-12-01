@@ -1,7 +1,8 @@
 // Cello chat's agent (CEL-153): drives the user's own `claude` through the Agent SDK for the desktop app's chat
 // panel, and reports what happens as ChatEvents. One live query at a time, fed by streaming input; a thread is
 // one SDK session in this board's own folder (threads.ts). The board's state follows the event stream, so each
-// message carries a current `<board_context>`. Reads run; each write waits for Lucas to approve its card.
+// message carries a current `<board_context>`. Reads run; each write waits for Lucas to approve its card, unless
+// the approval mode is `auto` and the write isn't an archive (policy.ts).
 //
 // Every SDK call can fail (a deleted transcript, a claude that exits): each becomes an `error` event with a short
 // sentence of ours, never claude's own error text, which can carry its stderr and an apiKeyHelper's output.
@@ -9,7 +10,7 @@ import * as fs from "node:fs"
 import { CelloClient } from "@cello/client/client"
 import type { BoardState } from "@cello/client/sync/applyEvents"
 import { follow, sourceFromClient } from "@cello/client/sync/follow"
-import type { ChatCommand, ChatEvent } from "@cello/domain/chat"
+import type { ApprovalMode, ChatCommand, ChatEvent } from "@cello/domain/chat"
 import { CLAUDE_FLOOR, type ClaudeProbe, type SignIn } from "@cello/host/claudeCode"
 import type { Flavor } from "@cello/release/flavor"
 import { compareVersions } from "@cello/release/updates"
@@ -26,7 +27,7 @@ import { TaskActions } from "../actions/TaskActions.ts"
 import { boardContext, type ChatScope } from "./boardContext.ts"
 import { type CanUseTool, type ChatQuery, ClaudeQuery, type Options, type QueryOptions, type SDKMessage, type SDKUserMessage } from "./ClaudeQuery.ts"
 import { claudeEnv } from "./env.ts"
-import { approvalBook, CANCELLED, cardQueue, CLOSED, toolPolicy, type WriteTool } from "./policy.ts"
+import { appliesAtOnce, approvalBook, CANCELLED, cardQueue, CLOSED, toolPolicy, type WriteTool } from "./policy.ts"
 import { type Preview, previewOf } from "./preview.ts"
 import { SYSTEM_PROMPT } from "./prompt.ts"
 import { chatFolder, itemsOf, seedText, threadsOf, threadTitle } from "./threads.ts"
@@ -214,6 +215,7 @@ export class ChatAgent extends Context.Service<ChatAgent, {
   readonly send: (command: Extract<ChatCommand, { kind: "send" }>) => Effect.Effect<void>
   readonly stop: () => Effect.Effect<void>
   readonly decide: (command: Extract<ChatCommand, { kind: "decide" }>) => Effect.Effect<void>
+  readonly setApprovalMode: (mode: ApprovalMode) => Effect.Effect<void>
   readonly newChat: (seed: string | undefined) => Effect.Effect<void>
   readonly listThreads: () => Effect.Effect<void>
   readonly openThread: (sessionId: string) => Effect.Effect<void>
@@ -242,6 +244,8 @@ export class ChatAgent extends Context.Service<ChatAgent, {
       /** The thread list has been sent since this thread's first turn. */
       let listed = false
       let mode: "live" | "read-only" | "expired" = "live"
+      /** Read as each write call arrives: a switch never changes a card already asked for. */
+      let approvalMode: ApprovalMode = "ask"
       /** A title given before the thread's first message: it starts with it. */
       let pendingTitle: string | null = null
       /** An old thread's summary, sent with each message until one turn succeeds. */
@@ -301,19 +305,21 @@ export class ChatAgent extends Context.Service<ChatAgent, {
 
       /**
        * Asks for a write with a card. Approved, the input with only the checked rows is recorded for its handler under
-       * this call's command ids, with the turn's signal; a name problem refuses the call with no card.
+       * this call's command ids, with the turn's signal; a name problem refuses the call with no card. In `auto` mode
+       * the card approves itself with every row, on the same path, so the handler's checks and the queue's order hold.
        */
       const approve = async (tool: WriteTool, raw: Record<string, unknown>, toolUseId: string, signal: AbortSignal) => {
         const parsed = parseWriteInput(tool, raw)
         if ("problem" in parsed) return { behavior: "deny" as const, message: parsed.problem }
         const turnSignal = turn?.aborts.signal
+        const auto = appliesAtOnce(approvalMode, tool)
         let preview: Preview | null = null
         const answer = await cards.ask(async () => {
           const read = await Effect.runPromiseWith(services)(Effect.exit(cardOf(tool, parsed.input, signal)))
           if (Exit.isFailure(read)) return { deny: toolErrorText(Cause.squash(read.cause)) }
           preview = read.value
           return { card: { toolUseId, title: read.value.title, verb: read.value.verb, rows: read.value.rows } }
-        }, signal)
+        }, signal, auto)
         if (answer.outcome === "refused") return { behavior: "deny" as const, message: answer.message }
         if (answer.outcome !== "approved" || preview === null) return { behavior: "deny" as const, message: answer.outcome === "cancelled" ? CANCELLED : CLOSED }
         const { rows, versions } = preview as Preview
@@ -648,6 +654,12 @@ export class ChatAgent extends Context.Service<ChatAgent, {
         cards.decide(command.requestId, command.allow, command.items)
       })
 
+      const setApprovalMode = Effect.fn("ChatAgent.setApprovalMode")(function* (next: ApprovalMode) {
+        if (next === approvalMode) return
+        approvalMode = next
+        emit({ kind: "approvalModeChanged", mode: next })
+      })
+
       /** Switches the panel to `id`: nothing changes until everything it needs was read. */
       const swapTo = (id: string, isNew: boolean) =>
         Effect.andThen(closeLive, Effect.sync(() => {
@@ -712,6 +724,6 @@ export class ChatAgent extends Context.Service<ChatAgent, {
         )
       })
 
-      return ChatAgent.of({ status, send, stop, decide, newChat, listThreads, openThread, renameThread, deleteThread })
+      return ChatAgent.of({ status, send, stop, decide, setApprovalMode, newChat, listThreads, openThread, renameThread, deleteThread })
     }))
 }
