@@ -19,9 +19,9 @@ import { groupItems, readsSummary, type ToolItem } from "./groupItems.ts"
 
 // TODO(slice 5): include write-action examples once write tools and approval cards ship.
 const EXAMPLE_PROMPTS = [
-  { icon: ListIcon, text: "What's in progress, and what's stuck?" },
-  { icon: SearchIcon, text: "Find tasks about " },
-  { icon: ActivityIcon, text: "What changed on the board this week?" },
+  { icon: ListIcon, label: "What's in progress, and what's stuck?", fill: "What's in progress, and what's stuck?" },
+  { icon: SearchIcon, label: "Find tasks about …", fill: "Find tasks about " },
+  { icon: ActivityIcon, label: "What changed on the board this week?", fill: "What changed on the board this week?" },
 ] as const
 
 export function ChatThread({
@@ -30,6 +30,7 @@ export function ChatThread({
   projectName,
   onPickPrompt,
   onRetryError,
+  retryDisabled = false,
   scrollTrigger,
 }: {
   readonly state: ChatState
@@ -38,6 +39,7 @@ export function ChatThread({
   readonly projectName: string | null
   readonly onPickPrompt: (prompt: string) => void
   readonly onRetryError: (() => void) | null
+  readonly retryDisabled?: boolean
   /** Increment when the human sends a message so the viewport jumps to the bottom. */
   readonly scrollTrigger: number
 }) {
@@ -83,10 +85,10 @@ export function ChatThread({
           It reads tasks, comments, docs and activity on this board, nothing else.
         </p>
         <div className="mt-5 flex flex-col gap-1.5">
-          {EXAMPLE_PROMPTS.map(({ icon: Icon, text }) => (
-            <Button key={text} variant="prompt" size="prompt" onClick={() => onPickPrompt(text)}>
+          {EXAMPLE_PROMPTS.map(({ icon: Icon, label, fill }) => (
+            <Button key={label} variant="prompt" size="prompt" onClick={() => onPickPrompt(fill)}>
               <Icon aria-hidden className="size-3.5 shrink-0 text-muted" />
-              <span className="min-w-0 truncate">{text}</span>
+              <span className="min-w-0 truncate">{label}</span>
             </Button>
           ))}
         </div>
@@ -143,7 +145,7 @@ export function ChatThread({
               <div className="flex min-w-0 flex-1 flex-col items-start gap-2">
                 <p className="leading-relaxed text-ink">{state.error.message}</p>
                 {onRetryError ? (
-                  <Button variant="secondary" size="sm" onClick={onRetryError}>
+                  <Button variant="secondary" size="sm" disabled={retryDisabled} onClick={onRetryError}>
                     Try again
                   </Button>
                 ) : null}

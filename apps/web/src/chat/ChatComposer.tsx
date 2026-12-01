@@ -105,7 +105,7 @@ export function ChatComposer({
                 onValueChange={(value) => onProjectKeyChange(value === ALL_PROJECTS ? null : String(value))}
               >
                 {projects.map((p) => (
-                  <MenuRadioItem key={p.id} value={p.key}>
+                  <MenuRadioItem key={p.id} value={p.key} closeOnSelect>
                     <ProjectDot color={p.color} size="sm" />
                     <span className="min-w-0 flex-1 truncate">{p.name}</span>
                     <MenuItemIndicator>
@@ -114,7 +114,7 @@ export function ChatComposer({
                   </MenuRadioItem>
                 ))}
                 {projects.length > 0 ? <MenuSeparator /> : null}
-                <MenuRadioItem value={ALL_PROJECTS}>
+                <MenuRadioItem value={ALL_PROJECTS} closeOnSelect>
                   <LayoutGridIcon aria-hidden className="size-3.5 shrink-0 text-muted" />
                   <span className="min-w-0 flex-1 truncate">All projects</span>
                   <MenuItemIndicator>

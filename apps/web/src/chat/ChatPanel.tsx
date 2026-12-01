@@ -225,12 +225,13 @@ export function ChatPanel({
             projectName={pickedProject?.name ?? null}
             onPickPrompt={handlePickPrompt}
             onRetryError={
-              retryCmd && status === "ready"
+              retryCmd
                 ? () => {
                     if (chatCommand(retryCmd)) setScrollTrigger((n) => n + 1)
                   }
                 : null
             }
+            retryDisabled={status !== "ready" || running}
             scrollTrigger={scrollTrigger}
           />
 
