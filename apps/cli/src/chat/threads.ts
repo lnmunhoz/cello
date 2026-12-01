@@ -3,7 +3,7 @@
 // `listSessions({ dir })` lists only them. These are the pure parts: the folder, titles, and a transcript read
 // back into panel rows.
 import * as path from "node:path"
-import { type ChatItem, MAX_TITLE, parseItemResult, WRITE_TOOLS } from "@cello/domain/chat"
+import { type ChatItem, isWriteDenial, MAX_TITLE, parseItemResult, WRITE_TOOLS } from "@cello/domain/chat"
 import { plain } from "./boardContext.ts"
 import { startSummary } from "./tools.ts"
 import { writeRowSummary } from "./writeTools.ts"
@@ -54,11 +54,16 @@ export const itemsOf = (messages: ReadonlyArray<{ readonly type: string; readonl
         const at = items.findIndex((i) => i.kind === "tool" && i.toolUseId === block.tool_use_id)
         if (at === -1) continue
         const row = items[at] as Extract<ChatItem, { kind: "tool" }>
-        // A write's result is its items: the row gets them back, with the line the panel showed.
-        const written = (WRITE_TOOLS as ReadonlyArray<string>).includes(row.tool) ? parseItemResult(blocksOf(block.content).map((b) => b.text ?? "").join("")) : null
-        items[at] = written === null
-          ? { ...row, ok: block.is_error !== true }
-          : { ...row, ok: written.failed === null && written.notRun.length === 0, summary: writeRowSummary(row.tool, written), items: written }
+        // A write's result is its items: the row gets them back, with the line the panel showed. A denied write
+        // (cancelled, closed, not approved) gets its sentence, as live, so the panel hides it the same way.
+        const isWrite = (WRITE_TOOLS as ReadonlyArray<string>).includes(row.tool)
+        const text = blocksOf(block.content).map((b) => b.text ?? "").join("")
+        const written = isWrite ? parseItemResult(text) : null
+        items[at] = written !== null
+          ? { ...row, ok: written.failed === null && written.notRun.length === 0, summary: writeRowSummary(row.tool, written), items: written }
+          : isWrite && isWriteDenial(text)
+          ? { ...row, ok: false, summary: text.trim() }
+          : { ...row, ok: block.is_error !== true }
       } else if (type === "assistant" && block.type === "text" && block.text) {
         const last = items.at(-1)
         const messageId = id ?? ""

@@ -1,3 +1,4 @@
+import { CARD_CANCELLED, CARD_CLOSED, NOT_APPROVED } from "@cello/domain/chat"
 import { describe, expect, it } from "vitest"
 import { boardKey, chatFolder, itemsOf, seedText, threadsOf, threadTitle } from "./threads.ts"
 
@@ -44,6 +45,13 @@ describe("itemsOf: a past thread's messages for the panel", () => {
       assistant("m1", [{ type: "tool_use", id: "tu1", name: "mcp__cello__task_change", input: { items: [{}, {}, {}] } }]),
       user([{ type: "tool_result", tool_use_id: "tu1", is_error: true, content: [{ type: "text", text: JSON.stringify(written) }] }]),
     ])).toEqual([{ kind: "tool", toolUseId: "tu1", tool: "task_change", summary: "1 of 3 tasks done", ok: false, items: written }])
+  })
+
+  it.each([CARD_CANCELLED, CARD_CLOSED, NOT_APPROVED])("a write denied with %j comes back with that sentence, as it showed live", (denial) => {
+    expect(itemsOf([
+      assistant("m1", [{ type: "tool_use", id: "tu1", name: "mcp__cello__task_change", input: { items: [{}, {}, {}] } }]),
+      user([{ type: "tool_result", tool_use_id: "tu1", is_error: true, content: [{ type: "text", text: denial }] }]),
+    ])).toEqual([{ kind: "tool", toolUseId: "tu1", tool: "task_change", summary: denial, ok: false, items: null }])
   })
 
   it("a tool call with no result (chat closed mid-card) didn't finish: it never shows as running", () => {
