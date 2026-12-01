@@ -304,6 +304,42 @@ describe("createChatStore: shared desktop chat atom (CEL-153)", () => {
     expect(registry.get(store.atom)?.pendingSend).toBeNull()
   })
 
+  it("refuses Send while an approval card is open and allows it again once resolved", async () => {
+    const ready: ChatState = {
+      ...initialChatState,
+      status: { status: "ready", detail: null, claude: { path: "/bin/claude", version: "2.1.333" } },
+      openCard: {
+        kind: "approvalRequested",
+        requestId: "r1",
+        toolUseId: "tu1",
+        title: "Move CEL-1 to Todo",
+        verb: "Move",
+        rows: [{ index: 0, key: "CEL-1", title: "Sidebar", changes: [{ field: "column", from: "Backlog", to: "Todo" }] }],
+      },
+    }
+    const fake = fakeBridge(ready)
+    const registry = AtomRegistry.make()
+    const store = createChatStore(() => fake.bridge, () => 6_000)
+
+    registry.get(store.atom)
+    fake.settleSnapshot(ready)
+    await flush()
+
+    const sendCmd: Extract<ChatCommand, { kind: "send" }> = {
+      kind: "send",
+      text: "follow up",
+      workspaceId: "w1",
+      projectKey: "CEL",
+      taskKey: null,
+    }
+    expect(store.command(sendCmd)).toBe(false)
+    expect(fake.commands).toEqual([])
+
+    expect(store.command({ kind: "decide", requestId: "r1", allow: false })).toBe(true)
+    fake.emit({ kind: "approvalResolved", requestId: "r1", outcome: "cancelled", kept: 0 })
+    expect(store.command(sendCmd)).toBe(true)
+  })
+
   it("settles with cannot-start and working Retry when snapshot resolves null", async () => {
     const fake = fakeBridge(initialChatState)
     const registry = AtomRegistry.make()

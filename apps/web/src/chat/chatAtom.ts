@@ -154,6 +154,7 @@ export const createChatStore = (getBridge: () => DesktopChat | undefined, now: (
         current === null ||
         current.pendingSend !== null ||
         current.chat.running ||
+        current.chat.openCard !== null ||
         current.chat.status.status !== "ready" ||
         current.chat.mode !== "live"
       ) {
