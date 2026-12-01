@@ -884,10 +884,10 @@ test("approval card: reload survival, cancel, queued card plain-text security, e
 
   const batchRow = panel.locator('[data-chat-write="tu-batch"]')
   await expect(batchRow).toHaveCount(1)
-  await expect(batchRow.locator(`[data-chat-write-done="${key}-1"]`)).toContainText(`Changed ${key}-1: priority high`)
+  await expect(batchRow.locator(`[data-chat-write-done="${key}-1"]`)).toContainText(new RegExp(`^Changed ${key}-1.*: priority high`))
   await expect(batchRow.locator(`[data-chat-write-failed="${key}-2"]`)).toContainText("was changed by Codex")
   await expect(batchRow.locator(`[data-chat-write-failed="${key}-2"] [data-task-link="${key}-2"]`)).toBeVisible()
-  await expect(batchRow.locator("[data-chat-write-not-run]")).toContainText(`Not run: ${key}-3`)
+  await expect(batchRow.locator("[data-chat-write-not-run]")).toContainText(new RegExp(`^Not run: ${key}-3`))
   await expect(batchRow.locator(`[data-chat-write-not-run] [data-task-link="${key}-3"]`)).toBeVisible()
 
   await page.mouse.move(0, 0)
@@ -914,5 +914,5 @@ test("approval card: reload survival, cancel, queued card plain-text security, e
   await expect(panel.locator('[data-chat-write="tu-batch"]')).toHaveCount(1)
   await expect(batchRow.locator("[data-chat-write-done]")).toHaveCount(2)
   await expect(batchRow.locator("[data-chat-write-failed]")).toHaveCount(0)
-  await expect(batchRow.locator("[data-chat-write-not-run]")).toContainText(`Not run: ${key}-3`)
+  await expect(batchRow.locator("[data-chat-write-not-run]")).toContainText(new RegExp(`^Not run: ${key}-3`))
 })

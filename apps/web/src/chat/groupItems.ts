@@ -1,6 +1,7 @@
 // Groups chat items into render blocks for the stream (CEL-153): consecutive read lookups fold
-// into one row, decided approval cards precede their writes, and denied/waiting write stubs stay out.
-import { type ChatItem, READ_TOOLS } from "@cello/domain/chat"
+// into one row, each decided approval card comes before its own write, and denials and the write
+// waiting on the open card stay out.
+import { type ChatItem, isWriteDenial, READ_TOOLS } from "@cello/domain/chat"
 import { plural } from "@cello/domain/words"
 
 export type ToolItem = Extract<ChatItem, { kind: "tool" }>
@@ -15,19 +16,29 @@ export type ChatBlock =
   | { readonly kind: "card"; readonly key: string; readonly title: string; readonly outcome: CardItem["outcome"] }
   | { readonly kind: "write"; readonly key: string; readonly tool: ToolItem }
 
-const shouldShowWrite = (item: ToolItem, hasOpenCard: boolean): boolean =>
-  item.items !== null || item.ok === true || (item.ok === null && !hasOpenCard)
+/** A denial is the card's to show; the write waiting on the open card shows once it's decided. Every other write shows. */
+const shouldShowWrite = (item: ToolItem, openToolUseId: string | null): boolean => {
+  if (item.items !== null) return true
+  if (item.ok === null) return item.toolUseId !== openToolUseId
+  return item.ok || !isWriteDenial(item.summary)
+}
 
 /**
- * Turns flat ChatItems into render blocks: consecutive read lookups fold into one row, decided
- * cards appear before any preceding write tools that started before approvalResolved, and
- * write stubs waiting on an open card or denied with no ItemResult stay hidden.
+ * Turns flat ChatItems into render blocks. Consecutive read lookups fold into one row. A card's item lands after
+ * its write's (the write starts, then its card is decided), so each card takes the oldest write still waiting for
+ * one and shows it right after itself; a card with none waiting takes the next write. `openToolUseId`: the open
+ * card's write, hidden until it's decided.
  */
-export const groupItems = (items: ReadonlyArray<ChatItem>, hasOpenCard = false): ReadonlyArray<ChatBlock> => {
+export const groupItems = (items: ReadonlyArray<ChatItem>, openToolUseId: string | null = null): ReadonlyArray<ChatBlock> => {
   const blocks: ChatBlock[] = []
   let pendingReads: ToolItem[] | null = null
+  // Every write not yet given to a card, hidden ones too, so each card takes its own.
   let pendingWrites: ToolItem[] = []
-  let justEmittedCard = false
+  let cardWaiting = false
+
+  const pushWrite = (tool: ToolItem) => {
+    if (shouldShowWrite(tool, openToolUseId)) blocks.push({ kind: "write", key: `write-${tool.toolUseId}`, tool })
+  }
 
   const flushReads = () => {
     if (pendingReads && pendingReads.length > 0) {
@@ -37,9 +48,7 @@ export const groupItems = (items: ReadonlyArray<ChatItem>, hasOpenCard = false):
   }
 
   const flushWrites = () => {
-    for (const tool of pendingWrites) {
-      blocks.push({ kind: "write", key: `write-${tool.toolUseId}`, tool })
-    }
+    for (const tool of pendingWrites) pushWrite(tool)
     pendingWrites = []
   }
 
@@ -48,15 +57,14 @@ export const groupItems = (items: ReadonlyArray<ChatItem>, hasOpenCard = false):
     if (item.kind === "tool") {
       if (READS.has(item.tool)) {
         flushWrites()
-        justEmittedCard = false
+        cardWaiting = false
         if (!pendingReads) pendingReads = []
         pendingReads.push(item)
       } else {
         flushReads()
-        if (!shouldShowWrite(item, hasOpenCard)) continue
-        if (justEmittedCard) {
-          blocks.push({ kind: "write", key: `write-${item.toolUseId}`, tool: item })
-          justEmittedCard = false
+        if (cardWaiting) {
+          pushWrite(item)
+          cardWaiting = false
         } else {
           pendingWrites.push(item)
         }
@@ -66,13 +74,14 @@ export const groupItems = (items: ReadonlyArray<ChatItem>, hasOpenCard = false):
     if (item.kind === "card") {
       flushReads()
       blocks.push({ kind: "card", key: `card-${i}`, title: item.title, outcome: item.outcome })
-      // If writes were already buffered ahead of this card (live ChatAgent order), keep deferring them until after cards.
-      justEmittedCard = pendingWrites.length === 0
+      const own = pendingWrites.shift()
+      if (own) pushWrite(own)
+      cardWaiting = own === undefined
       continue
     }
     flushReads()
     flushWrites()
-    justEmittedCard = false
+    cardWaiting = false
     if (item.kind === "user") {
       blocks.push({ kind: "user", key: `user-${i}`, text: item.text })
     } else {

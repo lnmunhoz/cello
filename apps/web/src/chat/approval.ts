@@ -1,15 +1,9 @@
 // Pure formatting helpers for Cello chat approval cards and write rows (CEL-153).
 import type { ApprovalRequested, ChatItem } from "@cello/domain/chat"
-import { parseTaskKey, PROJECT_KEY } from "@cello/domain/taskKey"
+import { parseTaskKey, PROJECT_KEY_PATTERN } from "@cello/domain/taskKey"
 import { plural } from "@cello/domain/words"
 
 export type CardOutcome = Extract<ChatItem, { kind: "card" }>["outcome"]
-
-/** Domain card change extended with optional full body and extracted URLs (pending backend schema). */
-export type ApprovalChange = ApprovalRequested["rows"][number]["changes"][number] & {
-  readonly body?: string | null
-  readonly links?: ReadonlyArray<string> | null
-}
 
 export const OUTCOME_LABEL: Readonly<Record<CardOutcome, string>> = {
   approved: "Approved",
@@ -30,15 +24,6 @@ export const formatApproveLabel = (card: ApprovalRequested, checkedIndexes: Read
   return `${card.verb} ${plural(checked.length, "task")}`
 }
 
-/** First non-empty line of a comment or description preview, trimmed. */
-export const firstLineOf = (text: string): string => {
-  for (const line of text.split(/\r?\n/)) {
-    const trimmed = line.trim()
-    if (trimmed !== "") return trimmed
-  }
-  return ""
-}
-
 /** Collapses embedded newlines, tabs and runs of spaces so a row title stays plain text on one line. */
 export const singleLineText = (text: string): string =>
   text.replace(/[\r\n\t]+/g, " ").replace(/ {2,}/g, " ").trim()
@@ -57,27 +42,7 @@ export const formatLinkParts = (raw: string): { readonly host: string; readonly 
   return { host: raw, rest: "" }
 }
 
-/**
- * Splits `text` around the first case-insensitive occurrence of a valid task key so the UI
- * can render that key as a live `TaskLink`. Returns null when `key` isn't a task key or isn't in `text`.
- */
-export const splitTaskKey = (
-  text: string,
-  key: string,
-): { readonly before: string; readonly key: string; readonly after: string } | null => {
-  const parsed = parseTaskKey(key)
-  if (!parsed) return null
-  const normalized = `${parsed.projectKey}-${parsed.number}`
-  const idx = text.toUpperCase().indexOf(normalized)
-  if (idx === -1) return null
-  return {
-    before: text.slice(0, idx),
-    key: normalized,
-    after: text.slice(idx + normalized.length),
-  }
-}
-
-const CREATE_TITLE_PROJECT = new RegExp(`\\bin (${PROJECT_KEY.source.slice(1, -1)})$`)
+const CREATE_TITLE_PROJECT = new RegExp(`\\bin (${PROJECT_KEY_PATTERN})$`)
 
 /** The single project key a card targets (from its row keys, or a create card's title), or null when mixed/unknown. */
 export const cardProjectKey = (card: ApprovalRequested): string | null => {

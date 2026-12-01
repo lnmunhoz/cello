@@ -49,7 +49,7 @@ export function ChatThread({
   const [controller] = useState(createScrollAreaController)
   const items = pendingSend !== null ? [...state.items, { kind: "user" as const, text: pendingSend }] : state.items
   const running = state.running || pendingSend !== null
-  const blocks = groupItems(items, state.openCard !== null)
+  const blocks = groupItems(items, state.openCard?.toolUseId ?? null)
   // Animate only blocks and cards arriving live, never items already present when opening a thread or reloading.
   const [settledSession, setSettledSession] = useState(state.sessionId)
   const [settledCount, setSettledCount] = useState(blocks.length)

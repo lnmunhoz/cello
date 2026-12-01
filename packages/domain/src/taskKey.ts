@@ -1,5 +1,7 @@
-export const PROJECT_KEY = /^[A-Z][A-Z0-9]{1,9}$/
-export const TASK_KEY = /^([A-Z][A-Z0-9]{1,9})-([1-9][0-9]*)$/
+/** A project key, unanchored, for building patterns that find one inside text ("Create 2 tasks in CEL"). */
+export const PROJECT_KEY_PATTERN = "[A-Z][A-Z0-9]{1,9}"
+export const PROJECT_KEY = new RegExp(`^${PROJECT_KEY_PATTERN}$`)
+export const TASK_KEY = new RegExp(`^(${PROJECT_KEY_PATTERN})-([1-9][0-9]*)$`)
 
 export const isValidProjectKey = (key: string): boolean => PROJECT_KEY.test(key)
 
@@ -87,7 +89,7 @@ export const parseTaskQuery = (query: string, projectKeys: ReadonlyArray<string>
  * they first appear. Only upper-case keys on word edges count, so "cel-55" or "XCEL-055x" don't.
  */
 export const taskKeysIn = (text: string): string[] => {
-  const keys = [...text.matchAll(/(?<![A-Za-z0-9_-])([A-Z][A-Z0-9]{1,9})-([1-9][0-9]*)(?![A-Za-z0-9_])/g)].map((m) => `${m[1]}-${m[2]}`)
+  const keys = [...text.matchAll(new RegExp(`(?<![A-Za-z0-9_-])(${PROJECT_KEY_PATTERN})-([1-9][0-9]*)(?![A-Za-z0-9_])`, "g"))].map((m) => formatTaskKey(m[1]!, Number(m[2])))
   return [...new Set(keys)]
 }
 

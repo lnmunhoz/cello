@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { applyChatEvent, type ChatEvent, type ChatState, initialChatState, type ItemResult, parseChatCommand, parseChatEvent, parseItemResult } from "./chat.ts"
+import { applyChatEvent, CARD_CANCELLED, CARD_CLOSED, type ChatEvent, type ChatState, initialChatState, isWriteDenial, type ItemResult, NOT_APPROVED, parseChatCommand, parseChatEvent, parseItemResult } from "./chat.ts"
 
 const SESSION = "6f1c2a52-3b5e-4c43-9d8e-1a2b3c4d5e6f"
 const OTHER = "0b9e6a1c-8d7f-4e3a-b2c1-a1b2c3d4e5f6"
@@ -241,5 +241,20 @@ describe("applyChatEvent: the panel's state, shared by ChatHost and the web pane
     ])
     expect(state.status).toEqual({ status: "ready", detail: null, claude: { path: "/Users/x/.local/bin/claude", version: "2.1.333" } })
     expect(state.threads).toEqual([{ sessionId: SESSION, title: "Login work", updatedAt: 2 }])
+  })
+})
+
+describe("isWriteDenial: a write Lucas didn't approve, which its card's own line already shows", () => {
+  it("is the cancelled, closed and not-approved results", () => {
+    expect(isWriteDenial(CARD_CANCELLED)).toBe(true)
+    expect(isWriteDenial(CARD_CLOSED)).toBe(true)
+    expect(isWriteDenial(` ${NOT_APPROVED}\n`)).toBe(true)
+  })
+
+  it("isn't a refusal, an error or a write's own line", () => {
+    expect(isWriteDenial("That tool isn't available.")).toBe(false)
+    expect(isWriteDenial("Can't reach the Cello board.")).toBe(false)
+    expect(isWriteDenial("Moving 3 tasks")).toBe(false)
+    expect(isWriteDenial("")).toBe(false)
   })
 })

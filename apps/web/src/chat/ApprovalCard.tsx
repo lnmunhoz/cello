@@ -22,10 +22,8 @@ import { StatusIcon } from "../components/ui/StatusIcon.tsx"
 import { useBoard, useWorkspaceId } from "../lib/hooks.ts"
 import { TaskLink } from "../task/TaskKey.tsx"
 import {
-  type ApprovalChange,
   type CardOutcome,
   cardProjectKey,
-  firstLineOf,
   formatApproveLabel,
   formatLinkParts,
   OUTCOME_LABEL,
@@ -47,6 +45,8 @@ function CardVerbIcon({ verb }: { readonly verb: string }) {
       return <PencilIcon aria-hidden className={cls} />
   }
 }
+
+type ApprovalChange = ApprovalRequested["rows"][number]["changes"][number]
 
 const findStatus = (statuses: ReadonlyArray<Status>, name: string | null): Status | undefined =>
   name === null ? undefined : statuses.find((s) => sameName(s.name, name))
@@ -181,7 +181,7 @@ export function ApprovalCard({
                 {row.changes.length > 0 ? (
                   <div className="mt-1 flex flex-col gap-1.5">
                     {row.changes.map((chg, idx) => (
-                      <ChangeLine key={`${chg.field}-${idx}`} change={chg as ApprovalChange} statuses={statuses} checked={checked} />
+                      <ChangeLine key={`${chg.field}-${idx}`} change={chg} statuses={statuses} checked={checked} />
                     ))}
                   </div>
                 ) : null}
@@ -249,7 +249,8 @@ function ChangeLine({
 
   if (change.field === "comment" || change.field === "description" || change.body != null) {
     const fullBody = change.body != null && change.body !== "" ? change.body : null
-    const line = change.to === null ? "" : firstLineOf(change.to)
+    // `to` is already the first line (the whole text is `body`).
+    const line = change.to ?? ""
     const links = change.links ?? []
     const replacesCount = change.field === "description" && change.from !== null && change.from.length > 0 ? change.from.length : null
 

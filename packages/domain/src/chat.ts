@@ -56,6 +56,19 @@ export const READ_TOOLS = ["task_list", "task_get", "search", "activity_list", "
 /** The agent's tools that write; each call shows an approval card first, and its row lists what it did. */
 export const WRITE_TOOLS = ["task_create", "task_change", "task_comment", "task_archive"] as const
 
+/** A write's result when its card was cancelled: the agent reads it, and the panel hides the row (the card's line shows it). */
+export const CARD_CANCELLED = "Cancelled by Lucas; ask how to narrow it."
+/** A write's result when its card closed undecided (chat stopped, another thread, the turn ended). */
+export const CARD_CLOSED = "The card closed before Lucas decided (chat stopped or moved on). Ask again if it's still wanted."
+/** A write's result when its handler ran with no approval recorded for it. */
+export const NOT_APPROVED = "This change wasn't approved."
+
+/** Whether a failed write's text is one of the denials above: not an error to show, since its card already says how it ended. */
+export const isWriteDenial = (text: string): boolean => {
+  const trimmed = text.trim()
+  return trimmed === CARD_CANCELLED || trimmed === CARD_CLOSED || trimmed === NOT_APPROVED
+}
+
 /**
  * What a write tool did, item by item: a write row (a `tool` item of a write tool) renders `done` as one line each
  * ("Moved CEL-12 to In Progress", "Created THAI-41 in Backlog", "Commented on CEL-3", "Archived CEL-9"), then

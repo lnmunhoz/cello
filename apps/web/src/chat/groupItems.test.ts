@@ -1,4 +1,4 @@
-import type { ChatItem, ItemResult } from "@cello/domain/chat"
+import { CARD_CANCELLED, CARD_CLOSED, type ChatItem, type ItemResult, NOT_APPROVED } from "@cello/domain/chat"
 import { describe, expect, it } from "vitest"
 import { groupItems, readsSummary } from "./groupItems.ts"
 
@@ -68,15 +68,54 @@ describe("groupItems: folds consecutive read lookups and keeps cards and write r
     expect(groupItems(items).map((b) => b.key)).toEqual(["card-0", "write-w1", "card-2", "card-3", "write-w2"])
   })
 
-  it("hides pending write tools while an approval card is open, and omits denied writes with no ItemResult", () => {
-    const pendingWrite = tool("w1", "task_change", "Changing 2 tasks", null, null)
-    const deniedWrite = tool("w2", "task_archive", "Cancelled by Lucas; ask how to narrow it.", false, null)
+  it("keeps each write after its own card when one turn writes twice", () => {
+    const items: ChatItem[] = [
+      { kind: "user", text: "move CEL-2, then comment on CEL-3" },
+      tool("wA", "task_change", "Moved CEL-2 to Todo", true, movedResult),
+      { kind: "card", title: "Move CEL-2 to Todo", outcome: "approved" },
+      tool("wB", "task_comment", "Commented on CEL-3", true, null),
+      { kind: "card", title: "Comment on CEL-3", outcome: "approved" },
+    ]
+    expect(groupItems(items).map((b) => b.key)).toEqual(["user-0", "card-2", "write-wA", "card-4", "write-wB"])
+  })
 
-    expect(groupItems([pendingWrite], true)).toEqual([])
-    expect(groupItems([pendingWrite], false)).toEqual([{ kind: "write", key: "write-w1", tool: pendingWrite }])
-    expect(groupItems([deniedWrite, { kind: "card", title: "Archive CEL-1", outcome: "cancelled" }], false)).toEqual([
-      { kind: "card", key: "card-1", title: "Archive CEL-1", outcome: "cancelled" },
+  it("pairs two writes started together with their cards in order", () => {
+    const items: ChatItem[] = [
+      tool("wA", "task_change", "Moved CEL-2 to Todo", true, movedResult),
+      tool("wB", "task_archive", CARD_CANCELLED, false, null),
+      { kind: "card", title: "Move CEL-2 to Todo", outcome: "approved" },
+      { kind: "card", title: "Archive CEL-4", outcome: "cancelled" },
+    ]
+    expect(groupItems(items).map((b) => b.key)).toEqual(["card-2", "write-wA", "card-3"])
+  })
+
+  it("hides only the write waiting on the open card; another write still shows as applying", () => {
+    const applying = tool("wA", "task_change", "Moving 2 tasks", null, null)
+    const waiting = tool("wB", "task_comment", "Commenting on CEL-3", null, null)
+    const items: ChatItem[] = [applying, { kind: "card", title: "Move 2 tasks", outcome: "approved" }, waiting]
+    expect(groupItems(items, "wB").map((b) => b.key)).toEqual(["card-1", "write-wA"])
+    expect(groupItems(items, null).map((b) => b.key)).toEqual(["card-1", "write-wA", "write-wB"])
+  })
+
+  it("hides the denials, which the card's own line shows", () => {
+    for (const denial of [CARD_CANCELLED, CARD_CLOSED, NOT_APPROVED]) {
+      const denied = tool("w1", "task_archive", denial, false, null)
+      expect(groupItems([denied, { kind: "card", title: "Archive CEL-1", outcome: "cancelled" }])).toEqual([
+        { kind: "card", key: "card-1", title: "Archive CEL-1", outcome: "cancelled" },
+      ])
+    }
+  })
+
+  it("shows every other failed write with no items: an error after approval, a write cut off by Stop, a reloaded thread", () => {
+    const afterApproval = tool("w1", "task_change", "Can't reach the Cello board.", false, null)
+    const stopped = tool("w2", "task_change", "Moving 2 tasks", false, null)
+    const reloaded = tool("w3", "task_create", "Creating 3 tasks", false, null)
+    expect(groupItems([afterApproval, { kind: "card", title: "Move 2 tasks", outcome: "approved" }]).map((b) => b.key)).toEqual([
+      "card-1",
+      "write-w1",
     ])
+    expect(groupItems([stopped]).map((b) => b.key)).toEqual(["write-w2"])
+    expect(groupItems([{ kind: "user", text: "file them" }, reloaded]).map((b) => b.key)).toEqual(["user-0", "write-w3"])
   })
 
   it("renders a partly failed batch write row with items even when ok is false", () => {

@@ -2,12 +2,10 @@ import type { ApprovalRequested } from "@cello/domain/chat"
 import { describe, expect, it } from "vitest"
 import {
   cardProjectKey,
-  firstLineOf,
   formatApproveLabel,
   formatLinkParts,
   OUTCOME_LABEL,
   singleLineText,
-  splitTaskKey,
 } from "./approval.ts"
 
 const makeCard = (overrides: Partial<ApprovalRequested> = {}): ApprovalRequested => ({
@@ -57,34 +55,6 @@ describe("formatApproveLabel", () => {
     expect(formatApproveLabel(createCard, [0, 1])).toBe("Create 2 tasks")
     expect(formatApproveLabel(createCard, [0])).toBe("Create 1 task")
     expect(formatApproveLabel(createCard, [])).toBe("Create 0 tasks")
-  })
-})
-
-describe("firstLineOf", () => {
-  it("keeps only the first non-empty line, trimmed", () => {
-    expect(firstLineOf("First line\nSecond line\nThird")).toBe("First line")
-    expect(firstLineOf("\n  Indented first  \nMore")).toBe("Indented first")
-    expect(firstLineOf("   ")).toBe("")
-  })
-})
-
-describe("splitTaskKey", () => {
-  it("splits text around the task key case-insensitively", () => {
-    expect(splitTaskKey("Moved THAI-41 to Backlog", "THAI-41")).toEqual({
-      before: "Moved ",
-      key: "THAI-41",
-      after: " to Backlog",
-    })
-    expect(splitTaskKey("CEL-2 was changed by Codex", "cel-2")).toEqual({
-      before: "",
-      key: "CEL-2",
-      after: " was changed by Codex",
-    })
-  })
-
-  it("returns null when the key is not a task key or not present", () => {
-    expect(splitTaskKey("Moved something", "THAI-41")).toBeNull()
-    expect(splitTaskKey("Export failed", "Export")).toBeNull()
   })
 })
 
