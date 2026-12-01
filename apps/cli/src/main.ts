@@ -10,8 +10,17 @@ import type { CliBuild } from "./env.ts"
 import { systemOpener } from "./open.ts"
 import { selfCommand } from "./service.ts"
 
+/**
+ * `cello chat serve` (CEL-153) runs before the command tree, so help, `cello guide` and docs/cli.md never list
+ * it; its file, and the Agent SDK it loads, are imported only then.
+ */
+const command = (argv: ReadonlyArray<string>) =>
+  argv[0] === "chat" && argv[1] === "serve" && argv.length === 2
+    ? Effect.flatMap(Effect.promise(() => import("./chat/serve.ts")), (chat) => chat.serve)
+    : run(argv)
+
 export const main = (web: () => WebFiles.WebFiles | undefined, build: CliBuild) =>
-  run(process.argv.slice(2)).pipe(
+  command(process.argv.slice(2)).pipe(
     Effect.provideService(CliEnv, {
       env: process.env,
       cwd: process.cwd(),

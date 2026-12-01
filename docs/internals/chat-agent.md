@@ -21,6 +21,8 @@ The agent has nine board tools in an in-process MCP server and nothing else. Eve
 | Question | Result |
 | --- | --- |
 | `canUseTool` gets `mcpServer` and `toolUseID` | Yes from Claude Code **2.1.274**: `{ name: "cello", source: "sdk" }`. 2.1.273 sends `toolUseID` but no `mcpServer`. The SDK changelog adds the field in 0.3.274. |
+| `allowedTools` and `canUseTool` | An `allowedTools` entry runs the tool without calling `canUseTool`, so the `source` check never sees it. SDK 0.3.333 warns about this on stderr (`CLAUDE_SDK_CAN_USE_TOOL_SHADOWED`). Chat sets no `allowedTools`; `canUseTool` lets the reads through. |
+| A missing `cwd` | `claude` won't start in a folder that isn't there, and the SDK reports it as a native binary that "exists but failed to launch". Chat creates the board's folder first. |
 | `updatedInput` reaches the tool handler | Yes. The model asked for column `Done`; `canUseTool` returned `Todo`; the handler got `Todo`. |
 | The handler knows its tool call | Yes, though undocumented: `extra._meta["claudecode/toolUseId"]` holds the same id `canUseTool` saw. Present in 2.1.274's binary too. |
 | `verbatimPrompts` | Works. Off: `@secret.txt` attached the file and `/context` ran. On: neither. |
@@ -32,6 +34,8 @@ The agent has nine board tools in an in-process MCP server and nothing else. Eve
 | Sign-in check before a message | `accountInfo()` answers in about 250 ms. It says `tokenSource: "none"` when there is no usable login. It does not prove a login works: a stale token still reports `ANTHROPIC_AUTH_TOKEN`. |
 | A failed sign-in | Arrives on the first turn as an assistant message with `error: "authentication_failed"`, and a `result` whose subtype is **`success`**. |
 | Logins in `settings.json` | `settingSources: []` skips them. Lucas's `claude` gets its token and base URL from `~/.claude/settings.json` `env`, so the plan's options gave `tokenSource: "none"` and a failed turn. Passing that `env` through the SDK's `settings` option worked. |
+| How `settings` reaches `claude` | As `--settings '<json>'` on its command line (SDK 0.3.333, `sdk.mjs`), which `ps` shows to every process. `sdk.mjs` also has `settingsDelivery: "initialize"` (over stdin), but `sdk.d.ts` doesn't declare it, so chat doesn't rely on it. |
+| What `system/init` lists | `tools`, `mcp_servers`, `skills`, `plugins` and (optional) `agents`. No hooks field, so loaded hooks can't be checked there; `disableAllHooks` is the guard. |
 | The plan's env strip list | Not enough. Launched from a Claude Code session, the child kept `ANTHROPIC_AUTH_TOKEN` without its base URL and failed with `401 Invalid bearer token`. It also kept `CLAUDE_PID`, `CLAUDE_EFFORT` and `CLAUDE_AGENT_SDK_VERSION`. |
 | Finding `claude` from a Finder launch | Simulated with launchd's environment (`env -i`, `PATH=/usr/bin:/bin:/usr/sbin:/sbin`). `zsh -lc` found `~/.local/bin/claude` in 90 ms. `zsh -ilc` took 0.5-1 s, and its `command -v claude` printed `claude`, because `.zshrc` defines a shell function of that name. |
 | npm installs | Native too. By 2.1.150 (2.1.100 still shipped `cli.js`), the npm package's postinstall copies the native binary over `bin/claude.exe` (checked with a local install of 2.1.274: Mach-O). With `--ignore-scripts` it is a shell stub that exits with an error. |
@@ -51,21 +55,34 @@ The agent has nine board tools in an in-process MCP server and nothing else. Eve
   `claude --version`: `initializationResult().claude_code_version` is missing before about 2.1.325.
 - **One binary.** The SDK costs 1.6 MB and no start time once `apps/cli/scripts/build.ts` passes `--splitting` to `bun build --compile`.
   `chat serve` stays in `cello`.
-- **Environment.** Strip every `ANTHROPIC_*` and every `CLAUDE*` variable except `CLAUDE_CONFIG_DIR`, then set
-  `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` and `CLAUDE_AGENT_SDK_CLIENT_APP`. Pass the `env` and `apiKeyHelper` of the user's
-  `settings.json` (in `$CLAUDE_CONFIG_DIR`, else `~/.claude`) through the `settings` option, with `disableClaudeAiConnectors: true`.
-  That is how the user's `claude` signs in everywhere else; hooks, permissions, plugins and MCP servers stay out.
-- **Finding `claude`.** Ask the login shell for `$PATH` only (`-lc`, then `-ilc`) and look `claude` up in it ourselves. Never use the
-  output of `command -v`. Then check the fixed folders. Every supported install is a native binary, so there is no `node` path to handle.
+- **Environment.** Strip every `ANTHROPIC_*`, every `CLAUDE*` variable except `CLAUDE_CONFIG_DIR`, every `CELLO_*`, `DEBUG` and
+  `DEBUG_CLAUDE_AGENT_SDK`, then set `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` and `CLAUDE_AGENT_SDK_CLIENT_APP`. The string values of the
+  user's `settings.json` `env` (in `$CLAUDE_CONFIG_DIR`, else `~/.claude`) go into the child's environment, minus `CELLO_*` and the
+  debug switches: they hold tokens, and `settings` is on the command line. `settings` carries only `apiKeyHelper` (a command, not a
+  secret) and the lockdown switches (`disableClaudeAiConnectors`, `disableAllHooks`, no claude.ai plugin or skill sync, no bundled
+  skills). That is how the user's `claude` signs in everywhere else; hooks, permissions, plugins and MCP servers stay out.
+- **Lockdown check.** A `system/init` that lists any tool outside `mcp__cello__`, any skill, or any plugin that isn't built in,
+  ends the session with an error before it answers. Claude Code 2.1.333 loads part of itself whatever the options, so that
+  passes: its built-in agents (claude, Explore, general-purpose, Plan, statusline-setup), which only a tool could start, and
+  its built-in plugins (`path: "builtin"`: cc-plugin-agents-md, -telemetry, -privacy, -plugin-authoring, -verbs), whose
+  hooks `disableAllHooks` turns off and whose tools, skills or servers the check and the smoke test would show. `tools: []`, `disallowedTools` (every built-in name in the binary), `skills: []`,
+  `--disable-slash-commands` and `permission_policy: "always_ask"` on cello's tools keep it from happening.
+- **Finding `claude`.** Ask the login shell for `$PATH` only (`-lc`, then `-ilc`), printed between two marker lines so a `.zshrc` that
+  prints anything can't pass for it, and look `claude` up in it ourselves. Never use the output of `command -v`. Then check the fixed folders. Every supported install is a native binary, so there is no `node` path to handle.
 - **Sign-in status.** `signed-out` when `accountInfo()` has `tokenSource: "none"` and no `apiKeySource`. Otherwise `ready`, until a turn
-  returns `error: "authentication_failed"` on an assistant message, which sets `signed-out` whatever the result's subtype says.
+  returns `error: "authentication_failed"` on an assistant message, which sets `signed-out` whatever the result's subtype says. Each
+  check asks a fresh probe query (the live one only knows the sign-in it started with), with 10 s to answer. A claude that is gone,
+  too old or doesn't answer also closes the chat's live query.
+- **How a turn ends.** Every end but `done` and `stopped` comes with an `error` event that says why: the panel's reducer keeps no
+  reason. A `success` result with `is_error` counts as an error; an assistant message without `error` clears an earlier one.
 - **`maxTurns: 15`**, per user message. A trip ends that turn only.
 - **Approval record.** Claim it by `_meta["claudecode/toolUseId"]` when present, by tool and input otherwise. The input match stays as the
   fallback, since the field is undocumented.
 - **Thread titles.** Start a new thread's query on its first Send with `title` set to the user's text (60 characters), so no generated
   title reads `<board_context>`. `renameSession` handles renames.
 - **Resume failure** is `initializationResult()` rejecting. Then `getSessionMessages` decides read-only (messages) or expired (`[]`).
-  Deleting an already deleted thread is not an error.
+  Deleting or renaming a thread the SDK can't find (it throws "not found": a chat not started yet, or a pruned transcript) is done,
+  not an error. A rename before the first message becomes the title it starts with.
 - **No `context.workspace` RPC.** `snapshot.get` is small and fast enough.
 - **Every SDK upgrade and floor change** re-runs the smoke test. It also checks that `mcpServerStatus()` lists only `cello`, which needs
   no message.
@@ -82,3 +99,5 @@ map errors. When `/mcp` exists, chat connects to it and these definitions go.
 - What `accountInfo()` returns for a working claude.ai login. A failed first turn still sets `signed-out`.
 - An nvm-installed `claude`. It sits on a PATH set in `.zshrc`, which `-ilc` reads.
 - `snapshot.get` itself: the size is an estimate from CLI reads, and other workspaces may exist.
+- A login held only in the environment (`CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`). The strip
+  drops them on purpose, so such a login reads as signed out unless `settings.json` `env` sets them. A Finder launch rarely has them.

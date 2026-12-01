@@ -30,6 +30,17 @@ export class EndpointError extends Error {}
 /** The settings that name a board on another machine for this run, over the file (resolveEndpoint). */
 export const REMOTE_ENV: ReadonlyArray<string> = ["CELLO_URL", "CELLO_TOKEN", "CELLO_CA"]
 
+/** `env` for a child process: without the variables `drop` names and without unset ones. */
+export const envWithout = (env: Readonly<Record<string, string | undefined>>, drop: (name: string) => boolean): Record<string, string> => {
+  const out: Record<string, string> = {}
+  for (const [name, value] of Object.entries(env)) if (value !== undefined && !drop(name)) out[name] = value
+  return out
+}
+
+/** `env` without REMOTE_ENV and `also`: a child that must not follow this run's remote board. */
+export const withoutRemoteEnv = (env: Readonly<Record<string, string | undefined>>, also: ReadonlyArray<string> = []): Record<string, string> =>
+  envWithout(env, (name) => REMOTE_ENV.includes(name) || also.includes(name))
+
 /**
  * The commands that update the board on the box, run there in order (docs/self-hosting.md, "Update the box"). The
  * CLI's version check and the release's deploy print them.

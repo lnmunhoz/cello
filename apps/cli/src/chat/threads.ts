@@ -1,0 +1,77 @@
+// Chat threads are Claude Code's own sessions (CEL-153): Cello keeps no list, transcript or title of its own.
+// Each board gets its own working folder, so its sessions land in their own Claude Code project and
+// `listSessions({ dir })` lists only them. These are the pure parts: the folder, titles, and a transcript read
+// back into panel rows.
+import * as path from "node:path"
+import { type ChatItem, MAX_TITLE } from "@cello/domain/chat"
+import { plain } from "./boardContext.ts"
+import { startSummary } from "./tools.ts"
+
+/** The board's origin as a folder name: `127.0.0.1-4747`, `cello.box`. localhost is 127.0.0.1. */
+export const boardKey = (httpUrl: string): string => {
+  const url = new URL(httpUrl)
+  const host = url.hostname.toLowerCase() === "localhost" ? "127.0.0.1" : url.hostname.toLowerCase()
+  return (url.port ? `${host}-${url.port}` : host).replace(/[^a-z0-9.-]/g, "-")
+}
+
+/** `<chat dir>/<board key>/work`: the empty folder chat runs `claude` in for this board. */
+export const chatFolder = (chatDir: string, httpUrl: string): string => {
+  const key = boardKey(httpUrl)
+  const folder = path.join(chatDir, key, "work")
+  // A host of `.` or `..` would share the chat folder itself or reach outside it.
+  if (/^\.*$/.test(key) || path.relative(chatDir, folder).startsWith("..")) throw new Error(`Cello chat can't use the board address ${httpUrl}.`)
+  return folder
+}
+
+/** A new thread's title: the user's first message on one line, cut to 60 characters. */
+export const threadTitle = (text: string): string => text.trim().replace(/\s+/g, " ").slice(0, MAX_TITLE)
+
+/** The thread list: newest first, 50 shown. */
+export const threadsOf = (sessions: ReadonlyArray<{ readonly sessionId: string; readonly summary: string; readonly lastModified: number }>) =>
+  [...sessions].sort((a, b) => b.lastModified - a.lastModified).slice(0, 50).map((s) => ({ sessionId: s.sessionId, title: s.summary, updatedAt: s.lastModified }))
+
+/**
+ * What chat added before the user's words, exactly as `send` joins it: an earlier chat's summary, then the board
+ * context. Neither holds an angle bracket (plain), so the match can't run on into the user's own text.
+ */
+const ADDED = /^(?:<earlier_chat>\n[^<>]*\n<\/earlier_chat>\n\n)?(?:<board_context>\n[^<>]*\n<\/board_context>\n\n)?/
+
+type Block = { readonly type?: string; readonly text?: string; readonly id?: string; readonly name?: string; readonly input?: unknown; readonly tool_use_id?: string; readonly is_error?: boolean }
+
+const blocksOf = (content: unknown): ReadonlyArray<Block> => (typeof content === "string" ? [{ type: "text", text: content }] : Array.isArray(content) ? content : [])
+
+/** A transcript (getSessionMessages) as panel rows: the user's words, the replies, one row per tool call. */
+export const itemsOf = (messages: ReadonlyArray<{ readonly type: string; readonly message: unknown }>): ChatItem[] => {
+  const items: ChatItem[] = []
+  for (const { type, message } of messages) {
+    const { content, id } = (message ?? {}) as { content?: unknown; id?: string }
+    for (const block of blocksOf(content)) {
+      if (type === "user" && block.type === "text" && block.text !== undefined) {
+        const text = block.text.replace(ADDED, "")
+        if (text) items.push({ kind: "user", text })
+      } else if (type === "user" && block.type === "tool_result") {
+        const at = items.findIndex((i) => i.kind === "tool" && i.toolUseId === block.tool_use_id)
+        if (at !== -1) items[at] = { ...(items[at] as Extract<ChatItem, { kind: "tool" }>), ok: block.is_error !== true }
+      } else if (type === "assistant" && block.type === "text" && block.text) {
+        const last = items.at(-1)
+        const messageId = id ?? ""
+        if (last?.kind === "assistant" && last.id === messageId) items[items.length - 1] = { ...last, text: last.text + block.text }
+        else items.push({ kind: "assistant", id: messageId, text: block.text })
+      } else if (type === "assistant" && block.type === "tool_use" && block.id !== undefined) {
+        const tool = (block.name ?? "").replace(/^mcp__cello__/, "")
+        items.push({ kind: "tool", toolUseId: block.id, tool, summary: startSummary(tool, (block.input ?? {}) as Record<string, unknown>), ok: null, items: null })
+      }
+    }
+  }
+  return items
+}
+
+/**
+ * An old thread's last 10 messages, cut to 4,000 characters, for the first message of a chat started from it.
+ * One line each, through plain, so a message can't close the block; the system prompt calls it data. Empty
+ * when the thread has no messages left.
+ */
+export const seedText = (items: ReadonlyArray<ChatItem>): string => {
+  const lines = items.flatMap((i) => (i.kind === "user" ? [`User: ${plain(i.text)}`] : i.kind === "assistant" ? [`Assistant: ${plain(i.text)}`] : [])).slice(-10)
+  return lines.length === 0 ? "" : `<earlier_chat>\n${lines.join("\n").slice(-4_000)}\n</earlier_chat>`
+}

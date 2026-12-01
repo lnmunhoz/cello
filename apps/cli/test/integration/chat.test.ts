@@ -1,0 +1,663 @@
+// CEL-153: Cello chat's agent against a real server, with a fake ClaudeQuery in place of the Agent SDK. The fake
+// plays a script per user message, calling the tools as claude would: canUseTool first, then the handler with its
+// tool call's id in `_meta`. Everything else (the board, TaskActions, the event stream) is real.
+import { CelloClient, newCommandId } from "@cello/client/client"
+import { applyChatEvent, initialChatState, type ChatEvent } from "@cello/domain/chat"
+import { CHAT_SOURCE } from "@cello/domain/origin"
+import type { ClaudeProbe } from "@cello/host/claudeCode"
+import { SOURCE_HEADER } from "@cello/contract/rpcs"
+import { startServer, tempDataDir } from "@cello/server/testing/servers"
+import { describe, expect, it } from "@effect/vitest"
+import * as Context from "effect/Context"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Stream from "effect/Stream"
+import { z } from "zod"
+import { connect } from "../../../server/test/integration/harness.ts"
+import { TaskActions } from "../../src/actions/TaskActions.ts"
+import { ChatAgent } from "../../src/chat/ChatAgent.ts"
+import { type ChatQuery, ClaudeQuery, type QueryOptions, type SDKMessage, type SDKUserMessage } from "../../src/chat/ClaudeQuery.ts"
+import { TOO_LONG } from "../../src/chat/ndjson.ts"
+import { serveLines } from "../../src/chat/serve.ts"
+
+const CLAUDE = { kind: "found", path: "/fake/claude", version: "2.1.333", PATH: "/fake" } as const
+
+/** What a script can do in one turn. */
+interface Turn {
+  readonly text: string
+  readonly options: QueryOptions
+  /** Calls a tool as claude does: canUseTool, then the handler. */
+  readonly call: (toolUseId: string, tool: string, args: Record<string, unknown>) => Promise<{ readonly text: string; readonly isError: boolean; readonly denied: boolean }>
+  /** Settles when the agent interrupts the turn. */
+  readonly interrupted: Promise<void>
+}
+type Script = (turn: Turn) => AsyncIterable<SDKMessage>
+
+const msg = (value: unknown) => value as SDKMessage
+const streamStart = (id: string) => msg({ type: "stream_event", parent_tool_use_id: null, event: { type: "message_start", message: { id } } })
+const delta = (text: string) => msg({ type: "stream_event", parent_tool_use_id: null, event: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } } })
+const assistant = (content: unknown[], error?: string) => msg({ type: "assistant", parent_tool_use_id: null, message: { content }, ...(error ? { error } : {}) })
+const toolUse = (id: string, tool: string, input: unknown) => assistant([{ type: "tool_use", id, name: `mcp__cello__${tool}`, input }])
+const toolResult = (id: string, result: { text: string; isError: boolean }) =>
+  msg({ type: "user", parent_tool_use_id: null, message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: [{ type: "text", text: result.text }], is_error: result.isError }] } })
+const result = (subtype = "success", extra: Record<string, unknown> = {}) => msg({ type: "result", subtype, ...extra })
+
+/** A reply with `text`, streamed. */
+const reply = (text: string): Script =>
+  async function* () {
+    yield streamStart("m1")
+    yield delta(text)
+    yield result()
+  }
+
+/** One tool call, then a reply. */
+const useTool = (tool: string, args: Record<string, unknown>, seen: Array<{ text: string; isError: boolean; denied: boolean }>): Script =>
+  async function* ({ call }) {
+    yield toolUse("tu1", tool, args)
+    const answer = await call("tu1", tool, args)
+    seen.push(answer)
+    yield toolResult("tu1", answer)
+    yield* reply("Done.")({} as Turn)
+  }
+
+/** How the fake answers accountInfo; read at each call, so a test can change it. */
+interface FakeOptions {
+  signedIn?: boolean | "throws"
+}
+
+/** A fake Agent SDK: each query plays the next script for each user message; sessions live in memory. */
+const fakeClaude = (scripts: Script[], options: FakeOptions = {}) => {
+  const queries: Array<{ options: QueryOptions; texts: string[]; closed: boolean; interrupts: number }> = []
+  const sessions = new Map<string, { summary: string; lastModified: number; messages: Array<{ type: "user" | "assistant"; message: unknown }> }>()
+  const service = ClaudeQuery.of({
+    query: (prompt: AsyncIterable<SDKUserMessage>, queryOptions: QueryOptions): ChatQuery => {
+      const record = { options: queryOptions, texts: [] as string[], closed: false, interrupts: 0 }
+      queries.push(record)
+      let interrupt = () => {}
+      const call: Turn["call"] = async (toolUseId, tool, args) => {
+        const decision = await queryOptions.canUseTool!(`mcp__cello__${tool}`, args, {
+          signal: new AbortController().signal,
+          toolUseID: toolUseId,
+          mcpServer: { name: "cello", source: "sdk" },
+        } as never)
+        if (decision?.behavior !== "allow") return { text: (decision as { message: string }).message, isError: true, denied: true }
+        const handler = queryOptions.celloTools.find((t) => t.name === tool)!
+        const answer = await handler.handler(z.object(handler.shape).parse(args), { _meta: { "claudecode/toolUseId": toolUseId } })
+        const text = (answer.content[0] as { text: string }).text
+        return { text, isError: answer.isError === true, denied: false }
+      }
+      async function* messages(): AsyncGenerator<SDKMessage> {
+        for await (const user of prompt) {
+          const text = user.message.content as string
+          record.texts.push(text)
+          if (queryOptions.sessionId !== undefined && !sessions.has(queryOptions.sessionId)) {
+            sessions.set(queryOptions.sessionId, { summary: queryOptions.title ?? "", lastModified: sessions.size, messages: [] })
+          }
+          const interrupted = new Promise<void>((resolve) => (interrupt = resolve))
+          yield* scripts.shift()!({ text, options: queryOptions, call, interrupted })
+        }
+      }
+      const iterator = messages()
+      return {
+        [Symbol.asyncIterator]: () => iterator,
+        interrupt: async () => {
+          record.interrupts++
+          interrupt()
+        },
+        close: () => {
+          record.closed = true
+        },
+        accountInfo: async () => {
+          if (options.signedIn === "throws") throw new Error("Claude Code process exited with code 1")
+          return options.signedIn === false ? { tokenSource: "none" } : { tokenSource: "ANTHROPIC_AUTH_TOKEN" }
+        },
+        initializationResult: async () => {
+          const id = queryOptions.resume
+          if (id !== undefined && !sessions.has(id)) throw new Error(`No conversation found with session ID: ${id}`)
+          return {} as never
+        },
+        mcpServerStatus: async () => [],
+      }
+    },
+    listSessions: async () => [...sessions].map(([sessionId, s]) => ({ sessionId, summary: s.summary, lastModified: s.lastModified })),
+    getSessionMessages: async (id) => sessions.get(id)?.messages ?? [],
+    // The SDK's own sentence for a session that isn't there.
+    renameSession: async (id, title) => {
+      const session = sessions.get(id)
+      if (!session) throw new Error(`Session ${id} not found in project directory for /x`)
+      session.summary = title
+    },
+    deleteSession: async (id) => {
+      if (!sessions.delete(id)) throw new Error(`Session ${id} not found in project directory for /x`)
+    },
+  })
+  /** The chat's queries, without the sign-in checks status makes. */
+  const chats = () => queries.filter((q) => q.options.persistSession !== false)
+  const probes = () => queries.filter((q) => q.options.persistSession === false)
+  return { service, queries, chats, probes, sessions }
+}
+
+/** Every event, and `next(kind)`: the first one of that kind after the last one taken. */
+const recorder = () => {
+  const events: ChatEvent[] = []
+  let seen = 0
+  let waiters: Array<() => boolean> = []
+  const emit = (event: ChatEvent) => {
+    events.push(event)
+    waiters = waiters.filter((look) => !look())
+  }
+  const next = <K extends ChatEvent["kind"]>(kind: K) =>
+    Effect.promise(() =>
+      new Promise<Extract<ChatEvent, { kind: K }>>((resolve) => {
+        const look = () => {
+          while (seen < events.length) {
+            const event = events[seen++]!
+            if (event.kind === kind) {
+              resolve(event as Extract<ChatEvent, { kind: K }>)
+              return true
+            }
+          }
+          return false
+        }
+        if (!look()) waiters.push(look)
+      })
+    )
+  return { events, emit, next }
+}
+
+/** A board with CEL ("Cello": CEL-1 "Sidebar" labelled ui, CEL-2 "Toolbar") and chat's agent on it. */
+const setup = (scripts: Script[], options: FakeOptions & { readonly findClaude?: () => Promise<ClaudeProbe> } = {}) =>
+  Effect.gen(function* () {
+    const dataDir = yield* tempDataDir
+    const { port } = yield* startServer(dataDir)
+    const human = yield* connect(port)
+    const workspaceId = (yield* human["snapshot.get"]({})).workspaces[0]!.id
+    const { result: project } = yield* human["project.create"]({ commandId: newCommandId(), workspaceId, name: "Cello", key: "CEL" })
+    const labels = []
+    for (const name of ["ui", "server"]) labels.push((yield* human["label.create"]({ commandId: newCommandId(), projectId: project.id, name, color: "#3B82F6" })).result)
+    yield* human["task.create"]({ commandId: newCommandId(), projectId: project.id, title: "Sidebar", labelIds: [labels[0]!.id] })
+    yield* human["task.create"]({ commandId: newCommandId(), projectId: project.id, title: "Toolbar" })
+    const chatClient = yield* connect(port, { [SOURCE_HEADER]: CHAT_SOURCE })
+    const claude = fakeClaude(scripts, options)
+    const recorded = recorder()
+    // Built in the test's scope: the agent's query and board stream live until the test ends.
+    const agent = Context.get(yield* Layer.build(
+      ChatAgent.layer({
+        chatDir: `${dataDir}/chat`,
+        boardUrl: `http://127.0.0.1:${port}`,
+        env: { HOME: dataDir, ANTHROPIC_API_KEY: "leak", PATH: "/usr/bin" },
+        version: "0.9.0",
+        flavor: "release",
+        emit: recorded.emit,
+        findClaude: options.findClaude ?? (async () => CLAUDE),
+        signIn: () => ({ env: { ANTHROPIC_BASE_URL: "https://gateway.example", ANTHROPIC_AUTH_TOKEN: "sk-secret-token" }, apiKeyHelper: "~/bin/key" }),
+        now: () => Date.UTC(2026, 11, 1, 5, 0),
+        timeZone: "Asia/Bangkok",
+      }).pipe(Layer.provide(TaskActions.layer), Layer.provide(Layer.succeed(ClaudeQuery)(claude.service)), Layer.provide(Layer.succeed(CelloClient)(chatClient))),
+    ), ChatAgent)
+    const send = (text: string, scope: { projectKey?: string | null; taskKey?: string | null } = {}) =>
+      agent.send({ kind: "send", text, workspaceId, projectKey: scope.projectKey === undefined ? "CEL" : scope.projectKey, taskKey: scope.taskKey ?? null })
+    return { agent, claude, ...recorded, send, human, project, workspaceId }
+  })
+
+describe("Cello chat", () => {
+  it.live("a first message starts one locked-down query with the thread's id and title, and the board in the message", () =>
+    Effect.gen(function* () {
+      const { claude, next, send, events } = yield* setup([reply("Hi there.")])
+      yield* send("What's open in the sidebar?", { taskKey: "CEL-1" })
+      expect(yield* next("turnEnded")).toEqual({ kind: "turnEnded", reason: "done" })
+      expect(events.filter((e) => e.kind !== "status" && e.kind !== "threads").map((e) => e.kind)).toEqual(["threadOpened", "userMessage", "delta", "turnEnded"])
+      expect(events.find((e) => e.kind === "delta")).toEqual({ kind: "delta", messageId: "m1", text: "Hi there." })
+      const { threads } = yield* next("threads")
+      expect(threads).toEqual([{ sessionId: expect.any(String), title: "What's open in the sidebar?", updatedAt: 0 }])
+      expect(events.find((e) => e.kind === "threadOpened")).toEqual({ kind: "threadOpened", sessionId: threads[0]!.sessionId, mode: "live", items: [] })
+      const folded = events.reduce(applyChatEvent, initialChatState)
+      expect(folded).toMatchObject({
+        sessionId: threads[0]!.sessionId,
+        mode: "live",
+        running: false,
+        items: [{ kind: "user", text: "What's open in the sidebar?" }, { kind: "assistant", id: "m1", text: "Hi there." }],
+      })
+
+      const [query] = claude.chats()
+      expect(claude.chats()).toHaveLength(1)
+      expect(query!.options).toMatchObject({
+        model: "sonnet",
+        tools: [],
+        strictMcpConfig: true,
+        settingSources: [],
+        settings: {
+          apiKeyHelper: "~/bin/key",
+          disableClaudeAiConnectors: true,
+          disableAllHooks: true,
+          syncClaudeAiPlugins: false,
+          syncClaudeAiSkills: false,
+          disableBundledSkills: true,
+        },
+        skills: [],
+        extraArgs: { "disable-slash-commands": null },
+        verbatimPrompts: true,
+        includePartialMessages: true,
+        maxTurns: 15,
+        pathToClaudeCodeExecutable: "/fake/claude",
+        sessionId: threads[0]!.sessionId,
+        title: "What's open in the sidebar?",
+      })
+      expect(query!.options.allowedTools).toBeUndefined()
+      expect(query!.options.cwd).toMatch(/\/chat\/127\.0\.0\.1-\d+\/work$/)
+      expect(query!.options.env).toMatchObject({ PATH: "/fake", CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", ANTHROPIC_AUTH_TOKEN: "sk-secret-token" })
+      expect(query!.options.env!.ANTHROPIC_API_KEY).toBeUndefined()
+      // Everything but env reaches claude's command line (settings as --settings), where ps shows it.
+      expect(JSON.stringify({ ...query!.options, env: undefined })).not.toContain("sk-secret-token")
+      expect(query!.options.disallowedTools).toEqual(expect.arrayContaining(["Bash", "Agent", "Task", "Skill", "ToolSearch", "ListMcpResourcesTool", "ReadMcpResourceTool"]))
+      const [text] = query!.texts
+      expect(text).toContain("<board_context>")
+      expect(text).toContain("Current project: CEL")
+      expect(text).toContain('Open in the viewer: CEL-1 "Sidebar"')
+      expect(text!.endsWith("What's open in the sidebar?")).toBe(true)
+    }).pipe(Effect.scoped))
+
+  it.live("the next message goes to the same query; a new chat closes it and starts another", () =>
+    Effect.gen(function* () {
+      const { agent, claude, next, send, events } = yield* setup([reply("One."), reply("Two."), reply("Three.")])
+      yield* send("first")
+      yield* next("turnEnded")
+      yield* send("second")
+      yield* next("turnEnded")
+      // First conversation announced its sessionId once, not again on the second message.
+      expect(events.filter((e) => e.kind === "threadOpened")).toHaveLength(1)
+      const firstId = events.find((e) => e.kind === "threadOpened")!.sessionId
+      expect(events.reduce(applyChatEvent, initialChatState)).toMatchObject({
+        sessionId: firstId,
+        items: [
+          { kind: "user", text: "first" },
+          { kind: "assistant", text: "One." },
+          { kind: "user", text: "second" },
+          { kind: "assistant", text: "Two." },
+        ],
+      })
+      // Renaming the first conversation updates the thread matching state.sessionId.
+      yield* agent.renameThread(firstId, "First chat renamed")
+      expect((yield* next("threads")).threads).toMatchObject([{ sessionId: firstId, title: "First chat renamed" }])
+      expect(claude.chats()).toHaveLength(1)
+      expect(claude.chats()[0]!.texts).toHaveLength(2)
+      yield* agent.newChat(undefined)
+      expect(claude.chats()[0]!.closed).toBe(true)
+      const opened = yield* next("threadOpened")
+      expect(opened).toMatchObject({ mode: "live", items: [] })
+      yield* send("third")
+      yield* next("turnEnded")
+      expect(claude.chats()).toHaveLength(2)
+      expect(claude.chats()[1]!.options.sessionId).toBe(opened.sessionId)
+    }).pipe(Effect.scoped))
+
+  it.live("a read tool runs through canUseTool and TaskActions, and its row says what it found", () =>
+    Effect.gen(function* () {
+      const seen: Array<{ text: string; isError: boolean; denied: boolean }> = []
+      const { next, send } = yield* setup([useTool("task_list", { project: "cel", column: "backlog", label: "UI" }, seen)])
+      yield* send("What's labelled ui?")
+      expect(yield* next("toolStarted")).toEqual({ kind: "toolStarted", toolUseId: "tu1", tool: "task_list", summary: "Listing tasks in backlog" })
+      const finished = yield* next("toolFinished")
+      expect(finished).toMatchObject({ toolUseId: "tu1", ok: true })
+      expect(finished.summary).not.toBe("Listing tasks in backlog")
+      yield* next("turnEnded")
+      expect(seen[0]!.isError).toBe(false)
+      const body = JSON.parse(seen[0]!.text)
+      expect(JSON.stringify(body)).toContain("CEL-1")
+      expect(JSON.stringify(body)).not.toContain("CEL-2")
+    }).pipe(Effect.scoped))
+
+  it.live("a name that matches nothing comes back as a sentence the model can act on", () =>
+    Effect.gen(function* () {
+      const seen: Array<{ text: string; isError: boolean; denied: boolean }> = []
+      const { next, send } = yield* setup([useTool("task_list", { project: "CEL", label: "uii" }, seen)])
+      yield* send("list")
+      const finished = yield* next("toolFinished")
+      yield* next("turnEnded")
+      expect(seen[0]).toMatchObject({ isError: true, denied: false })
+      // The board's own sentence: task.list checks the name.
+      expect(seen[0]!.text).toContain('no label named "uii". Labels: server, ui')
+      expect(finished).toMatchObject({ ok: false, summary: seen[0]!.text })
+    }).pipe(Effect.scoped))
+
+  it.live("task_get gives a missing key a way to find it", () =>
+    Effect.gen(function* () {
+      const seen: Array<{ text: string; isError: boolean; denied: boolean }> = []
+      const { next, send } = yield* setup([useTool("task_get", { key: "CEL-99" }, seen)])
+      yield* send("CEL-99?")
+      yield* next("turnEnded")
+      expect(seen[0]).toEqual({ isError: true, denied: false, text: "No task CEL-99. Find it with task_list or search." })
+    }).pipe(Effect.scoped))
+
+  it.live("task_get lists at most 20 subtasks and says how many it left out", () =>
+    Effect.gen(function* () {
+      const seen: Array<{ text: string; isError: boolean; denied: boolean }> = []
+      const { next, send, human, project } = yield* setup([useTool("task_get", { key: "CEL-1" }, seen)])
+      const parent = (yield* human["task.get"]({ key: "CEL-1" })).task
+      for (let i = 0; i < 21; i++) yield* human["task.create"]({ commandId: newCommandId(), projectId: project.id, title: `Part ${i}`, parentId: parent.id })
+      yield* send("CEL-1?")
+      yield* next("turnEnded")
+      const body = JSON.parse(seen[0]!.text)
+      expect(body.subtasks).toHaveLength(20)
+      expect(body.moreSubtasks).toBe(1)
+    }).pipe(Effect.scoped))
+
+  it.live("Stop interrupts the running reply, which ends as stopped", () =>
+    Effect.gen(function* () {
+      const { agent, claude, next, send } = yield* setup([
+        async function* ({ interrupted }) {
+          yield streamStart("m1")
+          yield delta("Thinking")
+          await interrupted
+          yield result("error_during_execution")
+        },
+      ])
+      yield* send("long one")
+      yield* next("delta")
+      yield* agent.stop()
+      expect(yield* next("turnEnded")).toEqual({ kind: "turnEnded", reason: "stopped" })
+      expect(claude.chats()[0]!.interrupts).toBe(1)
+    }).pipe(Effect.scoped))
+
+  it.live("a failed sign-in on the first turn says signed-out, though the result says success", () =>
+    Effect.gen(function* () {
+      const { claude, next, send } = yield* setup([
+        async function* () {
+          yield assistant([{ type: "text", text: "Invalid API key" }], "authentication_failed")
+          yield result("success")
+        },
+        reply("Hi."),
+      ])
+      yield* send("hi")
+      yield* next("status")
+      expect(yield* next("status")).toMatchObject({ status: "signed-out" })
+      expect(yield* next("turnEnded")).toEqual({ kind: "turnEnded", reason: "error" })
+      // Its claude is closed, so Retry after signing in starts a fresh one that reads the new sign-in.
+      expect(claude.chats()[0]!.closed).toBe(true)
+      yield* send("again")
+      expect(yield* next("turnEnded")).toEqual({ kind: "turnEnded", reason: "done" })
+      expect(claude.chats()).toHaveLength(2)
+    }).pipe(Effect.scoped))
+
+  it.live("a usage limit says when it resets, in the board's time zone", () =>
+    Effect.gen(function* () {
+      const resetsAt = Date.UTC(2026, 11, 1, 8, 30) / 1000
+      const { next, send } = yield* setup([
+        async function* () {
+          yield msg({ type: "rate_limit_event", rate_limit_info: { status: "rejected", resetsAt } })
+          yield assistant([{ type: "text", text: "limit" }], "rate_limit")
+          yield result("success")
+        },
+      ])
+      yield* send("hi")
+      expect(yield* next("error")).toEqual({ kind: "error", error: "rate-limit", message: "Claude's usage limit is reached. It resets at 15:30.", resetsAt: resetsAt * 1000 })
+      expect(yield* next("turnEnded")).toEqual({ kind: "turnEnded", reason: "error" })
+    }).pipe(Effect.scoped))
+
+  it.live("a claude that isn't signed in is reported before anything is sent", () =>
+    Effect.gen(function* () {
+      const { claude, events, send } = yield* setup([], { signedIn: false })
+      yield* send("hi")
+      expect(events).toEqual([{ kind: "status", status: "signed-out", detail: expect.any(String), claude: { path: "/fake/claude", version: "2.1.333" } }])
+      expect(claude.queries.map((q) => q.options.persistSession)).toEqual([false])
+    }).pipe(Effect.scoped))
+
+  it.live("threads: open one Claude Code still has, rename it, delete it", () =>
+    Effect.gen(function* () {
+      const { agent, claude, next, send } = yield* setup([reply("One.")])
+      yield* send("first")
+      yield* next("turnEnded")
+      const { threads } = yield* next("threads")
+      const id = threads[0]!.sessionId
+      claude.sessions.get(id)!.messages.push(
+        { type: "user", message: { role: "user", content: "<board_context>\nNow: x\n</board_context>\n\nfirst" } },
+        { type: "assistant", message: { id: "m1", content: [{ type: "text", text: "One." }] } },
+      )
+      yield* agent.openThread(id)
+      expect(yield* next("threadOpened")).toEqual({
+        kind: "threadOpened",
+        sessionId: id,
+        mode: "live",
+        items: [{ kind: "user", text: "first" }, { kind: "assistant", id: "m1", text: "One." }],
+      })
+      expect(claude.chats().at(-1)!.options.resume).toBe(id)
+
+      yield* agent.renameThread(id, "Renamed")
+      expect((yield* next("threads")).threads).toMatchObject([{ sessionId: id, title: "Renamed" }])
+
+      yield* agent.deleteThread(id)
+      expect((yield* next("threadOpened")).sessionId).not.toBe(id)
+      expect(yield* next("threads")).toEqual({ kind: "threads", threads: [] })
+    }).pipe(Effect.scoped))
+
+  it.live("a thread Claude Code no longer has opens expired", () =>
+    Effect.gen(function* () {
+      const { agent, claude, next, send, events } = yield* setup([])
+      yield* agent.openThread("6f1c0a3e-1b2c-4d5e-8f90-123456789abc")
+      expect(yield* next("threadOpened")).toMatchObject({ mode: "expired", items: [] })
+      // The claude that failed to resume it is closed, not left running.
+      expect(claude.chats().at(-1)).toMatchObject({ closed: true, options: { resume: "6f1c0a3e-1b2c-4d5e-8f90-123456789abc" } })
+      yield* send("hi")
+      expect(events.at(-1)).toMatchObject({ kind: "error", message: "This chat can't continue. Start a new chat from here." })
+    }).pipe(Effect.scoped))
+
+  it.live("a claude that loaded more than Cello's tools is closed before it answers", () =>
+    Effect.gen(function* () {
+      const { claude, next, send, events } = yield* setup([
+        async function* () {
+          yield msg({ type: "system", subtype: "init", tools: ["mcp__cello__task_list", "Bash"], skills: ["review"], plugins: [], mcp_servers: [] })
+          yield streamStart("m1")
+          yield delta("leaked")
+          yield result()
+        },
+      ])
+      yield* send("hi")
+      expect((yield* next("error")).message).toContain("loaded more than Cello's tools (Bash, skill review)")
+      expect(yield* next("turnEnded")).toEqual({ kind: "turnEnded", reason: "error" })
+      expect(events.some((e) => e.kind === "delta")).toBe(false)
+      expect(claude.chats()[0]!.closed).toBe(true)
+    }).pipe(Effect.scoped))
+
+  it.live("a reply that ends with an error, not stopped, says so", () =>
+    Effect.gen(function* () {
+      const { next, send } = yield* setup([
+        async function* () {
+          yield streamStart("m1")
+          yield result("error_during_execution")
+        },
+      ])
+      yield* send("hi")
+      expect(yield* next("error")).toMatchObject({ error: "other", message: "Claude Code stopped the reply with an error. Try again." })
+      expect(yield* next("turnEnded")).toEqual({ kind: "turnEnded", reason: "error" })
+    }).pipe(Effect.scoped))
+
+  it.live("a claude that dies after answering: a short message, and the next one resumes the thread", () =>
+    Effect.gen(function* () {
+      const { claude, next, send } = yield* setup([
+        async function* () {
+          yield streamStart("m1")
+          yield assistant([{ type: "text", text: "Hi" }])
+          throw new Error("Claude Code process exited with code 1\nstderr: apiKeyHelper printed sk-from-helper")
+        },
+        reply("Back."),
+      ])
+      yield* send("hi")
+      const error = yield* next("error")
+      expect(error.message).toBe("Claude Code exited with code 1. Try again.")
+      yield* next("turnEnded")
+      yield* send("again")
+      yield* next("turnEnded")
+      const [first, second] = claude.chats()
+      expect(second!.options.resume).toBe(first!.options.sessionId)
+    }).pipe(Effect.scoped))
+
+  it.live("a chat started from an old one keeps the old one's summary until a turn succeeds", () =>
+    Effect.gen(function* () {
+      const failed: Script = async function* () {
+        yield result("error_during_execution")
+      }
+      const { agent, claude, next, send } = yield* setup([reply("One."), failed, reply("Two."), reply("Three.")])
+      yield* send("first")
+      yield* next("turnEnded")
+      const old = claude.chats()[0]!.options.sessionId!
+      claude.sessions.get(old)!.messages.push({ type: "user", message: { role: "user", content: "first" } })
+      yield* agent.newChat(old)
+      yield* next("threadOpened")
+      for (const text of ["a", "b", "c"]) {
+        yield* send(text)
+        yield* next("turnEnded")
+      }
+      expect(claude.chats()[1]!.texts.map((t) => t.startsWith("<earlier_chat>\nUser: first\n</earlier_chat>"))).toEqual([true, true, false])
+    }).pipe(Effect.scoped))
+
+  it.live("renaming or deleting a chat Claude Code doesn't have is done, and sends the list again", () =>
+    Effect.gen(function* () {
+      const { agent, events } = yield* setup([])
+      const gone = "6f1c0a3e-1b2c-4d5e-8f90-123456789abc"
+      yield* agent.renameThread(gone, "New name")
+      yield* agent.deleteThread(gone)
+      expect(events).toEqual([{ kind: "threads", threads: [] }, { kind: "threads", threads: [] }])
+    }).pipe(Effect.scoped))
+
+  it.live("renaming the new chat before its first message names it when it starts", () =>
+    Effect.gen(function* () {
+      const { agent, claude, next, send } = yield* setup([reply("Hi.")])
+      yield* agent.newChat(undefined)
+      const { sessionId } = yield* next("threadOpened")
+      yield* agent.renameThread(sessionId, "Planning")
+      yield* send("first")
+      yield* next("turnEnded")
+      expect(claude.chats()[0]!.options).toMatchObject({ sessionId, title: "Planning" })
+    }).pipe(Effect.scoped))
+
+  it.live("status asks a fresh claude each time, and one that's gone or fails closes the chat's", () =>
+    Effect.gen(function* () {
+      let probe: ClaudeProbe = CLAUDE
+      const options: FakeOptions = {}
+      const { agent, claude, next, send } = yield* setup([reply("Hi.")], { ...options, findClaude: async () => probe })
+      yield* send("hi")
+      yield* next("turnEnded")
+      yield* agent.status()
+      expect(claude.probes()).toHaveLength(2)
+      expect(claude.chats()[0]!.closed).toBe(false)
+      probe = { kind: "not-found" }
+      yield* agent.status()
+      expect(claude.chats()[0]!.closed).toBe(true)
+    }).pipe(Effect.scoped))
+
+  it.live("a claude that fails to say who's signed in closes the chat's", () =>
+    Effect.gen(function* () {
+      const options: FakeOptions = {}
+      const { agent, claude, next, send } = yield* setup([reply("Hi.")], options)
+      yield* send("hi")
+      yield* next("turnEnded")
+      options.signedIn = "throws"
+      yield* agent.status()
+      expect(yield* next("status")).toMatchObject({ status: "cannot-start" })
+      expect(claude.chats()[0]!.closed).toBe(true)
+    }).pipe(Effect.scoped))
+
+  it.live("a reply that runs out of turns says so", () =>
+    Effect.gen(function* () {
+      const { next, send } = yield* setup([
+        async function* () {
+          yield result("error_max_turns")
+        },
+      ])
+      yield* send("hi")
+      expect((yield* next("error")).message).toBe("Claude used all its steps for this message. Ask again to go on.")
+      expect(yield* next("turnEnded")).toEqual({ kind: "turnEnded", reason: "max-turns" })
+    }).pipe(Effect.scoped))
+
+  it.live("a success result that is an error says so, and keeps the old chat's summary", () =>
+    Effect.gen(function* () {
+      const { agent, claude, next, send } = yield* setup([reply("One."), async function* () {
+        yield result("success", { is_error: true })
+      }, reply("Two.")])
+      yield* send("first")
+      yield* next("turnEnded")
+      const old = claude.chats()[0]!.options.sessionId!
+      claude.sessions.get(old)!.messages.push({ type: "user", message: { role: "user", content: "first" } })
+      yield* agent.newChat(old)
+      yield* next("threadOpened")
+      yield* send("a")
+      expect((yield* next("error")).message).toBe("Claude Code stopped the reply with an error. Try again.")
+      expect(yield* next("turnEnded")).toEqual({ kind: "turnEnded", reason: "error" })
+      yield* send("b")
+      yield* next("turnEnded")
+      expect(claude.chats()[1]!.texts.map((t) => t.startsWith("<earlier_chat>"))).toEqual([true, true])
+    }).pipe(Effect.scoped))
+
+  it.live("an assistant error that a later message clears doesn't fail the reply", () =>
+    Effect.gen(function* () {
+      const { next, send, events } = yield* setup([
+        async function* () {
+          yield assistant([{ type: "text", text: "busy" }], "overloaded")
+          yield assistant([{ type: "text", text: "Hi." }])
+          yield result("success")
+        },
+      ])
+      yield* send("hi")
+      expect(yield* next("turnEnded")).toEqual({ kind: "turnEnded", reason: "done" })
+      expect(events.some((e) => e.kind === "error")).toBe(false)
+    }).pipe(Effect.scoped))
+
+  it.live("search keeps every kind's hits, the key's task first, and gives docs their project", () =>
+    Effect.gen(function* () {
+      const seen: Array<{ text: string; isError: boolean; denied: boolean }> = []
+      const { next, send, human, project } = yield* setup([
+        useTool("search", { query: "zebra", limit: 1 }, seen),
+        useTool("search", { query: "CEL-1" }, seen),
+      ])
+      const toolbar = (yield* human["task.get"]({ key: "CEL-2" })).task
+      yield* human["task.create"]({ commandId: newCommandId(), projectId: project.id, title: "Zebra crossing" })
+      yield* human["comment.add"]({ commandId: newCommandId(), taskId: toolbar.id, body: "A zebra stripe, see CEL-1" })
+      yield* human["document.publish"]({ commandId: newCommandId(), project: { key: "CEL" }, title: "Zebra notes", body: "All about the zebra." })
+      yield* send("zebra?")
+      yield* next("turnEnded")
+      const words = JSON.parse(seen[0]!.text)
+      expect(words.hits.map((h: { kind: string }) => h.kind).sort()).toEqual(["comment", "document", "task"])
+      expect(words.hits.find((h: { kind: string }) => h.kind === "document")).toMatchObject({ project: "CEL", slug: expect.any(String) })
+      yield* send("CEL-1?")
+      yield* next("turnEnded")
+      const key = JSON.parse(seen[1]!.text)
+      expect(key.hits[0]).toMatchObject({ kind: "task", key: "CEL-1", link: "cello://CEL-1" })
+      expect(key.hits.filter((h: { key?: string; kind: string }) => h.kind === "task" && h.key === "CEL-1")).toHaveLength(1)
+    }).pipe(Effect.scoped))
+
+  it.live("tasks in task_get and activity_list carry their links", () =>
+    Effect.gen(function* () {
+      const seen: Array<{ text: string; isError: boolean; denied: boolean }> = []
+      const { next, send, human, project } = yield* setup([useTool("task_get", { key: "CEL-3" }, seen), useTool("task_get", { key: "CEL-1" }, seen), useTool("activity_list", {}, seen)])
+      const parent = (yield* human["task.get"]({ key: "CEL-1" })).task
+      yield* human["task.create"]({ commandId: newCommandId(), projectId: project.id, title: "Part", parentId: parent.id })
+      for (const text of ["a", "b", "c"]) {
+        yield* send(text)
+        yield* next("turnEnded")
+      }
+      expect(JSON.parse(seen[0]!.text).parent).toEqual({ key: "CEL-1", link: "cello://CEL-1" })
+      expect(JSON.parse(seen[1]!.text).subtasks).toEqual([expect.objectContaining({ key: "CEL-3", link: "cello://CEL-3" })])
+      const items = JSON.parse(seen[2]!.text).items as Array<{ key: string | null; link?: string }>
+      expect(items.length).toBeGreaterThan(0)
+      for (const item of items) expect(item.link).toBe(item.key === null ? undefined : `cello://${item.key}`)
+    }).pipe(Effect.scoped))
+
+  it.live("Stop while a Send is still getting ready cancels that Send", () =>
+    Effect.gen(function* () {
+      // A claude that never answers where it is: the Send is stuck before it sends anything.
+      const { agent, claude, events, emit, workspaceId } = yield* setup([], { findClaude: () => new Promise<never>(() => {}) })
+      const send = { kind: "send", text: "hi", workspaceId, projectKey: null, taskKey: null }
+      yield* serveLines(Stream.make(send, { kind: "stop" }), emit).pipe(Effect.provideService(ChatAgent, agent))
+      expect(events.some((e) => e.kind === "userMessage")).toBe(false)
+      expect(claude.queries).toEqual([])
+    }).pipe(Effect.scoped))
+
+  it.live("a line that isn't a command is answered with an error, and the next line still runs", () =>
+    Effect.gen(function* () {
+      const { agent, events, emit } = yield* setup([])
+      yield* serveLines(Stream.make({ kind: "nope" }, null, TOO_LONG, { kind: "status" }), emit).pipe(Effect.provideService(ChatAgent, agent))
+      expect(events.map((e) => e.kind)).toEqual(["error", "error", "error", "status"])
+      expect(events[2]).toMatchObject({ message: "Cello chat got a message too long to read." })
+      expect(events.at(-1)).toMatchObject({ status: "ready" })
+    }).pipe(Effect.scoped))
+})
