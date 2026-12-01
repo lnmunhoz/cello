@@ -1,11 +1,12 @@
 import type { BoardState } from "@cello/client/sync/applyEvents"
+import { listGroups, type ListGroup } from "@cello/client/sync/list"
 import type { ApprovalRequested, ChatItem } from "@cello/domain/chat"
 import { describe, expect, it } from "vitest"
 import {
   committedWriteCount,
-  dockedListGroups,
+  dockedFolds,
   hiddenTouchedSummary,
-  isDockedGroupCollapsed,
+  holdsTouched,
   latestWriteRef,
   parseChatSearch,
   pendingColumnTargetsOf,
@@ -17,6 +18,7 @@ import {
   touchedTasksOf,
   UNTOUCHED,
 } from "./chatHomeState.ts"
+import { isCollapsed } from "../list/rows.ts"
 
 const makeBoard = (): BoardState => ({
   seq: 1,
@@ -308,21 +310,25 @@ describe("chatHomeState: touched keys, project following, and docked grouped lis
 
   it("opens hidden columns in the docked grouped list when the chat touched tasks there, in natural position", () => {
     const board = makeBoard()
+    const groupsFor = (touched: ReadonlySet<string>) => listGroups(board, "w1", "p1", { inPlace: (g) => holdsTouched(g, touched) })
+    const folded = (groups: ListGroup[], name: string, touched: ReadonlySet<string>, chosen: Record<string, boolean> = {}) =>
+      isCollapsed(groups.find((g) => g.status.name === name)!, dockedFolds(groups, chosen, touched), null)
+
     const touchedNone = new Set<string>()
-    const groupsNone = dockedListGroups(board, "w1", "p1", touchedNone)
+    const groupsNone = groupsFor(touchedNone)
     // Untouched: visible first (Todo, In Progress, Done), then hidden (Backlog, Canceled), both hidden collapsed.
     expect(groupsNone.map((g) => g.status.name)).toEqual(["Todo", "In Progress", "Done", "Backlog", "Canceled"])
-    expect(isDockedGroupCollapsed(groupsNone.find((g) => g.status.name === "Backlog")!, {}, touchedNone)).toBe(true)
-    expect(isDockedGroupCollapsed(groupsNone.find((g) => g.status.name === "Todo")!, {}, touchedNone)).toBe(false)
+    expect(folded(groupsNone, "Backlog", touchedNone)).toBe(true)
+    expect(folded(groupsNone, "Todo", touchedNone)).toBe(false)
 
     // Touched THAI-52 in Backlog: Backlog moves to its natural position (first) and starts open; Canceled stays folded at end.
     const touchedBacklog = new Set(["THAI-52"])
-    const groupsTouched = dockedListGroups(board, "w1", "p1", touchedBacklog)
+    const groupsTouched = groupsFor(touchedBacklog)
     expect(groupsTouched.map((g) => g.status.name)).toEqual(["Backlog", "Todo", "In Progress", "Done", "Canceled"])
-    expect(isDockedGroupCollapsed(groupsTouched.find((g) => g.status.name === "Backlog")!, {}, touchedBacklog)).toBe(false)
-    expect(isDockedGroupCollapsed(groupsTouched.find((g) => g.status.name === "Canceled")!, {}, touchedBacklog)).toBe(true)
+    expect(folded(groupsTouched, "Backlog", touchedBacklog)).toBe(false)
+    expect(folded(groupsTouched, "Canceled", touchedBacklog)).toBe(true)
     // User explicitly collapsing Backlog wins over touched default.
-    expect(isDockedGroupCollapsed(groupsTouched.find((g) => g.status.name === "Backlog")!, { sBacklog: true }, touchedBacklog)).toBe(true)
+    expect(folded(groupsTouched, "Backlog", touchedBacklog, { sBacklog: true })).toBe(true)
 
     // Board view summary reports hidden columns that hold touched tasks.
     const hiddenSummary = hiddenTouchedSummary(board, "w1", "p1", touchedBacklog)

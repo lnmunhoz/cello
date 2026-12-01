@@ -3,8 +3,9 @@
 // hidden columns holding touched tasks opened in natural order (and marked "hidden on the board"),
 // pending moves from an open approval card previewed inline, and clicking any task opens it in place.
 import type { BoardState } from "@cello/client/sync/applyEvents"
-import { boardColumns } from "@cello/client/sync/selectors"
-import type { Project, Status, Task } from "@cello/contract/entities"
+import { listGroups } from "@cello/client/sync/list"
+import { boardColumns, comparePosition } from "@cello/client/sync/selectors"
+import type { Project } from "@cello/contract/entities"
 import { formatTaskKey } from "@cello/domain/taskKey"
 import {
   ArrowLeftIcon,
@@ -18,7 +19,8 @@ import {
   XIcon,
 } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
-import { CardBody } from "../board/Card.tsx"
+import { CARD, CardBody } from "../board/Card.tsx"
+import { readUnfolded, unfoldedKey } from "../board/unfolded.ts"
 import { Button, LinkButton } from "../components/ui/Button.tsx"
 import { Chip } from "../components/ui/Chip.tsx"
 import { ProjectDot } from "../components/ui/ProjectDot.tsx"
@@ -32,16 +34,17 @@ import { widthLimits } from "../lib/resize.ts"
 import { readStored, writeStored } from "../lib/storage.ts"
 import { useNow } from "../lib/useNow.ts"
 import { GroupHeading } from "../list/GroupHeading.tsx"
-import { keyChars } from "../list/rows.ts"
+import { ListRow } from "../list/ListRow.tsx"
+import { isCollapsed, keyChars } from "../list/rows.ts"
 import { TaskInViewer } from "../task/TaskPanel.tsx"
 import { CHAT_COLOR } from "./ChatMark.tsx"
 import {
   DOCKED_VIEW_KEY,
   DOCKED_WIDTH,
   DOCKED_WIDTH_KEY,
-  dockedListGroups,
+  dockedFolds,
   hiddenTouchedSummary,
-  isDockedGroupCollapsed,
+  holdsTouched,
   readDockedView,
   writeDockedView,
   type DockedBoardView,
@@ -56,6 +59,7 @@ export interface DockedTaskRef {
 export function DockedBoard({
   board,
   workspaceId,
+  sessionId,
   project,
   touchedTasks,
   pendingColumns,
@@ -66,6 +70,8 @@ export function DockedBoard({
 }: {
   readonly board: BoardState
   readonly workspaceId: string
+  /** The thread beside it: the groups you fold are this thread's, so another thread's touched tasks still open. */
+  readonly sessionId: string
   readonly project: Project
   readonly touchedTasks: ReadonlyMap<string, TouchedTask>
   readonly pendingColumns: ReadonlyMap<string, string>
@@ -77,12 +83,19 @@ export function DockedBoard({
   const [width, resize] = useStoredWidth(DOCKED_WIDTH_KEY, DOCKED_WIDTH)
   const [view, setViewState] = useState<DockedBoardView>(() => readDockedView(readStored(DOCKED_VIEW_KEY)))
   const [chosenGroups, setChosenGroups] = useState<Readonly<Record<string, boolean>>>({})
-  const [unfoldedHidden, setUnfoldedHidden] = useState<ReadonlyArray<string>>([])
-  const [prevProjectId, setPrevProjectId] = useState(project.id)
-  if (prevProjectId !== project.id) {
-    setPrevProjectId(project.id)
+  // The hidden columns shown here are the board's own (unfolded.ts): showing one here shows it on the board too.
+  const [unfoldedHidden, setUnfoldedState] = useState<ReadonlyArray<string>>(() =>
+    readUnfolded(readStored(unfoldedKey(project.key))),
+  )
+  const setUnfolded = (next: ReadonlyArray<string>) => {
+    setUnfoldedState(next)
+    writeStored(unfoldedKey(project.key), JSON.stringify(next))
+  }
+  const [shownFor, setShownFor] = useState({ sessionId, projectKey: project.key })
+  if (shownFor.sessionId !== sessionId || shownFor.projectKey !== project.key) {
+    setShownFor({ sessionId, projectKey: project.key })
     setChosenGroups({})
-    setUnfoldedHidden([])
+    if (shownFor.projectKey !== project.key) setUnfoldedState(readUnfolded(readStored(unfoldedKey(project.key))))
   }
 
   const setView = (next: DockedBoardView) => {
@@ -180,10 +193,10 @@ export function DockedBoard({
               touchedTasks={touchedTasks}
               pendingColumns={pendingColumns}
               unfoldedHidden={unfoldedHidden}
-              onUnfoldHidden={(statusId) =>
-                setUnfoldedHidden((prev) => (prev.includes(statusId) ? prev : [...prev, statusId]))
-              }
-              onFoldHidden={(statusId) => setUnfoldedHidden((prev) => prev.filter((id) => id !== statusId))}
+              onUnfoldHidden={(statusId) => {
+                if (!unfoldedHidden.includes(statusId)) setUnfolded([...unfoldedHidden, statusId])
+              }}
+              onFoldHidden={(statusId) => setUnfolded(unfoldedHidden.filter((id) => id !== statusId))}
               onOpenTask={onOpenTask}
             />
           )}
@@ -265,7 +278,8 @@ function DockedGroupedList({
 }) {
   const now = useNow()
   const touchedKeys = new Set(touchedTasks.keys())
-  const groups = dockedListGroups(board, workspaceId, project.id, touchedKeys)
+  const groups = listGroups(board, workspaceId, project.id, { inPlace: (g) => holdsTouched(g, touchedKeys) })
+  const folds = dockedFolds(groups, chosen, touchedKeys)
   const chars = keyChars(groups)
 
   return (
@@ -277,7 +291,7 @@ function DockedGroupedList({
     >
       {groups.map((group) => {
         const { status, tasks } = group
-        const folded = isDockedGroupCollapsed(group, chosen, touchedKeys)
+        const folded = isCollapsed(group, folds, null)
         return (
           <section
             key={status.id}
@@ -302,16 +316,36 @@ function DockedGroupedList({
                   const pendingTarget = pendingColumns.get(keyUpper)
                   return (
                     <li key={task.id}>
-                      <DockedListRow
+                      <ListRow
                         task={task}
-                        status={status}
+                        board={board}
+                        project={project}
                         keyChars={chars}
-                        touched={touched}
-                        pendingTarget={pendingTarget}
-                        now={now}
-                        onClick={() => {
-                          if (task.number > 0) onOpenTask({ projectKey: project.key, number: task.number })
-                        }}
+                        current={false}
+                        tabbable
+                        size="compact"
+                        tint={touched ? CHAT_COLOR : undefined}
+                        data-chat-touched={touched ? "" : undefined}
+                        data-chat-pending={pendingTarget}
+                        onOpen={() => onOpenTask({ projectKey: project.key, number: task.number })}
+                        trailing={
+                          touched || pendingTarget ? (
+                            <>
+                              {touched ? (
+                                <span className="inline-flex items-center gap-1.5 text-xs whitespace-nowrap text-muted tabular-nums">
+                                  <span aria-hidden className="size-1.5 shrink-0 rounded-full" style={{ background: CHAT_COLOR }} />
+                                  {touched.action} {relativeTime(task.updatedAt, now)}
+                                </span>
+                              ) : null}
+                              {pendingTarget ? (
+                                <span className="inline-flex items-center gap-1 text-xs font-medium whitespace-nowrap text-accent">
+                                  <ArrowRightIcon aria-hidden className="size-3" />
+                                  {pendingTarget}
+                                </span>
+                              ) : null}
+                            </>
+                          ) : null
+                        }
                       />
                     </li>
                   )
@@ -322,60 +356,6 @@ function DockedGroupedList({
         )
       })}
     </div>
-  )
-}
-
-function DockedListRow({
-  task,
-  status,
-  keyChars: chars,
-  touched,
-  pendingTarget,
-  now,
-  onClick,
-}: {
-  readonly task: Task
-  readonly status: Status
-  readonly keyChars: number
-  readonly touched: TouchedTask | undefined
-  readonly pendingTarget: string | undefined
-  readonly now: number
-  readonly onClick: () => void
-}) {
-  return (
-    <button
-      type="button"
-      data-docked-task-row={task.key}
-      data-chat-touched={touched ? "" : undefined}
-      data-chat-pending={pendingTarget ?? undefined}
-      onClick={onClick}
-      style={
-        touched
-          ? { background: `color-mix(in srgb, ${CHAT_COLOR} 9%, transparent)` }
-          : undefined
-      }
-      className="flex h-8 w-full items-center gap-2 rounded-md pr-2 pl-6 text-left text-[13px] outline-none transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-    >
-      <StatusIcon category={status.category} color={status.color} />
-      <span
-        className="shrink-0 text-xs whitespace-nowrap text-muted tabular-nums"
-        style={{ minWidth: `${chars + 1}ch` }}
-      >
-        {task.key}
-      </span>
-      <span className="min-w-0 flex-1 truncate font-medium text-ink">{task.title}</span>
-      {touched ? (
-        <span className="inline-flex shrink-0 items-center gap-1.5 text-xs whitespace-nowrap text-muted tabular-nums">
-          <span aria-hidden className="size-1.5 shrink-0 rounded-full" style={{ background: CHAT_COLOR }} />
-          {touched.action} {relativeTime(task.updatedAt, now)}
-        </span>
-      ) : pendingTarget ? (
-        <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium whitespace-nowrap text-accent">
-          <ArrowRightIcon aria-hidden className="size-3" />
-          {pendingTarget}
-        </span>
-      ) : null}
-    </button>
   )
 }
 
@@ -405,8 +385,8 @@ function DockedColumnsBoard({
   const hiddenNotes = hiddenTouchedSummary(board, workspaceId, project.id, touchedKeys).filter(
     (entry) => !unfoldedHidden.includes(entry.status.id),
   )
-  const unfolded = columns.hidden.filter((s) => unfoldedHidden.includes(s.id))
-  const shown = [...unfolded, ...columns.visible]
+  // In the board's column order: a hidden column shown here sits where it would if it weren't hidden.
+  const shown = [...columns.visible, ...columns.hidden.filter((s) => unfoldedHidden.includes(s.id))].sort(comparePosition)
 
   return (
     <div data-docked-columns="" className="flex min-h-0 flex-1 flex-col">
@@ -479,13 +459,12 @@ function DockedColumnsBoard({
                         touched
                           ? {
                               background: `color-mix(in srgb, ${CHAT_COLOR} 9%, var(--raised))`,
-                              borderColor: `color-mix(in srgb, ${CHAT_COLOR} 45%, var(--line))`,
+                              // A pending move's dashed accent border says more than the tint's.
+                              ...(pendingTarget ? {} : { borderColor: `color-mix(in srgb, ${CHAT_COLOR} 45%, var(--line))` }),
                             }
                           : undefined
                       }
-                      className={`group relative flex w-full flex-col gap-1.5 rounded-lg border bg-raised px-2.5 py-2 text-left shadow-card outline-none transition-colors hover:border-line-strong focus-visible:ring-2 focus-visible:ring-ring ${
-                        pendingTarget ? "border-dashed border-accent/60" : "border-line"
-                      }`}
+                      className={`${CARD} relative w-full text-left outline-none transition-colors hover:border-line-strong focus-visible:ring-2 focus-visible:ring-ring data-chat-pending:border-dashed data-chat-pending:border-accent/60`}
                     >
                       {pendingTarget ? (
                         <span className="pointer-events-none absolute top-2 right-2.5 inline-flex items-center gap-0.5 rounded bg-raised pl-1 text-[11px] font-medium whitespace-nowrap text-accent">

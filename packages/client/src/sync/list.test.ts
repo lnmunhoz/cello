@@ -47,6 +47,14 @@ describe("listGroups", () => {
     expect(listGroups(state, "w1", "p1").map((g) => g.status.id)).toEqual(["todo", "review", "done", "back", "canceled"])
   })
 
+  it("puts a hidden status that `inPlace` picks among the visible ones, in status order; the rest stay at the end", () => {
+    const ids = listGroups(state, "w1", "p1", { inPlace: (g) => g.status.id === "canceled" }).map((g) => g.status.id)
+    expect(ids).toEqual(["todo", "review", "done", "canceled", "back"])
+    expect(listGroups(state, "w1", "p1", { inPlace: (g) => g.tasks.length > 0 }).map((g) => g.status.id)).toEqual([
+      "back", "todo", "review", "done", "canceled",
+    ])
+  })
+
   it("holds each status's open tasks of this project in position order, and keeps empty groups", () => {
     const groups = Object.fromEntries(listGroups(state, "w1", "p1").map((g) => [g.status.id, g.tasks.map((t) => t.id)]))
     expect(groups).toEqual({ todo: ["t1", "t2", "orphan"], review: [], done: ["t3"], back: ["t4"], canceled: [] })

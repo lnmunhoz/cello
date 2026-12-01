@@ -4,7 +4,7 @@
 // column targets from an open approval card, and URL/storage persistence.
 import type { BoardState } from "@cello/client/sync/applyEvents"
 import type { ListGroup } from "@cello/client/sync/list"
-import { boardColumns, statusesOf } from "@cello/client/sync/selectors"
+import { boardColumns } from "@cello/client/sync/selectors"
 import type { Status } from "@cello/contract/entities"
 import type { ApprovalRequested, ChatItem } from "@cello/domain/chat"
 import { formatTaskKey, isValidProjectKey, parseTaskKey } from "@cello/domain/taskKey"
@@ -174,38 +174,19 @@ export const resolveDockedProject = ({
   return projects[0]?.key ?? null
 }
 
-const hasTouched = (tasks: ReadonlyArray<{ readonly key: string }>, touchedKeys: ReadonlySet<string>): boolean =>
-  touchedKeys.size > 0 && tasks.some((t) => touchedKeys.has(t.key.toUpperCase()))
+/** Whether a group holds a task this chat touched: the docked list opens it in place, even when it's hidden on the board. */
+export const holdsTouched = (group: ListGroup, touchedKeys: ReadonlySet<string>): boolean =>
+  touchedKeys.size > 0 && group.tasks.some((t) => touchedKeys.has(t.key.toUpperCase()))
 
-/**
- * Groups for the docked grouped list: visible statuses plus any hidden status holding a chat-touched task
- * appear first in their natural position order, followed by untouched hidden statuses folded at the end.
- */
-export const dockedListGroups = (
-  board: BoardState,
-  workspaceId: string,
-  projectId: string,
-  touchedKeys: ReadonlySet<string>,
-): ListGroup[] => {
-  const statuses = statusesOf(board, workspaceId)
-  const columns = boardColumns(board, workspaceId, projectId)
-  const promoted: ListGroup[] = []
-  const folded: ListGroup[] = []
-  for (const status of statuses) {
-    const tasks = columns.tasks[status.id] ?? []
-    const group: ListGroup = { status, tasks }
-    if (!status.hidden || hasTouched(tasks, touchedKeys)) promoted.push(group)
-    else folded.push(group)
-  }
-  return [...promoted, ...folded]
-}
-
-/** Whether a docked list group starts collapsed: user choice wins; otherwise hidden groups open only when touched. */
-export const isDockedGroupCollapsed = (
-  group: ListGroup,
+/** The docked list's folds for `isCollapsed`: a group holding a touched task starts open; what you chose wins. */
+export const dockedFolds = (
+  groups: ReadonlyArray<ListGroup>,
   chosen: Readonly<Record<string, boolean>>,
   touchedKeys: ReadonlySet<string>,
-): boolean => chosen[group.status.id] ?? (group.status.hidden && !hasTouched(group.tasks, touchedKeys))
+): Readonly<Record<string, boolean>> => ({
+  ...Object.fromEntries(groups.filter((g) => holdsTouched(g, touchedKeys)).map((g) => [g.status.id, false])),
+  ...chosen,
+})
 
 export interface HiddenTouchedColumn {
   readonly status: Status

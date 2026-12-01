@@ -3,8 +3,9 @@ import { labelsOf, parentOf } from "@cello/client/sync/list"
 import type { Project, Task } from "@cello/contract/entities"
 import { Link } from "@tanstack/react-router"
 import { CalendarIcon, ChevronRightIcon } from "lucide-react"
-import type { KeyboardEvent, ReactNode } from "react"
+import type { KeyboardEvent, MouseEvent, ReactNode } from "react"
 import { Chip } from "../components/ui/Chip.tsx"
+import { variants } from "../components/ui/variants.ts"
 import { PriorityIcon } from "../components/ui/PriorityIcon.tsx"
 import { StatusIcon } from "../components/ui/StatusIcon.tsx"
 import { formatDue } from "../lib/format.ts"
@@ -13,8 +14,15 @@ import { RowCreated } from "../task/Provenance.tsx"
 
 const MAX_LABELS = 3
 
-const rowLook =
-  "relative flex h-10 scroll-mt-11 scroll-mb-2 items-center gap-2.5 rounded-md px-2 text-[13px] outline-none hover:bg-hover focus-visible:bg-hover focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset data-current:bg-selected"
+const rowLook = variants(
+  "relative flex scroll-mt-11 scroll-mb-2 items-center rounded-md text-[13px] outline-none hover:bg-hover focus-visible:bg-hover focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset data-current:bg-selected",
+  // compact: the chat's docked list (CEL-153), a narrow pane beside the thread.
+  { size: { md: "h-10 gap-2.5 px-2", compact: "h-8 gap-2 px-2" } },
+  { size: "md" },
+)
+
+/** A plain click, which `onOpen` takes; one with a modifier or another button still follows the link. */
+const plainClick = (e: MouseEvent): boolean => e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey
 
 export interface ListRowProps {
   readonly task: Task
@@ -30,20 +38,44 @@ export interface ListRowProps {
   readonly milestoneId?: string
   /** Said after the title, such as "reopened after M3 closed" (CEL-132). */
   readonly note?: ReactNode
-  readonly onFocus: () => void
-  readonly onKeyDown: (event: KeyboardEvent<HTMLElement>) => void
+  readonly size?: "md" | "compact"
+  /** Opens the task somewhere other than the board's panel, such as the chat's docked pane (CEL-153). */
+  readonly onOpen?: () => void
+  /** Tints the row in this color: the tasks the chat touched. */
+  readonly tint?: string
+  /** Stands in for the comments, labels, due date and creator at the end of the row. */
+  readonly trailing?: ReactNode
+  readonly onFocus?: () => void
+  readonly onKeyDown?: (event: KeyboardEvent<HTMLElement>) => void
 }
 
 /**
  * One task in the list, after Linear's: priority, key, status, title › parent, comments, labels, due
  * date, and who created it.
  */
-export function ListRow({ task, board, project, keyChars, current, tabbable, milestoneId, note, onFocus, onKeyDown }: ListRowProps) {
-  const body = <RowBody task={task} board={board} keyChars={keyChars} note={note} />
+export function ListRow({
+  task,
+  board,
+  project,
+  keyChars,
+  current,
+  tabbable,
+  milestoneId,
+  note,
+  size,
+  onOpen,
+  tint,
+  trailing,
+  onFocus,
+  onKeyDown,
+  ...data
+}: ListRowProps & { readonly [attr: `data-${string}`]: string | undefined }) {
+  const body = <RowBody task={task} board={board} keyChars={keyChars} note={note} trailing={trailing} />
+  const style = tint === undefined ? undefined : { background: `color-mix(in srgb, ${tint} 9%, transparent)` }
   // A task still being created has no number to open yet.
   if (task.number === 0) {
     return (
-      <div data-task-key={task.key} aria-busy="true" className={`${rowLook} opacity-60`}>
+      <div {...data} data-task-key={task.key} aria-busy="true" style={style} className={`${rowLook({ size })} opacity-60`}>
         {body}
       </div>
     )
@@ -54,20 +86,43 @@ export function ListRow({ task, board, project, keyChars, current, tabbable, mil
   return (
     <Link
       {...link}
+      {...data}
       data-task-key={task.key}
       data-row-id={task.id}
       tabIndex={tabbable ? 0 : -1}
       data-current={current ? "" : undefined}
       onFocus={onFocus}
       onKeyDown={onKeyDown}
-      className={rowLook}
+      onClick={
+        onOpen
+          ? (e) => {
+              if (!plainClick(e)) return
+              e.preventDefault()
+              onOpen()
+            }
+          : undefined
+      }
+      style={style}
+      className={rowLook({ size })}
     >
       {body}
     </Link>
   )
 }
 
-function RowBody({ task, board, keyChars, note }: { task: Task; board: BoardState; keyChars: number; note: ReactNode }) {
+function RowBody({
+  task,
+  board,
+  keyChars,
+  note,
+  trailing,
+}: {
+  task: Task
+  board: BoardState
+  keyChars: number
+  note: ReactNode
+  trailing: ReactNode
+}) {
   const status = board.statuses[task.statusId]
   const parent = parentOf(board, task)
   const labels = labelsOf(board, task)
@@ -93,6 +148,18 @@ function RowBody({ task, board, keyChars, note }: { task: Task; board: BoardStat
         ) : null}
         {note}
       </span>
+      {trailing !== undefined ? (
+        <span className="flex shrink-0 items-center gap-2">{trailing}</span>
+      ) : (
+        <RowMeta task={task} board={board} labels={labels} />
+      )}
+    </>
+  )
+}
+
+function RowMeta({ task, board, labels }: { task: Task; board: BoardState; labels: ReturnType<typeof labelsOf> }) {
+  return (
+    <>
       <span className="flex shrink-0 items-center gap-1.5">
         <CommentCount task={task} />
         {labels.slice(0, MAX_LABELS).map((l) => (

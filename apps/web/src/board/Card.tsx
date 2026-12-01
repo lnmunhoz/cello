@@ -11,6 +11,12 @@ import { ProvenanceLine } from "../task/Provenance.tsx"
 import { useCardMilestone } from "./cardMilestone.ts"
 
 /**
+ * A card's look: the board's card, the copy an agent's waiting move leaves in its old slot, and the chat's docked
+ * board (CEL-153).
+ */
+export const CARD = "group flex flex-col gap-1.5 rounded-lg border border-line bg-raised px-3 py-2.5 shadow-card"
+
+/**
  * What a card shows: key and parent breadcrumb, status and title, then priority, due date, labels and
  * its milestone (CEL-113, unless Display hides it) (a row only when there is one of them), and who made it and
  * changed or commented on it last (CEL-5), with its comment count. `titleLink`: wraps the title, for a

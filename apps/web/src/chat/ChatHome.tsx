@@ -757,6 +757,7 @@ function DesktopChatHome() {
           <DockedBoard
             board={board}
             workspaceId={workspaceId}
+            sessionId={routeSessionId}
             project={dockedProject}
             touchedTasks={touchedTasks}
             pendingColumns={pendingColumns}
