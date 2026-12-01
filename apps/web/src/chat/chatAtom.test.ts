@@ -411,4 +411,19 @@ describe("createChatStore: shared desktop chat atom (CEL-153)", () => {
     })
     expect(registry.get(store.passiveAtom)?.chat.openCard?.requestId).toBe("r-badge")
   })
+
+  it("returns false when the bridge throws, and a failed Send keeps no pending message", async () => {
+    const fake = fakeBridge({ ...initialChatState, status: { ...initialChatState.status, status: "ready" }, sessionId: SESSION, mode: "live" })
+    const registry = AtomRegistry.make()
+    const store = createChatStore(() => fake.bridge)
+    registry.get(store.atom)
+    fake.settleSnapshot()
+    await flush()
+    fake.bridge.command = () => {
+      throw new Error("ipc closed")
+    }
+    expect(store.command({ kind: "decide", requestId: "r1", allow: false })).toBe(false)
+    expect(store.command({ kind: "send", text: "hi", workspaceId: "w1", projectKey: null, taskKey: null })).toBe(false)
+    expect(registry.get(store.atom)?.pendingSend).toBeNull()
+  })
 })

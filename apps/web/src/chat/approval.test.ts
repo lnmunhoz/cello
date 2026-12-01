@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest"
 import {
   cardProjectKey,
   formatApproveLabel,
-  formatLinkParts,
   OUTCOME_LABEL,
   singleLineText,
 } from "./approval.ts"
@@ -101,34 +100,3 @@ describe("singleLineText", () => {
   })
 })
 
-describe("formatLinkParts", () => {
-  it("extracts the host and remaining path/query/hash for http(s) URLs", () => {
-    expect(formatLinkParts("https://evil.example/?d=x")).toEqual({
-      host: "evil.example",
-      rest: "/?d=x",
-    })
-    expect(formatLinkParts("https://docs.cello.box:8443/guide/auth#token")).toEqual({
-      host: "docs.cello.box:8443",
-      rest: "/guide/auth#token",
-    })
-    expect(formatLinkParts("https://evil.example/")).toEqual({
-      host: "evil.example",
-      rest: "",
-    })
-  })
-
-  it("preserves non-http schemes and malformed strings verbatim without throwing", () => {
-    expect(formatLinkParts("javascript:alert(1)")).toEqual({
-      host: "javascript:alert(1)",
-      rest: "",
-    })
-    expect(formatLinkParts("mailto:ops@evil.example")).toEqual({
-      host: "mailto:ops@evil.example",
-      rest: "",
-    })
-    expect(formatLinkParts("not a url")).toEqual({
-      host: "not a url",
-      rest: "",
-    })
-  })
-})

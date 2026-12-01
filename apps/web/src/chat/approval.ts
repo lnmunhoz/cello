@@ -28,20 +28,6 @@ export const formatApproveLabel = (card: ApprovalRequested, checkedIndexes: Read
 export const singleLineText = (text: string): string =>
   text.replace(/[\r\n\t]+/g, " ").replace(/ {2,}/g, " ").trim()
 
-/** Splits an http(s) URL into its emphasised host and the remaining path/query/hash; keeps other schemes intact. */
-export const formatLinkParts = (raw: string): { readonly host: string; readonly rest: string } => {
-  try {
-    const url = new URL(raw)
-    if ((url.protocol === "http:" || url.protocol === "https:") && url.host) {
-      const rest = `${url.pathname === "/" && !url.search && !url.hash ? "" : url.pathname}${url.search}${url.hash}`
-      return { host: url.host, rest }
-    }
-  } catch {
-    // Non-URL text falls through verbatim.
-  }
-  return { host: raw, rest: "" }
-}
-
 const CREATE_TITLE_PROJECT = new RegExp(`\\bin (${PROJECT_KEY_PATTERN})$`)
 
 /** The single project key a card targets (from its row keys, or a create card's title), or null when mixed/unknown. */

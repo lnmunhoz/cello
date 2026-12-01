@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { linkify, shortUrl, linksIn } from "./linkify.ts"
+import { linkify, linksIn, shortUrl, urlParts } from "./linkify.ts"
 
 const link = (url: string) => ({ type: "link", text: url, url })
 const text = (t: string) => ({ type: "text", text: t })
@@ -50,6 +50,24 @@ describe("shortUrl", () => {
   it("drops the scheme and a trailing slash", () => {
     expect(shortUrl("https://github.com/lnmunhoz/cello/pull/12/")).toBe("github.com/lnmunhoz/cello/pull/12")
     expect(shortUrl("http://localhost:5173/")).toBe("localhost:5173")
+  })
+})
+
+describe("urlParts", () => {
+  it("splits an http(s) address into its host and the rest", () => {
+    expect(urlParts("https://evil.example/?d=x")).toEqual({ host: "evil.example", rest: "/?d=x" })
+    expect(urlParts("https://docs.cello.box:8443/guide/auth#token")).toEqual({ host: "docs.cello.box:8443", rest: "/guide/auth#token" })
+    expect(urlParts("https://evil.example/")).toEqual({ host: "evil.example", rest: "" })
+  })
+
+  it("shows a look-alike host as its punycode", () => {
+    expect(urlParts("https://exаmple.com/login").host).toBe("xn--exmple-4nf.com")
+  })
+
+  it("gives anything else back whole", () => {
+    expect(urlParts("javascript:alert(1)")).toEqual({ host: "javascript:alert(1)", rest: "" })
+    expect(urlParts("mailto:ops@evil.example")).toEqual({ host: "mailto:ops@evil.example", rest: "" })
+    expect(urlParts("not a url")).toEqual({ host: "not a url", rest: "" })
   })
 })
 

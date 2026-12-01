@@ -115,3 +115,14 @@ export const linksIn = (text: string): string[] => {
 
 /** "https://github.com/lnmunhoz/cello/pull/12/" → "github.com/lnmunhoz/cello/pull/12" */
 export const shortUrl = (url: string): string => url.replace(/^https?:\/\//, "").replace(/\/$/, "")
+
+/**
+ * A web address as the host it goes to and the rest ("evil.example", "/?d=x"), for showing the host plainly: the
+ * parsed host, so a look-alike name reads as its punycode. Anything but http(s) comes back whole as `host`.
+ */
+export const urlParts = (url: string): { readonly host: string; readonly rest: string } => {
+  const parsed = URL.parse(url)
+  if (parsed === null || (parsed.protocol !== "http:" && parsed.protocol !== "https:") || parsed.host === "") return { host: url, rest: "" }
+  const path = parsed.pathname === "/" && !parsed.search && !parsed.hash ? "" : parsed.pathname
+  return { host: parsed.host, rest: `${path}${parsed.search}${parsed.hash}` }
+}

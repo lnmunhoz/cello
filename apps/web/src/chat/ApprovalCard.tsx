@@ -4,6 +4,7 @@ import type { Status } from "@cello/contract/entities"
 import type { ApprovalRequested, ChatCommand } from "@cello/domain/chat"
 import { sameName } from "@cello/domain/names"
 import { plural } from "@cello/domain/words"
+import { urlParts } from "@cello/text/linkify"
 import {
   ArchiveIcon,
   ArrowRightIcon,
@@ -25,7 +26,6 @@ import {
   type CardOutcome,
   cardProjectKey,
   formatApproveLabel,
-  formatLinkParts,
   OUTCOME_LABEL,
   singleLineText,
 } from "./approval.ts"
@@ -60,7 +60,8 @@ export function ApprovalCard({
   readonly card: ApprovalRequested
   readonly projectName: string | null
   readonly fresh: boolean
-  readonly onDecide: (command: Extract<ChatCommand, { kind: "decide" }>) => void
+  /** False when the answer couldn't be sent: the card unlocks and says so. */
+  readonly onDecide: (command: Extract<ChatCommand, { kind: "decide" }>) => boolean
 }) {
   const board = useBoard()
   const workspaceId = useWorkspaceId()
@@ -97,16 +98,24 @@ export function ApprovalCard({
     )
   }
 
+  const [sendFailed, setSendFailed] = useState(false)
+
+  const decide = (command: Extract<ChatCommand, { kind: "decide" }>) => {
+    setSubmitted(true)
+    setSendFailed(false)
+    if (onDecide(command)) return
+    setSubmitted(false)
+    setSendFailed(true)
+  }
+
   const handleApprove = () => {
     if (submitted || checkedCount === 0) return
-    setSubmitted(true)
-    onDecide({ kind: "decide", requestId: card.requestId, allow: true, items: [...checkedIndexes] })
+    decide({ kind: "decide", requestId: card.requestId, allow: true, items: [...checkedIndexes] })
   }
 
   const handleCancel = () => {
     if (submitted) return
-    setSubmitted(true)
-    onDecide({ kind: "decide", requestId: card.requestId, allow: false })
+    decide({ kind: "decide", requestId: card.requestId, allow: false })
   }
 
   return (
@@ -196,7 +205,11 @@ export function ApprovalCard({
       </div>
 
       <footer className="flex items-center gap-2 border-t border-line bg-sunken px-3 py-2.5 dark:bg-surface">
-        {card.rows.length > 1 ? (
+        {sendFailed ? (
+          <span role="alert" data-chat-approval-error="" className="mr-auto text-xs text-danger">
+            Couldn't send your answer. Try again.
+          </span>
+        ) : card.rows.length > 1 ? (
           <span data-chat-approval-count="" className="mr-auto text-xs text-muted tabular-nums">
             {checkedCount} of {card.rows.length} selected
           </span>
@@ -287,7 +300,7 @@ function ChangeLine({
             <p data-chat-change-links="" className="break-all text-xs leading-relaxed text-muted">
               Links:{" "}
               {links.map((raw, idx) => {
-                const { host, rest } = formatLinkParts(raw)
+                const { host, rest } = urlParts(raw)
                 return (
                   <Fragment key={`${raw}-${idx}`}>
                     {idx > 0 ? ", " : null}

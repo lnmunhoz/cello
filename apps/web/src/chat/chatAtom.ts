@@ -40,7 +40,7 @@ export interface ChatStore {
   readonly atom: Atom.Atom<ChatStoreState | null>
   /** Passive subscription over the same single bridge listener: observes openCard/events without spawning chat. */
   readonly passiveAtom: Atom.Atom<ChatStoreState | null>
-  /** Returns false when a Send couldn't be dispatched (busy, not ready, or no bridge), so the input keeps its text. */
+  /** Returns false when a command couldn't be dispatched (a Send while busy or not ready, no bridge, or the bridge threw), so the input keeps its text and a card unlocks. */
   readonly command: (command: ChatCommand) => boolean
 }
 
@@ -192,7 +192,13 @@ export const createChatStore = (getBridge: () => DesktopChat | undefined, now: (
         set({ ...current, pendingSend: null })
       }
     }
-    bridge.command(cmd)
+    try {
+      bridge.command(cmd)
+    } catch {
+      // The bridge is gone (the window is closing): nothing was sent, so a Send keeps no pending message.
+      if (cmd.kind === "send" && current !== null) set({ ...current, pendingSend: null })
+      return false
+    }
     return true
   }
 

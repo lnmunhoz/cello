@@ -40,7 +40,8 @@ export function ChatThread({
   readonly pendingSend?: string | null
   readonly projectName: string | null
   readonly onPickPrompt: (prompt: string) => void
-  readonly onDecide: (command: Extract<ChatCommand, { kind: "decide" }>) => void
+  /** False when the answer couldn't be sent. */
+  readonly onDecide: (command: Extract<ChatCommand, { kind: "decide" }>) => boolean
   readonly onRetryError: (() => void) | null
   readonly retryDisabled?: boolean
   /** Increment when the human sends a message so the viewport jumps to the bottom. */

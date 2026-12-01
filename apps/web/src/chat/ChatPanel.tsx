@@ -224,9 +224,7 @@ export function ChatPanel({
             pendingSend={pendingSend}
             projectName={pickedProject?.name ?? null}
             onPickPrompt={handlePickPrompt}
-            onDecide={(cmd) => {
-              chatCommand(cmd)
-            }}
+            onDecide={chatCommand}
             onRetryError={
               retryCmd
                 ? () => {

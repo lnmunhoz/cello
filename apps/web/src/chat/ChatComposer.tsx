@@ -3,7 +3,7 @@
 import type { Project } from "@cello/contract/entities"
 import { MAX_MESSAGE } from "@cello/domain/chat"
 import { ArrowUpIcon, CheckIcon, ChevronDownIcon, LayoutGridIcon, XIcon } from "lucide-react"
-import type { RefObject } from "react"
+import { type RefObject, useEffect, useRef } from "react"
 import { Button } from "../components/ui/Button.tsx"
 import { Textarea } from "../components/ui/Input.tsx"
 import {
@@ -54,6 +54,17 @@ export function ChatComposer({
 }) {
   const picked = projectKey === null ? undefined : projects.find((p) => p.key.toUpperCase() === projectKey.toUpperCase())
   const canSend = !disabled && !running && !cardOpen && draft.trim() !== ""
+
+  // Approve or Cancel removes the card and the focus with it: give it back to the input. Only when focus fell to
+  // the page; someone who moved on to the board keeps their place.
+  const hadCard = useRef(cardOpen)
+  useEffect(() => {
+    const decided = hadCard.current && !cardOpen
+    hadCard.current = cardOpen
+    if (!decided) return
+    const active = document.activeElement
+    if (active === null || active === document.body) textareaRef.current?.focus({ preventScroll: true })
+  }, [cardOpen, textareaRef])
 
   return (
     <div className="shrink-0 px-3 pt-2 pb-3">
