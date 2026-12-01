@@ -70,4 +70,36 @@ describe("remarkLinkify: task keys", () => {
     expect(html).toContain('<strong><a href="/CEL/8" data-task-link="CEL-8">CEL-8</a></strong>')
     expect(html.match(/data-task-link/g)).toHaveLength(2)
   })
+
+  it("turns cello:// and cello-dev:// task links for known projects into live task links and unwraps unknown projects to plain text", () => {
+    const source = "See [CEL-3](cello://CEL-3), [cello://CEL-3](cello://CEL-3), [CEL-8](cello-dev://CEL-8) and [FOO-1](cello://FOO-1)."
+    const html = renderToStaticMarkup(createElement(ReactMarkdown, { remarkPlugins: [remarkGfm, [remarkLinkify, { isTask }]] }, source))
+    expect(html).toContain('<a href="/CEL/3" data-task-link="CEL-3">CEL-3</a>')
+    expect(html).toContain('<a href="/CEL/3" data-task-link="CEL-3">cello://CEL-3</a>')
+    expect(html).toContain('<a href="/CEL/8" data-task-link="CEL-8">CEL-8</a>')
+    expect(html).not.toContain('data-task-link="FOO-1"')
+    expect(html).not.toContain('href=""')
+    expect(html).toContain("and FOO-1.")
+  })
+
+  it("rewrites cello://open?url=… to its http(s) URL (without credentials) and unwraps unsafe or malformed cello:// links", () => {
+    const page = encodeURIComponent("http://127.0.0.1:4747/CEL/pages/notes")
+    const creds = encodeURIComponent("https://user:pass@example.com/doc")
+    const xss = encodeURIComponent("javascript:alert(1)")
+    const source = `See [Notes](cello://open?url=${page}), [Doc](cello-dev://open?url=${creds}), [Bad](cello://open?url=${xss}), [Empty](cello://open) and [**nope**](cello://not-a-key).`
+    const html = renderToStaticMarkup(createElement(ReactMarkdown, { remarkPlugins: [remarkGfm, [remarkLinkify, { isTask }]] }, source))
+    expect(html).toContain('<a href="http://127.0.0.1:4747/CEL/pages/notes">Notes</a>')
+    expect(html).toContain('<a href="https://example.com/doc">Doc</a>')
+    expect(html).not.toContain("user:pass")
+    expect(html).toContain(", Bad, Empty and <strong>nope</strong>.")
+    expect(html).not.toContain('href=""')
+  })
+
+  it("rewrites custom-text cello:// task links to the task path without data-task-link so link text is kept", () => {
+    const source = "See [the login bug](cello://CEL-3) and [**urgent** fix](cello-dev://CEL-8)."
+    const html = renderToStaticMarkup(createElement(ReactMarkdown, { remarkPlugins: [remarkGfm, [remarkLinkify, { isTask }]] }, source))
+    expect(html).toContain('<a href="/CEL/3">the login bug</a>')
+    expect(html).toContain('<a href="/CEL/8"><strong>urgent</strong> fix</a>')
+    expect(html).not.toContain("data-task-link")
+  })
 })

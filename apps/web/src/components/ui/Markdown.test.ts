@@ -124,3 +124,74 @@ describe("Markdown with images as text (an agent's log, CEL-107)", () => {
     expect(renderWith("![shot](https://example.com/a.png)")).toContain("<img")
   })
 })
+
+describe("Markdown: cello:// task links (CEL-153)", () => {
+  const boardWithTask: BoardState = {
+    ...board,
+    workspaces: { w1: { id: "w1", name: "Lucas", position: "a0", createdAt: 1, updatedAt: 1, archivedAt: null } as never },
+    projects: {
+      p1: { id: "p1", workspaceId: "w1", name: "Cello", key: "CEL", color: "#5e6ad2", description: "", repoPath: null, createdAt: 1, updatedAt: 1, archivedAt: null },
+    },
+    statuses: {
+      s1: { id: "s1", workspaceId: "w1", name: "Todo", category: "unstarted", position: "a0", color: "#999", hidden: false, createdAt: 1, updatedAt: 1, deletedAt: null },
+    },
+    tasks: {
+      t3: {
+        id: "t3",
+        projectId: "p1",
+        number: 3,
+        key: "CEL-3",
+        title: "Fix login",
+        description: "",
+        statusId: "s1",
+        priority: 0,
+        position: "a0",
+        dueDate: null,
+        parentId: null,
+        labelIds: [],
+        milestoneId: null,
+        createdByActorId: "me",
+        updatedByActorId: null,
+        commentCount: 0,
+        lastCommentAt: null,
+        version: 1,
+        createdAt: 1,
+        updatedAt: 1,
+        archivedAt: null,
+      },
+    },
+  }
+
+  const renderWithTask = (source: string) =>
+    renderToStaticMarkup(createElement(RegistryProvider, { initialValues: [[boardAtom, AsyncResult.success(boardWithTask)]] }, createElement(Markdown, { source })))
+
+  it("keeps custom link text on cello:// task links with live TaskLink hover-card behaviour", () => {
+    const html = renderWithTask("See [the login bug](cello://CEL-3).")
+    expect(html).toContain('href="/CEL/3"')
+    expect(html).toContain('data-slot="hover-card-trigger"')
+    expect(html).toContain(">the login bug</a>")
+    expect(html).not.toContain('data-task-link="CEL-3"')
+    expect(html).not.toContain("data-task-status")
+  })
+
+  it("renders the live task key chip when the link text is the bare key or the URL", () => {
+    for (const source of ["See [CEL-3](cello://CEL-3).", "See [cello://CEL-3](cello://CEL-3)."]) {
+      const html = renderWithTask(source)
+      expect(html).toContain('data-task-link="CEL-3"')
+      expect(html).toContain('data-task-status=""')
+      expect(html).toContain("Todo")
+    }
+  })
+
+  it("routes cello://open?url=… as a normal viewer link and renders unknown/unsafe links as plain text, never an empty href", () => {
+    const pageUrl = encodeURIComponent("http://localhost:4747/CEL/pages/spec")
+    const html = renderWithTask(
+      `Read [Spec](cello://open?url=${pageUrl}), skip [UNK-9](cello://UNK-9), [bad](cello://open?url=javascript%3Aalert(1)) and [xss](javascript:alert(1)), keep [top](#top).`,
+    )
+    expect(html).toContain('href="http://localhost:4747/CEL/pages/spec"')
+    expect(html).toContain(">Spec</a>")
+    expect(html).toContain("skip UNK-9, bad and xss, keep ")
+    expect(html).toContain('<a href="#top">top</a>')
+    expect(html).not.toContain('href=""')
+  })
+})
