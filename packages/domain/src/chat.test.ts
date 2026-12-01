@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { applyChatEvent, CARD_CANCELLED, CARD_CLOSED, type ChatEvent, type ChatState, initialChatState, isWriteDenial, type ItemResult, NOT_APPROVED, parseChatCommand, parseChatEvent, parseItemResult } from "./chat.ts"
+import { applyChatEvent, CARD_CANCELLED, CARD_CLOSED, type ChatEvent, type ChatState, initialChatState, isSessionId, isWriteDenial, type ItemResult, NOT_APPROVED, parseChatCommand, parseChatEvent, parseItemResult } from "./chat.ts"
 
 const SESSION = "6f1c2a52-3b5e-4c43-9d8e-1a2b3c4d5e6f"
 const OTHER = "0b9e6a1c-8d7f-4e3a-b2c1-a1b2c3d4e5f6"
@@ -30,6 +30,8 @@ describe("parseChatCommand: what the panel and ChatHost may send the agent (CEL-
       { kind: "renameThread", sessionId: SESSION, title: "Login work" },
       { kind: "deleteThread", sessionId: SESSION },
       { kind: "setEnabled", on: false },
+      { kind: "setApprovalMode", mode: "auto" },
+      { kind: "setApprovalMode", mode: "ask" },
     ]) expect(parseChatCommand(ok), JSON.stringify(ok)).toEqual(ok)
   })
 
@@ -47,6 +49,8 @@ describe("parseChatCommand: what the panel and ChatHost may send the agent (CEL-
       { kind: "renameThread", sessionId: SESSION, title: "" },
       { kind: "decide", requestId: "r1", allow: "yes" },
       { kind: "send", text: " \n\t ", workspaceId: "w1", projectKey: null, taskKey: null },
+      { kind: "setApprovalMode", mode: "yolo" },
+      { kind: "setApprovalMode" },
     ]) expect(parseChatCommand(bad), JSON.stringify(bad)).toBeNull()
   })
 
@@ -234,6 +238,28 @@ describe("applyChatEvent: the panel's state, shared by ChatHost and the web pane
     expect(parseItemResult(JSON.stringify(moved))).toEqual(moved)
   })
 
+  it("approval mode: ask until changed, kept across a thread switch and a reload", () => {
+    expect(initialChatState.approvalMode).toBe("ask")
+    const auto = run([{ kind: "approvalModeChanged", mode: "auto" }, { kind: "threadOpened", sessionId: SESSION, mode: "live", items: [] }])
+    expect(auto.approvalMode).toBe("auto")
+    expect(applyChatEvent(initialChatState, { kind: "snapshot", state: auto }).approvalMode).toBe("auto")
+    expect(run([{ kind: "approvalModeChanged", mode: "ask" }], auto).approvalMode).toBe("ask")
+  })
+
+  it("an auto-applied card lands as an approved line marked auto, never open; its resolution changes nothing", () => {
+    const auto = { ...card, auto: true }
+    const shown = run([{ kind: "userMessage", id: "u1", text: "move them" }, auto])
+    expect(shown.openCard).toBeNull()
+    expect(shown.items.at(-1)).toEqual({ kind: "card", title: "Move 2 tasks to Todo", outcome: "approved", auto: true })
+    expect(run([{ kind: "approvalResolved", requestId: "r1", outcome: "approved", kept: 1 }], shown)).toEqual(shown)
+    expect(parseChatEvent(auto)).toEqual(auto)
+  })
+
+  it("an auto card leaves a card still waiting for a decision open", () => {
+    const state = run([card, { ...card, requestId: "r2", title: "Comment on CEL-3", auto: true }])
+    expect(state.openCard).toEqual(card)
+  })
+
   it("keeps the status with what was found, and the thread list", () => {
     const state = run([
       { kind: "status", status: "ready", detail: null, claude: { path: "/Users/x/.local/bin/claude", version: "2.1.333" } },
@@ -256,5 +282,13 @@ describe("isWriteDenial: a write Lucas didn't approve, which its card's own line
     expect(isWriteDenial("Can't reach the Cello board.")).toBe(false)
     expect(isWriteDenial("Moving 3 tasks")).toBe(false)
     expect(isWriteDenial("")).toBe(false)
+  })
+})
+
+describe("isSessionId", () => {
+  it("is a UUID and nothing else", () => {
+    expect(isSessionId("6f1c2a52-3b5e-4c43-9d8e-1a2b3c4d5e6f")).toBe(true)
+    expect(isSessionId("not-a-uuid")).toBe(false)
+    expect(isSessionId("")).toBe(false)
   })
 })

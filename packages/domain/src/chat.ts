@@ -12,11 +12,19 @@ const Text = (max: number) => Schema.String.check(Schema.isBetweenLength(1, max)
 const Id = Text(100)
 /** Session ids are UUIDs: they name files on disk, so nothing else gets through. */
 const SessionId = Schema.String.check(Schema.isUUID())
+const decodeSessionId = Schema.decodeUnknownOption(SessionId)
+
+/** Whether `text` can name a thread (a UUID): the board checks a `/chat/<id>` address before asking for it. */
+export const isSessionId = (text: string): boolean => Option.isSome(decodeSessionId(text))
 
 /** A user message's longest text. */
 export const MAX_MESSAGE = 8_000
 /** A thread title's longest text. */
 export const MAX_TITLE = 60
+
+/** `ask`: every write shows a card. `auto`: creates, changes and comments run at once; an archive still asks. */
+export const ApprovalMode = Schema.Literals(["ask", "auto"])
+export type ApprovalMode = typeof ApprovalMode.Type
 
 export const ChatCommand = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("status") }),
@@ -45,6 +53,8 @@ export const ChatCommand = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("deleteThread"), sessionId: SessionId }),
   /** ChatHost's own; never reaches the child. */
   Schema.Struct({ kind: Schema.Literal("setEnabled"), on: Schema.Boolean }),
+  /** From the next write call on; a card already open still waits for its decision. ChatHost saves it. */
+  Schema.Struct({ kind: Schema.Literal("setApprovalMode"), mode: ApprovalMode }),
 ])
 export type ChatCommand = typeof ChatCommand.Type
 
@@ -100,7 +110,8 @@ export const ChatItem = Schema.Union([
     ok: Schema.NullOr(Schema.Boolean),
     items: Schema.NullOr(ItemResult),
   }),
-  Schema.Struct({ kind: Schema.Literal("card"), title: Schema.String, outcome: Schema.Literals(["approved", "cancelled", "closed"]) }),
+  /** `auto`: applied without asking (approval mode `auto`). */
+  Schema.Struct({ kind: Schema.Literal("card"), title: Schema.String, outcome: Schema.Literals(["approved", "cancelled", "closed"]), auto: Schema.optionalKey(Schema.Boolean) }),
 ])
 export type ChatItem = typeof ChatItem.Type
 
@@ -112,7 +123,8 @@ export type ChatItem = typeof ChatItem.Type
  * milestone, title, description, priority, due date, parent, place, comment. A comment or a new description has
  * `to` as its first line, `body` as the whole text (shown in full: it's what gets written) and `links`, every link
  * and image address in it, listed so a planted one can't hide; a description's `from` is the current one, cut.
- * `decide` answers with the `index`es left checked.
+ * `decide` answers with the `index`es left checked. `auto`: approval mode `auto` applied it with every row, no
+ * decision asked; its `approvalResolved` follows at once, and the tool row shows how it went.
  */
 export const ApprovalRequested = Schema.Struct({
   kind: Schema.Literal("approvalRequested"),
@@ -120,6 +132,7 @@ export const ApprovalRequested = Schema.Struct({
   toolUseId: Schema.String,
   title: Schema.String,
   verb: Schema.String,
+  auto: Schema.optionalKey(Schema.Boolean),
   rows: Schema.Array(Schema.Struct({
     index: Schema.Number,
     key: Schema.NullOr(Schema.String),
@@ -160,6 +173,7 @@ export const ChatState = Schema.Struct({
   items: Schema.Array(ChatItem),
   running: Schema.Boolean,
   openCard: Schema.NullOr(ApprovalRequested),
+  approvalMode: ApprovalMode,
   /** The last turn's failure, until the next message. */
   error: Schema.NullOr(Schema.Struct(ChatError)),
 })
@@ -192,6 +206,7 @@ export const ChatEvent = Schema.Union([
     outcome: Schema.Literals(["approved", "cancelled", "closed"]),
     kept: Schema.Number,
   }),
+  Schema.Struct({ kind: Schema.Literal("approvalModeChanged"), mode: ApprovalMode }),
   Schema.Struct({ kind: Schema.Literal("turnEnded"), reason: Schema.Literals(["done", "stopped", "max-turns", "error"]) }),
   Schema.Struct({ kind: Schema.Literal("error"), ...ChatError }),
 ])
@@ -214,6 +229,7 @@ export const initialChatState: ChatState = {
   items: [],
   running: false,
   openCard: null,
+  approvalMode: "ask",
   error: null,
 }
 
@@ -258,11 +274,15 @@ export const applyChatEvent = (state: ChatState, event: ChatEvent): ChatState =>
         ),
       }
     case "approvalRequested":
+      // An auto card was approved already: only its line shows, and a card waiting for a decision stays open.
+      if (event.auto) return { ...state, items: [...state.items, { kind: "card", title: event.title, outcome: "approved", auto: true }] }
       return { ...closeCard(state), openCard: event }
     case "approvalResolved":
       return state.openCard?.requestId !== event.requestId
         ? state
         : { ...state, openCard: null, items: [...state.items, { kind: "card", title: state.openCard.title, outcome: event.outcome }] }
+    case "approvalModeChanged":
+      return { ...state, approvalMode: event.mode }
     case "turnEnded":
       return endReply(state)
     // Only turnEnded and the child's exit end a reply: an error alone (a refused second Send) leaves it running.
