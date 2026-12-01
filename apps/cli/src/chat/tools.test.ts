@@ -1,7 +1,9 @@
 import type { BoardState } from "@cello/client/sync/applyEvents"
 import * as Effect from "effect/Effect"
 import { describe, expect, it } from "vitest"
-import { cut, readTools } from "./tools.ts"
+import { VersionConflict } from "@cello/contract/errors"
+import { OutcomeUnknown } from "../actions/TaskActions.ts"
+import { cut, failureText, keptInput, parseWriteInput, readTools, writeRowSummary } from "./tools.ts"
 
 describe("cut: long board text for the model", () => {
   it("cuts by character, never through an emoji's two halves", () => {
@@ -43,5 +45,37 @@ describe("readTools: all projects scope", () => {
     expect(text).toContain("pass one with project")
     expect(text).toContain("CEL, THAI")
     expect(summaries).toEqual([text])
+  })
+})
+
+describe("write tools' pure parts", () => {
+  it("parseWriteInput refuses an item that changes nothing, in a sentence that names it", () => {
+    expect(parseWriteInput("task_change", { items: [{ key: "CEL-1" }] })).toEqual({ problem: expect.stringContaining("items.0: Each item changes something besides its key.") })
+    expect(parseWriteInput("task_archive", { keys: ["CEL-1"], extra: 1 })).toEqual({ input: { keys: ["CEL-1"] } })
+  })
+
+  it("keptInput keeps the checked rows of a batch; a comment is one row", () => {
+    const input = { items: [{ key: "CEL-1", column: "Todo" }, { key: "CEL-2", column: "Todo" }, { key: "CEL-3", column: "Todo" }] }
+    expect(keptInput("task_change", input, [0, 2]).items.map((i) => i.key)).toEqual(["CEL-1", "CEL-3"])
+    expect(keptInput("task_archive", { keys: ["A-1", "A-2"] }, [1])).toEqual({ keys: ["A-2"] })
+    expect(keptInput("task_comment", { key: "A-1", body: "x" }, [0])).toEqual({ key: "A-1", body: "x" })
+  })
+
+  it("failureText says what to do: an unknown outcome reads the task first, a conflict names who", () => {
+    expect(failureText("CEL-2", { item: 1, rpc: "move", error: new OutcomeUnknown() }, false)).toBe("CEL-2 may or may not have changed. Read it with task_get before trying again.")
+    const conflict = new VersionConflict({ entity: "task", id: "t", currentVersion: 3, changedBy: "Codex" })
+    expect(failureText("CEL-2", { item: 1, rpc: "labels", error: conflict }, true)).toBe(
+      "CEL-2 was changed by Codex since you read it; read it again. Part of its change went in; read it with task_get.",
+    )
+  })
+
+  it("writeRowSummary: the one item's line, all done, or how many of how many", () => {
+    const done = (key: string) => ({ key, title: "t", link: "l", summary: `Archived ${key}` })
+    expect(writeRowSummary("task_archive", { done: [done("CEL-1")], failed: null, notRun: [] })).toBe("Archived CEL-1")
+    expect(writeRowSummary("task_archive", { done: [done("CEL-1"), done("CEL-2")], failed: null, notRun: [] })).toBe("Archived 2 tasks")
+    expect(writeRowSummary("task_archive", { done: [], failed: { key: "CEL-1", message: "m" }, notRun: [] })).toBe("0 of 1 task done")
+    const moved = (key: string, to: string) => ({ key, title: "t", link: "l", summary: `Moved ${key} to ${to}` })
+    expect(writeRowSummary("task_change", { done: [moved("CEL-1", "In Progress"), moved("CEL-2", "In Progress")], failed: null, notRun: [] })).toBe("Moved 2 tasks to In Progress")
+    expect(writeRowSummary("task_change", { done: [moved("CEL-1", "Todo"), moved("CEL-2", "Done")], failed: null, notRun: [] })).toBe("Changed 2 tasks")
   })
 })

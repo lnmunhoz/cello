@@ -18,6 +18,7 @@ import { TaskActions } from "../../src/actions/TaskActions.ts"
 import { ChatAgent } from "../../src/chat/ChatAgent.ts"
 import { type ChatQuery, ClaudeQuery, type QueryOptions, type SDKMessage, type SDKUserMessage } from "../../src/chat/ClaudeQuery.ts"
 import { TOO_LONG } from "../../src/chat/ndjson.ts"
+import { CANCELLED, CLOSED, NOT_APPROVED } from "../../src/chat/policy.ts"
 import { serveLines } from "../../src/chat/serve.ts"
 
 const CLAUDE = { kind: "found", path: "/fake/claude", version: "2.1.333", PATH: "/fake" } as const
@@ -26,12 +27,17 @@ const CLAUDE = { kind: "found", path: "/fake/claude", version: "2.1.333", PATH: 
 interface Turn {
   readonly text: string
   readonly options: QueryOptions
-  /** Calls a tool as claude does: canUseTool, then the handler. */
-  readonly call: (toolUseId: string, tool: string, args: Record<string, unknown>) => Promise<{ readonly text: string; readonly isError: boolean; readonly denied: boolean }>
+  /** Calls a tool as claude does: canUseTool, then the handler with the input canUseTool returned. */
+  readonly call: (toolUseId: string, tool: string, args: Record<string, unknown>, options?: HandlerOptions) => Promise<ToolAnswer>
+  /** Runs the handler alone, as an SDK that skipped canUseTool would. */
+  readonly run: (toolUseId: string, tool: string, args: Record<string, unknown>, options?: HandlerOptions) => Promise<ToolAnswer>
   /** Settles when the agent interrupts the turn. */
   readonly interrupted: Promise<void>
 }
 type Script = (turn: Turn) => AsyncIterable<SDKMessage>
+type ToolAnswer = { readonly text: string; readonly isError: boolean; readonly denied: boolean }
+/** `meta: false`: the handler gets no `_meta` with its tool call's id. */
+type HandlerOptions = { readonly meta?: boolean }
 
 const msg = (value: unknown) => value as SDKMessage
 const streamStart = (id: string) => msg({ type: "stream_event", parent_tool_use_id: null, event: { type: "message_start", message: { id } } })
@@ -74,17 +80,25 @@ const fakeClaude = (scripts: Script[], options: FakeOptions = {}) => {
       const record = { options: queryOptions, texts: [] as string[], closed: false, interrupts: 0 }
       queries.push(record)
       let interrupt = () => {}
-      const call: Turn["call"] = async (toolUseId, tool, args) => {
+      // As the SDK's: interrupt() aborts the turn's permission prompts and running tool calls.
+      let aborts = new AbortController()
+      const run: Turn["run"] = async (toolUseId, tool, args, options = {}) => {
+        const handler = queryOptions.celloTools.find((t) => t.name === tool)!
+        const answer = await handler.handler(z.object(handler.shape).parse(args), {
+          signal: aborts.signal,
+          ...(options.meta === false ? {} : { _meta: { "claudecode/toolUseId": toolUseId } }),
+        })
+        const text = (answer.content[0] as { text: string }).text
+        return { text, isError: answer.isError === true, denied: false }
+      }
+      const call: Turn["call"] = async (toolUseId, tool, args, options) => {
         const decision = await queryOptions.canUseTool!(`mcp__cello__${tool}`, args, {
-          signal: new AbortController().signal,
+          signal: aborts.signal,
           toolUseID: toolUseId,
           mcpServer: { name: "cello", source: "sdk" },
         } as never)
         if (decision?.behavior !== "allow") return { text: (decision as { message: string }).message, isError: true, denied: true }
-        const handler = queryOptions.celloTools.find((t) => t.name === tool)!
-        const answer = await handler.handler(z.object(handler.shape).parse(args), { _meta: { "claudecode/toolUseId": toolUseId } })
-        const text = (answer.content[0] as { text: string }).text
-        return { text, isError: answer.isError === true, denied: false }
+        return run(toolUseId, tool, decision.updatedInput ?? args, options)
       }
       async function* messages(): AsyncGenerator<SDKMessage> {
         for await (const user of prompt) {
@@ -94,7 +108,7 @@ const fakeClaude = (scripts: Script[], options: FakeOptions = {}) => {
             sessions.set(queryOptions.sessionId, { summary: queryOptions.title ?? "", lastModified: sessions.size, messages: [] })
           }
           const interrupted = new Promise<void>((resolve) => (interrupt = resolve))
-          yield* scripts.shift()!({ text, options: queryOptions, call, interrupted })
+          yield* scripts.shift()!({ text, options: queryOptions, call, run, interrupted })
         }
       }
       const iterator = messages()
@@ -102,6 +116,8 @@ const fakeClaude = (scripts: Script[], options: FakeOptions = {}) => {
         [Symbol.asyncIterator]: () => iterator,
         interrupt: async () => {
           record.interrupts++
+          aborts.abort()
+          aborts = new AbortController()
           interrupt()
         },
         close: () => {
@@ -197,7 +213,7 @@ const setup = (scripts: Script[], options: FakeOptions & { readonly findClaude?:
     ), ChatAgent)
     const send = (text: string, scope: { projectKey?: string | null; taskKey?: string | null } = {}) =>
       agent.send({ kind: "send", text, workspaceId, projectKey: scope.projectKey === undefined ? "CEL" : scope.projectKey, taskKey: scope.taskKey ?? null })
-    return { agent, claude, ...recorded, send, human, project, workspaceId }
+    return { agent, claude, ...recorded, send, human, project, workspaceId, port }
   })
 
 describe("Cello chat", () => {
@@ -659,5 +675,228 @@ describe("Cello chat", () => {
       expect(events.map((e) => e.kind)).toEqual(["error", "error", "error", "status"])
       expect(events[2]).toMatchObject({ message: "Cello chat got a message too long to read." })
       expect(events.at(-1)).toMatchObject({ status: "ready" })
+    }).pipe(Effect.scoped))
+})
+
+describe("Cello chat writes", () => {
+  const sessionOf = (events: ReadonlyArray<ChatEvent>) => (events.find((e) => e.kind === "threadOpened") as Extract<ChatEvent, { kind: "threadOpened" }>).sessionId
+  const columnOf = (human: Effect.Success<ReturnType<typeof setup>>["human"], key: string) =>
+    Effect.map(human["task.get"]({ key }), ({ task, statuses }) => statuses.find((st) => st.id === task.statusId)!.name)
+
+  it.live("task_create shows a card from the board, and once approved creates as Cello chat under the call's ids", () =>
+    Effect.gen(function* () {
+      const seen: ToolAnswer[] = []
+      const args = { project: "cel", items: [{ title: "Dark mode", labels: ["UI"] }, { title: "Export", column: "todo", priority: "high" }] }
+      const { agent, next, send, human, events } = yield* setup([useTool("task_create", args, seen)])
+      yield* send("File these")
+      expect(yield* next("toolStarted")).toMatchObject({ toolUseId: "tu1", summary: "Creating 2 tasks" })
+      const card = yield* next("approvalRequested")
+      expect(card).toEqual({
+        kind: "approvalRequested",
+        requestId: expect.any(String),
+        toolUseId: "tu1",
+        title: "Create 2 tasks in CEL",
+        verb: "Create",
+        rows: [
+          { index: 0, key: null, title: "Dark mode", changes: [{ field: "column", from: null, to: "Backlog" }, { field: "labels", from: null, to: "ui" }] },
+          { index: 1, key: null, title: "Export", changes: [{ field: "column", from: null, to: "Todo" }, { field: "priority", from: null, to: "High" }] },
+        ],
+      })
+      yield* agent.decide({ kind: "decide", requestId: card.requestId, allow: true })
+      expect(yield* next("approvalResolved")).toEqual({ kind: "approvalResolved", requestId: card.requestId, outcome: "approved", kept: 2 })
+      const finished = yield* next("toolFinished")
+      yield* next("turnEnded")
+      expect(finished).toMatchObject({
+        ok: true,
+        summary: "Created 2 tasks",
+        items: { done: [{ key: "CEL-3", summary: "Created CEL-3 in Backlog" }, { key: "CEL-4", summary: "Created CEL-4 in Todo" }], failed: null, notRun: [] },
+      })
+      const base = `chat:${sessionOf(events)}:tu1`
+      expect(finished.commandIds).toEqual([`${base}:0:create`, `${base}:1:create`])
+      expect(finished.committed).toEqual(finished.commandIds)
+      expect(seen[0]).toMatchObject({ isError: false, denied: false })
+      expect(JSON.parse(seen[0]!.text)).toEqual(finished.items)
+      const { task, actors } = yield* human["task.get"]({ key: "CEL-3" })
+      expect(actors.find((a) => a.id === task.createdByActorId)?.name).toBe(CHAT_SOURCE)
+      const folded = events.reduce(applyChatEvent, initialChatState)
+      expect(folded.openCard).toBeNull()
+      expect(folded.items).toContainEqual({ kind: "card", title: "Create 2 tasks in CEL", outcome: "approved" })
+      expect(folded.items).toContainEqual(expect.objectContaining({ kind: "tool", toolUseId: "tu1", ok: true, summary: "Created 2 tasks" }))
+    }).pipe(Effect.scoped))
+
+  it.live("a move shows each task's column now and after; an unchecked row is dropped from the call", () =>
+    Effect.gen(function* () {
+      const seen: ToolAnswer[] = []
+      const { agent, next, send, human } = yield* setup([useTool("task_change", { items: [{ key: "cel-1", column: "todo" }, { key: "CEL-2", column: "Todo" }] }, seen)])
+      yield* send("Move both to Todo")
+      const card = yield* next("approvalRequested")
+      expect(card).toMatchObject({
+        title: "Move 2 tasks to Todo",
+        verb: "Move",
+        rows: [
+          { index: 0, key: "CEL-1", title: "Sidebar", changes: [{ field: "column", from: "Backlog", to: "Todo" }] },
+          { index: 1, key: "CEL-2", title: "Toolbar", changes: [{ field: "column", from: "Backlog", to: "Todo" }] },
+        ],
+      })
+      yield* agent.decide({ kind: "decide", requestId: card.requestId, allow: true, items: [1] })
+      expect(yield* next("approvalResolved")).toMatchObject({ outcome: "approved", kept: 1 })
+      const finished = yield* next("toolFinished")
+      yield* next("turnEnded")
+      expect(finished).toMatchObject({ ok: true, summary: "Moved CEL-2 to Todo", items: { done: [{ key: "CEL-2" }], notRun: [] } })
+      // The model learns the unchecked row was Lucas's choice, so it doesn't retry it.
+      expect(JSON.parse(seen[0]!.text)).toMatchObject({ unchecked: ["CEL-1"], note: expect.stringContaining("Don't retry them") })
+      expect(yield* columnOf(human, "CEL-1")).toBe("Backlog")
+      expect(yield* columnOf(human, "CEL-2")).toBe("Todo")
+    }).pipe(Effect.scoped))
+
+  it.live("cancel refuses the call with a sentence to narrow it, and writes nothing", () =>
+    Effect.gen(function* () {
+      const seen: ToolAnswer[] = []
+      const { agent, next, send, human } = yield* setup([useTool("task_archive", { keys: ["CEL-1"] }, seen)])
+      yield* send("Archive the sidebar")
+      const card = yield* next("approvalRequested")
+      expect(card).toMatchObject({ title: "Archive CEL-1", verb: "Archive", rows: [{ index: 0, key: "CEL-1", title: "Sidebar", changes: [] }] })
+      yield* agent.decide({ kind: "decide", requestId: card.requestId, allow: false })
+      expect(yield* next("approvalResolved")).toMatchObject({ outcome: "cancelled", kept: 0 })
+      yield* next("turnEnded")
+      expect(seen[0]).toEqual({ text: CANCELLED, isError: true, denied: true })
+      expect((yield* human["task.get"]({ key: "CEL-1" })).task.archivedAt).toBeNull()
+    }).pipe(Effect.scoped))
+
+  it.live("a name that matches nothing refuses the call with the problem, and shows no card", () =>
+    Effect.gen(function* () {
+      const seen: ToolAnswer[] = []
+      const { next, send, events } = yield* setup([useTool("task_change", { items: [{ key: "CEL-1", addLabels: ["zebra"], column: "Doing it" }] }, seen)])
+      yield* send("Label it")
+      yield* next("turnEnded")
+      expect(seen[0]).toMatchObject({ isError: true, denied: true })
+      expect(seen[0]!.text).toContain('"zebra"')
+      expect(seen[0]!.text).toContain('"Doing it"')
+      expect(events.some((e) => e.kind === "approvalRequested")).toBe(false)
+    }).pipe(Effect.scoped))
+
+  it.live("Stop with a card open closes it, and the call is refused as closed", () =>
+    Effect.gen(function* () {
+      const seen: ToolAnswer[] = []
+      const { agent, next, send, human } = yield* setup([
+        async function* ({ call }) {
+          yield toolUse("tu1", "task_archive", { keys: ["CEL-1"] })
+          const answer = await call("tu1", "task_archive", { keys: ["CEL-1"] })
+          seen.push(answer)
+          yield toolResult("tu1", answer)
+          yield result("error_during_execution")
+        },
+      ])
+      yield* send("Archive it")
+      const card = yield* next("approvalRequested")
+      yield* agent.stop()
+      expect(yield* next("approvalResolved")).toEqual({ kind: "approvalResolved", requestId: card.requestId, outcome: "closed", kept: 0 })
+      expect(yield* next("turnEnded")).toEqual({ kind: "turnEnded", reason: "stopped" })
+      expect(seen[0]).toEqual({ text: CLOSED, isError: true, denied: true })
+      expect((yield* human["task.get"]({ key: "CEL-1" })).task.archivedAt).toBeNull()
+    }).pipe(Effect.scoped))
+
+  it.live("calls that arrive together queue: one card at a time, the next once the first is decided", () =>
+    Effect.gen(function* () {
+      const seen: ToolAnswer[] = []
+      const archive = { keys: ["CEL-1"] }
+      const comment = { key: "CEL-2", body: "Ping\nmore" }
+      const { agent, next, send, events, human } = yield* setup([
+        async function* ({ call }) {
+          yield assistant([{ type: "tool_use", id: "tu1", name: "mcp__cello__task_archive", input: archive }, { type: "tool_use", id: "tu2", name: "mcp__cello__task_comment", input: comment }])
+          const both = await Promise.all([call("tu1", "task_archive", archive), call("tu2", "task_comment", comment)])
+          seen.push(...both)
+          yield toolResult("tu1", both[0]!)
+          yield toolResult("tu2", both[1]!)
+          yield* reply("Done.")({} as Turn)
+        },
+      ])
+      yield* send("Archive one, comment on the other")
+      const first = yield* next("approvalRequested")
+      expect(first).toMatchObject({ toolUseId: "tu1", title: "Archive CEL-1" })
+      yield* agent.decide({ kind: "decide", requestId: first.requestId, allow: false })
+      const second = yield* next("approvalRequested")
+      expect(second).toMatchObject({ toolUseId: "tu2", title: "Comment on CEL-2", verb: "Comment on", rows: [{ key: "CEL-2", changes: [{ field: "comment", from: null, to: "Ping" }] }] })
+      yield* agent.decide({ kind: "decide", requestId: second.requestId, allow: true })
+      yield* next("turnEnded")
+      expect(events.filter((e) => e.kind === "approvalRequested" || e.kind === "approvalResolved").map((e) => e.kind)).toEqual([
+        "approvalRequested", "approvalResolved", "approvalRequested", "approvalResolved",
+      ])
+      expect(seen.map((s) => s.denied)).toEqual([true, false])
+      expect(events.find((e) => e.kind === "toolFinished" && e.toolUseId === "tu2")).toMatchObject({ ok: true, summary: "Commented on CEL-2" })
+      expect((yield* human["task.get"]({ key: "CEL-2" })).comments.map((c) => c.body)).toEqual(["Ping\nmore"])
+    }).pipe(Effect.scoped))
+
+  it.live("a handler with no approval refuses; an approval is claimed once, by input when the call has no id", () =>
+    Effect.gen(function* () {
+      const seen: ToolAnswer[] = []
+      const args = { keys: ["CEL-1"] }
+      const { agent, next, send, human } = yield* setup([
+        async function* ({ call, run }) {
+          yield toolUse("tu1", "task_archive", args)
+          seen.push(await run("tu1", "task_archive", args))
+          seen.push(await call("tu1", "task_archive", args, { meta: false }))
+          seen.push(await run("tu1", "task_archive", args, { meta: false }))
+          yield toolResult("tu1", seen[1]!)
+          yield* reply("Done.")({} as Turn)
+        },
+      ])
+      yield* send("Archive it")
+      const card = yield* next("approvalRequested")
+      expect(seen[0]).toEqual({ text: NOT_APPROVED, isError: true, denied: false })
+      yield* agent.decide({ kind: "decide", requestId: card.requestId, allow: true })
+      yield* next("turnEnded")
+      expect(seen[1]).toMatchObject({ isError: false })
+      expect(seen[2]).toEqual({ text: NOT_APPROVED, isError: true, denied: false })
+      expect((yield* human["task.get"]({ key: "CEL-1" })).task.archivedAt).not.toBeNull()
+    }).pipe(Effect.scoped))
+
+  it.live("a task changed by someone else since the card stops the batch there: what's done, what failed, what didn't run", () =>
+    Effect.gen(function* () {
+      const seen: ToolAnswer[] = []
+      const args = { items: [{ key: "CEL-1", priority: "high" }, { key: "CEL-2", priority: "high" }, { key: "CEL-3", priority: "high" }] }
+      const { agent, next, send, human, project, port } = yield* setup([useTool("task_change", args, seen)])
+      yield* human["task.create"]({ commandId: newCommandId(), projectId: project.id, title: "Footer" })
+      yield* send("Make them high")
+      const card = yield* next("approvalRequested")
+      expect(card).toMatchObject({ title: "Change 3 tasks", verb: "Change", rows: [{ changes: [{ field: "priority", from: "None", to: "High" }] }, {}, {}] })
+      const seenVersion = (yield* human["task.get"]({ key: "CEL-2" })).task
+      const codex = yield* connect(port, { [SOURCE_HEADER]: "Codex" })
+      yield* codex["task.update"]({ commandId: newCommandId(), id: seenVersion.id, expectedVersion: seenVersion.version, title: "Toolbar (Codex)" })
+      yield* agent.decide({ kind: "decide", requestId: card.requestId, allow: true })
+      const finished = yield* next("toolFinished")
+      yield* next("turnEnded")
+      expect(finished).toMatchObject({
+        ok: false,
+        summary: "1 of 3 tasks done",
+        items: {
+          done: [{ key: "CEL-1", summary: "Changed CEL-1: priority high" }],
+          failed: { key: "CEL-2", message: "CEL-2 was changed by Codex since you read it; read it again." },
+          notRun: ["CEL-3"],
+        },
+      })
+      expect(seen[0]).toMatchObject({ isError: true, denied: false })
+      expect((yield* human["task.get"]({ key: "CEL-3" })).task.priority).toBe(0)
+    }).pipe(Effect.scoped))
+
+  it.live("an SDK replay of an approved call writes nothing twice", () =>
+    Effect.gen(function* () {
+      const seen: ToolAnswer[] = []
+      const args = { items: [{ title: "Once" }] }
+      const { agent, next, send, human } = yield* setup([
+        async function* ({ call }) {
+          yield toolUse("tu1", "task_create", args)
+          seen.push(await call("tu1", "task_create", args))
+          seen.push(await call("tu1", "task_create", args))
+          yield toolResult("tu1", seen[1]!)
+          yield* reply("Done.")({} as Turn)
+        },
+      ])
+      yield* send("File it")
+      for (let i = 0; i < 2; i++) yield* agent.decide({ kind: "decide", requestId: (yield* next("approvalRequested")).requestId, allow: true })
+      yield* next("turnEnded")
+      expect(seen.map((s) => JSON.parse(s.text).done[0].key)).toEqual(["CEL-3", "CEL-3"])
+      expect((yield* human["task.get"]({ key: "CEL-3" })).task.title).toBe("Once")
+      expect(yield* Effect.flip(human["task.get"]({ key: "CEL-4" }))).toMatchObject({ _tag: "NotFound" })
     }).pipe(Effect.scoped))
 })

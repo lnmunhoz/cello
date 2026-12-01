@@ -38,8 +38,9 @@ export const dispatch = (agent: ChatAgent["Service"], command: ChatCommand): Eff
       return agent.renameThread(command.sessionId, command.title)
     case "deleteThread":
       return agent.deleteThread(command.sessionId)
-    // Approval cards come with the write tools; setEnabled is ChatHost's own.
     case "decide":
+      return agent.decide(command)
+    // setEnabled is ChatHost's own.
     case "setEnabled":
       return Effect.void
   }
@@ -97,9 +98,9 @@ export const serve = Effect.gen(function* () {
     timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
   }).pipe(Layer.provide(TaskActions.layer), Layer.provide(ClaudeQuery.layer))
   const stdin = Stream.fromReadableStream({ evaluate: () => Bun.stdin.stream(), onError: (error) => error })
-  // The version check would need the board up before `status` can answer; chat only reads in this version.
+  // A remote board older than this CLI is refused, as for any command: chat writes now.
   const lines = serveLines(jsonLines(stdin), emit).pipe(Effect.provide(agent), Effect.scoped)
-  yield* connectTo(endpoint, { [SOURCE_HEADER]: CHAT_SOURCE }, () => lines, { checkVersion: false })
+  yield* connectTo(endpoint, { [SOURCE_HEADER]: CHAT_SOURCE }, () => lines)
   // stdin closed: the desktop app quit or restarted chat. The board's socket would keep the process up.
   exit?.(0)
 }).pipe(Effect.provide(stderrLogger))

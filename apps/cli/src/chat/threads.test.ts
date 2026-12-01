@@ -37,6 +37,15 @@ const user = (content: unknown) => ({ type: "user" as const, message: { role: "u
 const assistant = (id: string, content: unknown[]) => ({ type: "assistant" as const, message: { id, role: "assistant", content } })
 
 describe("itemsOf: a past thread's messages for the panel", () => {
+  it("rebuilds a write row from its result's items", () => {
+    const done = { key: "CEL-1", title: "Sidebar", link: "cello://task/CEL-1", summary: "Moved CEL-1 to Todo" }
+    const written = { done: [done], failed: { key: "CEL-2", message: "CEL-2 was changed by Codex since you read it; read it again." }, notRun: ["CEL-3"] }
+    expect(itemsOf([
+      assistant("m1", [{ type: "tool_use", id: "tu1", name: "mcp__cello__task_change", input: { items: [{}, {}, {}] } }]),
+      user([{ type: "tool_result", tool_use_id: "tu1", is_error: true, content: [{ type: "text", text: JSON.stringify(written) }] }]),
+    ])).toEqual([{ kind: "tool", toolUseId: "tu1", tool: "task_change", summary: "1 of 3 tasks done", ok: false, items: written }])
+  })
+
   it("drops the board context from user messages, joins an assistant message's text, and rebuilds tool rows", () => {
     const items = itemsOf([
       user("<board_context>\nNow: x\n</board_context>\n\nwhat's in progress?"),

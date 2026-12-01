@@ -3,9 +3,9 @@
 // `listSessions({ dir })` lists only them. These are the pure parts: the folder, titles, and a transcript read
 // back into panel rows.
 import * as path from "node:path"
-import { type ChatItem, MAX_TITLE } from "@cello/domain/chat"
+import { type ChatItem, MAX_TITLE, parseItemResult, WRITE_TOOLS } from "@cello/domain/chat"
 import { plain } from "./boardContext.ts"
-import { startSummary } from "./tools.ts"
+import { startSummary, writeRowSummary } from "./tools.ts"
 
 /** The board's origin as a folder name: `127.0.0.1-4747`, `cello.box`. localhost is 127.0.0.1. */
 export const boardKey = (httpUrl: string): string => {
@@ -36,7 +36,7 @@ export const threadsOf = (sessions: ReadonlyArray<{ readonly sessionId: string; 
  */
 const ADDED = /^(?:<earlier_chat>\n[^<>]*\n<\/earlier_chat>\n\n)?(?:<board_context>\n[^<>]*\n<\/board_context>\n\n)?/
 
-type Block = { readonly type?: string; readonly text?: string; readonly id?: string; readonly name?: string; readonly input?: unknown; readonly tool_use_id?: string; readonly is_error?: boolean }
+type Block = { readonly type?: string; readonly text?: string; readonly id?: string; readonly name?: string; readonly input?: unknown; readonly tool_use_id?: string; readonly is_error?: boolean; readonly content?: unknown }
 
 const blocksOf = (content: unknown): ReadonlyArray<Block> => (typeof content === "string" ? [{ type: "text", text: content }] : Array.isArray(content) ? content : [])
 
@@ -51,7 +51,13 @@ export const itemsOf = (messages: ReadonlyArray<{ readonly type: string; readonl
         if (text) items.push({ kind: "user", text })
       } else if (type === "user" && block.type === "tool_result") {
         const at = items.findIndex((i) => i.kind === "tool" && i.toolUseId === block.tool_use_id)
-        if (at !== -1) items[at] = { ...(items[at] as Extract<ChatItem, { kind: "tool" }>), ok: block.is_error !== true }
+        if (at === -1) continue
+        const row = items[at] as Extract<ChatItem, { kind: "tool" }>
+        // A write's result is its items: the row gets them back, with the line the panel showed.
+        const written = (WRITE_TOOLS as ReadonlyArray<string>).includes(row.tool) ? parseItemResult(blocksOf(block.content).map((b) => b.text ?? "").join("")) : null
+        items[at] = written === null
+          ? { ...row, ok: block.is_error !== true }
+          : { ...row, ok: written.failed === null && written.notRun.length === 0, summary: writeRowSummary(row.tool, written), items: written }
       } else if (type === "assistant" && block.type === "text" && block.text) {
         const last = items.at(-1)
         const messageId = id ?? ""

@@ -12,7 +12,7 @@ The scratch code was thrown away. Calls used `model: "sonnet"`, `effort: "low"` 
 ## What chat is
 
 The desktop app runs `cello chat serve`, a child that drives the user's own installed `claude` through the Agent SDK.
-The agent has nine board tools in an in-process MCP server and nothing else. Every change goes through the board's normal RPCs, as
+The agent has nine board tools (five reads, four writes) in an in-process MCP server and nothing else. Every change goes through the board's normal RPCs, as
 "Cello chat". Chat is a board client, not an agent runner: it doesn't start, track or wake coding agents
 ([task-board-not-agent-runner.md](task-board-not-agent-runner.md)).
 
@@ -92,6 +92,21 @@ The agent has nine board tools in an in-process MCP server and nothing else. Eve
   A new child (after a crash, or chat off and on) starts a new session, so ChatHost opens the thread on screen in it
   (`openThread`) before anything else; if that fails, the conversation leaves the screen rather than show one claude
   no longer has. A Send the child never answered is cut off by its exit, reported as `child-exited`.
+- **Writes (slice 5).** Every write call gets a card. `canUseTool` checks the input against the tool's schema, then builds the card
+  from the board as it is now (`preview.ts`: `task.get` per key, names resolved). A name that matches nothing refuses the call with
+  that sentence and shows no card. Cards queue, one open at a time. Approved, the input with only the checked rows goes back as
+  `updatedInput` and is recorded for the handler with the command id base `chat:<sessionId>:<toolUseID>` and the versions the card
+  showed. A handler with no record, or one already claimed, refuses ("This change wasn't approved."). A replay of the same call
+  reuses its command ids, so the board returns its receipts and writes nothing twice. Stop, a thread switch and the child's stdin
+  closing close every card; ChatHost also writes a `decide` deny for the open card before it closes stdin.
+- **Deadlines.** 10 s for each RPC to answer and no new RPC after 90 s, under the SDK's 120 s per tool call. Either one stops the
+  batch with "KEY may or may not have changed. Read it with task_get before trying again." Stop lets the running RPC finish and
+  starts no other; the rest of the batch is reported as not run.
+- **`expectedVersion` on `task.setLabels` and `task.setMilestone`**, as on `task.update` and `task.move`, so a label or milestone
+  change on a task someone else changed since the card is refused. An older server drops the field without checking: RPC payloads
+  decode with Effect Schema's default `onExcessProperty: "ignore"` (checked in effect 4.1.4's `SchemaAST.defaultParseOptions`).
+  Chat's `cello chat serve` now checks the board's version like every other command, so a remote board older than the CLI is
+  refused rather than silently skipping the check. `task.archive` and `comment.add` take no version.
 - **Every SDK upgrade and floor change** re-runs the smoke test. It also checks that `mcpServerStatus()` lists only `cello`, which needs
   no message.
 

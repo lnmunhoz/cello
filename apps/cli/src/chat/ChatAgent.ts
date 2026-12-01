@@ -1,7 +1,7 @@
 // Cello chat's agent (CEL-153): drives the user's own `claude` through the Agent SDK for the desktop app's chat
 // panel, and reports what happens as ChatEvents. One live query at a time, fed by streaming input; a thread is
 // one SDK session in this board's own folder (threads.ts). The board's state follows the event stream, so each
-// message carries a current `<board_context>`. This version has the read tools only.
+// message carries a current `<board_context>`. Reads run; each write waits for Lucas to approve its card.
 //
 // Every SDK call can fail (a deleted transcript, a claude that exits): each becomes an `error` event with a short
 // sentence of ours, never claude's own error text, which can carry its stderr and an apiKeyHelper's output.
@@ -13,9 +13,11 @@ import type { ChatCommand, ChatEvent } from "@cello/domain/chat"
 import { CLAUDE_FLOOR, type ClaudeProbe, type SignIn } from "@cello/host/claudeCode"
 import type { Flavor } from "@cello/release/flavor"
 import * as Context from "effect/Context"
+import * as Cause from "effect/Cause"
 import * as Data from "effect/Data"
 import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
 import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
 import * as Stream from "effect/Stream"
@@ -23,10 +25,11 @@ import { TaskActions } from "../actions/TaskActions.ts"
 import { boardContext, type ChatScope } from "./boardContext.ts"
 import { type CanUseTool, type ChatQuery, ClaudeQuery, type Options, type QueryOptions, type SDKMessage, type SDKUserMessage } from "./ClaudeQuery.ts"
 import { claudeEnv } from "./env.ts"
-import { toolPolicy } from "./policy.ts"
+import { approvalBook, CANCELLED, cardQueue, CLOSED, toolPolicy, type WriteTool } from "./policy.ts"
+import { previewOf } from "./preview.ts"
 import { SYSTEM_PROMPT } from "./prompt.ts"
 import { chatFolder, itemsOf, seedText, threadsOf, threadTitle } from "./threads.ts"
-import { type ChatTool, readTools, startSummary } from "./tools.ts"
+import { type ChatTool, keptInput, parseWriteInput, readTools, startSummary, toolErrorText, type WriteResult, writeTools } from "./tools.ts"
 
 type Env = Readonly<Record<string, string | undefined>>
 type Found = Extract<ClaudeProbe, { kind: "found" }>
@@ -204,6 +207,7 @@ export class ChatAgent extends Context.Service<ChatAgent, {
   readonly status: () => Effect.Effect<void>
   readonly send: (command: Extract<ChatCommand, { kind: "send" }>) => Effect.Effect<void>
   readonly stop: () => Effect.Effect<void>
+  readonly decide: (command: Extract<ChatCommand, { kind: "decide" }>) => Effect.Effect<void>
   readonly newChat: (seed: string | undefined) => Effect.Effect<void>
   readonly listThreads: () => Effect.Effect<void>
   readonly openThread: (sessionId: string) => Effect.Effect<void>
@@ -241,17 +245,51 @@ export class ChatAgent extends Context.Service<ChatAgent, {
       let chatScope: ChatScope = { workspaceId: "", projectKey: null, taskKey: null }
       let board: { readonly workspaceId: string; state: BoardState; connection: "live" | "reconnecting" } | null = null
       let boardFiber: Fiber.Fiber<void, unknown> | null = null
-      /** Each tool row's line: its start, then what the handler found. */
-      const summaries = new Map<string, string>()
+      /** Each tool row's line: its start, then what the handler found, and a write's items. */
+      const results = new Map<string, { readonly summary: string; readonly write?: WriteResult }>()
+      /** Tool calls whose row already has its result: a write that finishes later (after Stop) reports again. */
+      const resultSent = new Set<string>()
+      const toolFinished = (toolUseId: string, ok: boolean, summary: string, write: WriteResult | undefined) =>
+        emit({ kind: "toolFinished", toolUseId, ok: write?.ok ?? ok, summary, commandIds: write?.commandIds ?? [], committed: write?.committed ?? [], items: write?.items ?? null })
 
-      const tools = readTools({
-        run: (effect) => Effect.runPromiseWith(services)(effect),
+      const book = approvalBook()
+      const cards = cardQueue(emit)
+      const deps = {
+        run: <A>(effect: Effect.Effect<A, never, CelloClient | TaskActions>) => Effect.runPromiseWith(services)(effect),
         board: () => board!.state,
         scope: () => chatScope,
         flavor: config.flavor,
-        finished: (id, summary) => id !== null && summaries.set(id, summary),
-      })
-      const canUseTool: CanUseTool = async (toolName, _input, options) => toolPolicy(toolName, options.mcpServer)
+        finished: (id: string | null, summary: string, write?: WriteResult) => {
+          if (id === null) return
+          if (!resultSent.has(id)) return void results.set(id, { summary, ...(write ? { write } : {}) })
+          if (write) toolFinished(id, write.ok, summary, write)
+        },
+      }
+      const tools = [...readTools(deps), ...writeTools({ ...deps, claim: book.claim })]
+
+      /**
+       * A write's card, from the board as it is now. Approved, the input with only the checked rows is recorded for
+       * its handler under this call's command ids; a name problem refuses the call with no card.
+       */
+      const approve = async (tool: WriteTool, raw: Record<string, unknown>, toolUseId: string, signal: AbortSignal) => {
+        const parsed = parseWriteInput(tool, raw)
+        if ("problem" in parsed) return { behavior: "deny" as const, message: parsed.problem }
+        if (board === null) return { behavior: "deny" as const, message: "Can't reach the Cello board." }
+        const preview = await Effect.runPromiseWith(services)(Effect.exit(Effect.suspend(() => previewOf(tool, parsed.input, { board: board!.state, scope: chatScope }))))
+        if (Exit.isFailure(preview)) return { behavior: "deny" as const, message: toolErrorText(Cause.squash(preview.cause)) }
+        const { title, verb, rows, versions } = preview.value
+        const answer = await cards.ask({ toolUseId, title, verb, rows }, signal)
+        if (answer.outcome !== "approved") return { behavior: "deny" as const, message: answer.outcome === "cancelled" ? CANCELLED : CLOSED }
+        const input = keptInput(tool, parsed.input, answer.kept)
+        const unchecked = rows.filter((r) => !answer.kept.includes(r.index)).map((r) => r.key ?? r.title)
+        book.record(toolUseId, { tool, input, baseId: `chat:${sessionId}:${toolUseId}`, versions, unchecked })
+        return { behavior: "allow" as const, updatedInput: input as Record<string, unknown> }
+      }
+
+      const canUseTool: CanUseTool = async (toolName, input, options) => {
+        const decision = toolPolicy(toolName, options.mcpServer)
+        return decision.behavior === "card" ? approve(decision.tool, input, options.toolUseID, options.signal) : decision
+      }
 
       const optionsFor = (found: Found, extra: Partial<Options>): QueryOptions => ({
         ...queryOptions({ claude: found, cwd, env: config.env, version: config.version, signIn: config.signIn(), tools, canUseTool }),
@@ -356,7 +394,7 @@ export class ChatAgent extends Context.Service<ChatAgent, {
               if (block.type !== "tool_use") continue
               const tool = block.name.replace(/^mcp__cello__/, "")
               const summary = startSummary(tool, (block.input ?? {}) as Record<string, unknown>)
-              if (!summaries.has(block.id)) summaries.set(block.id, summary)
+              if (!results.has(block.id)) results.set(block.id, { summary })
               emit({ kind: "toolStarted", toolUseId: block.id, tool, summary })
             }
             // A later message without one (claude retried) clears it.
@@ -369,9 +407,12 @@ export class ChatAgent extends Context.Service<ChatAgent, {
             for (const block of content) {
               if (block.type !== "tool_result") continue
               const ok = block.is_error !== true
-              const summary = (ok ? undefined : textOf(block.content)) || summaries.get(block.tool_use_id) || ""
-              summaries.delete(block.tool_use_id)
-              emit({ kind: "toolFinished", toolUseId: block.tool_use_id, ok, summary, commandIds: [], committed: [], items: null })
+              const found = results.get(block.tool_use_id)
+              results.delete(block.tool_use_id)
+              resultSent.add(block.tool_use_id)
+              // A write's own line beats its result text, which is the items' JSON.
+              const summary = (found?.write ? found.summary : undefined) || (ok ? undefined : textOf(block.content)) || found?.summary || ""
+              toolFinished(block.tool_use_id, ok, summary, found?.write)
             }
             return
           }
@@ -417,8 +458,9 @@ export class ChatAgent extends Context.Service<ChatAgent, {
         return handle
       })
 
-      /** Ends the live query (and its `claude`); a running turn ends as stopped. */
+      /** Ends the live query (and its `claude`); a running turn ends as stopped, and an open card closes. */
       const closeLive = Effect.sync(() => {
+        cards.closeAll()
         const handle = live
         if (handle === null) return
         live = null
@@ -543,8 +585,14 @@ export class ChatAgent extends Context.Service<ChatAgent, {
       const stop = Effect.fn("ChatAgent.stop")(function* () {
         if (turn === null || live === null) return
         turn.stopping = true
+        // interrupt() aborts the open card's signal too; closing it first keeps the order the panel sees.
+        cards.closeAll()
         const handle = live
         yield* Effect.ignore(Effect.tryPromise(() => handle.query.interrupt()))
+      })
+
+      const decide = Effect.fn("ChatAgent.decide")(function* (command: Extract<ChatCommand, { kind: "decide" }>) {
+        cards.decide(command.requestId, command.allow, command.items)
       })
 
       /** Switches the panel to `id`: nothing changes until everything it needs was read. */
@@ -556,6 +604,7 @@ export class ChatAgent extends Context.Service<ChatAgent, {
           listed = !isNew
           announced = false
           mode = "live"
+          resultSent.clear()
         }))
 
       const newChat = Effect.fn("ChatAgent.newChat")(function* (from: string | undefined) {
@@ -609,6 +658,6 @@ export class ChatAgent extends Context.Service<ChatAgent, {
         )
       })
 
-      return ChatAgent.of({ status, send, stop, newChat, listThreads, openThread, renameThread, deleteThread })
+      return ChatAgent.of({ status, send, stop, decide, newChat, listThreads, openThread, renameThread, deleteThread })
     }))
 }
