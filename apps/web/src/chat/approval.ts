@@ -1,5 +1,5 @@
 // Pure formatting helpers for Cello chat approval cards and write rows (CEL-153).
-import type { ApprovalRequested, ChatItem } from "@cello/domain/chat"
+import type { ApprovalMode, ApprovalRequested, ChatItem } from "@cello/domain/chat"
 import { parseTaskKey, PROJECT_KEY_PATTERN } from "@cello/domain/taskKey"
 import { plural } from "@cello/domain/words"
 
@@ -9,6 +9,18 @@ export const OUTCOME_LABEL: Readonly<Record<CardOutcome, string>> = {
   approved: "Approved",
   cancelled: "Cancelled",
   closed: "Closed",
+}
+
+/** A decided card's outcome, as its line says it: one the auto mode applied says so. */
+export const cardOutcomeLabel = (outcome: CardOutcome, auto: boolean): string =>
+  auto && outcome === "approved" ? "Applied automatically" : OUTCOME_LABEL[outcome]
+
+/** The composer's approval mode switch (Shift+Tab): its label, what the mode does, and the mode it switches to. */
+export const APPROVAL_MODES: Readonly<
+  Record<ApprovalMode, { readonly label: string; readonly hint: string; readonly next: ApprovalMode }>
+> = {
+  ask: { label: "Ask", hint: "Ask: approve each change", next: "auto" },
+  auto: { label: "Auto", hint: "Auto: changes apply without asking; archive still asks", next: "ask" },
 }
 
 /**

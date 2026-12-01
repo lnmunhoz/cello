@@ -1,8 +1,8 @@
 // The chat composer (CEL-153): bordered input box with project picker (defaulting to the board page's
 // project, plus "All projects"), optional open-task context chip, and Send / Stop button swap.
 import type { Project } from "@cello/contract/entities"
-import { MAX_MESSAGE } from "@cello/domain/chat"
-import { ArrowUpIcon, CheckIcon, ChevronDownIcon, LayoutGridIcon, XIcon } from "lucide-react"
+import { MAX_MESSAGE, type ApprovalMode } from "@cello/domain/chat"
+import { ArrowUpIcon, CheckIcon, ChevronDownIcon, HandIcon, LayoutGridIcon, XIcon, ZapIcon } from "lucide-react"
 import { type ReactNode, type RefObject, useEffect, useRef } from "react"
 import { Button } from "../components/ui/Button.tsx"
 import { Textarea } from "../components/ui/Input.tsx"
@@ -17,6 +17,7 @@ import {
 } from "../components/ui/Menu.tsx"
 import { ProjectDot } from "../components/ui/ProjectDot.tsx"
 import { variants } from "../components/ui/variants.ts"
+import { APPROVAL_MODES } from "./approval.ts"
 
 const ALL_PROJECTS = "__all__"
 
@@ -54,6 +55,8 @@ export function ChatComposer({
   disabled,
   showHint,
   size = "panel",
+  approvalMode,
+  onApprovalModeChange,
   placeholder = "Ask about the board, or say what to change",
   onSend,
   onStop,
@@ -75,11 +78,15 @@ export function ChatComposer({
   readonly disabled: boolean
   readonly showHint: boolean
   readonly size?: ComposerSize
+  /** Ask: every change shows a card. Auto: changes apply at once, an archive still asks. Shift+Tab switches. */
+  readonly approvalMode: ApprovalMode
+  readonly onApprovalModeChange: (mode: ApprovalMode) => void
   readonly placeholder?: string
   readonly onSend: () => void
   readonly onStop: () => void
 }) {
   const picked = projectKey === null ? undefined : projects.find((p) => p.key.toUpperCase() === projectKey.toUpperCase())
+  const mode = APPROVAL_MODES[approvalMode]
   const canSend = !disabled && !running && !cardOpen && notice === null && draft.trim() !== ""
 
   // Approve or Cancel removes the card and the focus with it: give it back to the input. Only when focus fell to
@@ -110,6 +117,11 @@ export function ChatComposer({
           value={draft}
           onChange={(e) => onDraftChange(e.currentTarget.value)}
           onKeyDown={(e) => {
+            if (e.key === "Tab" && e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault()
+              onApprovalModeChange(mode.next)
+              return
+            }
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault()
               if (canSend) onSend()
@@ -162,6 +174,23 @@ export function ChatComposer({
               </MenuRadioGroup>
             </MenuContent>
           </Menu>
+
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={disabled}
+            aria-label={`Approval mode: ${mode.label}. Switch to ${APPROVAL_MODES[mode.next].label}`}
+            title={`${mode.hint} · Shift+Tab to switch`}
+            data-chat-approval-mode={approvalMode}
+            onClick={() => onApprovalModeChange(mode.next)}
+          >
+            {approvalMode === "auto" ? (
+              <ZapIcon aria-hidden className="size-3 shrink-0 text-accent" />
+            ) : (
+              <HandIcon aria-hidden className="size-3 shrink-0" />
+            )}
+            {mode.label}
+          </Button>
 
           {taskKey ? (
             <span

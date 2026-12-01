@@ -916,3 +916,90 @@ test("approval card: reload survival, cancel, queued card plain-text security, e
   await expect(batchRow.locator("[data-chat-write-failed]")).toHaveCount(0)
   await expect(batchRow.locator("[data-chat-write-not-run]")).toContainText(new RegExp(`^Not run: ${key}-3`))
 })
+
+test("approval mode: the Ask/Auto switch and Shift+Tab, an auto write applies with no card, an archive still asks", async ({
+  page,
+  cello,
+}) => {
+  const key = uniqueKey("AUTO")
+  await seedProject(cello, "ThaiLookup", key)
+  const readyState: ChatState = {
+    ...initialChatState,
+    status: { status: "ready", detail: null, claude: { path: "/Users/me/.local/bin/claude", version: "2.1.333" } },
+    sessionId: SESSION_1,
+    threads: [{ sessionId: SESSION_1, title: "Tidy ThaiLookup", updatedAt: Date.now() - 60_000 }],
+  }
+  await installFakeChat(page, readyState)
+  await page.goto(`/${key}/issues`)
+  await addTasks(page, "Todo", ["Autocomplete flickers on slow 3G", "Old spike on tone search"])
+
+  await page.keyboard.press(modE)
+  const panel = chatPanel(page)
+  await expect(panel).toBeVisible()
+  const modeSwitch = panel.locator("[data-chat-approval-mode]")
+
+  await caption(page, "The composer says the approval mode: Ask by default")
+  await expect(modeSwitch).toHaveAttribute("data-chat-approval-mode", "ask")
+  await expect(modeSwitch).toContainText("Ask")
+  await expect(modeSwitch).toHaveAttribute("title", /Ask: approve each change/)
+
+  await caption(page, "Click it, or Shift+Tab in the composer, to switch")
+  await modeSwitch.click()
+  expect((await sentCommands(page)).filter((c) => c.kind === "setApprovalMode")).toEqual([{ kind: "setApprovalMode", mode: "auto" }])
+  await emit(page, { kind: "approvalModeChanged", mode: "auto" })
+  await expect(modeSwitch).toHaveAttribute("data-chat-approval-mode", "auto")
+  await expect(modeSwitch).toHaveAttribute("title", /Auto: changes apply without asking; archive still asks/)
+  await panel.getByRole("textbox", { name: "Message Cello chat" }).focus()
+  await page.keyboard.press("Shift+Tab")
+  await expect(panel.getByRole("textbox", { name: "Message Cello chat" })).toBeFocused()
+  expect((await sentCommands(page)).filter((c) => c.kind === "setApprovalMode").at(-1)).toEqual({ kind: "setApprovalMode", mode: "ask" })
+  // The host said nothing back for that one: the switch still shows Auto.
+  await expect(modeSwitch).toHaveAttribute("data-chat-approval-mode", "auto")
+
+  await caption(page, "In Auto, a move applies at once: one line marked Applied automatically, then its rows, no card")
+  await emit(page, { kind: "userMessage", id: "u1", text: "Move the autocomplete bug to In Progress" })
+  await emit(page, { kind: "toolStarted", toolUseId: "w-auto", tool: "task_change", summary: "Changing 1 task" })
+  await emit(page, {
+    kind: "approvalRequested",
+    requestId: "req-auto",
+    toolUseId: "w-auto",
+    title: `Move ${key}-1 to In Progress`,
+    verb: "Move",
+    auto: true,
+    rows: [{ index: 0, key: `${key}-1`, title: "Autocomplete flickers on slow 3G", changes: [{ field: "column", from: "Todo", to: "In Progress" }] }],
+  })
+  await emit(page, { kind: "approvalResolved", requestId: "req-auto", outcome: "approved", kept: 1 })
+  await emit(page, {
+    kind: "toolFinished",
+    toolUseId: "w-auto",
+    ok: true,
+    summary: `Moved ${key}-1 to In Progress`,
+    commandIds: [],
+    committed: [],
+    items: {
+      done: [{ key: `${key}-1`, title: "Autocomplete flickers on slow 3G", link: `cello://${key}-1`, summary: `Moved ${key}-1 to In Progress` }],
+      failed: null,
+      notRun: [],
+    },
+  })
+  await expect(panel.locator("[data-chat-approval-card]")).toHaveCount(0)
+  const autoLine = panel.locator("[data-chat-card-auto]")
+  await expect(autoLine).toContainText(`Move ${key}-1 to In Progress`)
+  await expect(autoLine).toContainText("Applied automatically")
+  await expect(panel.locator('[data-chat-write="w-auto"] [data-chat-write-done]')).toHaveCount(1)
+
+  await caption(page, "An archive still asks, even in Auto")
+  await emit(page, { kind: "toolStarted", toolUseId: "w-archive", tool: "task_archive", summary: "Archiving 1 task" })
+  await emit(page, {
+    kind: "approvalRequested",
+    requestId: "req-archive",
+    toolUseId: "w-archive",
+    title: `Archive ${key}-2`,
+    verb: "Archive",
+    rows: [{ index: 0, key: `${key}-2`, title: "Old spike on tone search", changes: [] }],
+  })
+  await expect(panel.locator('[data-chat-approval-card="req-archive"]')).toBeVisible()
+  await expect(panel.locator("[data-chat-card-auto]")).toHaveCount(1)
+  await page.mouse.move(0, 0)
+  await snapPair(page, "approval-auto")
+})

@@ -26,7 +26,7 @@ import {
   type CardOutcome,
   cardProjectKey,
   formatApproveLabel,
-  OUTCOME_LABEL,
+  cardOutcomeLabel,
   singleLineText,
 } from "./approval.ts"
 
@@ -344,15 +344,19 @@ function ChangeLine({
 export function DecidedCardRow({
   title,
   outcome,
+  auto = false,
   fresh,
 }: {
   readonly title: string
   readonly outcome: CardOutcome
+  /** Applied by the approval mode `auto`: no card was shown. */
+  readonly auto?: boolean
   readonly fresh: boolean
 }) {
   return (
     <div
       data-chat-card-outcome={outcome}
+      data-chat-card-auto={auto ? "" : undefined}
       className={`flex min-h-8 items-center gap-2 rounded-lg border border-line px-2.5 py-1.5 text-xs text-muted ${
         fresh ? "chat-card-collapse" : ""
       }`}
@@ -367,7 +371,7 @@ export function DecidedCardRow({
       <span title={title} className="min-w-0 flex-1 truncate">
         {title}
       </span>
-      <span className="shrink-0 font-medium text-muted">{OUTCOME_LABEL[outcome]}</span>
+      <span className="shrink-0 font-medium text-muted">{cardOutcomeLabel(outcome, auto)}</span>
     </div>
   )
 }

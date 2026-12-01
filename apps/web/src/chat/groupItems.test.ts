@@ -38,7 +38,7 @@ describe("groupItems: folds consecutive read lookups and keeps cards and write r
       { kind: "user", key: "user-0", text: "what's stuck?" },
       { kind: "reads", key: "reads-t1", tools: [items[1], items[2]] },
       { kind: "assistant", key: "assistant-m1-3", id: "m1", text: "Here is what I found." },
-      { kind: "card", key: "card-4", title: "Move 2 tasks", outcome: "approved" },
+      { kind: "card", key: "card-4", title: "Move 2 tasks", outcome: "approved", auto: false },
       { kind: "write", key: "write-w1", tool: items[5] },
     ])
   })
@@ -51,6 +51,18 @@ describe("groupItems: folds consecutive read lookups and keeps cards and write r
       { kind: "assistant", id: "m1", text: "Done." },
     ]
     expect(groupItems(items).map((b) => b.kind)).toEqual(["user", "card", "write", "assistant"])
+  })
+
+  it("marks a card the auto mode applied, and pairs it with its write like an approved one", () => {
+    const items: ChatItem[] = [
+      tool("w1", "task_change", "Moved CEL-2 to Todo", null),
+      { kind: "card", title: "Move CEL-2 to Todo", outcome: "approved", auto: true },
+      { kind: "card", title: "Move CEL-3 to Todo", outcome: "approved" },
+    ]
+    const blocks = groupItems(items)
+    expect(blocks.map((b) => b.kind)).toEqual(["card", "write", "card"])
+    expect(blocks[0]).toMatchObject({ kind: "card", auto: true })
+    expect(blocks[2]).toMatchObject({ kind: "card", auto: false })
   })
 
   it("preserves already-interleaved card and write pairs in order", () => {
@@ -101,7 +113,7 @@ describe("groupItems: folds consecutive read lookups and keeps cards and write r
     for (const denial of [CARD_CANCELLED, CARD_CLOSED, NOT_APPROVED]) {
       const denied = tool("w1", "task_archive", denial, false, null)
       expect(groupItems([denied, { kind: "card", title: "Archive CEL-1", outcome: "cancelled" }])).toEqual([
-        { kind: "card", key: "card-1", title: "Archive CEL-1", outcome: "cancelled" },
+        { kind: "card", key: "card-1", title: "Archive CEL-1", outcome: "cancelled", auto: false },
       ])
     }
   })

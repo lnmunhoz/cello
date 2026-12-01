@@ -254,6 +254,8 @@ export function ChatPanel({
               onDismissTask={() => setDismissedTaskKey(activeTaskKey)}
               running={running}
               cardOpen={chat.openCard !== null}
+              approvalMode={chat.approvalMode}
+              onApprovalModeChange={(mode) => chatCommand({ kind: "setApprovalMode", mode })}
               disabled={status !== "ready"}
               showHint={chat.items.length === 0 && !running && chat.error === null}
               onSend={handleSend}

@@ -162,7 +162,15 @@ export function ChatThread({
               case "reads":
                 return <ReadsRow key={block.key} tools={block.tools} fresh={fresh} />
               case "card":
-                return <DecidedCardRow key={block.key} title={block.title} outcome={block.outcome} fresh={fresh} />
+                return (
+                  <DecidedCardRow
+                    key={block.key}
+                    title={block.title}
+                    outcome={block.outcome}
+                    auto={block.auto}
+                    fresh={fresh}
+                  />
+                )
               case "write":
                 return <WriteRow key={block.key} tool={block.tool} fresh={fresh} />
               case "assistant":

@@ -484,6 +484,8 @@ function DesktopChatHome() {
                 onDismissTask={() => {}}
                 running={false}
                 cardOpen={false}
+                approvalMode={chat.approvalMode}
+                onApprovalModeChange={(mode) => chatCommand({ kind: "setApprovalMode", mode })}
                 notice={busy !== null ? <BusyNotice busy={busy} search={pickedProject ? { project: pickedProject.key } : {}} /> : null}
                 disabled={status !== "ready" || homeSend !== null}
                 showHint={false}
@@ -730,6 +732,8 @@ function DesktopChatHome() {
                   onDismissTask={() => setDismissedTaskKey(activeTaskKey)}
                   running={running}
                   cardOpen={chat.openCard !== null}
+                  approvalMode={chat.approvalMode}
+                  onApprovalModeChange={(mode) => chatCommand({ kind: "setApprovalMode", mode })}
                   disabled={status !== "ready"}
                   showHint={chat.items.length === 0 && !running && chat.error === null}
                   onSend={handleSendInThread}

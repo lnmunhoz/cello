@@ -1,6 +1,8 @@
 import type { ApprovalRequested } from "@cello/domain/chat"
 import { describe, expect, it } from "vitest"
 import {
+  APPROVAL_MODES,
+  cardOutcomeLabel,
   cardProjectKey,
   formatApproveLabel,
   OUTCOME_LABEL,
@@ -100,3 +102,20 @@ describe("singleLineText", () => {
   })
 })
 
+
+describe("approval mode", () => {
+  it("names an auto card's outcome apart from one you approved", () => {
+    expect(cardOutcomeLabel("approved", true)).toBe("Applied automatically")
+    expect(cardOutcomeLabel("approved", false)).toBe("Approved")
+    expect(cardOutcomeLabel("cancelled", false)).toBe("Cancelled")
+  })
+
+  it("says what each mode does, and which one the switch goes to", () => {
+    expect(APPROVAL_MODES.ask).toMatchObject({ label: "Ask", hint: "Ask: approve each change", next: "auto" })
+    expect(APPROVAL_MODES.auto).toMatchObject({
+      label: "Auto",
+      hint: "Auto: changes apply without asking; archive still asks",
+      next: "ask",
+    })
+  })
+})

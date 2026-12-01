@@ -13,7 +13,14 @@ export type ChatBlock =
   | { readonly kind: "user"; readonly key: string; readonly text: string }
   | { readonly kind: "assistant"; readonly key: string; readonly id: string; readonly text: string }
   | { readonly kind: "reads"; readonly key: string; readonly tools: ReadonlyArray<ToolItem> }
-  | { readonly kind: "card"; readonly key: string; readonly title: string; readonly outcome: CardItem["outcome"] }
+  | {
+      readonly kind: "card"
+      readonly key: string
+      readonly title: string
+      readonly outcome: CardItem["outcome"]
+      /** Applied by the approval mode `auto`, with no card to decide. */
+      readonly auto: boolean
+    }
   | { readonly kind: "write"; readonly key: string; readonly tool: ToolItem }
 
 /** A denial is the card's to show; the write waiting on the open card shows once it's decided. Every other write shows. */
@@ -73,7 +80,7 @@ export const groupItems = (items: ReadonlyArray<ChatItem>, openToolUseId: string
     }
     if (item.kind === "card") {
       flushReads()
-      blocks.push({ kind: "card", key: `card-${i}`, title: item.title, outcome: item.outcome })
+      blocks.push({ kind: "card", key: `card-${i}`, title: item.title, outcome: item.outcome, auto: item.auto === true })
       const own = pendingWrites.shift()
       if (own) pushWrite(own)
       cardWaiting = own === undefined
