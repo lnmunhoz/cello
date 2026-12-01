@@ -24,7 +24,7 @@ Any change to a command, a flag, an output or a rule updates this page in the sa
 
 ## Concepts
 
-The server runs on your Mac (\`cello start\`, http://127.0.0.1:4747, data in \`~/.cello\`). The board in the browser, the desktop app and the CLI all talk to it, and every change shows up live in each of them. This page calls the person who owns the board the human.
+The server runs on your Mac (\`cello start\`, http://127.0.0.1:4747, data in \`~/.cello\`), or on a server of your own when \`cello remote set\` points the CLI there (see "A board on another machine"). The board in the browser, the desktop app and the CLI all talk to it, and every change shows up live in each of them. This page calls the person who owns the board the human.
 
 - **Workspace:** a group of projects that share columns and views.
 - **Project:** one product, usually one git repository, with its own key (\`CEL\`). The CLI finds the project from the repository you're in; \`--project KEY\` picks another.
@@ -224,7 +224,7 @@ cello service uninstall            # stop it and remove the plist; data and log 
 
 ## A board on another machine
 
-The board can run on another machine, such as a home server reached over Tailscale at \`https://cello.box\`. Every command then talks to it instead of this Mac's server.
+The board can run on another machine, such as a home server reached over Tailscale at \`https://cello.box\`. Every command then talks to it instead of this Mac's server. [self-hosting.md](self-hosting.md) sets one up in Docker behind Caddy.
 
 \`\`\`bash
 cello remote set https://cello.box < token.txt   # save the address, with the token from stdin, and pin its root CA

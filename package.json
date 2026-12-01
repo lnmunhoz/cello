@@ -14,6 +14,7 @@
     "test:docker": "bun scripts/test-in-docker.ts all",
     "test:docker:e2e": "bun scripts/test-in-docker.ts e2e",
     "test:docker:desktop": "bun scripts/test-in-docker.ts desktop",
+    "test:docker:server": "docker build -q -f docker/server.Dockerfile -t cello-server:test . && CELLO_SERVER_IMAGE=cello-server:test bun --bun vitest run scripts/docker/server.smoke.test.ts",
     "typecheck": "tsc -p .",
     "docs:cli": "bun apps/cli/scripts/docs.ts",
     "release": "bun scripts/release/release.ts"
