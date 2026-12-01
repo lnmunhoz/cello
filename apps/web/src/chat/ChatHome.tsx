@@ -1,0 +1,700 @@
+// Chat home (`/chat`) and centered chat thread (`/chat/$sessionId`) (CEL-153, slice 6).
+// One mounted page over the shared desktop chat atom, so moving between home, centered thread,
+// and the docked side panel keeps the exact same live thread without starting a second query.
+import { projectsOf } from "@cello/client/sync/selectors"
+import type { ChatCommand } from "@cello/domain/chat"
+import { formatTaskKey } from "@cello/domain/taskKey"
+import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router"
+import {
+  ArrowRightLeftIcon,
+  ChevronRightIcon,
+  ListIcon,
+  PanelRightIcon,
+  PanelRightOpenIcon,
+  PlusIcon,
+  SquarePenIcon,
+} from "lucide-react"
+import { useContext, useEffect, useRef, useState } from "react"
+import { ChatOpenContext } from "../app/AppShell.tsx"
+import { SidebarContext } from "../app/Sidebar.tsx"
+import { Button } from "../components/ui/Button.tsx"
+import { relativeTime } from "../lib/format.ts"
+import { useBoard, useWorkspaceId } from "../lib/hooks.ts"
+import { useNow } from "../lib/useNow.ts"
+import { TaskOpenContext } from "../task/TaskKey.tsx"
+import { chatCommand, hasDesktopChat, useDesktopChat } from "./chatAtom.ts"
+import { ChatComposer } from "./ChatComposer.tsx"
+import { CHAT_COLOR, ChatMark } from "./ChatMark.tsx"
+import {
+  CheckingView,
+  isChatInitialChecking,
+  OffView,
+  ReadOnlyBar,
+  SETUP_STATUSES,
+  SetupView,
+  StoppedBar,
+} from "./ChatStatusViews.tsx"
+import { ChatThread } from "./ChatThread.tsx"
+import {
+  committedWriteCount,
+  latestWriteRef,
+  pendingColumnTargetsOf,
+  resolveDockedProject,
+  syncDockedProject,
+  touchedTasksOf,
+  type ChatRouteSearch,
+  type DockedProjectState,
+} from "./chatHomeState.ts"
+import { DockedBoard, type DockedTaskRef } from "./DockedBoard.tsx"
+import { chatTakesEscape, retryPayload } from "./panelState.ts"
+import { ThreadsMenu } from "./ThreadsMenu.tsx"
+
+const HOME_PROMPTS = [
+  { icon: ListIcon, label: "What's stuck?", fill: "What's in progress, and what's stuck?" },
+  { icon: PlusIcon, label: "File ideas in Backlog", fill: "File these ideas in Backlog: " },
+  { icon: ArrowRightLeftIcon, label: "Move search tasks to Todo", fill: "Move everything about search to Todo" },
+] as const
+
+const INITIAL_THREAD_LIMIT = 8
+
+interface PendingThreadNav {
+  readonly beforeId: string | null
+  readonly queuedSend: Extract<ChatCommand, { kind: "send" }> | null
+}
+
+export function ChatHomePage() {
+  if (!hasDesktopChat()) return <BrowserOnlyChatPage />
+  return <DesktopChatHome />
+}
+
+function BrowserOnlyChatPage() {
+  const sidebarHidden = useContext(SidebarContext) === "hidden"
+  return (
+    <div className="flex min-h-0 flex-1 flex-col" data-chat-desktop-only="">
+      <header
+        className={`flex h-11 shrink-0 items-center gap-2 border-b border-line pr-4 ${sidebarHidden ? "pl-11" : "pl-4"}`}
+      >
+        <ChatMark size={15} />
+        <h1 className="text-[13px] font-semibold text-ink">Chat</h1>
+      </header>
+      <div className="flex flex-1 flex-col items-center justify-center px-6 text-center">
+        <span className="mb-3 flex size-10 items-center justify-center rounded-lg border border-line bg-sunken dark:bg-raised">
+          <ChatMark size={20} />
+        </span>
+        <h2 className="text-[15px] font-semibold text-ink">Chat runs in the desktop app</h2>
+        <p className="mt-1.5 max-w-[360px] text-[13px] leading-relaxed text-muted">
+          Cello chat drives the Claude Code installed on your Mac, so it isn't available in a browser.
+        </p>
+      </div>
+    </div>
+  )
+}
+
+function DesktopChatHome() {
+  const store = useDesktopChat()
+  const board = useBoard()
+  const workspaceId = useWorkspaceId()
+  const navigate = useNavigate()
+  const setChatPanelOpen = useContext(ChatOpenContext)
+  const sidebarHidden = useContext(SidebarContext) === "hidden"
+  const params = useParams({ strict: false }) as { sessionId?: string }
+  const search = useSearch({ strict: false }) as ChatRouteSearch
+  const routeSessionId = params.sessionId ?? null
+  const now = useNow()
+
+  const [draft, setDraft] = useState("")
+  const [scrollTrigger, setScrollTrigger] = useState(0)
+  const [showAllThreads, setShowAllThreads] = useState(false)
+  const [boardVisible, setBoardVisible] = useState(true)
+  const [openTask, setOpenTask] = useState<DockedTaskRef | null>(null)
+  const [dismissedTaskKey, setDismissedTaskKey] = useState<string | null>(null)
+
+  const chatColRef = useRef<HTMLDivElement>(null)
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const requestedSessionRef = useRef<string | null>(null)
+  const awaitingThreadRef = useRef<PendingThreadNav | null>(null)
+
+  const chat = store?.chat ?? null
+  const pendingSend = store?.pendingSend ?? null
+  const status = chat?.status.status ?? "stopped"
+  const checking = store === null || store.checking
+  const running = (chat?.running ?? false) || pendingSend !== null
+  const isInitialChecking = isChatInitialChecking(store)
+  const isUnavailable = status === "off" || SETUP_STATUSES.has(status) || isInitialChecking
+
+  const projects = board && workspaceId ? projectsOf(board, workspaceId) : []
+  const validKeys = new Set(projects.map((p) => p.key.toUpperCase()))
+  const threadMatchesRoute = routeSessionId !== null && chat !== null && chat.sessionId === routeSessionId
+  const latestWrite = threadMatchesRoute && chat ? latestWriteRef(chat.items, validKeys) : null
+
+  // Track the composer's picked project and follow the chat to another project when new writes land there.
+  const [explicitAll, setExplicitAll] = useState(false)
+  const [pickedState, setPickedState] = useState<DockedProjectState>(() => ({
+    key: search.project ?? null,
+    seenWriteId: latestWrite?.id ?? null,
+  }))
+  const [prevSearchProject, setPrevSearchProject] = useState(search.project)
+  if (search.project !== prevSearchProject) {
+    setPrevSearchProject(search.project)
+    if (search.project) {
+      setExplicitAll(false)
+      setPickedState({ key: search.project, seenWriteId: latestWrite?.id ?? null })
+    }
+  }
+  // Once projects load, default the picker from null to the first project unless the user explicitly chose All projects.
+  if (!explicitAll && pickedState.key === null && projects.length > 0) {
+    setPickedState({ key: projects[0]!.key, seenWriteId: latestWrite?.id ?? null })
+  }
+  // Reset open task and write-tracking baseline when switching threads.
+  const [prevSessionId, setPrevSessionId] = useState<string | null>(routeSessionId)
+  if (routeSessionId !== prevSessionId) {
+    setPrevSessionId(routeSessionId)
+    setOpenTask(null)
+    setDismissedTaskKey(null)
+    setPickedState((prev) => ({ key: prev.key, seenWriteId: null }))
+  }
+  // Follow new writes in the centered thread to whichever project they land in.
+  const syncedPicked =
+    routeSessionId !== null ? syncDockedProject(pickedState, { latestWrite, validKeys }) : pickedState
+  if (syncedPicked !== pickedState) {
+    setPickedState(syncedPicked)
+    if (syncedPicked.key !== null) setExplicitAll(false)
+  }
+
+  const projectKey = explicitAll ? null : pickedState.key
+  const pickedProject =
+    projectKey === null ? null : (projects.find((p) => p.key.toUpperCase() === projectKey.toUpperCase()) ?? null)
+  const dockedProjectKey = resolveDockedProject({
+    pickedKey: projectKey,
+    latestWrite,
+    openCard: threadMatchesRoute ? (chat?.openCard ?? null) : null,
+    projects,
+  })
+  const dockedProject =
+    dockedProjectKey === null
+      ? null
+      : (projects.find((p) => p.key.toUpperCase() === dockedProjectKey.toUpperCase()) ?? null)
+
+  const activeTaskKey = openTask ? formatTaskKey(openTask.projectKey, openTask.number) : null
+  if (dismissedTaskKey !== null && activeTaskKey !== dismissedTaskKey) {
+    setDismissedTaskKey(null)
+  }
+  const sentTaskKey = activeTaskKey !== null && activeTaskKey !== dismissedTaskKey ? activeTaskKey : null
+
+  // Refresh the threads list whenever chat becomes ready or returning to Chat home.
+  useEffect(() => {
+    if (status === "ready") chatCommand({ kind: "listThreads" })
+  }, [status, routeSessionId])
+
+  // Deep-linking or reloading `/chat/$sessionId`: open that thread once if it isn't already the live session.
+  useEffect(() => {
+    if (routeSessionId === null) {
+      requestedSessionRef.current = null
+      return
+    }
+    if (!chat || isUnavailable) return
+    if (chat.sessionId === routeSessionId) {
+      requestedSessionRef.current = routeSessionId
+      return
+    }
+    if (requestedSessionRef.current === routeSessionId) return
+    requestedSessionRef.current = routeSessionId
+    chatCommand({ kind: "openThread", sessionId: routeSessionId })
+  }, [routeSessionId, chat, isUnavailable])
+
+  // When a new thread sent from Chat home (or "Start a new chat from here") gets its sessionId from `threadOpened`,
+  // dispatch any queued first message and navigate to `/chat/$sessionId`.
+  const currentSessionId = chat?.sessionId ?? null
+  const currentMode = chat?.mode ?? "live"
+  useEffect(() => {
+    const awaiting = awaitingThreadRef.current
+    if (awaiting === null || currentSessionId === null) return
+    if (currentSessionId === awaiting.beforeId) return
+    awaitingThreadRef.current = null
+    if (awaiting.queuedSend && currentMode === "live") {
+      chatCommand(awaiting.queuedSend)
+    }
+    requestedSessionRef.current = currentSessionId
+    setScrollTrigger((n) => n + 1)
+    void navigate({
+      to: "/chat/$sessionId",
+      params: { sessionId: currentSessionId },
+      search: pickedProject ? { project: pickedProject.key } : {},
+    })
+  }, [currentSessionId, currentMode, navigate, pickedProject])
+
+  // Focus the composer on Chat home or an empty centered thread.
+  const shouldFocusComposer =
+    !isUnavailable &&
+    status === "ready" &&
+    (routeSessionId === null || (chat?.mode === "live" && chat.items.length === 0 && pendingSend === null))
+  useEffect(() => {
+    if (shouldFocusComposer) textareaRef.current?.focus({ preventScroll: true })
+  }, [shouldFocusComposer, routeSessionId])
+
+  // Esc stops a running turn when focus is inside the chat column or on body with nothing else open.
+  useEffect(() => {
+    if (!running || routeSessionId === null) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return
+      const target = e.target instanceof Node ? e.target : null
+      if (!chatTakesEscape(target, chatColRef.current, document)) return
+      e.preventDefault()
+      e.stopPropagation()
+      chatCommand({ kind: "stop" })
+    }
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [running, routeSessionId])
+
+  const handleProjectPick = (key: string | null) => {
+    setExplicitAll(key === null)
+    setPickedState({ key, seenWriteId: latestWrite?.id ?? null })
+  }
+
+  const handlePickPrompt = (prompt: string) => {
+    setDraft(prompt)
+    const el = textareaRef.current
+    if (el) {
+      el.focus({ preventScroll: true })
+      requestAnimationFrame(() => el.setSelectionRange(prompt.length, prompt.length))
+    }
+  }
+
+  const handleSendFromHome = () => {
+    const text = draft.trim()
+    if (!text || !workspaceId || !chat || status !== "ready") return
+    const sendCmd: Extract<ChatCommand, { kind: "send" }> = {
+      kind: "send",
+      text,
+      workspaceId,
+      projectKey: pickedProject?.key ?? null,
+      taskKey: null,
+    }
+    const isFreshEmpty =
+      chat.mode === "live" && chat.items.length === 0 && !running && chat.openCard === null
+    if (isFreshEmpty) {
+      if (!chatCommand(sendCmd)) return
+      setDraft("")
+      setScrollTrigger((n) => n + 1)
+      if (chat.sessionId !== null) {
+        requestedSessionRef.current = chat.sessionId
+        void navigate({
+          to: "/chat/$sessionId",
+          params: { sessionId: chat.sessionId },
+          search: pickedProject ? { project: pickedProject.key } : {},
+        })
+      } else {
+        awaitingThreadRef.current = { beforeId: null, queuedSend: null }
+      }
+      return
+    }
+    // Another thread is loaded in the store: start a fresh thread first, then send once `threadOpened` lands.
+    awaitingThreadRef.current = { beforeId: chat.sessionId, queuedSend: sendCmd }
+    if (!chatCommand({ kind: "newChat" })) {
+      awaitingThreadRef.current = null
+      return
+    }
+    setDraft("")
+  }
+
+  const handleSendInThread = () => {
+    const text = draft.trim()
+    if (!text || !workspaceId || !chat || running || chat.openCard !== null || status !== "ready") return
+    const sent = chatCommand({
+      kind: "send",
+      text,
+      workspaceId,
+      projectKey: pickedProject?.key ?? null,
+      taskKey: sentTaskKey,
+    })
+    if (!sent) return
+    setDraft("")
+    setScrollTrigger((n) => n + 1)
+  }
+
+  const handleNewChat = (seed?: string) => {
+    if (seed) {
+      awaitingThreadRef.current = { beforeId: chat?.sessionId ?? null, queuedSend: null }
+      chatCommand({ kind: "newChat", seed })
+      return
+    }
+    awaitingThreadRef.current = null
+    chatCommand({ kind: "newChat" })
+    if (routeSessionId !== null) {
+      void navigate({ to: "/chat", search: pickedProject ? { project: pickedProject.key } : {} })
+    } else {
+      textareaRef.current?.focus({ preventScroll: true })
+    }
+  }
+
+  const handleOpenThread = (sessionId: string) => {
+    awaitingThreadRef.current = null
+    if (chat?.sessionId !== sessionId) {
+      requestedSessionRef.current = sessionId
+      chatCommand({ kind: "openThread", sessionId })
+    }
+    void navigate({
+      to: "/chat/$sessionId",
+      params: { sessionId },
+      search: pickedProject ? { project: pickedProject.key } : {},
+    })
+  }
+
+  const handleDeleteThread = (sessionId: string) => {
+    chatCommand({ kind: "deleteThread", sessionId })
+    if (sessionId === routeSessionId) {
+      void navigate({ to: "/chat", search: pickedProject ? { project: pickedProject.key } : {} })
+    }
+  }
+
+  const handleDockToBoard = () => {
+    if (!dockedProject) return
+    setChatPanelOpen(true)
+    void navigate({ to: "/$projectKey/issues", params: { projectKey: dockedProject.key } })
+  }
+
+  const handleOpenTaskInDock = (task: DockedTaskRef) => {
+    setOpenTask(task)
+    setBoardVisible(true)
+  }
+
+  const stopped = status === "stopped" && !checking
+  const restarting = status === "stopped" && checking && !isInitialChecking
+
+  // ---------- Chat home (`/chat`) ----------
+  if (routeSessionId === null) {
+    const threads = chat?.threads ?? []
+    const visibleThreads = showAllThreads ? threads : threads.slice(0, INITIAL_THREAD_LIMIT)
+    const activeWriteCount = chat ? committedWriteCount(chat.items) : 0
+
+    return (
+      <div
+        className="flex min-h-0 flex-1 flex-col"
+        data-chat-home=""
+        data-chat-status={checking ? "checking" : status}
+      >
+        <header
+          className={`flex h-11 shrink-0 items-center gap-2 border-b border-line pr-3 ${sidebarHidden ? "pl-11" : "pl-4"}`}
+        >
+          <ChatMark size={15} />
+          <h1 className="text-[13px] font-semibold text-ink">Chat</h1>
+          <span className="flex-1" />
+          {!isUnavailable ? (
+            <Button variant="ghost" size="sm" onClick={() => handleNewChat()}>
+              <SquarePenIcon aria-hidden className="size-3.5" />
+              New chat
+            </Button>
+          ) : null}
+        </header>
+
+        {status === "off" ? (
+          <OffView centered />
+        ) : isInitialChecking ? (
+          <CheckingView centered />
+        ) : SETUP_STATUSES.has(status) && chat ? (
+          <SetupView
+            centered
+            status={status}
+            detail={chat.status.detail}
+            claude={chat.status.claude}
+            checkedAt={store?.checkedAt ?? null}
+            checking={checking}
+          />
+        ) : chat ? (
+          <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-12">
+            <div
+              className={`mx-auto flex w-full max-w-[680px] flex-col ${threads.length === 0 ? "pt-32" : "pt-24"}`}
+            >
+              <div className="mb-5 flex items-center justify-center gap-2.5">
+                <ChatMark size={24} />
+                <h2 className="text-[22px] font-semibold tracking-[-0.01em] text-balance text-ink">
+                  What should change on the board?
+                </h2>
+              </div>
+
+              {stopped || restarting ? (
+                <div className="mb-3">
+                  <StoppedBar restarting={restarting} childExited={chat.error?.error === "child-exited"} />
+                </div>
+              ) : null}
+
+              <ChatComposer
+                size="home"
+                placeholder="Ask about your projects, or say what to change"
+                draft={draft}
+                onDraftChange={setDraft}
+                textareaRef={textareaRef}
+                projects={projects}
+                projectKey={projectKey}
+                onProjectKeyChange={handleProjectPick}
+                taskKey={null}
+                onDismissTask={() => {}}
+                running={pendingSend !== null && chat.sessionId === null}
+                cardOpen={false}
+                disabled={status !== "ready"}
+                showHint={false}
+                onSend={handleSendFromHome}
+                onStop={() => chatCommand({ kind: "stop" })}
+              />
+
+              <div className="mt-3.5 flex flex-wrap justify-center gap-2">
+                {HOME_PROMPTS.map(({ icon: Icon, label, fill }) => (
+                  <Button
+                    key={label}
+                    variant="promptChip"
+                    size="chip"
+                    disabled={status !== "ready"}
+                    onClick={() => handlePickPrompt(fill)}
+                  >
+                    <Icon aria-hidden className="size-3 shrink-0 text-muted" />
+                    {label}
+                  </Button>
+                ))}
+              </div>
+
+              {threads.length === 0 ? (
+                <div data-chat-home-empty="" className="mt-11 text-center text-[13px] leading-relaxed text-muted">
+                  <p className="font-medium text-ink">No threads yet</p>
+                  <p className="mt-0.5">Each conversation becomes a thread you can come back to. Threads stay on this Mac.</p>
+                </div>
+              ) : (
+                <section aria-label="Recent threads" data-chat-home-threads="" className="mt-11">
+                  <div className="flex items-center justify-between px-2.5 pb-1.5 text-xs font-medium text-muted">
+                    <span>Threads</span>
+                    {threads.length > INITIAL_THREAD_LIMIT ? (
+                      <Button variant="more" size="sm" onClick={() => setShowAllThreads((was) => !was)}>
+                        {showAllThreads ? "Show fewer" : `All ${threads.length}`}
+                      </Button>
+                    ) : null}
+                  </div>
+                  <div role="list" className="flex flex-col">
+                    {visibleThreads.map((thread, idx) => {
+                      const isLive = thread.sessionId === chat.sessionId
+                      const waiting = isLive && chat.openCard !== null
+                      const isWorking = isLive && running && !waiting
+                      const changes = isLive && activeWriteCount > 0 ? activeWriteCount : null
+                      return (
+                        <div
+                          key={thread.sessionId}
+                          role="listitem"
+                          className={idx === 0 ? "" : "border-t border-line"}
+                        >
+                          <button
+                            type="button"
+                            data-chat-home-thread={thread.sessionId}
+                            onClick={() => handleOpenThread(thread.sessionId)}
+                            className="grid w-full grid-cols-[1fr_auto] items-center gap-4 rounded-md px-2.5 py-2.5 text-left outline-none transition-colors hover:bg-hover focus-visible:bg-hover focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            <div className="min-w-0">
+                              <span className="block truncate text-[13px] font-medium text-ink">{thread.title}</span>
+                              {changes !== null ? (
+                                <span className="mt-0.5 block text-xs text-muted tabular-nums">
+                                  {changes} {changes === 1 ? "change" : "changes"}
+                                </span>
+                              ) : null}
+                            </div>
+                            <div className="flex shrink-0 items-center gap-3">
+                              {waiting ? (
+                                <span
+                                  data-chat-thread-waiting=""
+                                  className="inline-flex h-[22px] items-center rounded-full bg-accent/12 px-2 text-xs font-medium text-accent"
+                                >
+                                  Waiting for you
+                                </span>
+                              ) : isWorking ? (
+                                <span
+                                  data-chat-thread-working=""
+                                  className="inline-flex items-center gap-1.5 text-xs text-muted"
+                                >
+                                  <span
+                                    aria-hidden
+                                    className="size-1.5 shrink-0 rounded-full"
+                                    style={{ background: CHAT_COLOR }}
+                                  />
+                                  Working
+                                </span>
+                              ) : null}
+                              <span className="text-xs whitespace-nowrap text-muted tabular-nums">
+                                {relativeTime(thread.updatedAt, now)}
+                              </span>
+                            </div>
+                          </button>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </section>
+              )}
+            </div>
+          </div>
+        ) : null}
+      </div>
+    )
+  }
+
+  // ---------- Centered thread (`/chat/$sessionId`) ----------
+  const touchedTasks = threadMatchesRoute && chat ? touchedTasksOf(chat.items) : new Map()
+  const pendingColumns = threadMatchesRoute && chat ? pendingColumnTargetsOf(chat.openCard) : new Map()
+  const retryCmd =
+    threadMatchesRoute && chat && workspaceId
+      ? retryPayload(store?.lastSend ?? null, chat.items, {
+          workspaceId,
+          projectKey: pickedProject?.key ?? null,
+          taskKey: sentTaskKey,
+        })
+      : null
+
+  return (
+    <TaskOpenContext value={handleOpenTaskInDock}>
+      <div
+        className="flex min-h-0 flex-1"
+        data-chat-centered={routeSessionId}
+        data-chat-status={checking ? "checking" : status}
+      >
+        <div ref={chatColRef} className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <header
+            className={`flex h-11 shrink-0 items-center gap-1.5 border-b border-line pr-2 ${sidebarHidden ? "pl-11" : "pl-3"}`}
+          >
+            <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1 text-[13px]">
+              <Link
+                to="/chat"
+                search={dockedProject ? { project: dockedProject.key } : {}}
+                className="shrink-0 rounded-sm px-1 font-medium text-muted outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Chat
+              </Link>
+              <ChevronRightIcon aria-hidden className="size-3 shrink-0 text-faint" />
+              {!isUnavailable && chat ? (
+                <ThreadsMenu
+                  variant="breadcrumb"
+                  state={chat}
+                  onOpenMenu={() => chatCommand({ kind: "listThreads" })}
+                  onNewChat={() => handleNewChat()}
+                  onOpenThread={handleOpenThread}
+                  onRenameThread={(id, title) => chatCommand({ kind: "renameThread", sessionId: id, title })}
+                  onDeleteThread={handleDeleteThread}
+                  onAllThreads={() =>
+                    void navigate({ to: "/chat", search: dockedProject ? { project: dockedProject.key } : {} })
+                  }
+                />
+              ) : (
+                <span className="truncate font-medium text-ink">Thread</span>
+              )}
+            </nav>
+            <span className="flex-1" />
+            {!isUnavailable ? (
+              <Button variant="ghost" size="sm" onClick={() => handleNewChat()}>
+                <SquarePenIcon aria-hidden className="size-3.5" />
+                New chat
+              </Button>
+            ) : null}
+            {dockedProject ? (
+              <Button variant="secondary" size="sm" onClick={handleDockToBoard}>
+                <PanelRightIcon aria-hidden className="size-3.5" />
+                Dock to the board
+              </Button>
+            ) : null}
+            {dockedProject && !boardVisible ? (
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Show board"
+                title="Show board"
+                onClick={() => setBoardVisible(true)}
+              >
+                <PanelRightOpenIcon className="size-3.5" />
+              </Button>
+            ) : null}
+          </header>
+
+          {status === "off" ? (
+            <OffView centered />
+          ) : isInitialChecking ? (
+            <CheckingView centered />
+          ) : SETUP_STATUSES.has(status) && chat ? (
+            <SetupView
+              centered
+              status={status}
+              detail={chat.status.detail}
+              claude={chat.status.claude}
+              checkedAt={store?.checkedAt ?? null}
+              checking={checking}
+            />
+          ) : chat && !threadMatchesRoute ? (
+            <div className="mx-auto flex min-h-0 w-full max-w-[700px] flex-1 flex-col px-6 pt-16" role="status">
+              <p className="text-[13px] text-muted">Opening thread…</p>
+            </div>
+          ) : chat ? (
+            <>
+              <ChatThread
+                layout="centered"
+                state={chat}
+                pendingSend={pendingSend}
+                projectName={pickedProject?.name ?? dockedProject?.name ?? null}
+                onPickPrompt={handlePickPrompt}
+                onDecide={chatCommand}
+                onRetryError={
+                  retryCmd
+                    ? () => {
+                        if (chatCommand(retryCmd)) setScrollTrigger((n) => n + 1)
+                      }
+                    : null
+                }
+                retryDisabled={status !== "ready" || running || chat.openCard !== null}
+                scrollTrigger={scrollTrigger}
+              />
+
+              {stopped || restarting ? (
+                <div className="mx-auto w-full max-w-[700px] shrink-0 px-6 pb-2">
+                  <StoppedBar restarting={restarting} childExited={chat.error?.error === "child-exited"} />
+                </div>
+              ) : null}
+
+              {chat.mode === "live" ? (
+                <ChatComposer
+                  size="centered"
+                  placeholder={chat.openCard !== null ? "Or say how to narrow it" : "Ask about the board, or say what to change"}
+                  draft={draft}
+                  onDraftChange={setDraft}
+                  textareaRef={textareaRef}
+                  projects={projects}
+                  projectKey={projectKey}
+                  onProjectKeyChange={handleProjectPick}
+                  taskKey={sentTaskKey}
+                  onDismissTask={() => setDismissedTaskKey(activeTaskKey)}
+                  running={running}
+                  cardOpen={chat.openCard !== null}
+                  disabled={status !== "ready"}
+                  showHint={chat.items.length === 0 && !running && chat.error === null}
+                  onSend={handleSendInThread}
+                  onStop={() => chatCommand({ kind: "stop" })}
+                />
+              ) : (
+                <ReadOnlyBar
+                  expired={chat.mode === "expired"}
+                  disabled={status !== "ready"}
+                  onStartNew={() => handleNewChat(chat.sessionId ?? undefined)}
+                />
+              )}
+            </>
+          ) : null}
+        </div>
+
+        {board && workspaceId && dockedProject && boardVisible ? (
+          <DockedBoard
+            board={board}
+            workspaceId={workspaceId}
+            project={dockedProject}
+            touchedTasks={touchedTasks}
+            pendingColumns={pendingColumns}
+            openTask={openTask}
+            onOpenTask={handleOpenTaskInDock}
+            onCloseTask={() => setOpenTask(null)}
+            onHide={() => setBoardVisible(false)}
+          />
+        ) : null}
+      </div>
+    </TaskOpenContext>
+  )
+}

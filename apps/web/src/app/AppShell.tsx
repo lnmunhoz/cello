@@ -1,4 +1,3 @@
-import { projectsOf } from "@cello/client/sync/selectors"
 import { Outlet, useLocation, useMatch, useNavigate, useParams, useRouter, useSearch } from "@tanstack/react-router"
 import { useShortcut } from "@ui-sdk/react/shortcuts"
 import { createContext, useEffect, useState } from "react"
@@ -9,7 +8,7 @@ import { NoticeStack } from "../components/ui/NoticeBar.tsx"
 import { useStoredWidth } from "../components/ui/ResizeHandle.tsx"
 import { Toaster } from "../components/ui/Toast.tsx"
 import { isEmbed } from "../lib/embed.ts"
-import { useBoard, useMediaQuery, useWorkspaceId } from "../lib/hooks.ts"
+import { useMediaQuery, useWorkspaceId } from "../lib/hooks.ts"
 import { readStored, writeStored } from "../lib/storage.ts"
 import { useElementWidth } from "../lib/useElementWidth.ts"
 import { NewProjectDialog } from "../project/NewProjectDialog.tsx"
@@ -46,7 +45,6 @@ import {
 export const ChatOpenContext = createContext<(open: boolean) => void>(() => {})
 
 export function AppShell() {
-  const board = useBoard()
   const workspaceId = useWorkspaceId()
   const navigate = useNavigate()
   const location = useLocation()
@@ -106,22 +104,21 @@ export function AppShell() {
     () => {
       if (routeProjectKey !== null) {
         setChat(!chatOpen)
+      } else if (location.pathname !== "/chat") {
+        void navigate({ to: "/chat" })
       }
-      // TODO(slice 6): off a board page, ⌘E opens Chat home (/chat).
     },
     { description: "Open or close Cello chat" },
   )
   const handleSidebarChat = () => {
-    if (routeProjectKey !== null) {
-      setChat(!chatOpen)
+    if (showChat) {
+      setChat(false)
       return
     }
-    // TODO(slice 6): off a board page, clicking Chat in the sidebar opens Chat home (/chat).
-    const first = board && workspaceId ? projectsOf(board, workspaceId)[0] : undefined
-    if (first) {
-      setChat(true)
-      void navigate({ to: "/$projectKey/issues", params: { projectKey: first.key } })
-    }
+    void navigate({
+      to: "/chat",
+      search: routeProjectKey ? { project: routeProjectKey.toUpperCase() } : {},
+    })
   }
   // The side panel's Back (CEL-117): which history entries were reached from it, and ⌘[.
   const router = useRouter()

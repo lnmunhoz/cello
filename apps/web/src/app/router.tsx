@@ -1,6 +1,8 @@
 import { ActivityPage } from "../activity/ActivityPage.tsx"
 import { parseActivitySearch } from "../activity/source.ts"
 import { createRootRoute, createRoute, createRouter, Navigate, notFound, redirect, retainSearchParams, useParams } from "@tanstack/react-router"
+import { ChatHomePage } from "../chat/ChatHome.tsx"
+import { parseChatSearch } from "../chat/chatHomeState.ts"
 import { DocsPage } from "../docs/DocsPage.tsx"
 import { PageReader } from "../docs/PageReader.tsx"
 import { parseDocsSearch, parsePageSearch } from "../docs/search.ts"
@@ -50,6 +52,9 @@ const builds = createRoute({ getParentRoute: () => root, path: "/builds", compon
 // Settings → Releases (CEL-140): Cello.app's releases on GitHub, and one release's notes (What's new).
 const releases = createRoute({ getParentRoute: () => root, path: "/releases", component: ReleasesPage })
 const release = createRoute({ getParentRoute: () => root, path: "/releases/$version", component: ReleaseNotesPage })
+// Cello chat home and centered thread (CEL-153, slice 6). Same component so switching home ↔ thread keeps state.
+const chat = createRoute({ getParentRoute: () => root, path: "/chat", component: ChatHomePage, validateSearch: parseChatSearch })
+const chatThread = createRoute({ getParentRoute: () => root, path: "/chat/$sessionId", component: ChatHomePage, validateSearch: parseChatSearch })
 
 // `?layout=list` picks the Issues layout, `?order=newest` its ordering and `?group=milestone` the board's swimlanes (CEL-132); every link inside the project keeps them, so opening and closing tasks stays as it was.
 const project = createRoute({
@@ -113,7 +118,7 @@ const milestoneTask = createRoute({
   },
 })
 
-const routeTree = root.addChildren([home, settings, builds, releases, release, project.addChildren([projectIndex, overview, issues, milestones, milestone, milestoneTask, docs, page, activity, activityTask, projectSettings, task])])
+const routeTree = root.addChildren([home, settings, builds, releases, release, chat, chatThread, project.addChildren([projectIndex, overview, issues, milestones, milestone, milestoneTask, docs, page, activity, activityTask, projectSettings, task])])
 
 // An address no route matches shows a Not found screen with a way back, in the layout around it.
 export const router = createRouter({ routeTree, defaultPreload: false, defaultNotFoundComponent: RouteNotFound })
