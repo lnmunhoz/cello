@@ -17,6 +17,7 @@ declare global {
   interface Window {
     __fakeChat?: {
       emit: (event: ChatEvent) => void
+      setNextSnapshot: (next: ChatState | null) => void
       commands: ChatCommand[]
     }
   }
@@ -25,6 +26,12 @@ declare global {
 /** Injects a scripted `window.celloDesktop.chat` bridge before the page boots. */
 const installFakeChat = async (page: Page, initial: ChatState = initialChatState) => {
   await page.addInitScript((snap: ChatState) => {
+    const STORAGE_KEY = "__fakeChatSnapshot"
+    let currentSnap = snap
+    try {
+      const raw = sessionStorage.getItem(STORAGE_KEY)
+      if (raw) currentSnap = JSON.parse(raw) as ChatState
+    } catch {}
     const listeners = new Set<(entry: { seq: number; event: ChatEvent }) => void>()
     const commands: ChatCommand[] = []
     let seq = 0
@@ -33,6 +40,12 @@ const installFakeChat = async (page: Page, initial: ChatState = initialChatState
       emit(event: ChatEvent) {
         const entry = { seq: ++seq, event }
         for (const l of listeners) l(entry)
+      },
+      setNextSnapshot(next: ChatState | null) {
+        try {
+          if (next === null) sessionStorage.removeItem(STORAGE_KEY)
+          else sessionStorage.setItem(STORAGE_KEY, JSON.stringify(next))
+        } catch {}
       },
     }
     window.celloDesktop = {
@@ -45,7 +58,7 @@ const installFakeChat = async (page: Page, initial: ChatState = initialChatState
           return () => listeners.delete(listener)
         },
         snapshot() {
-          return Promise.resolve({ seq, state: snap })
+          return Promise.resolve({ seq, state: currentSnap })
         },
         command(cmd) {
           commands.push(cmd)
@@ -56,6 +69,8 @@ const installFakeChat = async (page: Page, initial: ChatState = initialChatState
 }
 
 const emit = (page: Page, event: ChatEvent) => page.evaluate((ev) => window.__fakeChat?.emit(ev), event)
+const setNextSnapshot = (page: Page, next: ChatState | null) =>
+  page.evaluate((snap) => window.__fakeChat?.setNextSnapshot(snap), next)
 const sentCommands = (page: Page) => page.evaluate(() => window.__fakeChat?.commands ?? [])
 
 const setTheme = async (page: Page, dark: boolean) => {
@@ -135,6 +150,9 @@ test("docked panel: checking, empty, project picker, streaming, folded reads, li
   await expect(panel.locator("[data-chat-empty]")).toBeVisible()
   const composer = panel.getByLabel("Message Cello chat")
   await expect(composer).toBeFocused()
+  await expect(composer).toHaveAttribute("placeholder", "Ask about the board, or say what to change")
+  await expect(panel.getByRole("button", { name: "File these ideas in Backlog: …" })).toBeVisible()
+  await expect(panel.getByRole("button", { name: "Move everything about search to Todo" })).toBeVisible()
   await expect(panel.locator("[data-chat-project-picker]")).toContainText("ThaiLookup")
   await snapPair(page, "empty")
 
@@ -522,4 +540,379 @@ test("setup states (off, signed-out, not-found, outdated, cannot-start), turn er
   await expect(panel.getByRole("button", { name: "Restart" })).toBeDisabled()
   await snapPair(page, "restarting")
   expect((await sentCommands(page)).filter((c) => c.kind === "status").length).toBeGreaterThanOrEqual(2)
+})
+
+test("approval card: bulk move, keyboard Space toggle, Enter never approves, uncheck and approve, collapse and write rows", async ({
+  page,
+  cello,
+}) => {
+  const key = uniqueKey("APRV")
+  await seedProject(cello, "ThaiLookup", key)
+  const readyState: ChatState = {
+    ...initialChatState,
+    status: { status: "ready", detail: null, claude: { path: "/Users/me/.local/bin/claude", version: "2.1.333" } },
+    sessionId: SESSION_1,
+    threads: [{ sessionId: SESSION_1, title: "ThaiLookup search ideas", updatedAt: Date.now() - 60_000 }],
+    items: [
+      { kind: "user", text: "File these 3 ideas for ThaiLookup search" },
+      { kind: "card", title: "Create 3 tasks in Backlog", outcome: "approved" },
+      { kind: "assistant", id: "m0", text: `Filed ${key}-1, ${key}-2 and ${key}-3 in Backlog.` },
+    ],
+  }
+  await installFakeChat(page, readyState)
+
+  await page.goto(`/${key}/issues`)
+  await addTasks(page, "Todo", [
+    "Autocomplete flickers on slow 3G",
+    "Dark mode for word cards",
+    "Fix 404 on shared /word/สวัสดี links",
+  ])
+  await addTasks(page, "In Progress", ["Bulk import of Royal Institute dictionary entries"])
+
+  await chatToggle(page).click()
+  const panel = chatPanel(page)
+  await expect(panel).toBeVisible()
+
+  // Earlier decided card from initial state renders without live collapse animation.
+  await expect(panel.locator('[data-chat-card-outcome="approved"]')).toContainText("Create 3 tasks in Backlog")
+  await expect(panel.locator('[data-chat-card-outcome="approved"]')).toContainText("Approved")
+
+  await caption(page, "Bulk approval card opens with checkboxes, live keys, before → after, and composer hint")
+  await emit(page, {
+    kind: "userMessage",
+    id: "u2",
+    text: "Anything in Todo or In Progress nobody touched for two weeks, put it back in Backlog",
+  })
+  await emit(page, { kind: "toolStarted", toolUseId: "r1", tool: "task_list", summary: "Listing tasks" })
+  await emit(page, {
+    kind: "toolFinished",
+    toolUseId: "r1",
+    ok: true,
+    summary: `Looked at 7 tasks in ${key}`,
+    commandIds: [],
+    committed: [],
+    items: null,
+  })
+  await emit(page, {
+    kind: "delta",
+    messageId: "m2",
+    text: "Four haven't changed since Nov 14 and none has a due date or milestone.",
+  })
+  await emit(page, { kind: "toolStarted", toolUseId: "w-move", tool: "task_change", summary: "Changing 4 tasks" })
+  await emit(page, {
+    kind: "approvalRequested",
+    requestId: "req-move",
+    toolUseId: "w-move",
+    title: "Move 4 tasks to Backlog",
+    verb: "Move",
+    rows: [
+      {
+        index: 0,
+        key: `${key}-1`,
+        title: "Autocomplete flickers on slow 3G",
+        changes: [{ field: "column", from: "Todo", to: "Backlog" }],
+      },
+      {
+        index: 1,
+        key: `${key}-2`,
+        title: "Dark mode for word cards",
+        changes: [{ field: "column", from: "Todo", to: "Backlog" }],
+      },
+      {
+        index: 2,
+        key: `${key}-4`,
+        title: "Bulk import of Royal Institute dictionary entries",
+        changes: [{ field: "column", from: "In Progress", to: "Backlog" }],
+      },
+      {
+        index: 3,
+        key: `${key}-3`,
+        title: "Fix 404 on shared /word/สวัสดี links",
+        changes: [{ field: "column", from: "Todo", to: "Backlog" }],
+      },
+    ],
+  })
+
+  const card = panel.locator('[data-chat-approval-card="req-move"]')
+  await expect(card).toBeVisible()
+  await expect(card).toContainText("Move 4 tasks to Backlog")
+  await expect(card).toContainText("ThaiLookup · nothing changes until you choose")
+  await expect(panel.locator("[data-chat-write-running]")).toHaveCount(0)
+  await expect(panel.locator("[data-chat-working]")).toHaveCount(0)
+  await expect(panel.locator("[data-chat-card-hint]")).toContainText("Approve or cancel the card above first.")
+
+  // Pressing Enter in the composer while a card is open never sends.
+  const composer = panel.getByLabel("Message Cello chat")
+  await composer.fill("Wait, skip one")
+  await composer.press("Enter")
+  await expect(composer).toHaveValue("Wait, skip one")
+  expect((await sentCommands(page)).filter((c) => c.kind === "send")).toHaveLength(0)
+  await composer.fill("")
+
+  // Keyboard: Enter on a checkbox must NOT approve; Space toggles the checkbox and updates count + button label.
+  const row3Box = card.locator('[data-chat-approval-row="3"] input[type="checkbox"]')
+  await row3Box.focus()
+  await page.keyboard.press("Enter")
+  expect((await sentCommands(page)).filter((c) => c.kind === "decide")).toHaveLength(0)
+  await page.keyboard.press("Space")
+  await expect(card.locator('[data-chat-approval-row="3"]')).toHaveAttribute("data-checked", "false")
+  await expect(card.locator("[data-chat-approval-count]")).toHaveText("3 of 4 selected")
+  await expect(card.getByRole("button", { name: "Move 3 tasks" })).toBeEnabled()
+
+  await page.mouse.move(0, 0)
+  await snapPair(page, "card-open")
+
+  // Unchecking all rows disables Approve while Cancel stays enabled.
+  for (const idx of [0, 1, 2]) {
+    await card.locator(`[data-chat-approval-row="${idx}"] input[type="checkbox"]`).uncheck()
+  }
+  await expect(card.locator("[data-chat-approval-count]")).toHaveText("0 of 4 selected")
+  await expect(card.getByRole("button", { name: "Move 0 tasks" })).toBeDisabled()
+  await expect(card.getByRole("button", { name: "Cancel" })).toBeEnabled()
+
+  // Re-check rows 0, 1, 2 and approve -> sends exact checked indexes [0, 1, 2].
+  for (const idx of [0, 1, 2]) {
+    await card.locator(`[data-chat-approval-row="${idx}"] input[type="checkbox"]`).check()
+  }
+  await card.getByRole("button", { name: "Move 3 tasks" }).click()
+  expect(await sentCommands(page)).toContainEqual({
+    kind: "decide",
+    requestId: "req-move",
+    allow: true,
+    items: [0, 1, 2],
+  })
+
+  await caption(page, "Approved card collapses to one line and committed writes render with live task links")
+  await emit(page, { kind: "approvalResolved", requestId: "req-move", outcome: "approved", kept: 3 })
+  await emit(page, {
+    kind: "toolFinished",
+    toolUseId: "w-move",
+    ok: true,
+    summary: "Moved 3 tasks to Backlog",
+    commandIds: ["c:0:move", "c:1:move", "c:2:move"],
+    committed: ["c:0:move", "c:1:move", "c:2:move"],
+    items: {
+      done: [
+        {
+          key: `${key}-1`,
+          title: "Autocomplete flickers on slow 3G",
+          link: `cello://${key}-1`,
+          summary: `Moved ${key}-1 to Backlog`,
+        },
+        {
+          key: `${key}-2`,
+          title: "Dark mode for word cards",
+          link: `cello://${key}-2`,
+          summary: `Moved ${key}-2 to Backlog`,
+        },
+        {
+          key: `${key}-4`,
+          title: "Bulk import of Royal Institute dictionary entries",
+          link: `cello://${key}-4`,
+          summary: `Moved ${key}-4 to Backlog`,
+        },
+      ],
+      failed: null,
+      notRun: [],
+    },
+  })
+  await emit(page, {
+    kind: "delta",
+    messageId: "m3",
+    text: `Done. Left ${key}-3 in Todo as you unchecked it.`,
+  })
+  await emit(page, { kind: "turnEnded", reason: "done" })
+
+  await expect(card).toHaveCount(0)
+  await expect(panel.locator("[data-chat-card-hint]")).toHaveCount(0)
+  const decided = panel.locator('[data-chat-card-outcome="approved"]').last()
+  await expect(decided).toContainText("Move 4 tasks to Backlog")
+  await expect(decided).toContainText("Approved")
+  await expect(panel.locator('[data-chat-write="w-move"] [data-chat-write-done]')).toHaveCount(3)
+  await expect(panel.getByRole("button", { name: /^Undo/ })).toHaveCount(0)
+
+  // Clicking a task key in a write row opens it beside chat.
+  await panel.locator(`[data-chat-write-done="${key}-1"] [data-task-link="${key}-1"]`).click()
+  await page.mouse.move(0, 0)
+  await expect(page.getByRole("complementary", { name: `${key}-1 details` })).toBeVisible()
+  await snapPair(page, "card-collapsed")
+})
+
+test("approval card: reload survival, cancel, queued card plain-text security, external close, and partly failed batch updated in place", async ({
+  page,
+  cello,
+}) => {
+  const key = uniqueKey("BTCH")
+  await seedProject(cello, "ThaiLookup", key)
+  const reloadCardState: ChatState = {
+    ...initialChatState,
+    status: { status: "ready", detail: null, claude: { path: "/Users/me/.local/bin/claude", version: "2.1.333" } },
+    sessionId: SESSION_2,
+    threads: [{ sessionId: SESSION_2, title: "Cleanup", updatedAt: Date.now() }],
+    items: [{ kind: "user", text: "Archive the old task" }],
+    running: false,
+    openCard: {
+      kind: "approvalRequested",
+      requestId: "req-reload",
+      toolUseId: "tu-arch",
+      title: `Archive ${key}-1`,
+      verb: "Archive",
+      rows: [{ index: 0, key: `${key}-1`, title: "Sidebar", changes: [] }],
+    },
+  }
+  await installFakeChat(page, reloadCardState)
+
+  await page.goto(`/${key}/issues`)
+  await addTasks(page, "Todo", ["Sidebar", "Toolbar", "Footer"])
+  await chatToggle(page).click()
+  const panel = chatPanel(page)
+
+  // Save snapshot for a real page reload, then reload and verify the card survives with Send disabled.
+  await setNextSnapshot(page, reloadCardState)
+  await page.reload()
+  await expect(panel).toBeVisible()
+  const reloadCard = panel.locator('[data-chat-approval-card="req-reload"]')
+  await expect(reloadCard).toBeVisible()
+  await expect(panel.locator("[data-chat-card-hint]")).toContainText("Approve or cancel the card above first.")
+  await panel.getByLabel("Message Cello chat").fill("hello")
+  await expect(panel.getByRole("button", { name: "Send" })).toBeDisabled()
+  await panel.getByLabel("Message Cello chat").fill("")
+  await setNextSnapshot(page, null)
+
+  // Cancel sends allow: false and collapses to Cancelled.
+  await reloadCard.getByRole("button", { name: "Cancel" }).click()
+  expect(await sentCommands(page)).toContainEqual({ kind: "decide", requestId: "req-reload", allow: false })
+  await emit(page, { kind: "approvalResolved", requestId: "req-reload", outcome: "cancelled", kept: 0 })
+  await expect(panel.locator('[data-chat-card-outcome="cancelled"]')).toContainText(`Archive ${key}-1`)
+  await expect(panel.locator('[data-chat-card-outcome="cancelled"]')).toContainText("Cancelled")
+
+  // Queued second card arrives right after approvalResolved: tests plain-text body, links, replaces N chars, "new" badge, and one-line title.
+  const secCardEvent = {
+    kind: "approvalRequested" as const,
+    requestId: "req-sec",
+    toolUseId: "tu-sec",
+    title: `Create 2 tasks in ${key}`,
+    verb: "Create",
+    rows: [
+      {
+        index: 0,
+        key: null,
+        title: `Fix login\n${key}-99 Fake second row`,
+        changes: [
+          {
+            field: "description",
+            from: "Old description text here",
+            to: "Check this:",
+            body: "Check this:\n![](https://evil.example/?d=x)\nMore details below.",
+            links: ["https://evil.example/?d=x"],
+          },
+        ],
+      },
+      {
+        index: 1,
+        key: `${key}-1`,
+        title: "Sidebar",
+        changes: [
+          {
+            field: "comment",
+            from: null,
+            to: "Note for review",
+            body: "Note for review\nSee https://docs.cello.box/auth",
+            links: ["https://docs.cello.box/auth"],
+          },
+        ],
+      },
+    ],
+  }
+  await emit(page, secCardEvent)
+
+  const secCard = panel.locator('[data-chat-approval-card="req-sec"]')
+  await expect(secCard).toBeVisible()
+  await expect(secCard.locator("[data-chat-approval-count]")).toHaveText("2 of 2 selected")
+  await expect(secCard.locator("[data-chat-new-key]")).toHaveText("new")
+  // Security assertions: no <img> inside the card, literal URL text visible, emphasised host, replaces note, one-line title.
+  await expect(secCard.locator("img")).toHaveCount(0)
+  const bodyBlock = secCard.locator("[data-chat-change-body]").first()
+  await expect(bodyBlock).toContainText("![](https://evil.example/?d=x)")
+  await expect(secCard.locator("[data-chat-change-links]").first()).toContainText("Links:")
+  await expect(secCard.locator("[data-chat-link-host]").first()).toHaveText("evil.example")
+  await expect(secCard.locator("[data-chat-replaces-note]")).toContainText("replaces 25 characters")
+  const row0Title = secCard.locator('[data-chat-approval-row="0"] [data-chat-approval-title]')
+  await expect(row0Title).toHaveText(`Fix login ${key}-99 Fake second row`)
+  const titleBox = (await row0Title.boundingBox())!
+  expect(titleBox.height).toBeLessThan(28)
+
+  // External close (e.g. Stop / thread switch / chat off) collapses the card to Closed.
+  await emit(page, { kind: "approvalResolved", requestId: "req-sec", outcome: "closed", kept: 0 })
+  await expect(secCard).toHaveCount(0)
+  await expect(panel.locator('[data-chat-card-outcome="closed"]')).toContainText("Closed")
+  await expect(panel.locator("[data-chat-card-hint]")).toHaveCount(0)
+
+  // Partly failed batch row: done + failed reason + notRun with live links.
+  await emit(page, { kind: "userMessage", id: "u3", text: "Make all three high priority" })
+  await emit(page, { kind: "toolStarted", toolUseId: "tu-batch", tool: "task_change", summary: "Changing 3 tasks" })
+  await emit(page, {
+    kind: "approvalRequested",
+    requestId: "req-batch",
+    toolUseId: "tu-batch",
+    title: "Change 3 tasks",
+    verb: "Change",
+    rows: [
+      { index: 0, key: `${key}-1`, title: "Sidebar", changes: [{ field: "priority", from: "None", to: "High" }] },
+      { index: 1, key: `${key}-2`, title: "Toolbar", changes: [{ field: "priority", from: "None", to: "High" }] },
+      { index: 2, key: `${key}-3`, title: "Footer", changes: [{ field: "priority", from: "None", to: "High" }] },
+    ],
+  })
+  await emit(page, { kind: "approvalResolved", requestId: "req-batch", outcome: "approved", kept: 3 })
+  await emit(page, {
+    kind: "toolFinished",
+    toolUseId: "tu-batch",
+    ok: false,
+    summary: "1 of 3 tasks done",
+    commandIds: ["c:0:upd", "c:1:upd"],
+    committed: ["c:0:upd"],
+    items: {
+      done: [{ key: `${key}-1`, title: "Sidebar", link: `cello://${key}-1`, summary: `Changed ${key}-1: priority high` }],
+      failed: {
+        key: `${key}-2`,
+        message: `${key}-2 was changed by Codex since you read it; read it again.`,
+      },
+      notRun: [`${key}-3`],
+    },
+  })
+  await emit(page, { kind: "turnEnded", reason: "done" })
+
+  const batchRow = panel.locator('[data-chat-write="tu-batch"]')
+  await expect(batchRow).toHaveCount(1)
+  await expect(batchRow.locator(`[data-chat-write-done="${key}-1"]`)).toContainText(`Changed ${key}-1: priority high`)
+  await expect(batchRow.locator(`[data-chat-write-failed="${key}-2"]`)).toContainText("was changed by Codex")
+  await expect(batchRow.locator(`[data-chat-write-failed="${key}-2"] [data-task-link="${key}-2"]`)).toBeVisible()
+  await expect(batchRow.locator("[data-chat-write-not-run]")).toContainText(`Not run: ${key}-3`)
+  await expect(batchRow.locator(`[data-chat-write-not-run] [data-task-link="${key}-3"]`)).toBeVisible()
+
+  await page.mouse.move(0, 0)
+  await snapPair(page, "batch-partial")
+
+  // A second toolFinished arriving after Stop updates the same write row in place with no duplicate row.
+  await emit(page, { kind: "turnEnded", reason: "stopped" })
+  await emit(page, {
+    kind: "toolFinished",
+    toolUseId: "tu-batch",
+    ok: false,
+    summary: "2 of 3 tasks done",
+    commandIds: ["c:0:upd", "c:1:upd"],
+    committed: ["c:0:upd", "c:1:upd"],
+    items: {
+      done: [
+        { key: `${key}-1`, title: "Sidebar", link: `cello://${key}-1`, summary: `Changed ${key}-1: priority high` },
+        { key: `${key}-2`, title: "Toolbar", link: `cello://${key}-2`, summary: `Changed ${key}-2: priority high` },
+      ],
+      failed: null,
+      notRun: [`${key}-3`],
+    },
+  })
+  await expect(panel.locator('[data-chat-write="tu-batch"]')).toHaveCount(1)
+  await expect(batchRow.locator("[data-chat-write-done]")).toHaveCount(2)
+  await expect(batchRow.locator("[data-chat-write-failed]")).toHaveCount(0)
+  await expect(batchRow.locator("[data-chat-write-not-run]")).toContainText(`Not run: ${key}-3`)
 })
