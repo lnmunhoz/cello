@@ -218,7 +218,7 @@ cello service uninstall            # stop it and remove the plist; data and log 
 - **Its log** is `<data folder>/logs/server.log`. `cello service status` prints its last 10 lines.
 - **One server per data folder.** `install` refuses while another server holds the folder and names it; `--replace` stops that pid after checking it's a Cello server.
 - `status` is safe any time. `install`, `restart` and `uninstall` change the machine, so run them only when asked.
-- With a remote board set, `install` and `restart` refuse: the box runs the server.
+- **It's always this Mac's board**, even with a remote board set. `install` and `restart` then print one line saying the CLI points elsewhere.
 
 ## A board on another machine
 
@@ -231,10 +231,10 @@ cello remote clear                               # back to this Mac's server
 ```
 
 - **The setting** lives in `~/.config/cello/config.json` as `{ "url": …, "token": … }`. It must be mode 600; `cello remote set` writes it that way.
-- **`CELLO_URL` wins over the file**, with its token from `CELLO_TOKEN`, else from the file. `CELLO_PORT` or `CELLO_DATA_DIR` makes a run ignore the file, so dev servers and tests stay local.
+- **`CELLO_URL` wins over the file**, with its token from `CELLO_TOKEN`, else from the file when the file's address has the same origin. `CELLO_PORT` or `CELLO_DATA_DIR` makes a run ignore the file, so dev servers and tests stay local.
 - **Nothing falls back to this Mac.** With the board down, every command fails with `Can't reach the board at <url>`, `cello backup` included. Nothing is queued.
 - **The board must be at least as new as this cello.** An older one is refused, since it would drop fields it doesn't know.
-- **`cello restore` runs on the box**, where the server can be stopped: it prints the commands.
+- **`cello restore` always restores this Mac's data folder** and never reads the setting, so the rollback works with it still in place. On the box: `docker compose stop cello && docker compose run --rm cello restore <id> && docker compose up -d`.
 - **TLS:** for an https board, `cello` trusts the certificates this Mac trusts (the system keychain), so a box behind Caddy's internal CA works once the Mac trusts Caddy's root. Nothing needs setting. If it still fails with `unable to get local issuer certificate`, the root isn't in the keychain: add it there, or as a fallback point `NODE_EXTRA_CA_CERTS` at the exported root.
 
 ## Backups

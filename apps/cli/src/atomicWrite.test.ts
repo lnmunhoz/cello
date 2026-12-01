@@ -69,6 +69,22 @@ describe("writeFileAtomically", () => {
       .toEqual(["oldest\n", "one\n", "two\n"])
   })
 
+  it("mode: makes the file with that mode, never readable by others even while it's written, and replaces a looser one", () => {
+    const file = path.join(dir, "config.json")
+    fs.writeFileSync(file, "old", { mode: 0o644 })
+    fs.chmodSync(file, 0o644)
+    const modes: number[] = []
+    const watch = { writeSync: (fd: number, data: string) => (modes.push(fs.fstatSync(fd).mode & 0o777), fs.writeSync(fd, data)) }
+    expect(writeFileAtomically(file, "secret", { backup: false, mode: 0o600, io: watch })).toEqual({ target: file, backup: null })
+    expect(modes).toEqual([0o600])
+    expect(fs.statSync(file).mode & 0o777).toBe(0o600)
+    expect(fs.readFileSync(file, "utf8")).toBe("secret")
+    const fresh = path.join(dir, "new", "config.json")
+    writeFileAtomically(fresh, "secret", { backup: false, mode: 0o600 })
+    expect(fs.statSync(fresh).mode & 0o777).toBe(0o600)
+    expect(leftovers(dir)).toEqual([])
+  })
+
   it("creates a new file and its folder, with no .bak", () => {
     const file = path.join(dir, "project", "docs", "AGENTS.md")
     expect(writeFileAtomically(file, "{}\n")).toEqual({ target: file, backup: null })

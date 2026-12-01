@@ -82,14 +82,15 @@ describe("a remote board that's down", () => {
 })
 
 describe("restore", () => {
-  it.live("refuses on a remote board, says what to run on the box, and leaves this machine alone", () =>
+  // The rollback restores the Mac's frozen copy while the remote setting is still in place.
+  it.live("stays on this machine's data folder with a remote board set, and never reads the config file", () =>
     Effect.gen(function* () {
-      const { run, url, localData } = yield* setup
+      const { run, home, localData } = yield* setup
+      fs.mkdirSync(path.dirname(configPath(home)), { recursive: true })
+      fs.writeFileSync(configPath(home), "not json", { mode: 0o644 }) // would fail any command that read it
       expect((yield* run()("restore", "20261115-120000")).failure).toBe(
-        `The board at ${url} isn't on this machine, so restore runs there. On the box: ` +
-          "docker compose stop cello && docker compose run --rm cello restore 20261115-120000 && docker compose up -d",
+        `No backup 20261115-120000 in ${path.join(localData, "backups")}. Run \`cello backup list\` to see them.`,
       )
-      expect(fs.existsSync(localData)).toBe(false)
     }).pipe(Effect.scoped))
 })
 

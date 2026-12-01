@@ -2,7 +2,7 @@ import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
 import { describe, expect, it } from "vitest"
-import { DB_FILE, DEFAULT_PORT, defaultDataDir, LOCK_FILE, lockPath, parseLock, readLock, serverUrl } from "./serverLock.ts"
+import { DB_FILE, DEFAULT_PORT, defaultDataDir, homeOf, LOCK_FILE, lockPath, parseLock, portOf, readLock, serverUrl } from "./serverLock.ts"
 
 // These values decide where the human's live board is read from (`cello start`, the desktop app, the background
 // service). They are pinned here byte for byte; change one only on purpose, with a migration for existing boards.
@@ -17,6 +17,22 @@ describe("the defaults a board is found by", () => {
   it("puts the lock file inside the data folder, and the server's address on 127.0.0.1", () => {
     expect(lockPath("/Users/lucas/.cello")).toBe("/Users/lucas/.cello/server.lock")
     expect(serverUrl(4747)).toBe("http://127.0.0.1:4747")
+  })
+})
+
+describe("portOf", () => {
+  it("is CELLO_PORT, else 4747 (an empty one counts as not set)", () => {
+    expect(portOf({ CELLO_PORT: "4748" })).toBe(4748)
+    expect(portOf({})).toBe(4747)
+    expect(portOf({ CELLO_PORT: "" })).toBe(4747)
+  })
+})
+
+describe("homeOf", () => {
+  it("is HOME, else the system's home folder (an empty one counts as not set)", () => {
+    expect(homeOf({ HOME: "/Users/me" })).toBe("/Users/me")
+    expect(homeOf({})).toBe(os.homedir())
+    expect(homeOf({ HOME: "" })).toBe(os.homedir())
   })
 })
 

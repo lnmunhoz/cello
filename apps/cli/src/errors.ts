@@ -1,6 +1,7 @@
 // Every error a command can end with, as one sentence that says what to do next. One table, keyed
 // by error tag; commands fail with CliFailure carrying that sentence.
 import type { Endpoint } from "@cello/host/endpoint"
+import { serverUrl } from "@cello/host/serverLock"
 import * as Data from "effect/Data"
 
 /** A command's failure, already explained. `cello` prints the message to stderr and exits 1. */
@@ -62,7 +63,7 @@ export const explain = (error: unknown, where: Where): string => {
       return `Cello isn't running on 127.0.0.1:${port}. Start it with \`cello start\`.`
     // Backups and restore, which work on the data folder itself while no server runs.
     case "RestoreBlocked":
-      return `Cello is running for ${e.dataDir} (pid ${e.pid}, http://127.0.0.1:${e.port}), and restore only runs while it's stopped; ` +
+      return `Cello is running for ${e.dataDir} (pid ${e.pid}, ${serverUrl(e.port)}), and restore only runs while it's stopped; ` +
         "nothing was changed. Stop it: press Ctrl-C in the terminal running `cello start`, or quit the Cello desktop app " +
         `(there's no \`cello stop\` yet). Then run \`cello restore ${e.id}\` again.`
     case "RestoreFailed": {

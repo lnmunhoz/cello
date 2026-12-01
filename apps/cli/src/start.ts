@@ -7,7 +7,8 @@ import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as HttpServer from "effect/http/HttpServer"
-import { CliEnv, dataDirOf, portOf } from "./env.ts"
+import { portOf, serverUrl } from "@cello/host/serverLock"
+import { CliEnv, dataDirOf } from "./env.ts"
 import { CliFailure } from "./errors.ts"
 import { webFor } from "./web.ts"
 
@@ -22,7 +23,7 @@ export const start = Effect.gen(function* () {
     const context = yield* Layer.build(Server.layer({ dataDir, port, humanName: gitUserName(), web: files, commit: build?.commit ?? null, checkout: build?.checkout }))
     const address = Context.get(context, HttpServer.HttpServer).address
     const bound = "port" in address ? address.port : port
-    yield* Console.log(`Cello is running at http://127.0.0.1:${bound} (data in ${dataDir}${files ? "" : "; no web app found"})`)
+    yield* Console.log(`Cello is running at ${serverUrl(bound)} (data in ${dataDir}${files ? "" : "; no web app found"})`)
     return yield* Effect.never
   }))
 }).pipe(

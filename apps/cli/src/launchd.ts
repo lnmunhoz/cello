@@ -10,7 +10,7 @@ import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
 import { isAlive } from "@cello/server/process/isAlive"
-import { DEFAULT_PORT, type LockInfo, lockPath, readLock } from "@cello/host/serverLock"
+import { DEFAULT_PORT, homeOf, type LockInfo, lockPath, readLock } from "@cello/host/serverLock"
 import {
   type InstalledService,
   type JobState,
@@ -60,7 +60,6 @@ const LOG_LINES = 10
 export type ServerBuild<R> = (port: number) => Effect.Effect<{ readonly version: string; readonly commit: string | null } | null, never, R>
 
 const uid = () => process.getuid?.() ?? 0
-const homeOf = (env: Env) => env.HOME || os.homedir()
 
 const fail = (message: string) => Effect.fail(new CliFailure({ message }))
 

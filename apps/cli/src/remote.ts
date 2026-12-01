@@ -2,11 +2,11 @@
 // then talks to, and how the CLI trusts its certificate. The rules for which board a run uses are
 // @cello/host/endpoint's; this file writes the setting.
 import * as fs from "node:fs"
-import * as path from "node:path"
 import * as tls from "node:tls"
 import type * as Socket from "effect/socket/Socket"
 import { type ConfigFile, configPath, type Endpoint, EndpointError, parseBoardUrl, readConfigFile, remoteEndpoint } from "@cello/host/endpoint"
 import { shortCommit } from "@cello/release/build"
+import { writeFileAtomically } from "./atomicWrite.ts"
 
 /** How `cello remote` reads, writes and deletes the config file; tests pass files in memory. */
 export interface RemoteFiles {
@@ -19,14 +19,7 @@ export interface RemoteFiles {
 
 export const diskFiles: RemoteFiles = {
   read: readConfigFile,
-  write: (file, text) => {
-    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
-    // A fresh file made with mode 600, renamed over the old one, so the token is never readable by others.
-    const temp = `${file}.${process.pid}.tmp`
-    fs.rmSync(temp, { force: true })
-    fs.writeFileSync(temp, text, { mode: 0o600, flag: "wx" })
-    fs.renameSync(temp, file)
-  },
+  write: (file, text) => void writeFileAtomically(file, text, { backup: false, mode: 0o600 }),
   remove: (file) => {
     if (!fs.existsSync(file)) return false
     fs.rmSync(file)

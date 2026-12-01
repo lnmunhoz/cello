@@ -22,6 +22,7 @@ import {
   type Task,
 } from "@cello/contract/entities"
 import { configPath, type Endpoint, localEndpoint, readConfigFile, resolveEndpoint } from "@cello/host/endpoint"
+import { homeOf, portOf } from "@cello/host/serverLock"
 import { BACKUPS_DIR } from "@cello/server/backup/BackupService"
 import { isAlive } from "@cello/server/process/isAlive"
 import { BackupFailed, backupOffline, listBackups, reasonOf, restore } from "@cello/server/backup/offline"
@@ -1207,17 +1208,11 @@ const restoreCommand = Command.make("restore", {
   json: Flag.Boolean("json").pipe(Flag.withDefault(false), Flag.withDescription("Print what was restored, and the safety backup, as JSON.")),
 }, (input) =>
   Effect.gen(function* () {
+    // Always this machine's data folder, without reading the remote setting: the rollback from the box restores
+    // the Mac's copy while that setting is still in place. The box restores its own with docker compose.
     const { env, now } = yield* CliEnv
-    const endpoint = yield* endpointOf
-    // The box's data folder is the container's; restoring there needs the server stopped, which only the box can do.
-    if (endpoint.kind === "remote") {
-      return yield* new CliFailure({
-        message: `The board at ${endpoint.httpUrl} isn't on this machine, so restore runs there. On the box: ` +
-          `docker compose stop cello && docker compose run --rm cello restore ${input.id} && docker compose up -d`,
-      })
-    }
     const restored = yield* restore({ dataDir: dataDirOf(env), id: input.id }).pipe(
-      Effect.mapError((error) => new CliFailure({ message: explain(error, { endpoint, now: now() }) })),
+      Effect.mapError((error) => new CliFailure({ message: explain(error, { endpoint: localEndpoint(portOf(env)), now: now() }) })),
     )
     if (input.json) return yield* printJson(restored)
     const { backup, safety, assets } = restored
@@ -1366,9 +1361,16 @@ const serverBuildAt = (port: number) =>
     { whenDown: Effect.succeed(null) },
   ).pipe(Effect.catch(() => Effect.succeed(null)))
 
-/** Fails when the board is on another machine: the box runs its server, so there's no service to run here. */
-const localOnly = Effect.flatMap(endpointOf, (endpoint) =>
-  endpoint.kind === "remote" ? Effect.fail(new CliFailure({ message: "The box runs the server; nothing to install here." })) : Effect.void)
+/**
+ * The service always runs this machine's board, whatever board the CLI points at (the release deploy restarts
+ * it). With a remote board set, says so once; a setting that can't be used says nothing here.
+ */
+const warnIfRemote = Effect.gen(function* () {
+  const endpoint = yield* endpointOf.pipe(Effect.option)
+  if (endpoint._tag === "Some" && endpoint.value.kind === "remote") {
+    yield* Console.error(`This CLI points at ${endpoint.value.httpUrl}; the local board won't be used until \`cello remote clear\`.`)
+  }
+})
 
 const serviceInstall = Command.make("install", {
   replace: Flag.Boolean("replace").pipe(
@@ -1388,7 +1390,7 @@ const serviceInstall = Command.make("install", {
     ),
   ),
 }, (input) =>
-  localOnly.pipe(
+  warnIfRemote.pipe(
     Effect.andThen(installService({ replace: input.replace, temporary: input.temporary }, serverBuildAt)),
     Effect.flatMap((done) => print(installText(done))),
   )).pipe(
@@ -1429,7 +1431,7 @@ const serviceStatusCommand = Command.make("status", {
   )
 
 const serviceRestart = Command.make("restart", {}, () =>
-  localOnly.pipe(
+  warnIfRemote.pipe(
     Effect.andThen(restartService(serverBuildAt)),
     Effect.flatMap(({ program, pid, port }) => print(restartedText(program, pid, port))),
   )).pipe(
@@ -1467,8 +1469,6 @@ const service = Command.make("service").pipe(
 )
 
 // ── a board on another machine (CEL-237) ────────────────────────────────────────────────────────
-
-const homeOf = (env: Env) => env.HOME || os.homedir()
 
 /** The board's build, without the version check: `cello remote` shows it even when it's older. */
 const boardBuild = (endpoint: Endpoint, checkVersion: boolean) =>

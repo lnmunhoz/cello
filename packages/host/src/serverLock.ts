@@ -3,7 +3,10 @@
 // the lock and the database to find a board) all use these, so they can't drift apart (CEL-18, after CEL-14 copied
 // them into the desktop app). packages/host/src/serverLock.test.ts pins every value.
 import * as fs from "node:fs"
+import * as os from "node:os"
 import * as path from "node:path"
+
+type Env = Readonly<Record<string, string | undefined>>
 
 /** The port `cello start` listens on without CELLO_PORT. */
 export const DEFAULT_PORT = 4747
@@ -11,6 +14,12 @@ export const DEFAULT_PORT = 4747
 export const LOCK_FILE = "server.lock"
 /** The database a board keeps in its data folder: a folder with it is a board. */
 export const DB_FILE = "cello.db"
+
+/** The port a server listens on and the CLI calls: CELLO_PORT, else 4747 (an empty one counts as not set). */
+export const portOf = (env: Env): number => Number(env.CELLO_PORT || DEFAULT_PORT)
+
+/** The home folder: HOME, else the system's (an empty HOME counts as not set). */
+export const homeOf = (env: Env): string => env.HOME || os.homedir()
 
 /** The data folder `cello start` serves without CELLO_DATA_DIR, under the home folder. */
 export const defaultDataDir = (home: string): string => path.join(home, ".cello")

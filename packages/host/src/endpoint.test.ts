@@ -2,7 +2,7 @@ import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
 import { describe, expect, it } from "vitest"
-import { parseBoardUrl, configPath, type ConfigFile, readConfigFile, resolveEndpoint } from "./endpoint.ts"
+import { configPath, type ConfigFile, localEndpoint, parseBoardUrl, readConfigFile, resolveEndpoint } from "./endpoint.ts"
 
 const HOME = "/Users/lucas"
 const CONFIG = "/Users/lucas/.config/cello/config.json"
@@ -33,14 +33,20 @@ describe("resolveEndpoint", () => {
     })
   })
 
-  it("lets CELLO_URL win over the file, with CELLO_TOKEN, else the file's token", () => {
+  it("lets CELLO_URL win over the file, with CELLO_TOKEN, else the file's token for the same origin", () => {
     expect(resolveEndpoint({ HOME, CELLO_URL: "http://other.box:8080/", CELLO_TOKEN: "env-token" }, reader(box))).toEqual({
       kind: "remote",
       httpUrl: "http://other.box:8080",
       wsUrl: "ws://other.box:8080/rpc",
       token: "env-token",
     })
-    expect(resolveEndpoint({ HOME, CELLO_URL: "https://other.box" }, reader(box))).toMatchObject({ httpUrl: "https://other.box", token: "saved-token" })
+    expect(resolveEndpoint({ HOME, CELLO_URL: "https://cello.box/" }, reader(box))).toMatchObject({ httpUrl: "https://cello.box", token: "saved-token" })
+  })
+
+  it("never sends the file's token to another host than the one it was saved for", () => {
+    for (const other of ["https://other.box", "http://cello.box", "https://cello.box:8443", "https://evil.example/cello.box"]) {
+      expect(() => resolveEndpoint({ HOME, CELLO_URL: other }, reader(box))).toThrow("CELLO_URL is set but no token")
+    }
   })
 
   it("fails when CELLO_URL has no token, or isn't a web address", () => {
@@ -61,7 +67,16 @@ describe("resolveEndpoint", () => {
   })
 
   it("fails on a file that isn't valid JSON, or lacks the address or the token", () => {
-    expect(() => resolveEndpoint({ HOME }, reader(saved("{")))).toThrow("config.json is not valid: ")
+    expect(() => resolveEndpoint({ HOME }, reader(saved("{")))).toThrow("config.json is not valid: not valid JSON")
+    // The parser's message can quote the file, token included; the error never does.
+    let message = ""
+    try {
+      resolveEndpoint({ HOME }, reader(saved('{"url":"https://cello.box","token":"s3cret-token" oops}')))
+    } catch (error) {
+      message = (error as Error).message
+    }
+    expect(message).toContain("not valid JSON")
+    expect(message).not.toContain("s3cret")
     expect(() => resolveEndpoint({ HOME }, reader(saved({ token: "t" })))).toThrow("config.json is not valid: url must be an http or https address")
     expect(() => resolveEndpoint({ HOME }, reader(saved({ url: "https://cello.box", token: "" })))).toThrow("config.json is not valid: token is missing")
   })
@@ -79,6 +94,14 @@ describe("parseBoardUrl", () => {
     expect(parseBoardUrl("ftp://cello.box")).toBeNull()
     expect(parseBoardUrl("cello.box")).toBeNull()
   })
+
+  it("keeps a path prefix, and refuses a query, a fragment or a user name and password", () => {
+    expect(parseBoardUrl("https://cello.box/prefix/")).toBe("https://cello.box/prefix")
+    expect(parseBoardUrl("https://cello.box?x=1")).toBeNull()
+    expect(parseBoardUrl("https://cello.box/#a")).toBeNull()
+    expect(parseBoardUrl("https://u:pw@cello.box")).toBeNull()
+    expect(parseBoardUrl("https://u@cello.box")).toBeNull()
+  })
 })
 
 describe("readConfigFile", () => {
@@ -88,5 +111,26 @@ describe("readConfigFile", () => {
     expect(readConfigFile(file)).toBeUndefined()
     fs.writeFileSync(file, "{}", { mode: 0o600 })
     expect(readConfigFile(file)).toEqual({ text: "{}", mode: fs.statSync(file).mode })
+  })
+
+  // A config that can't be read at all must not break local mode.
+  it("is undefined when a file stands where its folder should be, or the folder can't be read", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cello-endpoint-"))
+    fs.writeFileSync(path.join(dir, ".config"), "")
+    expect(readConfigFile(configPath(dir))).toBeUndefined() // ENOTDIR
+    expect(resolveEndpoint({ HOME: dir }, readConfigFile)).toEqual(localEndpoint(4747))
+  })
+
+  it.skipIf(process.getuid?.() === 0)("is undefined for a folder this user can't enter (EACCES)", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cello-endpoint-"))
+    const file = configPath(dir)
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, "{}", { mode: 0o600 })
+    fs.chmodSync(path.dirname(file), 0o000)
+    try {
+      expect(readConfigFile(file)).toBeUndefined()
+    } finally {
+      fs.chmodSync(path.dirname(file), 0o700)
+    }
   })
 })

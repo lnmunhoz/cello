@@ -2,9 +2,8 @@
 // box, behind Caddy) named by CELLO_URL or ~/.config/cello/config.json. Pure apart from readConfigFile; the
 // caller passes the reader, so tests never read the real config file.
 import * as fs from "node:fs"
-import * as os from "node:os"
 import * as path from "node:path"
-import { DEFAULT_PORT, serverUrl } from "./serverLock.ts"
+import { homeOf, portOf, serverUrl } from "./serverLock.ts"
 
 export type Endpoint =
   | { readonly kind: "local"; readonly port: number; readonly httpUrl: string; readonly wsUrl: string }
@@ -22,10 +21,15 @@ export class EndpointError extends Error {}
 /** Where `cello remote set` saves the board's address and token. */
 export const configPath = (home: string): string => path.join(home, ".config", "cello", "config.json")
 
-/** A board's web address without the trailing slash; null unless it's http or https. */
+/**
+ * A board's web address, its origin and path without the trailing slash; null unless it's http or https, or
+ * when it has a query, a fragment or a user name (the token goes in a header, never in the address).
+ */
 export const parseBoardUrl = (raw: string): string | null => {
   const url = URL.parse(raw.trim())
-  return url && (url.protocol === "http:" || url.protocol === "https:") ? url.href.replace(/\/+$/, "") : null
+  if (!url || (url.protocol !== "http:" && url.protocol !== "https:")) return null
+  if (url.search || url.hash || url.username || url.password || raw.includes("?") || raw.includes("#")) return null
+  return `${url.origin}${url.pathname}`.replace(/\/+$/, "")
 }
 
 const withWs = (httpUrl: string) => `${httpUrl.replace(/^http/, "ws")}/rpc`
@@ -36,13 +40,15 @@ export const localEndpoint = (port: number): Endpoint => ({ kind: "local", port,
 /** A board elsewhere, at `httpUrl` (as parseBoardUrl gives it), reached with `token`. */
 export const remoteEndpoint = (httpUrl: string, token: string): Endpoint => ({ kind: "remote", httpUrl, wsUrl: withWs(httpUrl), token })
 
-/** The file's text and mode; undefined when there's no file. */
+/**
+ * The file's text and mode; undefined when it can't be read at all (missing, a file where its folder should be,
+ * no permission), so local mode never breaks on it. A file that is there but wrong fails in resolveEndpoint.
+ */
 export const readConfigFile = (file: string): ConfigFile | undefined => {
   try {
     return { mode: fs.statSync(file).mode, text: fs.readFileSync(file, "utf8") }
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined
-    throw new EndpointError(`Can't read ${file}: ${(error as Error).message}`)
+  } catch {
+    return undefined
   }
 }
 
@@ -55,8 +61,9 @@ const savedConfig = (file: string, readFile: (path: string) => ConfigFile | unde
   let value: { url?: unknown; token?: unknown }
   try {
     value = JSON.parse(found.text) ?? {}
-  } catch (error) {
-    throw invalid((error as Error).message)
+  } catch {
+    // Not the parser's message: it can quote the file, token included.
+    throw invalid("not valid JSON")
   }
   const url = typeof value.url === "string" ? parseBoardUrl(value.url) : null
   if (url === null) throw invalid("url must be an http or https address")
@@ -72,14 +79,17 @@ const savedConfig = (file: string, readFile: (path: string) => ConfigFile | unde
  */
 export const resolveEndpoint = (env: Readonly<Record<string, string | undefined>>, readFile: (path: string) => ConfigFile | undefined): Endpoint => {
   const fileApplies = !env.CELLO_PORT && !env.CELLO_DATA_DIR
-  const saved = () => fileApplies ? savedConfig(configPath(env.HOME || os.homedir()), readFile) : undefined
+  const saved = () => fileApplies ? savedConfig(configPath(homeOf(env)), readFile) : undefined
   if (env.CELLO_URL) {
     const url = parseBoardUrl(env.CELLO_URL)
     if (url === null) throw new EndpointError(`CELLO_URL must be an http or https address, like https://cello.box; it is "${env.CELLO_URL}".`)
-    const token = env.CELLO_TOKEN || saved()?.token
+    // The file's token only goes to the host it was saved for.
+    const sameOrigin = (config: { url: string } | undefined) => config !== undefined && new URL(config.url).origin === new URL(url).origin
+    const config = env.CELLO_TOKEN ? undefined : saved()
+    const token = env.CELLO_TOKEN || (sameOrigin(config) ? config!.token : undefined)
     if (!token) throw new EndpointError("CELLO_URL is set but no token: set CELLO_TOKEN too, or save one with `cello remote set`.")
     return remoteEndpoint(url, token)
   }
   const config = saved()
-  return config ? remoteEndpoint(config.url, config.token) : localEndpoint(Number(env.CELLO_PORT || DEFAULT_PORT))
+  return config ? remoteEndpoint(config.url, config.token) : localEndpoint(portOf(env))
 }
