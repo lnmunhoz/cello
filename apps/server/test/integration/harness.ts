@@ -1,4 +1,7 @@
-// Real servers on ephemeral ports with temp data folders, and real clients over WebSockets.
+// Real servers on ephemeral ports with temp data folders, real clients over WebSockets, and files uploaded
+// over HTTP as the CLI uploads them.
+import * as fs from "node:fs"
+import * as path from "node:path"
 import * as BunSocket from "@effect/platform-bun/BunSocket"
 import { CelloClient, makeClientLayer } from "@cello/client/client"
 import { SOURCE_HEADER } from "@cello/contract/rpcs"
@@ -24,3 +27,14 @@ export const connect = (
 /** Runs `use` with a client in its own scope, so closing it is a real disconnect. */
 export const withClient = <A, E, R>(port: number, use: (client: CelloClient["Service"]) => Effect.Effect<A, E, R>) =>
   Effect.scoped(Effect.flatMap(connect(port), use))
+
+/** POST /uploads?name=<file>: `file` uploaded as the CLI uploads it, as a page's or comment's file names it. */
+export const upload = (port: number, file: string) =>
+  Effect.promise(async () => {
+    const response = await fetch(`http://127.0.0.1:${port}/uploads?name=${encodeURIComponent(path.basename(file))}`, {
+      method: "POST",
+      body: fs.readFileSync(file),
+    })
+    if (response.status !== 201) throw new Error(`upload of ${file} answered ${response.status}: ${await response.text()}`)
+    return { path: file, upload: ((await response.json()) as { id: string }).id }
+  })

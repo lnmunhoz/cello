@@ -14,7 +14,7 @@ A local task board for one developer. Agents and scripts can use it through the 
 
 ## Ways to hurt yourself
 
-1. **Touching real data outside the CLI.** `~/.cello/` is the human's live board, served by `cello start` on port 4747. Agents read and change it **only through the `cello` CLI**. Dev servers and tests use `<worktree>/.cello/` (port 4748) or a temp folder. They never open, copy over or delete anything in `~/.cello/`.
+1. **Touching real data outside the CLI.** The human's live board is `~/.cello/`, served by `cello start` on port 4747, or on the box (`https://cello.box`, [docs/self-hosting.md](docs/self-hosting.md)) when `cello remote status` says so. Either way agents read and change it **only through the `cello` CLI**, never by ssh, Docker or the files. Dev servers and tests use `<worktree>/.cello/` (port 4748) or a temp folder. They never open, copy over or delete anything in `~/.cello/`.
 2. **Killing by pattern.** Stop only processes you started, by the PID you captured.
 3. **Logic in a handler.** RPC handlers, CLI commands and (later) MCP tools decode input, call one service method and map errors. Anything else belongs in a service, or it's missing from the other entry points.
 
@@ -62,6 +62,7 @@ bun run dev                  # server on 4748 with data in ./.cello, Vite on 519
 bun run test:e2e             # web e2e (Playwright) in Docker; -- e2e/board.spec.ts picks a spec
 bun run test:docker          # everything in Docker: unit + integration, typecheck, web and desktop e2e
 bun run test:docker:desktop  # desktop (Electron) e2e in Docker under Xvfb; -- <spec>
+bun run test:docker:server   # builds the self-hosting image and smoke-tests it (token, banner, 401)
 bun run test:e2e:local       # web e2e here in headless Chromium, when Docker isn't an option
 bun run docs:cli             # regenerate docs/cli.md's reference and `cello guide`
 bun run release              # only when the human says: release and deploy (minor when a feature ships, else patch); -- patch | minor | major, -- --dry-run

@@ -10,10 +10,11 @@ import { formatBytes as bytes } from "@cello/text/bytes"
 import { writePng } from "@cello/server/testing/media"
 import { startServer, tempDataDir } from "@cello/server/testing/servers"
 import { describe, expect, it } from "@effect/vitest"
+import * as Cause from "effect/Cause"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Scope from "effect/Scope"
-import { AGENT_SOURCE, connect } from "../../../server/test/integration/harness.ts"
+import { AGENT_SOURCE, connect, upload } from "../../../server/test/integration/harness.ts"
 import { localTime } from "../../src/format.ts"
 import { cello, TEST_HOME } from "./cli.ts"
 
@@ -31,7 +32,7 @@ const setup = Effect.gen(function* () {
   fs.mkdirSync(scratch)
   const second = writePng(scratch, "after.png")
   fs.appendFileSync(second, "2") // a different file, so the asset store keeps two
-  yield* agent["comment.add"]({ commandId: newCommandId(), taskId: task.id, body: "Evidence", files: [{ path: writePng(scratch, "board.png") }, { path: second }] })
+  yield* agent["comment.add"]({ commandId: newCommandId(), taskId: task.id, body: "Evidence", files: [yield* upload(port, writePng(scratch, "board.png")), yield* upload(port, second)] })
   const run = cello({ port, cwd: dataDir, env: { CELLO_DATA_DIR: dataDir } })
   const stop = Scope.close(running, Exit.void)
   return { dataDir, port, human, project, task, run, stop }
@@ -53,6 +54,30 @@ describe("the test harness", () => {
       expect((yield* forgetful("backup")).failure).toBe(`There's no Cello database in ${path.join(TEST_HOME, ".cello")} yet, so there's nothing to back up.`)
       expect((yield* forgetful("restore", "20261115-120000")).failure).toContain(path.join(TEST_HOME, ".cello", "backups"))
       expect(fs.existsSync(TEST_HOME)).toBe(false)
+    }).pipe(Effect.scoped))
+
+  it.live("refuses a HOME that's empty or outside the temp folder, and CELLO_PORT 4747 whatever the board", () =>
+    Effect.gen(function* () {
+      const scratch = yield* tempDataDir
+      const refusal = (output: Effect.Effect<unknown>) =>
+        Effect.map(Effect.exit(output), (exit) => Exit.isFailure(exit) ? (Cause.squash(exit.cause) as Error).message : "ran")
+      const as = (env: Record<string, string>, readsConfigFile?: true) =>
+        cello({ port: 1, cwd: scratch, env: { CELLO_DATA_DIR: scratch, ...env }, ...(readsConfigFile ? { readsConfigFile } : {}) })
+      const homeRefused = (home: string) => `A test command needs a HOME inside ${os.tmpdir()}; it is "${home}".`
+      expect(yield* refusal(as({ HOME: "" })("backup", "list"))).toBe(homeRefused(""))
+      expect(yield* refusal(as({ HOME: os.homedir() })("backup", "list"))).toBe(homeRefused(os.homedir()))
+      expect(yield* refusal(as({ HOME: "../../../.." })("backup", "list"))).toBe(homeRefused("../../../.."))
+
+      const live = "A test command would reach the live board on 4747: set CELLO_PORT."
+      const remote = { CELLO_URL: "http://127.0.0.1:1", CELLO_TOKEN: "t" }
+      expect(yield* refusal(as({ CELLO_PORT: "4747" })("backup", "list"))).toBe(live)
+      expect(yield* refusal(as({ CELLO_PORT: "4747", ...remote })("task", "list"))).toBe(live)
+      expect(yield* refusal(as({ CELLO_PORT: "", CELLO_DATA_DIR: "" })("restore", "20261115-120000"))).toBe(live)
+      // A test of the config file leaves CELLO_PORT unset on purpose; still never a local board, start or service.
+      expect(yield* refusal(as({ CELLO_PORT: "", CELLO_DATA_DIR: "" }, true)("task", "list"))).toBe(live)
+      expect(yield* refusal(as({ CELLO_PORT: "", ...remote }, true)("start"))).toBe(live)
+      expect(yield* refusal(as({ CELLO_PORT: "", ...remote }, true)("service", "status"))).toBe(live)
+      expect(yield* refusal(as({ CELLO_PORT: "", ...remote }, true)("task", "list"))).toBe("ran")
     }).pipe(Effect.scoped))
 })
 

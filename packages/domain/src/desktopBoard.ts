@@ -19,6 +19,11 @@ export interface DesktopBoardState {
   readonly switching: boolean
   /** Why the last switch was refused (a folder that isn't a full path, a port out of range). */
   readonly error: string | null
+  /**
+   * The address of the board on another machine the app opened instead (CEL-237, `cello remote set`); null for the
+   * app's own. Folder and port don't apply then.
+   */
+  readonly remote: string | null
 }
 
 /** Switch the app to another board: its folder (a full path or one under ~) and port. */

@@ -7,6 +7,7 @@ import * as os from "node:os"
 import * as path from "node:path"
 import { parseDesktopBoardCommand } from "@cello/domain/desktopBoard"
 import { parseFlavor } from "@cello/release/flavor"
+import { readConfigFile } from "@cello/host/endpoint"
 import { parsePrint, plistPath, serviceLogPath, serviceTarget } from "@cello/host/launchAgent"
 import { parseUpdateCommand } from "@cello/release/updates"
 import { app, BaseWindow, dialog, Menu, session, shell, webContents } from "electron"
@@ -29,7 +30,8 @@ import {
   type SavedBoard,
 } from "./server/board.ts"
 import { DB_FILE } from "@cello/host/serverLock"
-import { celloCommand, isBoardTooNew, planServer, serviceFor, serviceInstaller, takenPortMessage } from "./server/plan.ts"
+import { forgetRemote, openRemote } from "./server/remoteBoard.ts"
+import { celloCommand, isBoardTooNew, planBoard, planServer, type RemoteBoard, serviceFor, serviceInstaller, takenPortMessage } from "./server/plan.ts"
 import { answerOf, parseQuitChoice, planQuit, QUIT_CHOICE_FILE, QUIT_QUESTION, type QuitAnswer, type QuitChoice, serverStatusLabel } from "./server/quit.ts"
 import { connectServer, installService, lockHolder, type Server, startDetached, survey } from "./server/sidecar.ts"
 import { appNotice, boardNotice, bundleOf, relaunchOptions, restartTarget, stampFile, type AppNotice } from "./update/appUpdate.ts"
@@ -93,6 +95,8 @@ if (!app.requestSingleInstanceLock()) {
 function run() {
   let main: MainWindow | null = null
   let server: Server | null = null
+  /** The board on another machine the app opened (CEL-237, ~/.config/cello/config.json); null for its own server's. */
+  let remote: RemoteBoard | null = null
   let boardLoaded = false
   /** Links that arrived before the board was up (macOS sends a launch link to open-url early). */
   const pending: CelloLink[] = []
@@ -187,7 +191,8 @@ function run() {
     if (entries.includes(DB_FILE)) return "board"
     return entries.every((name) => name === ".DS_Store") ? "empty" : "other"
   }
-  const showBoard = () => live()?.showBoardState(boardState({ board: config, setBy: launched.setBy, home, switching: boardSwitching, error: boardError }))
+  const showBoard = () =>
+    live()?.showBoardState(boardState({ board: config, setBy: launched.setBy, home, switching: boardSwitching, error: boardError, remote: remote?.httpUrl ?? null }))
   /** The `cello` the app starts servers with. */
   const appCommand = () =>
     celloCommand({ env: process.env, isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, repoRoot: files.repoRoot, exists: fs.existsSync })
@@ -233,9 +238,9 @@ function run() {
    */
   const refreshMenu = async () => {
     if (!menuActions) return
-    const pid = lockHolder(config.dataDir)
+    const pid = remote ? null : lockHolder(config.dataDir)
     const service = !!server && !server.startedByUs && serviceInstalled() && pid !== null && (await serviceJobPid()) === pid
-    const status = serverStatusLabel(server && { startedByUs: server.startedByUs, service, pid })
+    const status = remote ? `Board: ${remote.httpUrl}` : serverStatusLabel(server && { startedByUs: server.startedByUs, service, pid })
     const note = server?.serviceProblem ? `Background service didn't start (${server.serviceProblem}): run cello service status` : null
     const key = `${status}\n${note}`
     if (key === menuKey || !menuActions) return
@@ -389,6 +394,9 @@ function run() {
     return saveBoard(checked)
   }
 
+  /** The sessions a board on another machine opens in (remoteBoard.ts): the board's and the browser panel's. */
+  const boardSessions = () => [session.defaultSession, session.fromPartition(PANEL_PARTITION)]
+
   /**
    * Finds or starts the server for the board, asking what to do when it can't (or when no board can open yet:
    * board.json unreadable, CELLO_PORT not a port): try again, use the default board, use another board (a folder
@@ -399,8 +407,22 @@ function run() {
     const command = appCommand()
     for (;;) {
       const { port, dataDir } = config
+      // ~/.config/cello/config.json is read at each try, so Try Again picks up a fixed or cleared one.
+      const plan = planBoard(process.env, readConfigFile)
+      // Nothing of a board an earlier try opened stays in the sessions (a cleared or broken config, then Try Again).
+      if (plan.kind !== "remote") await forgetRemote(boardSessions())
       let message: string
-      if (boardProblem !== null) {
+      if (plan.kind === "remote") {
+        const refused = await openRemote(plan, boardSessions(), (url, init) => session.defaultSession.fetch(url, init))
+        if (refused === null) {
+          remote = plan
+          showBoard()
+          return { url: plan.httpUrl, startedByUs: false, stop: async () => {} }
+        }
+        message = refused
+      } else if (plan.kind === "problem") {
+        message = plan.message
+      } else if (boardProblem !== null) {
         message = boardProblem
       } else {
         try {
@@ -418,7 +440,8 @@ function run() {
         }
       }
       window.showMessage(message)
-      const canSwitch = launched.setBy.length === 0
+      // A board.json switch can't help while the config file names (or breaks) a board on another machine.
+      const canSwitch = launched.setBy.length === 0 && plan.kind === "local"
       const onDefault = isDefaultBoard(config, home) && boardProblem === null
       const choices = [
         "Try Again",
@@ -428,7 +451,11 @@ function run() {
       ] as const
       const { response } = await dialog.showMessageBox({
         type: "error",
-        message: isBoardTooNew(message)
+        message: plan.kind === "remote"
+          ? `${identity.name} can't open the board at ${plan.httpUrl}`
+          : plan.kind === "problem"
+          ? `${identity.name} can't read ~/.config/cello/config.json`
+          : isBoardTooNew(message)
           ? `${identity.name} can't open this board`
           : boardProblem !== null
           ? `${identity.name} can't open a board yet`
@@ -486,7 +513,8 @@ function run() {
    */
   function boardCommand(message: unknown) {
     const command = parseDesktopBoardCommand(message)
-    if (!command || boardSwitching) return
+    // A board on another machine has no folder or port here (CEL-237): Settings offers no switch then.
+    if (!command || boardSwitching || remote) return
     if (launched.setBy.length > 0) {
       boardError = `${launched.setBy.join(" and ")} set the board for this launch. Start the app without them to change it here.`
       return showBoard()

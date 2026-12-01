@@ -109,6 +109,23 @@ describe("cello service install", () => {
       expect(calls()).toEqual([])
     }).pipe(Effect.scoped))
 
+  // CEL-237: the service is always this Mac's board (the release deploy restarts it), whatever board the CLI points at.
+  it.live("installs and restarts with a remote board set, warning once that the CLI points elsewhere; a bad setting doesn't stop it", () =>
+    Effect.gen(function* () {
+      const { runWith, plist, calls } = yield* setup()
+      const warning = "This CLI points at https://cello.box; the local board won't be used until `cello remote clear`."
+      const remote = runWith({ CELLO_URL: "https://cello.box", CELLO_TOKEN: "t" })
+      const installed = yield* remote("service", "install", "--temporary")
+      expect(installed.failure).toBeNull()
+      expect(installed.err).toBe(warning)
+      expect(fs.existsSync(plist)).toBe(true)
+      expect(calls()).toEqual([`enable ${TARGET}`, `bootstrap gui/${UID} ${plist}`])
+      // CELLO_URL without a token is a setting that can't be used: no warning, and no failure either.
+      const unusable = yield* runWith({ CELLO_URL: "https://cello.box" })("service", "status")
+      expect(unusable.failure).toBeNull()
+      expect(unusable.err).toBeUndefined()
+    }).pipe(Effect.scoped))
+
   it.live("refuses a CELLO_PORT that isn't a port, and a HOME that isn't an absolute path", () =>
     Effect.gen(function* () {
       const { runWith, plist } = yield* setup()

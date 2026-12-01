@@ -16,8 +16,31 @@ export const useDesktopBoard = (): DesktopBoardState | null => {
 
 const switchBoard = (dataDir: string, port: number) => window.celloDesktop?.board?.command({ kind: "switch", dataDir, port })
 
+/**
+ * A board on another machine (CEL-237): ~/.config/cello/config.json names it, for the CLI and this app alike, so a
+ * folder and port would be ignored. Only `cello remote clear` brings back the board on this Mac.
+ */
+function RemoteBoard({ url }: { url: string }) {
+  return (
+    <div className="flex flex-col gap-2 rounded-lg border border-line px-3 py-3 text-[13px]" data-board-settings>
+      <p>
+        This app opens the board at <span className="font-medium">{url}</span>, set by <code>cello remote set</code> in
+        ~/.config/cello/config.json, like the CLI. It starts no server on this Mac.
+      </p>
+      <p className="text-muted">
+        To use the board on this Mac again, run <code>cello remote clear</code> and restart the app.
+      </p>
+    </div>
+  )
+}
+
 /** Keyed by the board in use, so the fields start from it again after a switch. */
 export function BoardSettings({ state }: { state: DesktopBoardState }) {
+  if (state.remote !== null) return <RemoteBoard url={state.remote} />
+  return <LocalBoard state={state} />
+}
+
+function LocalBoard({ state }: { state: DesktopBoardState }) {
   const [dataDir, setDataDir] = useState(state.dataDir)
   const [port, setPort] = useState(String(state.port))
   const locked = state.setBy.length > 0

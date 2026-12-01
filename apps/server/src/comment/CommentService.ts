@@ -1,10 +1,9 @@
 // Comments on a task. Deleting sets `deleted_at`; nothing is hard-deleted. Adding, editing or deleting
 // one is activity on its task: the task's last change becomes the commenter's, in the same transaction.
 // A comment can carry screenshots (CEL-73): the human's are uploaded while writing (`upload`, drafts of the
-// task's comment box, no event) and named by id on send; the CLI's are image files copied in.
+// task's comment box, no event) and named by id on send; the CLI's are image files it uploaded, copied in.
 // Emoji reactions on a comment (CEL-77) are no activity on the task: they leave it alone, and removing
 // one deletes its row (its events keep the history).
-import * as path from "node:path"
 import type { Attachment, Comment } from "@cello/contract/entities"
 import { type HumanOnly, Invalid, NotFound } from "@cello/contract/errors"
 import type { Caller, EvidenceFile } from "@cello/contract/rpcs"
@@ -18,9 +17,10 @@ import { newId } from "../persistence/ids.ts"
 import { selectComments, selectReactions } from "../persistence/rows.ts"
 import * as Seed from "../persistence/Seed.ts"
 import * as AssetStore from "../attachment/AssetStore.ts"
-import { checkFile } from "../attachment/evidence.ts"
+import { checkFiles } from "../attachment/evidence.ts"
 import { TaskService } from "../task/TaskService.ts"
 import * as Drafts from "../upload/drafts.ts"
+import * as Uploads from "../upload/Uploads.ts"
 import { requireText } from "../validation.ts"
 
 /** What a new comment says, and the screenshots it carries. */
@@ -30,7 +30,7 @@ export interface NewComment {
   readonly body: string
   /** The human's drafts (`upload`) of this task's comment box, in any order; they show in the order pasted. */
   readonly attachmentIds?: ReadonlyArray<string> | undefined
-  /** The CLI's image files: absolute paths on this machine, copied into the data folder. */
+  /** The CLI's image files: each one's path on the CLI's machine and the upload holding it, copied into the data folder. */
   readonly files?: ReadonlyArray<EvidenceFile> | undefined
 }
 
@@ -78,6 +78,7 @@ const make = Effect.gen(function* () {
   const assets = yield* AssetStore.AssetStore
   const human = yield* Seed.HumanActor
   const drafts = Drafts.make(sql, assets, human)
+  const uploads = yield* Uploads.Uploads
 
   /** The task's project and workspace, which every comment event carries. */
   const placeOfTask = (taskId: string) =>
@@ -109,19 +110,20 @@ const make = Effect.gen(function* () {
   const bodyOf = (input: NewComment) =>
     (input.attachmentIds?.length ?? 0) + (input.files?.length ?? 0) > 0 ? Effect.succeed(input.body.trim()) : requireText("body", input.body)
 
-  /** The CLI's files: images only, checked before anything is written. */
-  const checkImages = (files: ReadonlyArray<EvidenceFile>) =>
-    Effect.forEach(files, (file) =>
-      Effect.flatMap(checkFile(assets.sizeOf, file), (checked) =>
-        checked.kind === "image"
-          ? Effect.succeed(checked)
-          : Effect.fail(new Invalid({ field: "files", reason: `${path.basename(file.path)} isn't an image (PNG, JPEG, GIF, WebP or AVIF)` }))))
+  /** The CLI's files: images only, checked and their uploads claimed (into `held`) before anything is written. */
+  const checkImages = (files: ReadonlyArray<EvidenceFile>, held: Array<string>) =>
+    Effect.flatMap(checkFiles(uploads, files, held), (checked) => {
+      const other = checked.find((c) => c.kind !== "image")
+      return other === undefined
+        ? Effect.succeed(checked)
+        : Effect.fail(new Invalid({ field: "files", reason: `${other.name} isn't an image (PNG, JPEG, GIF, WebP or AVIF)` }))
+    })
 
-  const addWithin = (context: Commands.WriteContext, input: NewComment) =>
+  const addWithin = (context: Commands.WriteContext, input: NewComment, held: Array<string>) =>
     Effect.gen(function* () {
       const { now, caller, emit } = context
       const body = yield* bodyOf(input)
-      const images = yield* checkImages(input.files ?? [])
+      const images = yield* checkImages(input.files ?? [], held)
       const where = yield* placeOfTask(input.taskId)
       // The human's own drafts of this task's box, each once; the CLI has none. `answer_to` and `ask_id` are
       // legacy column names (asks were removed in CEL-233): a draft is `answer_to = 'draft'`.
@@ -142,7 +144,7 @@ const make = Effect.gen(function* () {
           const relative = yield* assets.copyIn(image.source, input.taskId, attachmentId)
           copied.push(relative)
           yield* sql`INSERT INTO attachments (id, task_id, comment_id, kind, name, path, caption, mime, bytes, actor_id, created_at)
-            VALUES (${attachmentId}, ${input.taskId}, ${id}, 'image', ${path.basename(image.source)}, ${relative}, ${image.caption},
+            VALUES (${attachmentId}, ${input.taskId}, ${id}, 'image', ${image.name}, ${relative}, ${image.caption},
                     ${image.mime}, ${image.bytes}, ${caller.actorId}, ${now})`
         }
       }).pipe(Effect.onError(() => assets.remove(copied)))
@@ -154,7 +156,8 @@ const make = Effect.gen(function* () {
 
   const add = Effect.fn("CommentService.add")(function* (input: NewComment & { readonly commandId: string }) {
     yield* bodyOf(input)
-    return yield* commands.write({ commandId: input.commandId, rpc: "comment.add" }, (context) => addWithin(context, input))
+    return yield* Uploads.holding(uploads, (held) =>
+      commands.write({ commandId: input.commandId, rpc: "comment.add" }, (context) => addWithin(context, input, held)))
   })
 
   const upload = Effect.fn("CommentService.upload")(function* (input: CommentUpload) {

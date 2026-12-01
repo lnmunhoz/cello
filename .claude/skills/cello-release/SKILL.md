@@ -1,6 +1,6 @@
 ---
 name: cello-release
-description: Release a new version of Cello from this repo (or a preview for the app's Preview channel, v0.6.0-beta.1). Previews it, asks the human which version, runs `bun run release` (checks, version bump, changelog, tag, push, deploy; GitHub Actions then builds the downloads and the GitHub release), then makes sure the live board at 127.0.0.1:4747 runs the new build and the Actions run published the release, and reports. Use when the human asks to release, ship or cut a version of Cello, or to publish the latest updates.
+description: Release a new version of Cello from this repo (or a preview for the app's Preview channel, v0.6.0-beta.1). Previews it, asks the human which version, runs `bun run release` (checks, version bump, changelog, tag, push, deploy; GitHub Actions then builds the downloads and the GitHub release), then makes sure the live board (127.0.0.1:4747, or the box when `cello remote` points there) runs the new build and the Actions run published the release, and reports. Use when the human asks to release, ship or cut a version of Cello, or to publish the latest updates.
 ---
 
 # Release Cello
@@ -66,7 +66,12 @@ Two apps (CEL-149): what GitHub builds is **Cello** (the download, `cello://` li
 
 ## 5. Make sure the live board runs it
 
-The deploy backs up, puts the new `cello` live, then runs `cello service restart`. **If the background service isn't installed** (`cello service status` says so), that last step fails with "cello service restart failed … the live server isn't on it yet". The release itself is fine. Restart the server yourself, by the PID that holds port 4747, never by pattern:
+**When the board is on the box** (`cello remote status` names `https://cello.box`, from the config file): the deploy backs up the box's board, puts the new `cello` live on the Mac, restarts nothing (the Mac has no service after the move), and prints the box's update commands (docs/self-hosting.md, "Update the box"). That's success for the Mac's part. Then:
+- Tell the human the box needs those commands run there, and don't run them yourself: updating the box is a deploy to production.
+- Until the box is updated, a release that bumped the minor makes every `cello` command fail with "The box runs …, update the box first"; a patch release only warns. The new `cello` can't attach files to a box from before uploads.
+- Check `cello --version` says the new version, and `cello remote status` shows both versions. Skip the 4747 steps below.
+
+**When the board is on this Mac:** the deploy backs up, puts the new `cello` live, then runs `cello service restart`. **If the background service isn't installed** (`cello service status` says so), that last step fails with "cello service restart failed … the live server isn't on it yet". The release itself is fine. Restart the server yourself, by the PID that holds port 4747, never by pattern:
 
 ```bash
 P=$(lsof -tiTCP:4747 -sTCP:LISTEN | head -1)
@@ -95,7 +100,7 @@ Follow the global instructions on how to report:
 - One line: the version is out and live, and whether they need to do anything.
 - The GitHub release link, and that its downloads (Apple silicon and Intel) were built by GitHub Actions; or, if the run isn't done or failed, say so and give the run's link.
 - What shipped: the changelog's Features and Fixes, as short bullets.
-- The backup the deploy took (`~/.cello/backups/<id>`), and that `cello restore <id>` with no server running undoes the deploy.
+- The backup the deploy took (`~/.cello/backups/<id>`), and that `cello restore <id>` with no server running undoes the deploy. With the board on the box, the backup is in the box's `data/backups/`, and the report's **Next:** is the box update commands the deploy printed.
 - **Test it:** reload Cello Dev (⌘R); the sidebar footer shows the new version. Cello.app (from a DMG) on the release's channel shows "Update available: X.Y.Z" in its footer and a toast within its next check (at launch, every 4 hours, or Settings → Updates → Check now).
 
 ## Never

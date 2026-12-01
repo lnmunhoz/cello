@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import { megabytes } from "@cello/text/attachment"
 import { classify, MAX_ATTACHMENT_BYTES } from "./evidence.ts"
 
 describe("classify", () => {
@@ -22,10 +23,14 @@ describe("classify", () => {
   })
 
   it("refuses anything that isn't an image, a video or text", () => {
-    for (const name of ["page.html", "logo.svg", "tool.exe", "archive.zip", "noextension"]) expect(classify(name)).toBeNull()
+    for (const name of ["page.html", "logo.svg", "tool.exe", "archive.zip", "noextension", "a.constructor", "a.__proto__", "a.toString"]) {
+      expect(classify(name)).toBeNull()
+    }
   })
 
   it("caps files at 50 MB", () => {
     expect(MAX_ATTACHMENT_BYTES).toBe(50 * 1024 * 1024)
+    expect(megabytes(MAX_ATTACHMENT_BYTES)).toBe("50 MB")
+    expect(megabytes(1.5 * 1024 * 1024)).toBe("1.5 MB")
   })
 })

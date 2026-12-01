@@ -34,3 +34,8 @@ export class HumanOnly extends Schema.TaggedError<HumanOnly>()("HumanOnly", {
   /** The human's name. */
   human: Schema.String,
 }) {}
+
+/** A file over its size limit, or uploads waiting to be used over theirs (POST /uploads answers 413). */
+export class TooLarge extends Schema.TaggedError<TooLarge>()("TooLarge", {
+  reason: Schema.String,
+}) {}

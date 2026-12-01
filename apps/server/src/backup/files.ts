@@ -7,6 +7,7 @@ import { type Backup, type BackupAssets, BackupManifest } from "@cello/contract/
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { sha256File } from "../attachment/AssetStore.ts"
+import { UPLOADS_DIR } from "../upload/Uploads.ts"
 import { type FileFacts, isBackupId, linkOrCopy } from "./rules.ts"
 
 export const MANIFEST_FILE = "manifest.json"
@@ -67,8 +68,8 @@ const listFiles = (dir: string, prefix = ""): ReadonlyArray<FoundFile> => {
     const relative = path.join(prefix, entry.name)
     if (entry.isDirectory()) return listFiles(dir, relative)
     if (!entry.isFile()) return []
-    const stat = fs.statSync(path.join(dir, relative))
-    return [{ relative, size: stat.size, mtimeMs: stat.mtimeMs }]
+    const facts = factsOf(path.join(dir, relative))
+    return facts === null ? [] : [{ relative, ...facts }]
   })
 }
 
@@ -91,8 +92,11 @@ const copyKeepingTime = async (source: string, target: string, file: FileFacts, 
   await fsp.utimes(target, seconds, seconds)
 }
 
+const isGone = (error: unknown, file: string) => (error as NodeJS.ErrnoException).code === "ENOENT" && !fs.existsSync(file)
+
 /**
- * Copies every file under `from` into `to` (which must not exist yet). A file the `previous` folder
+ * Copies every file under `from` into `to` (which must not exist yet), except the CLI's uploads waiting to be
+ * used, which aren't board data, and a file removed while the copy runs (an upload used or swept). A file the `previous` folder
  * holds unchanged (see `linkOrCopy`) becomes a hard link to that copy instead, so a backup only adds
  * what changed. A link that fails (another volume, say) falls back to a copy. Never touches `from`
  * or `previous`.
@@ -101,23 +105,26 @@ export const copyAssets = async (from: string, to: string, previous: string | nu
   const totals = { files: 0, bytes: 0, linked: 0, copied: 0, copiedBytes: 0 }
   await fsp.mkdir(to, { recursive: true })
   for (const file of listFiles(from)) {
+    if (file.relative.startsWith(UPLOADS_DIR + path.sep)) continue
     const source = path.join(from, file.relative)
     const target = path.join(to, file.relative)
     await fsp.mkdir(path.dirname(target), { recursive: true })
     const earlier = previous === null ? null : path.join(previous, file.relative)
-    const decision = linkOrCopy(file, earlier === null ? null : factsOf(earlier), () => sha256File(source) === sha256File(earlier!))
+    try {
+      const decision = linkOrCopy(file, earlier === null ? null : factsOf(earlier), () => sha256File(source) === sha256File(earlier!))
+      if (decision === "link" && await fsp.link(earlier!, target).then(() => true, () => false)) {
+        totals.linked++
+      } else {
+        await copyKeepingTime(source, target, file, copyFile)
+        totals.copied++
+        totals.copiedBytes += file.size
+      }
+    } catch (error) {
+      if (isGone(error, source)) continue
+      throw error
+    }
     totals.files++
     totals.bytes += file.size
-    if (decision === "link") {
-      const linked = await fsp.link(earlier!, target).then(() => true, () => false)
-      if (linked) {
-        totals.linked++
-        continue
-      }
-    }
-    await copyKeepingTime(source, target, file, copyFile)
-    totals.copied++
-    totals.copiedBytes += file.size
   }
   return totals
 }

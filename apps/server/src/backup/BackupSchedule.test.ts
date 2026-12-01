@@ -9,13 +9,14 @@ import * as Layer from "effect/Layer"
 import * as Queue from "effect/Queue"
 import * as TestClock from "effect/testing/TestClock"
 import * as AssetStore from "../attachment/AssetStore.ts"
+import * as Uploads from "../upload/Uploads.ts"
 import { database } from "../testing/TestLayers.ts"
 import { tempDataDir } from "../testing/tempDir.ts"
 import * as BackupSchedule from "./BackupSchedule.ts"
 import * as BackupService from "./BackupService.ts"
 
 const dataFolder = Layer.unwrap(Effect.map(tempDataDir, (dir) =>
-  BackupService.layer({ dir: path.join(dir, "backups") }).pipe(
+  Layer.mergeAll(BackupService.layer({ dir: path.join(dir, "backups") }), Uploads.layer).pipe(
     Layer.provideMerge(Layer.succeed(AssetStore.AssetStore, AssetStore.make({ dir: path.join(dir, "assets") }))),
     Layer.provideMerge(database()),
   )))
@@ -61,6 +62,23 @@ describe("BackupSchedule", () => {
       yield* TestClock.adjust("1 hour")
       expect((yield* Queue.take(checks))._tag).toBe("Taken")
       expect((yield* autoBackups).map((b) => b.createdAt)).toEqual([24 * 3_600_000, 0])
+    }).pipe(Effect.scoped, Effect.provide(dataFolder)))
+
+  // An upload the CLI never used goes a day later even when no other upload comes to sweep it.
+  it.effect("each check also sweeps the uploads left unused for a day", () =>
+    Effect.gen(function* () {
+      const assets = yield* AssetStore.AssetStore
+      const dir = assets.resolve(Uploads.UPLOADS_DIR)
+      fs.mkdirSync(dir, { recursive: true })
+      const stale = path.join(dir, "01ARZ3NDEKTSV4RRFFQ69G5FAV.png")
+      fs.writeFileSync(stale, "x")
+      const aged = (Date.now() - Uploads.UPLOAD_TTL_MS - 60_000) / 1000
+      fs.utimesSync(stale, aged, aged)
+      yield* TestClock.setTime(Date.now())
+
+      const checks = yield* startSchedule
+      yield* Queue.take(checks)
+      expect(fs.existsSync(stale)).toBe(false)
     }).pipe(Effect.scoped, Effect.provide(dataFolder)))
 
   it.effect("a failed backup is logged, doesn't stop the schedule, and is tried again an hour later", () =>

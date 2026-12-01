@@ -1,0 +1,24 @@
+# The board on a server of your own (CEL-237): copy this to ~/cello-docker/compose.yml next to a clone of
+# the repo in ./src, and put the token in ./.env. docs/self-hosting.md has every step.
+#   .env:  CELLO_SERVER_TOKEN=<openssl rand -hex 32>
+#          CELLO_ALLOWED_HOSTS=cello.box
+name: cello
+
+services:
+  cello:
+    build:
+      context: ./src
+      dockerfile: docker/server.Dockerfile
+      args:
+        CELLO_BUILD_COMMIT: ${CELLO_BUILD_COMMIT:-}
+    image: cello-server:local
+    # The server's lock is keyed by host name: a fixed one lets a recreated container take over a crashed lock.
+    hostname: cello
+    restart: unless-stopped
+    init: true
+    env_file: .env
+    volumes:
+      - ./data:/data
+    # Loopback only: Caddy runs on the host network and proxies cello.box here. Nothing else can reach it.
+    ports:
+      - 127.0.0.1:8113:4747

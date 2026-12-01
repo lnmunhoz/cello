@@ -41,13 +41,13 @@ Two things set it apart from Trello, Linear or GitHub Issues:
 - A source on every change: "You", or the tool that called the CLI ("Claude Code · T3 Code", "Claude Code · Terminal", "Codex", else "CLI").
 - Live updates, and a cursor and move animation for every CLI change, one cursor per source.
 - The Electron desktop app with its built-in browser panel.
-- Runs locally; data lives in `~/.cello/`.
+- Runs locally, with data in `~/.cello/`, or on your own server over a private network (Tailscale), in Docker behind a proxy ([docs/self-hosting.md](docs/self-hosting.md)).
 
 **Out of scope**
 
 - Anything that manages agents: waking or running sessions, tracking conversations or models, claims, assignees, asks, review packets and merge approval. Other tools do this better. Agents use Cello only because a repository's AGENTS.md says so, and nothing in Cello enforces it.
-- Teams, multiple human users, permissions, logins.
-- Hosting, cloud sync, mobile app. Phone access can come later through Tailscale.
+- Teams, multiple human users, permissions, accounts. A self-hosted board has one shared token and nothing more.
+- Cloud hosting or sync, a mobile app. Self-hosting on your own server over a private network is in scope; a phone reaches that board in its browser.
 - Two-way sync with GitHub Issues.
 - Live co-editing of a document by two writers at once (CRDTs). Docs use "last save wins" with a version check.
 - Sprints, estimates, time tracking, burndown charts, notifications by email.
@@ -162,7 +162,7 @@ flowchart TD
 
 - **One process** serves the RPC WebSocket and the built React app. `cello start` runs it. On macOS, `cello service install` sets up a launchd user agent (`dev.cello.server`, RunAtLoad and KeepAlive) that runs it from login and restarts it when it stops, so it outlives the desktop app and terminals (CEL-81). The app joins it, and never stops it on quit.
 - **One writer.** Only the server touches the SQLite file, so there's no file locking between agents.
-- **Local only.** It listens on `127.0.0.1`. It checks the `Host` and `Origin` headers so a web page in your browser can't call it (DNS rebinding). Non-browser clients send a token from `~/.cello/token`.
+- **Local by default.** It listens on `127.0.0.1`. It checks the `Host` and `Origin` headers so a web page in your browser can't call it (DNS rebinding). On your own server (`CELLO_HOST`, `CELLO_ALLOWED_HOSTS`) it needs a shared token, which it reads from `CELLO_SERVER_TOKEN` or `CELLO_SERVER_TOKEN_FILE`. The CLI reads it from `CELLO_TOKEN` or the config `cello remote set` writes, and sends it as `Authorization: Bearer <token>`; a browser gets it as a cookie from `/login`.
 - **Backups.** The SQLite file is the only copy, so the server takes a daily backup with SQLite's backup API, keeps 14, and can export everything to JSON and Markdown.
 
 ## API contract and clients
@@ -648,8 +648,8 @@ Three fresh-context reviewers (scope, design, implementation readiness) read thi
 
 - One WebSocket at `/rpc`, on `127.0.0.1:4747` by default.
 - The browser is served from the same origin. The server accepts its connection only with an allowed `Origin` (`http://127.0.0.1:4747`, `http://localhost:4747`), and the caller is the human actor.
-- The CLI sends `x-cello-token` on the WebSocket upgrade. Identity (`x-cello-session`, `x-cello-client`, `x-cello-cwd`, `x-cello-pid`) travels as per-request RPC headers set by a client middleware and read by a server middleware that provides `Caller`. Spike (d) proved this works the same from Bun and the browser, and it will work over a future MCP transport.
-- The token is created on first start in `~/.cello/token` with file mode 0600.
+- On a self-hosted board the CLI sends `Authorization: Bearer <token>` on the WebSocket upgrade (the token from `CELLO_TOKEN` or `cello remote set`); the server checks it against `CELLO_SERVER_TOKEN` or `CELLO_SERVER_TOKEN_FILE`. Identity (`x-cello-session`, `x-cello-client`, `x-cello-cwd`, `x-cello-pid`) travels as per-request RPC headers set by a client middleware and read by a server middleware that provides `Caller`. Spike (d) proved this works the same from Bun and the browser, and it will work over a future MCP transport.
+- The local board on `127.0.0.1` needs no token.
 - Caller resolution order: browser origin → human; `CELLO_SESSION=me` → human; agent identity headers → that agent session; no agent variables → human.
 
 **Subscriptions**

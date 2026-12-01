@@ -26,13 +26,16 @@ export const fromDirectory = (dir: string): WebFiles => {
   return files
 }
 
+/** Only the board may frame its pages (its viewer does): another site framing it could click for the human. */
+export const FRAME_ANCESTORS = { "content-security-policy": "frame-ancestors 'self'" }
+
 /** Vite's hashed bundles never change; everything else (index.html above all) is revalidated. */
 const cacheControl = (urlPath: string) => urlPath.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "no-cache"
 
 const send = (urlPath: string, file: string) => {
   const blob = Bun.file(file)
   return HttpServerResponse.raw(blob, {
-    headers: { "content-type": blob.type, "cache-control": cacheControl(urlPath) },
+    headers: { "content-type": blob.type, "cache-control": cacheControl(urlPath), ...FRAME_ANCESTORS },
   })
 }
 

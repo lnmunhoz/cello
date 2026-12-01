@@ -7,13 +7,19 @@ import * as path from "node:path"
  * to `<file>.cello-<pid>.tmp` beside it, are fsynced, and the temp file is renamed over the original,
  * keeping its mode. The old bytes are kept in `<file>.bak` (unless `backup: false`); with
  * `backup: "new"` an existing .bak is left alone and the copy goes to the first free `.bak.1`, `.bak.2`…
+ * `mode` gives the file that mode instead of the old one's; the temp file is made with it, so the bytes are
+ * never readable more widely, even while they're written.
  * Returns the file written (a symlink's target) and the backup, if one was kept. `io` is for tests
  * that fail the write.
  */
 export const writeFileAtomically = (
   file: string,
   text: string,
-  options: { readonly io?: { readonly writeSync: (fd: number, data: string) => unknown }; readonly backup?: boolean | "new" } = {},
+  options: {
+    readonly io?: { readonly writeSync: (fd: number, data: string) => unknown }
+    readonly backup?: boolean | "new"
+    readonly mode?: number
+  } = {},
 ): { readonly target: string; readonly backup: string | null } => {
   const { io = fs, backup = true } = options
   const target = fs.existsSync(file) ? fs.realpathSync(file) : file
@@ -22,15 +28,18 @@ export const writeFileAtomically = (
   const old = fs.existsSync(target) ? { bytes: fs.readFileSync(target), mode: fs.statSync(target).mode & 0o7777 } : null
   const temp = path.join(folder, `${path.basename(target)}.cello-${process.pid}.tmp`)
   const backupFile = old === null || backup === false ? null : backup === "new" ? freeBackup(target) : `${target}.bak`
+  const mode = options.mode ?? old?.mode
   try {
-    const fd = fs.openSync(temp, "w", old?.mode ?? 0o644)
+    // A leftover temp file would keep its own mode: start from a fresh one.
+    fs.rmSync(temp, { force: true })
+    const fd = fs.openSync(temp, "wx", mode ?? 0o644)
     try {
       io.writeSync(fd, text)
       fs.fsyncSync(fd)
     } finally {
       fs.closeSync(fd)
     }
-    if (old) fs.chmodSync(temp, old.mode)
+    if (mode !== undefined) fs.chmodSync(temp, mode)
     if (old && backupFile) fs.writeFileSync(backupFile, old.bytes, { mode: old.mode })
     fs.renameSync(temp, target)
   } catch (error) {

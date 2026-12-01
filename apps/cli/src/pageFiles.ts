@@ -1,7 +1,7 @@
 // The files `cello doc publish` uploads: every --asset (from the working folder), plus every file the
 // markdown links (as an image or a plain link) that the server stores and that exists on disk, by a
-// path relative to the markdown file or an absolute one. Paths become absolute: the server copies
-// them from this machine and points the links at the copies. Linked files it can't send are named,
+// path relative to the markdown file or an absolute one. Paths become absolute: the CLI uploads each file,
+// and the server points the links that name that path at its copy. Linked files it can't send are named,
 // so the CLI can warn: a link left as it is shows as a missing file in the reader.
 import * as fs from "node:fs"
 import * as path from "node:path"

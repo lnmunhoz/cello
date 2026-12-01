@@ -139,7 +139,7 @@ describe("otherFolder: a folder picked when the board couldn't open", () => {
 
 describe("boardState: what Settings → Board shows", () => {
   it("the board in use, the default, the port it suggests for another folder, and who set it", () => {
-    expect(boardState({ board: { dataDir: "/Users/me/.cello-release", port: 4757 }, setBy: [], home: HOME, switching: false, error: null })).toEqual({
+    expect(boardState({ board: { dataDir: "/Users/me/.cello-release", port: 4757 }, setBy: [], home: HOME, switching: false, error: null, remote: null })).toEqual({
       dataDir: "/Users/me/.cello-release",
       port: 4757,
       defaultDataDir: "/Users/me/.cello",
@@ -148,6 +148,12 @@ describe("boardState: what Settings → Board shows", () => {
       setBy: [],
       switching: false,
       error: null,
+      remote: null,
     })
+  })
+
+  it("CEL-237: the address of a board on another machine, which Settings shows instead of a folder and port", () => {
+    const board = defaultBoard(HOME)
+    expect(boardState({ board, setBy: [], home: HOME, switching: false, error: null, remote: "https://cello.box" }).remote).toBe("https://cello.box")
   })
 })

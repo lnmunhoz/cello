@@ -1,16 +1,10 @@
 import * as os from "node:os"
 import * as path from "node:path"
 import { describe, expect, it } from "vitest"
-import { dataDirOf, portOf } from "./env.ts"
+import { dataDirOf } from "./env.ts"
 
-// Where `cello start`, the service and every command find the board when nothing says otherwise: 4747 and ~/.cello.
-describe("portOf", () => {
-  it("is CELLO_PORT, else 4747 (an empty one counts as not set)", () => {
-    expect(portOf({ CELLO_PORT: "4748" })).toBe(4748)
-    expect(portOf({})).toBe(4747)
-    expect(portOf({ CELLO_PORT: "" })).toBe(4747)
-  })
-})
+// Where `cello start`, the service and every command find the board when nothing says otherwise: ~/.cello
+// (the port, 4747, is @cello/host/serverLock's portOf).
 
 describe("dataDirOf", () => {
   it("is CELLO_DATA_DIR before anything else, as a full path", () => {

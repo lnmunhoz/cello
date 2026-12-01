@@ -177,8 +177,9 @@ const main = () => {
     if (!options.dryRun) console.log("  Deploy it later with: bun scripts/release/deploy.ts")
     return
   }
-  deploy(deployPlanOf(root))
+  const report = deploy(deployPlanOf(root))
   console.log(`  v${next} is live.`)
+  for (const line of report) console.log(`  ${line}`)
 }
 
 try {

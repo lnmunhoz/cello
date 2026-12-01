@@ -1,7 +1,8 @@
 // The daily backup. When the server starts it checks the newest auto backup: 24 hours old or more (or
 // none), it takes one; otherwise it waits until that one turns 24 hours old. Then it repeats every 24
 // hours. Manual backups don't count. A failed backup logs a clear error and is tried again an hour
-// later; it never takes the server down.
+// later; it never takes the server down. Each check also sweeps the CLI's uploads left unused for a day,
+// which otherwise only go when the next upload comes.
 import type { Backup } from "@cello/contract/backups"
 import * as Cause from "effect/Cause"
 import * as Clock from "effect/Clock"
@@ -9,6 +10,7 @@ import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Schedule from "effect/Schedule"
+import { Uploads } from "../upload/Uploads.ts"
 import { BackupService } from "./BackupService.ts"
 
 export const INTERVAL = Duration.hours(24)
@@ -48,12 +50,20 @@ const check: Effect.Effect<Checked, never, BackupService> = Effect.gen(function*
   }),
 )
 
+/** Removes the uploads a day old that nothing uses. A failure is logged; the schedule goes on. */
+const sweepUploads = Effect.flatMap(Effect.service(Uploads), (uploads) => uploads.sweep()).pipe(
+  Effect.catchDefect((defect) => Effect.logError(`Removing unused uploads failed; the next check tries again.\n${String(defect)}`)),
+)
+
 /** The next check comes when the last one said. */
 const whenDue = Schedule.modifyDelay(Schedule.setInputType<Checked>()(Schedule.forever), ({ input }) => Effect.succeed(input.next))
 
 /** Runs forever. `onCheck` sees every check, for tests. */
 export const run = (options: { readonly onCheck?: (check: Check) => Effect.Effect<void> } = {}) => {
-  const reported: Effect.Effect<Checked, never, BackupService> = Effect.tap(check, ({ check }) => options.onCheck?.(check) ?? Effect.void)
+  const reported: Effect.Effect<Checked, never, BackupService | Uploads> = check.pipe(
+    Effect.tap(() => sweepUploads),
+    Effect.tap(({ check }) => options.onCheck?.(check) ?? Effect.void),
+  )
   return Effect.repeat(reported, whenDue)
 }
 

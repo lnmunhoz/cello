@@ -3,6 +3,7 @@
 import { Database } from "bun:sqlite"
 import * as crypto from "node:crypto"
 import * as fs from "node:fs"
+import * as os from "node:os"
 import * as path from "node:path"
 import { APP_VERSION } from "@cello/release/version"
 import { describe, expect, it } from "@effect/vitest"
@@ -40,7 +41,7 @@ describe("startup", () => {
     Effect.gen(function* () {
       const dataDir = yield* tempDataDir
       const { port } = yield* startServer(dataDir)
-      expect(JSON.parse(fs.readFileSync(path.join(dataDir, LOCK_FILE), "utf8"))).toEqual({ pid: process.pid, port })
+      expect(JSON.parse(fs.readFileSync(path.join(dataDir, LOCK_FILE), "utf8"))).toEqual({ pid: process.pid, port, host: os.hostname() })
 
       const error = yield* Effect.flip(Effect.scoped(startServer(dataDir)))
       expect(error).toMatchObject({ _tag: "ServerAlreadyRunning", pid: process.pid, port })
@@ -54,10 +55,10 @@ describe("startup", () => {
   it.live("the lock is checked before the database is opened", () =>
     Effect.gen(function* () {
       const dataDir = yield* tempDataDir
-      // A live server (this process) holds the lock, but no database exists yet.
-      fs.writeFileSync(path.join(dataDir, LOCK_FILE), JSON.stringify({ pid: process.pid, port: 4748 }))
+      // A live server (another process on this machine) holds the lock, but no database exists yet.
+      fs.writeFileSync(path.join(dataDir, LOCK_FILE), JSON.stringify({ pid: process.ppid, port: 4748 }))
       const error = yield* Effect.flip(Effect.scoped(startServer(dataDir)))
-      expect(error).toMatchObject({ _tag: "ServerAlreadyRunning", pid: process.pid, port: 4748 })
+      expect(error).toMatchObject({ _tag: "ServerAlreadyRunning", pid: process.ppid, port: 4748 })
       expect(fs.existsSync(path.join(dataDir, DB_FILE))).toBe(false)
     }).pipe(Effect.scoped))
 
@@ -70,9 +71,27 @@ describe("startup", () => {
 
       const scope = yield* Scope.make()
       const { port } = yield* startServer(dataDir).pipe(Scope.provide(scope))
-      expect(JSON.parse(fs.readFileSync(lockFile, "utf8"))).toEqual({ pid: process.pid, port })
+      expect(JSON.parse(fs.readFileSync(lockFile, "utf8"))).toEqual({ pid: process.pid, port, host: os.hostname() })
       yield* Scope.close(scope, Exit.void)
       expect(fs.existsSync(lockFile)).toBe(false)
+    }).pipe(Effect.scoped))
+
+  it.live("CEL-237: a lock naming this process's pid that it doesn't hold is taken over; one another host wrote never is", () =>
+    Effect.gen(function* () {
+      const dataDir = yield* tempDataDir
+      const lockFile = path.join(dataDir, LOCK_FILE)
+      // A restarted container: the crashed server wrote the pid this one now has.
+      fs.writeFileSync(lockFile, JSON.stringify({ pid: process.pid, port: 1, host: os.hostname() }))
+      const scope = yield* Scope.make()
+      const { port } = yield* startServer(dataDir).pipe(Scope.provide(scope))
+      expect(JSON.parse(fs.readFileSync(lockFile, "utf8"))).toEqual({ pid: process.pid, port, host: os.hostname() })
+      yield* Scope.close(scope, Exit.void)
+
+      const dead = Bun.spawnSync(["true"]).pid
+      fs.writeFileSync(lockFile, JSON.stringify({ pid: dead, port: 4748, host: "another-container" }))
+      const error = yield* Effect.flip(Effect.scoped(startServer(dataDir)))
+      expect(error).toMatchObject({ _tag: "ServerAlreadyRunning", pid: dead, port: 4748 })
+      expect(JSON.parse(fs.readFileSync(lockFile, "utf8")).host).toBe("another-container")
     }).pipe(Effect.scoped))
 
   it.live("CEL-149: a board a newer Cello migrated is refused before anything is written, and the lock is released", () =>

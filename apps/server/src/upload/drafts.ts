@@ -4,15 +4,17 @@
 // answer asks (removed in CEL-233); only 'draft' is still written to `answer_to`. Sending links the drafts
 // to the comment, by id, each once. Drafts never sent are swept a week after the upload (older builds'
 // drafts of answers to asks too).
+// The CLI's files are uploads (Uploads.ts).
 import * as path from "node:path"
 import { HumanOnly, Invalid } from "@cello/contract/errors"
 import { Caller } from "@cello/contract/rpcs"
+import { megabytes } from "@cello/text/attachment"
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import type * as SqlClient from "effect/sql/SqlClient"
 import { newId } from "../persistence/ids.ts"
 import { toAttachment } from "../persistence/rows.ts"
-import type * as AssetStore from "../attachment/AssetStore.ts"
+import * as AssetStore from "../attachment/AssetStore.ts"
 
 /** The image types the human can paste. */
 export const UPLOAD_TYPES: Readonly<Record<string, string>> = {
@@ -68,7 +70,7 @@ export const make = (sql: Sql, assets: AssetStore.AssetStore["Service"], human: 
       const mime = UPLOAD_TYPES[ext]
       if (mime === undefined) return yield* new Invalid({ field: "file", reason: `${name} isn't a PNG, JPEG, GIF or WebP image` })
       if (upload.bytes.byteLength > MAX_UPLOAD_BYTES) {
-        return yield* new Invalid({ field: "file", reason: `${name} is over ${MAX_UPLOAD_BYTES / 1024 / 1024} MB` })
+        return yield* new Invalid({ field: "file", reason: `${name} is over ${megabytes(MAX_UPLOAD_BYTES)}` })
       }
       yield* sweep
       const { taskId } = yield* owner

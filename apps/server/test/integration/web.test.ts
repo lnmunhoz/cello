@@ -33,17 +33,19 @@ describe("the server serves the web app", () => {
             status: response.status,
             type: response.headers.get("content-type"),
             cache: response.headers.get("cache-control"),
+            csp: response.headers.get("content-security-policy"),
             body: await response.text(),
           }
         })
 
-      expect(yield* get("/")).toMatchObject({ status: 200, body: INDEX, cache: "no-cache" })
+      // Only the board frames itself (its viewer): another site can't frame it to click for the human.
+      expect(yield* get("/")).toMatchObject({ status: 200, body: INDEX, cache: "no-cache", csp: "frame-ancestors 'self'" })
       expect((yield* get("/")).type).toContain("text/html")
       for (const route of ["/CEL/issues", "/CEL/3", "/settings"]) {
-        expect(yield* get(route)).toMatchObject({ status: 200, body: INDEX })
+        expect(yield* get(route)).toMatchObject({ status: 200, body: INDEX, csp: "frame-ancestors 'self'" })
       }
       const script = yield* get("/assets/app-abc123.js")
-      expect(script).toMatchObject({ status: 200, body: "console.log('board')", cache: "public, max-age=31536000, immutable" })
+      expect(script).toMatchObject({ status: 200, body: "console.log('board')", cache: "public, max-age=31536000, immutable", csp: "frame-ancestors 'self'" })
       expect(script.type).toContain("javascript")
       expect((yield* get("/icons/icon.svg")).type).toContain("image/svg+xml")
       expect((yield* get("/assets/missing.js")).status).toBe(404)

@@ -1,0 +1,17 @@
+# docker/server.Dockerfile's build context is the repo root: send only the source.
+**/node_modules
+**/dist
+**/dist-electron
+.git
+.cello
+.claude
+.env
+.env.*
+test-results
+playwright-report
+coverage
+evidence
+release
+apps/cli/.build
+e2e/videos
+art
