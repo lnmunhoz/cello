@@ -6,6 +6,7 @@ import { parseActivitySearch } from "../activity/source.ts"
 import { Breadcrumb, type Crumb } from "../app/Breadcrumb.tsx"
 import { Centered } from "../app/Home.tsx"
 import { NotFound } from "../app/NotFound.tsx"
+import { ProjectDot } from "../components/ui/ProjectDot.tsx"
 import { useStoredWidth } from "../components/ui/ResizeHandle.tsx"
 import { TabLink } from "../components/ui/TabLink.tsx"
 import { DisplayOptions } from "../issues/DisplayOptions.tsx"
@@ -88,7 +89,7 @@ export function ProjectLayout() {
           {
             label: (
               <span className="flex items-center gap-2">
-                <i className="size-2.5 rounded-[3px]" style={{ background: project.color }} />
+                <ProjectDot color={project.color} />
                 {project.name}
               </span>
             ),

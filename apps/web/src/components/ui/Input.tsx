@@ -24,24 +24,29 @@ export function Input({ variant, size, ...props }: InputProps) {
   return <BaseInput {...props} className={field({ variant, size: variant === "title" ? "auto" : size })} />
 }
 
-export type SearchInputProps = Omit<ComponentProps<typeof BaseInput>, "className" | "style" | "size"> & { readonly size?: "sm" | "md" }
+export type SearchInputProps = Omit<ComponentProps<typeof BaseInput>, "className" | "style" | "size"> & {
+  readonly variant?: "boxed" | "bare"
+  readonly size?: "sm" | "md"
+}
 
-/** A boxed field with a magnifier at its start, for typing to narrow a list (the filter panel's text box). */
-export function SearchInput({ size, ...props }: SearchInputProps) {
+/** A search field with a magnifier at its start, for typing to narrow a list (filters, emoji, threads). */
+export function SearchInput({ variant = "boxed", size, ...props }: SearchInputProps) {
   return (
     <span className="relative flex min-w-0 items-center">
       <SearchIcon aria-hidden className="pointer-events-none absolute left-2 size-3.5 text-faint" />
-      <BaseInput type="search" {...props} className={`${field({ variant: "boxed", size })} pl-7`} />
+      <BaseInput type="search" {...props} className={`${field({ variant, size })} pl-7`} />
     </span>
   )
 }
 
 const area = variants(
-  "w-full min-w-0 resize-y rounded-md text-[13px] leading-relaxed text-ink outline-none placeholder:text-faint",
+  "w-full min-w-0 rounded-md text-[13px] leading-relaxed text-ink outline-none placeholder:text-faint",
   {
     variant: {
-      boxed: "min-h-28 border border-line bg-surface p-2.5 focus:border-accent focus:ring-1 focus:ring-accent",
-      comment: "min-h-16 border border-line bg-raised p-2.5 shadow-card focus:border-accent",
+      boxed: "min-h-28 resize-y border border-line bg-surface p-2.5 focus:border-accent focus:ring-1 focus:ring-accent",
+      comment: "min-h-16 resize-y border border-line bg-raised p-2.5 shadow-card focus:border-accent",
+      /** Borderless auto-growing textarea inside a composite composer box (Cello chat). */
+      composer: "max-h-40 min-h-[52px] resize-none bg-transparent px-3 pt-2.5 pb-1 [field-sizing:content] disabled:cursor-not-allowed",
     },
   },
   { variant: "boxed" },

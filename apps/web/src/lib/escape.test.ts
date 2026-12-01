@@ -12,8 +12,9 @@ describe("popupTakesEscape: Esc closes the popup first, not the page under it", 
   })
 
   // CEL-142: Esc on a task link's card closed the card and the Review page's open row with it.
-  it("a hover card: the card a task link shows", () => {
+  it("a hover card or popover", () => {
     expect(popupTakesEscape(pageWith('[data-slot="hover-card-content"]'))).toBe(true)
+    expect(popupTakesEscape(pageWith('[data-slot="popover-content"]'))).toBe(true)
   })
 
   it("nothing open: the page's own Esc", () => {

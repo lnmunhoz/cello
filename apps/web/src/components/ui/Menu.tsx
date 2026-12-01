@@ -32,6 +32,8 @@ const trigger = variants(
       chip: "h-7 rounded-full border border-line bg-raised px-2.5 text-[13px] font-medium text-ink shadow-card hover:bg-hover data-open:bg-hover",
       /** The workspace switcher in the collapsed sidebar: just the workspace's mark. */
       rail: "size-7 hover:bg-hover data-open:bg-hover",
+      /** Quiet scope picker inside the chat composer (project dot + name + chevron). */
+      scope: "h-6 px-2 text-xs font-medium text-muted hover:bg-hover hover:text-ink data-open:bg-hover data-open:text-ink",
     },
   },
   { variant: "icon" },

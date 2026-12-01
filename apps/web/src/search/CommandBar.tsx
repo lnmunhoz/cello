@@ -16,6 +16,7 @@ import { useState, type ReactNode } from "react"
 import { Chip } from "../components/ui/Chip.tsx"
 import { Command, CommandEmpty, CommandGroup, CommandGroupLabel, CommandInput, CommandItem, CommandList, CommandShortcut, Kbd } from "../components/ui/Command.tsx"
 import { Dialog, DialogContent, DialogTitle } from "../components/ui/Dialog.tsx"
+import { ProjectDot } from "../components/ui/ProjectDot.tsx"
 import { SegmentedControl, SegmentedControlItem } from "../components/ui/SegmentedControl.tsx"
 import { StatusIcon } from "../components/ui/StatusIcon.tsx"
 import { Tabs, TabsList, TabsTab } from "../components/ui/Tabs.tsx"
@@ -188,7 +189,7 @@ function Bar({ chosen, layout, onClose, onToggleSidebar }: { chosen: BarLayout; 
           <CommandGroupLabel>Projects</CommandGroupLabel>
           {projects.filter((p) => matchesAll([p.name, p.key], terms)).map((p) => (
             <CommandItem key={p.id} value={`project:${p.key}`}>
-              <i className="size-3 shrink-0 rounded-[3px]" style={{ background: p.color }} />
+              <ProjectDot color={p.color} size="lg" />
               <Marked text={p.name} ranges={wordPrefixRanges(p.name, terms)} />
               <span className="ml-auto text-xs text-faint">{p.key}</span>
             </CommandItem>

@@ -1,11 +1,15 @@
-import { Outlet, useRouter, useSearch } from "@tanstack/react-router"
+import { projectsOf } from "@cello/client/sync/selectors"
+import { Outlet, useMatch, useNavigate, useRouter, useSearch } from "@tanstack/react-router"
 import { useShortcut } from "@ui-sdk/react/shortcuts"
 import { useEffect, useState } from "react"
+import { hasDesktopChat } from "../chat/chatAtom.ts"
+import { ChatPanel } from "../chat/ChatPanel.tsx"
+import { CHAT_OPEN_KEY, CHAT_SHORTCUT, readChatOpen, writeChatOpen } from "../chat/panelState.ts"
 import { NoticeStack } from "../components/ui/NoticeBar.tsx"
 import { useStoredWidth } from "../components/ui/ResizeHandle.tsx"
 import { Toaster } from "../components/ui/Toast.tsx"
 import { isEmbed } from "../lib/embed.ts"
-import { useMediaQuery, useWorkspaceId } from "../lib/hooks.ts"
+import { useBoard, useMediaQuery, useWorkspaceId } from "../lib/hooks.ts"
 import { readStored, writeStored } from "../lib/storage.ts"
 import { NewProjectDialog } from "../project/NewProjectDialog.tsx"
 import { CommandBar } from "../search/CommandBar.tsx"
@@ -33,7 +37,9 @@ import {
 } from "./sidebarState.ts"
 
 export function AppShell() {
+  const board = useBoard()
   const workspaceId = useWorkspaceId()
+  const navigate = useNavigate()
   const [newProject, setNewProject] = useState(false)
   const [saved, setSaved] = useState(() => readSidebar(readStored(SIDEBAR_KEY)))
   const [width, resize] = useStoredWidth(SIDEBAR_WIDTH_KEY, SIDEBAR_WIDTH)
@@ -52,6 +58,38 @@ export function AppShell() {
   // The ⌘K bar (CEL-43), from any page, even while typing in a field (a ⌘ shortcut always runs there).
   const [searching, setSearching] = useState(false)
   useShortcut(embed ? null : COMMAND_BAR_SHORTCUT, () => setSearching(true), { description: "Search Cello" })
+  // Cello chat (CEL-153): desktop only. Docked panel on board pages, toggled with ⌘E or the sidebar Chat button.
+  const hasChat = hasDesktopChat()
+  const projectMatch = useMatch({ from: "/$projectKey", shouldThrow: false })
+  const routeProjectKey = projectMatch?.params.projectKey ?? null
+  const [chatOpen, setChatOpen] = useState(() => readChatOpen(readStored(CHAT_OPEN_KEY)))
+  const setChat = (next: boolean) => {
+    setChatOpen(next)
+    writeStored(CHAT_OPEN_KEY, writeChatOpen(next))
+  }
+  const showChat = hasChat && chatOpen && routeProjectKey !== null
+  useShortcut(
+    embed || !hasChat ? null : CHAT_SHORTCUT,
+    () => {
+      if (routeProjectKey !== null) {
+        setChat(!chatOpen)
+      }
+      // TODO(slice 6): off a board page, ⌘E opens Chat home (/chat).
+    },
+    { description: "Open or close Cello chat" },
+  )
+  const handleSidebarChat = () => {
+    if (routeProjectKey !== null) {
+      setChat(!chatOpen)
+      return
+    }
+    // TODO(slice 6): off a board page, clicking Chat in the sidebar opens Chat home (/chat).
+    const first = board && workspaceId ? projectsOf(board, workspaceId)[0] : undefined
+    if (first) {
+      setChat(true)
+      void navigate({ to: "/$projectKey/issues", params: { projectKey: first.key } })
+    }
+  }
   // The side panel's Back (CEL-117): which history entries were reached from it, and ⌘[.
   const router = useRouter()
   useEffect(() => installPanelHistory(router), [router])
@@ -76,7 +114,16 @@ export function AppShell() {
     <SidebarContext value={sidebar.mode}>
       <div className="relative flex h-dvh overflow-clip">
         {sidebar.mode !== "hidden" ? (
-          <Sidebar mode={sidebar.mode} width={width} onResize={resize} onMode={setMode} onNewProject={() => setNewProject(true)} onSearch={() => setSearching(true)} />
+          <Sidebar
+            mode={sidebar.mode}
+            width={width}
+            onResize={resize}
+            onMode={setMode}
+            onNewProject={() => setNewProject(true)}
+            onSearch={() => setSearching(true)}
+            chatOpen={showChat}
+            onChat={hasChat ? handleSidebarChat : undefined}
+          />
         ) : null}
 
         <main
@@ -90,10 +137,13 @@ export function AppShell() {
               <ConnectionStatus look="pill" />
             </>
           ) : null}
-          <div className="flex min-w-0 flex-1 flex-col">
-            <Outlet />
+          <div className="flex min-h-0 min-w-0 flex-1">
+            <div className="flex min-w-0 flex-1 flex-col">
+              <Outlet />
+            </div>
+            <ViewerPanel />
           </div>
-          <ViewerPanel />
+          {showChat ? <ChatPanel routeProjectKey={routeProjectKey} onClose={() => setChat(false)} /> : null}
         </main>
 
         <CommandBar open={searching} onOpenChange={setSearching} onToggleSidebar={() => change(toggleSidebar(sidebar))} />

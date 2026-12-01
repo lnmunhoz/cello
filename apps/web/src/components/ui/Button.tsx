@@ -10,6 +10,15 @@ const button = variants(
       primary: "bg-accent text-accent-ink hover:brightness-110",
       secondary: "border border-line bg-raised text-ink shadow-card hover:bg-hover",
       ghost: "text-muted hover:bg-hover hover:text-ink",
+      /** Left-aligned action row inside a menu or panel ("New chat"). */
+      row: "justify-start gap-2 font-normal text-ink hover:bg-hover",
+      /** Bordered suggestion row (Cello chat empty-state example prompts). */
+      prompt: "justify-start gap-2.5 border border-line bg-raised font-normal text-ink hover:bg-hover",
+      /** Compact disclosure row inside a stream (Cello chat folded reads). */
+      disclosure: "justify-start font-normal text-muted hover:bg-hover hover:text-ink",
+      /** Floating scroll-to-latest pill button inside a ScrollArea; visibility driven by `data-visible`. */
+      scrollToEnd:
+        "pointer-events-none rounded-full border border-line bg-raised text-muted opacity-0 shadow-pop transition-opacity duration-(--motion-fast) ease-motion-out hover:bg-hover hover:text-ink data-visible:pointer-events-auto data-visible:opacity-100",
       /** Quiet text in the accent colour that opens more of a list ("Show all 15"). */
       more: "justify-start text-accent hover:bg-hover",
       danger: "bg-danger text-accent-ink hover:brightness-110",
@@ -23,6 +32,10 @@ const button = variants(
       md: "h-8 px-3 text-[13px]",
       /** As tall and wide as a row in a list it sits in. */
       row: "h-7 w-full px-2 text-[13px]",
+      /** Compact full-width row (folded reads disclosure). */
+      rowSm: "h-6 w-full px-1.5 text-xs",
+      /** Padded full-width suggestion row. */
+      prompt: "w-full px-3 py-2 text-[13px]",
       icon: "size-6 text-muted",
       iconMd: "size-7",
       iconLg: "size-9",

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import { isBackPanelTarget } from "./panelBack.ts"
 import { backOf, closeMove, isHop, MAX_HOPS, recordMove, sameSpot, sideOf, type Hops, type Spot } from "./panelHistory.ts"
 
 const board: Spot = { pathname: "/FE/issues", search: {} }
@@ -139,5 +140,26 @@ describe("closing the viewer", () => {
     expect(closeMove({}, "b", taskWithPage)).toBe("replace")
     const hops = recordMove({}, { type: "PUSH", from: at("a", taskWithPage), to: at("b", task(73, { viewer: "/attachments/f1" })), fromPanel: true })
     expect(closeMove(hops, "b", task(73, { viewer: "/attachments/f1" }))).toBe("replace")
+  })
+})
+
+describe("isBackPanelTarget: clicks inside chat do not count as panel hops (CEL-153)", () => {
+  const inside = (panel: string | null) => ({
+    closest: (selector: string) =>
+      panel !== null &&
+      selector
+        .split(",")
+        .map((s) => s.trim())
+        .some((s) => s === "[data-side-panel]" || s === `[data-side-panel="${panel}"]`)
+        ? {}
+        : null,
+  })
+
+  it("matches clicks in viewer and task panels, never chat or the board", () => {
+    expect(isBackPanelTarget(inside("viewer"))).toBe(true)
+    expect(isBackPanelTarget(inside("task"))).toBe(true)
+    expect(isBackPanelTarget(inside("chat"))).toBe(false)
+    expect(isBackPanelTarget(inside(null))).toBe(false)
+    expect(isBackPanelTarget(null)).toBe(false)
   })
 })

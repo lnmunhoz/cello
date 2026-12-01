@@ -46,7 +46,14 @@ const sideScroller = (): HTMLElement | null =>
 const scrolls = new Map<string, number>()
 let restore: { readonly key: string; readonly top: number } | null = null
 
-/** The last click or key press was inside the side panel or the open task (`data-side-panel`); set by a click there. */
+/** Only the viewer and docked task panel count as hops for Back (never the chat panel or the board). */
+const BACK_PANELS = '[data-side-panel="viewer"], [data-side-panel="task"]'
+
+/** True when a click target sits inside the viewer or docked task panel (not chat or the board). */
+export const isBackPanelTarget = (target: { readonly closest: (selector: string) => unknown } | null): boolean =>
+  target !== null && target.closest(BACK_PANELS) !== null
+
+/** The last click or key press was inside the viewer or the open task; set by a click there. */
 let fromPanel = false
 
 /** A link in a Cello page framed in the viewer was clicked (its message reached the board): that's from the panel too. */
@@ -64,7 +71,7 @@ export const installPanelHistory = (router: AnyRouter): (() => void) => {
   const spotOf = (location: AnyRouter["history"]["location"]): Spot => ({ pathname: location.pathname, search: router.options.parseSearch(location.search) })
   let last = { key: keyOf(router.history.location.state), spot: spotOf(router.history.location) }
   const onClick = (e: MouseEvent) => {
-    fromPanel = e.target instanceof Element && e.target.closest("[data-side-panel]") !== null
+    fromPanel = e.target instanceof Element && isBackPanelTarget(e.target)
   }
   const onKeyDown = () => {
     fromPanel = false
