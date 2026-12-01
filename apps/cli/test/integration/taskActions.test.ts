@@ -1,6 +1,7 @@
 // CEL-153: TaskActions against a real server. Names resolve before anything is written, every RPC gets its
 // own command id, and a batch stops at the first failure with what committed before it.
 import { CelloClient, newCommandId } from "@cello/client/client"
+import { SOURCE_HEADER } from "@cello/contract/rpcs"
 import { startServer, tempDataDir } from "@cello/server/testing/servers"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
@@ -19,7 +20,7 @@ const setup = Effect.gen(function* () {
   for (const name of ["ui", "server"]) yield* human["label.create"]({ commandId: newCommandId(), projectId: project.id, name, color: "#3B82F6" })
   const actions = yield* Effect.service(TaskActions).pipe(Effect.provide(TaskActions.layer.pipe(Layer.provide(Layer.succeed(CelloClient)(human)))))
   const task = (key: string) => human["task.get"]({ key })
-  return { human, actions, task, project: { key: "CEL" } }
+  return { human, actions, task, port, project: { key: "CEL" } }
 })
 
 describe("TaskActions", () => {
@@ -56,11 +57,10 @@ describe("TaskActions", () => {
       }))
       expect(error).toMatchObject({
         _tag: "NamesNotFound",
-        projectKey: "CEL",
         problems: [
-          { kind: "label", name: "uii", close: ["ui"] },
-          { kind: "label", name: "zebra", close: [] },
-          { kind: "milestone", name: "M9", names: ["M3"] },
+          { kind: "label", name: "uii", close: ["ui"], projectKey: "CEL" },
+          { kind: "label", name: "zebra", close: [], projectKey: "CEL" },
+          { kind: "milestone", name: "M9", names: ["M3"], projectKey: "CEL" },
         ],
       })
       expect((yield* task("CEL-1")).task.title).toBe("Sidebar")
@@ -77,14 +77,16 @@ describe("TaskActions", () => {
       expect((yield* human["task.list"]({ project, status: "Backlog" })).tasks.map((t) => t.title).sort()).toEqual(["A", "B", "Sidebar", "Toolbar"])
     }).pipe(Effect.scoped))
 
+  // The board checks the version on every task write, labels and milestone too; expect's keys match in any case.
   it.live("a task changed since the preview is refused, after the items before it committed", () =>
     Effect.gen(function* () {
-      const { actions, human, task } = yield* setup
+      const { actions, task, port } = yield* setup
       const seen = (yield* task("CEL-2")).task
-      yield* human["task.update"]({ commandId: newCommandId(), id: seen.id, expectedVersion: seen.version, title: "Toolbar (edited)" })
+      const other = yield* connect(port, { [SOURCE_HEADER]: "Codex" })
+      yield* other["task.update"]({ commandId: newCommandId(), id: seen.id, expectedVersion: seen.version, title: "Toolbar (edited)" })
       const outcome = yield* actions.change(commandIds.fromBase("v"), {
         items: [{ key: "CEL-1", addLabels: ["ui"] }, { key: "CEL-2", addLabels: ["ui"] }],
-        expect: { "CEL-1": 1, "CEL-2": seen.version },
+        expect: { "cel-1": 1, "cel-2": seen.version },
       })
       expect(outcome.committed).toEqual(["v:0:labels"])
       expect(outcome.failed).toMatchObject({ item: 1, rpc: "labels", error: { _tag: "VersionConflict", currentVersion: seen.version + 1 } })
@@ -113,6 +115,42 @@ describe("TaskActions", () => {
       const { task: after, statuses } = yield* task("CEL-1")
       expect(after).toMatchObject({ title: "Sidebar v2", version: 4, statusId: statuses.find((s) => s.name === "Done")!.id })
       expect(after.labelIds).toHaveLength(1)
+    }).pipe(Effect.scoped))
+
+  it.live("a milestone changed by someone else since the preview is refused by the board", () =>
+    Effect.gen(function* () {
+      const { actions, task, port } = yield* setup
+      const seen = (yield* task("CEL-1")).task
+      const other = yield* connect(port, { [SOURCE_HEADER]: "Codex" })
+      yield* other["task.update"]({ commandId: newCommandId(), id: seen.id, expectedVersion: seen.version, priority: 1 })
+      const outcome = yield* actions.change(commandIds.fromBase("m"), { items: [{ key: "CEL-1", milestone: "M3" }], expect: { "CEL-1": seen.version } })
+      expect(outcome.failed).toMatchObject({ item: 0, rpc: "milestone", error: { _tag: "VersionConflict", changedBy: "Codex" } })
+      expect((yield* task("CEL-1")).task.milestoneId).toBeNull()
+    }).pipe(Effect.scoped))
+
+  it.live("a change sets due date and parent, and places the task before another", () =>
+    Effect.gen(function* () {
+      const { actions, human, task, project } = yield* setup
+      yield* actions.create(commandIds.fresh, { project, items: [{ title: "Third", column: "Todo", dueDate: "2026-12-24" }] })
+      expect((yield* task("CEL-3")).task.dueDate).toBe("2026-12-24")
+      const outcome = yield* actions.change(commandIds.fromBase("p"), {
+        items: [{ key: "CEL-1", dueDate: "2026-12-31", parent: "CEL-2", column: "Todo", before: "CEL-3" }],
+      })
+      expect(outcome.used).toEqual(["p:0:update", "p:0:move"])
+      const { task: after, statuses } = yield* task("CEL-1")
+      expect(after).toMatchObject({ dueDate: "2026-12-31", parentId: (yield* task("CEL-2")).task.id, statusId: statuses.find((s) => s.name === "Todo")!.id })
+      const todo = (yield* human["task.list"]({ project, status: "Todo" })).tasks.map((t) => t.key)
+      expect(todo.indexOf("CEL-1")).toBeLessThan(todo.indexOf("CEL-3"))
+    }).pipe(Effect.scoped))
+
+  it.live("names that match nothing in two projects each name their own project", () =>
+    Effect.gen(function* () {
+      const { actions, human } = yield* setup
+      const workspaceId = (yield* human["snapshot.get"]({})).workspaces[0]!.id
+      const { result: thai } = yield* human["project.create"]({ commandId: newCommandId(), workspaceId, name: "Thai", key: "THAI" })
+      yield* human["task.create"]({ commandId: newCommandId(), projectId: thai.id, title: "Lookup" })
+      const error = yield* Effect.flip(actions.change(commandIds.fresh, { items: [{ key: "CEL-1", addLabels: ["nope"] }, { key: "THAI-1", milestone: "M3" }] }))
+      expect(error).toMatchObject({ problems: [{ kind: "label", projectKey: "CEL" }, { kind: "milestone", projectKey: "THAI" }] })
     }).pipe(Effect.scoped))
 
   it.live("archive and comment take keys, and report their ids", () =>

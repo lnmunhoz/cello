@@ -103,13 +103,13 @@ const settled = <A>(outcome: Outcome<A>) => outcome.failed ? Effect.fail(outcome
 
 /** Names TaskActions couldn't find, in the words each command has always used; `task label` lists every unknown label. */
 const namesFailure = (labelChange = false) => <A, E, R>(effect: Effect.Effect<A, E | NamesNotFound, R>) =>
-  Effect.catchIf(effect, (e): e is NamesNotFound => Predicate.isTagged(e, "NamesNotFound"), ({ projectKey, problems }) => {
+  Effect.catchIf(effect, (e): e is NamesNotFound => Predicate.isTagged(e, "NamesNotFound"), ({ problems }) => {
     const first = problems[0]!
     return Effect.fail(new CliFailure({
       message: labelChange && first.kind === "label"
         ? unknownLabelsText(problems)
         : first.kind === "milestone"
-        ? `${milestoneProblem(first, { projectKey, allowNone: true })}.`
+        ? `${milestoneProblem(first, { projectKey: first.projectKey, allowNone: true })}.`
         : first.kind === "priority"
         ? priorityProblem(first.name)
         : namedText(first),

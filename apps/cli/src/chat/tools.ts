@@ -70,8 +70,8 @@ export const problemText = (problem: NameProblem, projectKey: string | null): st
 export const toolErrorText = (error: unknown): string => {
   if (Predicate.isTagged(error, "ToolProblem")) return (error as ToolProblem).message
   if (Predicate.isTagged(error, "NamesNotFound")) {
-    const { projectKey, problems } = error as unknown as { projectKey: string; problems: ReadonlyArray<NameProblem> }
-    return problems.map((p) => problemText(p, projectKey)).join(" ")
+    const { problems } = error as unknown as { problems: ReadonlyArray<NameProblem & { projectKey: string }> }
+    return problems.map((p) => problemText(p, p.projectKey)).join(" ")
   }
   if (Predicate.isTagged(error, "NotFound")) {
     const { entity, id } = error as unknown as { entity: string; id: string }
