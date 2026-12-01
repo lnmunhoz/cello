@@ -82,8 +82,8 @@ export class TaskService extends Context.Service<TaskService, {
    * of the task's own project.
    */
   readonly setMilestone: (input: SetTaskMilestone) => Write<NotFound | Invalid>
-  readonly archive: (input: ById) => Write<NotFound>
-  readonly unarchive: (input: ById) => Write<NotFound>
+  readonly archive: (input: ById) => Write<NotFound | Invalid>
+  readonly unarchive: (input: ById) => Write<NotFound | Invalid>
   readonly history: (id: string) => Effect.Effect<ReadonlyArray<CelloEvent>, NotFound>
   /** A task by its key ("CEL-3"), archived ones included. */
   readonly byKey: (key: string) => Effect.Effect<Task, NotFound>

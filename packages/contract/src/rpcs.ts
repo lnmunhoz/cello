@@ -109,7 +109,7 @@ export const CelloRpcs = RpcGroup.make(
     success: write(Project),
     error: Schema.Union([NotFound, Invalid]),
   }),
-  Rpc.make("project.archive", { payload: { commandId, id: Id }, success: write(Project), error: NotFound }),
+  Rpc.make("project.archive", { payload: { commandId, id: Id }, success: write(Project), error: Schema.Union([NotFound, Invalid]) }),
 
   // Columns are custom (CEL-234). A new one is Active unless `category` says otherwise; without neighbors it
   // goes last. Live names are unique in the workspace, ignoring case. Refusals are Invalid naming the field.
@@ -168,7 +168,7 @@ export const CelloRpcs = RpcGroup.make(
   }),
   // Archiving hides a label everywhere (cards, pickers, `cello context`) and it can't be added to a task any more;
   // tasks keep the link, so their history still names it. Its name stays taken.
-  Rpc.make("label.archive", { payload: { commandId, id: Id }, success: write(Label), error: NotFound }),
+  Rpc.make("label.archive", { payload: { commandId, id: Id }, success: write(Label), error: Schema.Union([NotFound, Invalid]) }),
 
   // Milestones (CEL-113): one project's goals, in the order the human sets. A name must be free in the
   // project, in any case; a new one goes last. `before`/`after` are neighbor milestone ids to move it
@@ -196,8 +196,8 @@ export const CelloRpcs = RpcGroup.make(
     success: write(Milestone),
     error: Schema.Union([NotFound, Invalid]),
   }),
-  Rpc.make("milestone.close", { payload: { commandId, id: Id }, success: write(Milestone), error: NotFound }),
-  Rpc.make("milestone.reopen", { payload: { commandId, id: Id }, success: write(Milestone), error: NotFound }),
+  Rpc.make("milestone.close", { payload: { commandId, id: Id }, success: write(Milestone), error: Schema.Union([NotFound, Invalid]) }),
+  Rpc.make("milestone.reopen", { payload: { commandId, id: Id }, success: write(Milestone), error: Schema.Union([NotFound, Invalid]) }),
   Rpc.make("milestone.list", { payload: { project: ProjectRef }, success: MilestoneList, error: Schema.Union([NotFound, Invalid]) }),
   // One milestone by name (any case), with its tasks.
   Rpc.make("milestone.get", { payload: { project: ProjectRef, name: Schema.String }, success: MilestoneDetail, error: Schema.Union([NotFound, Invalid]) }),
@@ -252,8 +252,8 @@ export const CelloRpcs = RpcGroup.make(
     success: write(Task),
     error: Schema.Union([NotFound, Invalid]),
   }),
-  Rpc.make("task.archive", { payload: { commandId, id: Id }, success: write(Task), error: NotFound }),
-  Rpc.make("task.unarchive", { payload: { commandId, id: Id }, success: write(Task), error: NotFound }),
+  Rpc.make("task.archive", { payload: { commandId, id: Id }, success: write(Task), error: Schema.Union([NotFound, Invalid]) }),
+  Rpc.make("task.unarchive", { payload: { commandId, id: Id }, success: write(Task), error: Schema.Union([NotFound, Invalid]) }),
   Rpc.make("task.history", { payload: { id: Id }, success: TaskHistory, error: NotFound }),
   // The builds that name the task (CEL-160): what the comment thread shows between comments. Read-only.
   Rpc.make("task.timeline", { payload: { id: Id }, success: TaskTimeline, error: NotFound }),
@@ -396,7 +396,7 @@ export const CelloRpcs = RpcGroup.make(
     success: write(Comment),
     error: Schema.Union([NotFound, Invalid]),
   }),
-  Rpc.make("comment.delete", { payload: { commandId, id: Id }, success: write(Comment), error: NotFound }),
+  Rpc.make("comment.delete", { payload: { commandId, id: Id }, success: write(Comment), error: Schema.Union([NotFound, Invalid]) }),
   // An emoji reaction on a comment (CEL-77): `on` adds the caller's reaction with that emoji, false
   // removes it; either is a no-op (no event) when it's already so. Returns the comment with its reactions.
   Rpc.make("comment.react", {

@@ -53,7 +53,7 @@ export class CommentService extends Context.Service<CommentService, {
   >
   readonly remove: (input: { readonly commandId: string; readonly id: string }) => Effect.Effect<
     Commands.Written<Comment>,
-    NotFound,
+    NotFound | Invalid,
     Caller
   >
   /**
