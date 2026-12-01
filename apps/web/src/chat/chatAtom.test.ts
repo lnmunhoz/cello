@@ -381,4 +381,34 @@ describe("createChatStore: shared desktop chat atom (CEL-153)", () => {
     fake.emit({ kind: "status", status: "ready", detail: null, claude: { path: "/bin/claude", version: "2.1.333" } })
     expect(registry.get(store.atom)).toMatchObject({ checking: false, chat: { status: { status: "ready" } } })
   })
+
+  it("passiveAtom observes openCard and live events over the same single subscription without probing status until atom is read", async () => {
+    const fake = fakeBridge(initialChatState)
+    const registry = AtomRegistry.make()
+    const store = createChatStore(() => fake.bridge, () => 10_000)
+
+    // Reading passiveAtom subscribes once and fetches snapshot, but never spawns chat via status.
+    expect(registry.get(store.passiveAtom)).toBeNull()
+    expect(fake.listeners.size).toBe(1)
+    fake.settleSnapshot(initialChatState, 0)
+    await flush()
+    expect(registry.get(store.passiveAtom)).toMatchObject({ checking: false, chat: { openCard: null } })
+    expect(fake.commands).toEqual([])
+
+    // Once an active chat surface reads store.atom, it probes status once without adding a second listener.
+    expect(registry.get(store.atom)).toMatchObject({ checking: true })
+    expect(fake.listeners.size).toBe(1)
+    expect(fake.commands).toEqual([{ kind: "status" }])
+
+    // Live approvalRequested updates passiveAtom immediately.
+    fake.emit({
+      kind: "approvalRequested",
+      requestId: "r-badge",
+      toolUseId: "tu-badge",
+      title: "Move THAI-1 to Backlog",
+      verb: "Move",
+      rows: [{ index: 0, key: "THAI-1", title: "Search", changes: [{ field: "column", from: "Todo", to: "Backlog" }] }],
+    })
+    expect(registry.get(store.passiveAtom)?.chat.openCard?.requestId).toBe("r-badge")
+  })
 })

@@ -64,6 +64,8 @@ export function Sidebar({
   onNewProject,
   onSearch,
   chatOpen = false,
+  chatActive = false,
+  chatWaiting = false,
   onChat,
 }: {
   mode: "expanded" | "rail"
@@ -75,7 +77,11 @@ export function Sidebar({
   onSearch: () => void
   /** Whether the docked chat panel is open (desktop only, CEL-153). */
   chatOpen?: boolean
-  /** Toggles Cello chat; absent in a plain browser, where the Chat row isn't rendered. */
+  /** Whether the current route is Chat home or a centered chat thread (CEL-153). */
+  chatActive?: boolean
+  /** Whether a chat approval card is waiting for the user (CEL-153). */
+  chatWaiting?: boolean
+  /** Opens Chat home or closes the docked panel; absent in a plain browser, where the Chat row isn't rendered. */
   onChat?: (() => void) | undefined
 }) {
   const board = useBoard()
@@ -157,16 +163,25 @@ export function Sidebar({
             </button>
           </RailTip>
           {onChat ? (
-            <RailTip tips={tips} label="Cello chat" shortcut={CHAT_SHORTCUT}>
+            <RailTip tips={tips} label={chatWaiting ? "Cello chat · Waiting for you" : "Cello chat"} shortcut={CHAT_SHORTCUT}>
               <button
                 type="button"
                 onClick={onChat}
                 aria-pressed={chatOpen}
+                aria-current={chatActive ? "page" : undefined}
                 aria-keyshortcuts={chatHint.ariaKeyshortcuts}
                 data-chat-toggle=""
-                className={`${railItemBase} aria-pressed:bg-selected aria-pressed:text-ink`}
+                data-status={chatActive ? "active" : undefined}
+                className={`${railItem} aria-pressed:bg-selected aria-pressed:text-ink`}
               >
                 <ChatMark size={16} />
+                {chatWaiting ? (
+                  <span
+                    data-chat-waiting-badge=""
+                    aria-label="Waiting for you"
+                    className="absolute top-0.5 right-0.5 size-2 rounded-full bg-accent ring-2 ring-canvas"
+                  />
+                ) : null}
                 <span className="sr-only">Chat</span>
               </button>
             </RailTip>
@@ -265,13 +280,25 @@ export function Sidebar({
             type="button"
             onClick={onChat}
             aria-pressed={chatOpen}
+            aria-current={chatActive ? "page" : undefined}
             aria-keyshortcuts={chatHint.ariaKeyshortcuts}
             data-chat-toggle=""
-            className={`${rowBase} aria-pressed:bg-selected`}
+            data-status={chatActive ? "active" : undefined}
+            className={`${row} aria-pressed:bg-selected`}
           >
             <ChatMark size={14} />
             Chat
-            <kbd className="ml-auto font-sans text-[11px] font-normal text-faint">{chatHint.text}</kbd>
+            {chatWaiting ? (
+              <span
+                data-chat-waiting-badge=""
+                aria-label="Waiting for you"
+                className="ml-auto grid h-[18px] min-w-[18px] place-items-center rounded-full bg-accent/14 px-1.5 text-[11px] font-semibold text-accent tabular-nums"
+              >
+                1
+              </span>
+            ) : (
+              <kbd className="ml-auto font-sans text-[11px] font-normal text-faint">{chatHint.text}</kbd>
+            )}
           </button>
         ) : null}
       </nav>

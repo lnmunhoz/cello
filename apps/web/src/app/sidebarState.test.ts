@@ -1,6 +1,17 @@
 import { describe, expect, it } from "vitest"
 import { clampWidth, readWidth } from "../lib/resize.ts"
-import { DEFAULT_SIDEBAR, NARROW_WIDTH, readSidebar, setSidebarMode, shownSidebar, SIDEBAR_WIDTH, toggleSidebar, writeSidebar } from "./sidebarState.ts"
+import {
+  BOARD_MIN_WIDTH,
+  DEFAULT_SIDEBAR,
+  NARROW_WIDTH,
+  needsSidebarRail,
+  readSidebar,
+  setSidebarMode,
+  shownSidebar,
+  SIDEBAR_WIDTH,
+  toggleSidebar,
+  writeSidebar,
+} from "./sidebarState.ts"
 
 describe("the sidebar's state, remembered on this device", () => {
   it("starts expanded, collapsing to the rail", () => {
@@ -74,6 +85,74 @@ describe("shownSidebar: in a narrow window it starts as the rail, without saving
 
   it("⌘B in a narrow window acts on what's shown: from the automatic rail it expands", () => {
     expect(toggleSidebar(shownSidebar(DEFAULT_SIDEBAR, narrow))).toEqual(DEFAULT_SIDEBAR)
+  })
+  it("autoRail collapses an expanded sidebar for centered chat or cramped dual panels, without changing saved state", () => {
+    expect(shownSidebar(DEFAULT_SIDEBAR, { narrow: false, autoRail: true, expandedHere: false })).toEqual({ mode: "rail", collapsed: "rail" })
+    expect(shownSidebar({ mode: "hidden", collapsed: "hidden" }, { narrow: false, autoRail: true, expandedHere: false })).toEqual({ mode: "hidden", collapsed: "hidden" })
+    expect(shownSidebar(DEFAULT_SIDEBAR, { narrow: false, autoRail: true, expandedHere: true })).toEqual(DEFAULT_SIDEBAR)
+  })
+})
+
+describe("needsSidebarRail: shared auto-rail rule for centered chat and narrow dual panels", () => {
+  it("requests the rail in centered chat regardless of window width", () => {
+    expect(
+      needsSidebarRail({
+        narrow: false,
+        centeredChat: true,
+        windowWidth: 1440,
+        sidebarWidth: 240,
+        chatOpen: false,
+        siblingMin: 0,
+      }),
+    ).toBe(true)
+  })
+
+  it("requests the rail when both chat and a sibling panel would push the board under 360px", () => {
+    expect(BOARD_MIN_WIDTH).toBe(360)
+    // 1024px with 240px sidebar + 8px margin leaves 776px; 320px chat + 320px viewer leaves 136px < 360px -> rail.
+    expect(
+      needsSidebarRail({
+        narrow: false,
+        centeredChat: false,
+        windowWidth: 1024,
+        sidebarWidth: 240,
+        chatOpen: true,
+        siblingMin: 320,
+      }),
+    ).toBe(true)
+    // 1440px with 240px sidebar + 8px margin leaves 1192px; 320px + 320px leaves 552px >= 360px -> stays expanded.
+    expect(
+      needsSidebarRail({
+        narrow: false,
+        centeredChat: false,
+        windowWidth: 1440,
+        sidebarWidth: 240,
+        chatOpen: true,
+        siblingMin: 320,
+      }),
+    ).toBe(false)
+    // Only chat open (no viewer or task panel): stays expanded at 1024px.
+    expect(
+      needsSidebarRail({
+        narrow: false,
+        centeredChat: false,
+        windowWidth: 1024,
+        sidebarWidth: 240,
+        chatOpen: true,
+        siblingMin: 0,
+      }),
+    ).toBe(false)
+    // Before measurement (windowWidth === 0): does not falsely collapse.
+    expect(
+      needsSidebarRail({
+        narrow: false,
+        centeredChat: false,
+        windowWidth: 0,
+        sidebarWidth: 240,
+        chatOpen: true,
+        siblingMin: 320,
+      }),
+    ).toBe(false)
   })
 })
 

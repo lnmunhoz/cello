@@ -36,7 +36,10 @@ const snapshotFailed = (): ChatState => ({
 })
 
 export interface ChatStore {
+  /** Active chat subscription: probes status once if ChatHost hasn't started yet. */
   readonly atom: Atom.Atom<ChatStoreState | null>
+  /** Passive subscription over the same single bridge listener: observes openCard/events without spawning chat. */
+  readonly passiveAtom: Atom.Atom<ChatStoreState | null>
   /** Returns false when a Send couldn't be dispatched (busy, not ready, or no bridge), so the input keeps its text. */
   readonly command: (command: ChatCommand) => boolean
 }
@@ -45,17 +48,20 @@ export interface ChatStore {
 export const createChatStore = (getBridge: () => DesktopChat | undefined, now: () => number = Date.now): ChatStore => {
   let current: ChatStoreState | null = null
   let publish: ((next: ChatStoreState | null) => void) | null = null
+  let settled = false
+  let probeRequested = false
+  let initialProbed = false
 
   const set = (next: ChatStoreState | null) => {
     current = next
     publish?.(next)
   }
 
-  const atom = Atom.make<ChatStoreState | null>((get) => {
+  const passiveAtom = Atom.make<ChatStoreState | null>((get) => {
     const bridge = getBridge()
     if (!bridge) return null
     let alive = true
-    let settled = false
+    settled = false
     let lastSeq = 0
     const buffered: DesktopChatEvent[] = []
     publish = (next) => {
@@ -126,10 +132,12 @@ export const createChatStore = (getBridge: () => DesktopChat | undefined, now: (
           lastSeq = entry.seq
           next = fold(next, entry.event)
         }
-        if (isUncheckedInitial(next.chat)) {
+        if (probeRequested && !initialProbed && isUncheckedInitial(next.chat)) {
+          initialProbed = true
           set({ ...next, checking: true, checkedAt: null })
           bridge.command({ kind: "status" })
         } else {
+          if (!isUncheckedInitial(next.chat)) initialProbed = true
           set(next)
         }
       },
@@ -138,12 +146,28 @@ export const createChatStore = (getBridge: () => DesktopChat | undefined, now: (
 
     get.addFinalizer(() => {
       alive = false
+      settled = false
+      probeRequested = false
+      initialProbed = false
       publish = null
       current = null
       off()
     })
 
     return null
+  }).pipe(Atom.keepAlive)
+
+  const atom = Atom.make<ChatStoreState | null>((get) => {
+    probeRequested = true
+    const value = get(passiveAtom)
+    if (settled && !initialProbed && value !== null && !value.checking && isUncheckedInitial(value.chat)) {
+      initialProbed = true
+      const next: ChatStoreState = { ...value, checking: true, checkedAt: null }
+      set(next)
+      getBridge()?.command({ kind: "status" })
+      return next
+    }
+    return value
   }).pipe(Atom.keepAlive)
 
   const command = (cmd: ChatCommand): boolean => {
@@ -172,7 +196,7 @@ export const createChatStore = (getBridge: () => DesktopChat | undefined, now: (
     return true
   }
 
-  return { atom, command }
+  return { atom, passiveAtom, command }
 }
 
 const store = createChatStore(() => window.celloDesktop?.chat)
@@ -180,11 +204,17 @@ const store = createChatStore(() => window.celloDesktop?.chat)
 /** The app's shared desktop chat atom. Null outside the desktop app or until the initial snapshot settles. */
 export const chatAtom = store.atom
 
+/** Passive desktop chat atom for shell chrome (e.g. sidebar waiting badge) that shouldn't spawn chat on startup. */
+export const chatPassiveAtom = store.passiveAtom
+
 /** Sends a ChatCommand to Electron main and updates optimistic store flags (`checking`, `lastSend`). */
 export const chatCommand = store.command
 
 /** Whether the desktop chat bridge is available in this window (false in a plain browser). */
 export const hasDesktopChat = (): boolean => window.celloDesktop?.chat !== undefined
 
-/** Reads the shared desktop chat store (one subscription shared across the panel and Settings → Chat). */
+/** Reads the shared desktop chat store (one subscription shared across the panel, Chat home, and Settings → Chat). */
 export const useDesktopChat = (): ChatStoreState | null => useAtomValue(chatAtom)
+
+/** True when a live chat approval card is waiting for the user (does not spawn chat on its own). */
+export const useChatWaiting = (): boolean => useAtomValue(chatPassiveAtom, (s) => s !== null && s.chat.openCard !== null)

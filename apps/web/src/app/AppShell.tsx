@@ -1,8 +1,8 @@
 import { projectsOf } from "@cello/client/sync/selectors"
-import { Outlet, useMatch, useNavigate, useRouter, useSearch } from "@tanstack/react-router"
+import { Outlet, useLocation, useMatch, useNavigate, useParams, useRouter, useSearch } from "@tanstack/react-router"
 import { useShortcut } from "@ui-sdk/react/shortcuts"
-import { useEffect, useState } from "react"
-import { hasDesktopChat } from "../chat/chatAtom.ts"
+import { createContext, useEffect, useState } from "react"
+import { hasDesktopChat, useChatWaiting } from "../chat/chatAtom.ts"
 import { ChatPanel } from "../chat/ChatPanel.tsx"
 import { CHAT_OPEN_KEY, CHAT_SHORTCUT, readChatOpen, writeChatOpen } from "../chat/panelState.ts"
 import { NoticeStack } from "../components/ui/NoticeBar.tsx"
@@ -11,11 +11,16 @@ import { Toaster } from "../components/ui/Toast.tsx"
 import { isEmbed } from "../lib/embed.ts"
 import { useBoard, useMediaQuery, useWorkspaceId } from "../lib/hooks.ts"
 import { readStored, writeStored } from "../lib/storage.ts"
+import { useElementWidth } from "../lib/useElementWidth.ts"
 import { NewProjectDialog } from "../project/NewProjectDialog.tsx"
 import { CommandBar } from "../search/CommandBar.tsx"
 import { COMMAND_BAR_SHORTCUT } from "../search/layout.ts"
+import { useTaskPlacement } from "../task/TaskPanel.tsx"
+import { TASK_PANEL_WIDTH } from "../task/view.ts"
 import { ImageModal } from "../viewer/ImageModal.tsx"
 import { installPanelHistory } from "../viewer/panelBack.ts"
+import { useViewerItem } from "../viewer/store.ts"
+import { VIEWER_WIDTH } from "../viewer/viewer.ts"
 import { usePanelBackShortcut, ViewerPanel } from "../viewer/ViewerPanel.tsx"
 import { ConnectionStatus } from "./ConnectionStatus.tsx"
 import { AppRestartBar } from "./AppRestartBar.tsx"
@@ -24,6 +29,7 @@ import { ReloadBar } from "./ReloadBar.tsx"
 import { ShowSidebarButton, Sidebar, SidebarContext } from "./Sidebar.tsx"
 import {
   NARROW_WIDTH,
+  needsSidebarRail,
   readSidebar,
   setSidebarMode,
   shownSidebar,
@@ -36,20 +42,57 @@ import {
   type SidebarState,
 } from "./sidebarState.ts"
 
+/** Lets Chat home open the docked side panel when returning to a board ("Dock to the board"). */
+export const ChatOpenContext = createContext<(open: boolean) => void>(() => {})
+
 export function AppShell() {
   const board = useBoard()
   const workspaceId = useWorkspaceId()
   const navigate = useNavigate()
+  const location = useLocation()
+  const params = useParams({ strict: false }) as { projectKey?: string; number?: string }
   const [newProject, setNewProject] = useState(false)
   const [saved, setSaved] = useState(() => readSidebar(readStored(SIDEBAR_KEY)))
   const [width, resize] = useStoredWidth(SIDEBAR_WIDTH_KEY, SIDEBAR_WIDTH)
-  // In a narrow window the sidebar starts as the rail, without saving that, until expanded on purpose.
+  const [shellRef, windowWidth] = useElementWidth()
+  const viewerItem = useViewerItem()
+  const routeHasTask = Boolean(params.projectKey && params.number && /^\d+$/.test(params.number))
+  const taskPlacement = useTaskPlacement(routeHasTask)
+  // Cello chat (CEL-153): desktop only. Docked panel on board pages, toggled with ⌘E; Chat home at /chat.
+  const hasChat = hasDesktopChat()
+  const chatWaiting = useChatWaiting()
+  const projectMatch = useMatch({ from: "/$projectKey", shouldThrow: false })
+  const routeProjectKey = projectMatch?.params.projectKey ?? null
+  const isChatRoute = location.pathname === "/chat" || location.pathname.startsWith("/chat/")
+  const centeredChat = /^\/chat\/[^/]+/.test(location.pathname)
+  const [chatOpen, setChatOpen] = useState(() => readChatOpen(readStored(CHAT_OPEN_KEY)))
+  const setChat = (next: boolean) => {
+    setChatOpen(next)
+    writeStored(CHAT_OPEN_KEY, writeChatOpen(next))
+  }
+  const showChat = hasChat && chatOpen && routeProjectKey !== null
+  // Collapse an expanded sidebar to its icon rail when narrow, in a centered chat thread, or when
+  // both the chat panel and another right panel (viewer or docked task) would squeeze the board under 360px.
   const narrow = useMediaQuery(`(max-width: ${NARROW_WIDTH - 1}px)`)
+  const siblingMin = viewerItem !== null ? VIEWER_WIDTH.min : taskPlacement === "side" ? TASK_PANEL_WIDTH.min : 0
+  const autoRail = needsSidebarRail({
+    narrow,
+    centeredChat,
+    windowWidth,
+    sidebarWidth: width,
+    chatOpen: showChat,
+    siblingMin,
+  })
   const [expandedHere, setExpandedHere] = useState(false)
-  const sidebar = shownSidebar(saved, { narrow, expandedHere })
+  const [prevAutoRail, setPrevAutoRail] = useState(autoRail)
+  if (autoRail !== prevAutoRail) {
+    setPrevAutoRail(autoRail)
+    if (autoRail) setExpandedHere(false)
+  }
+  const sidebar = shownSidebar(saved, { narrow, autoRail, expandedHere })
   const embed = isEmbed(useSearch({ strict: false }))
   const change = (next: SidebarState) => {
-    if (narrow && next.mode === "expanded") setExpandedHere(true)
+    if (autoRail && next.mode === "expanded") setExpandedHere(true)
     setSaved(next)
     writeStored(SIDEBAR_KEY, writeSidebar(next))
   }
@@ -58,16 +101,6 @@ export function AppShell() {
   // The ⌘K bar (CEL-43), from any page, even while typing in a field (a ⌘ shortcut always runs there).
   const [searching, setSearching] = useState(false)
   useShortcut(embed ? null : COMMAND_BAR_SHORTCUT, () => setSearching(true), { description: "Search Cello" })
-  // Cello chat (CEL-153): desktop only. Docked panel on board pages, toggled with ⌘E or the sidebar Chat button.
-  const hasChat = hasDesktopChat()
-  const projectMatch = useMatch({ from: "/$projectKey", shouldThrow: false })
-  const routeProjectKey = projectMatch?.params.projectKey ?? null
-  const [chatOpen, setChatOpen] = useState(() => readChatOpen(readStored(CHAT_OPEN_KEY)))
-  const setChat = (next: boolean) => {
-    setChatOpen(next)
-    writeStored(CHAT_OPEN_KEY, writeChatOpen(next))
-  }
-  const showChat = hasChat && chatOpen && routeProjectKey !== null
   useShortcut(
     embed || !hasChat ? null : CHAT_SHORTCUT,
     () => {
@@ -111,52 +144,56 @@ export function AppShell() {
   // own (screen-reader-only text in rows below the fold), and clips it, so the page never grows past
   // the window and never scrolls.
   return (
-    <SidebarContext value={sidebar.mode}>
-      <div className="relative flex h-dvh overflow-clip">
-        {sidebar.mode !== "hidden" ? (
-          <Sidebar
-            mode={sidebar.mode}
-            width={width}
-            onResize={resize}
-            onMode={setMode}
-            onNewProject={() => setNewProject(true)}
-            onSearch={() => setSearching(true)}
-            chatOpen={showChat}
-            onChat={hasChat ? handleSidebarChat : undefined}
-          />
-        ) : null}
-
-        <main
-          data-sidebar-mode={sidebar.mode}
-          className="relative my-2 mr-2 flex min-w-0 flex-1 overflow-clip rounded-lg border border-line bg-surface shadow-card data-[sidebar-mode=hidden]:ml-2"
-        >
-          {/* Hidden, the sidebar leaves a way back on every page, and the connection status. */}
-          {sidebar.mode === "hidden" ? (
-            <>
-              <ShowSidebarButton onShow={() => setMode("expanded")} />
-              <ConnectionStatus look="pill" />
-            </>
+    <ChatOpenContext value={setChat}>
+      <SidebarContext value={sidebar.mode}>
+        <div ref={shellRef} className="relative flex h-dvh overflow-clip">
+          {sidebar.mode !== "hidden" ? (
+            <Sidebar
+              mode={sidebar.mode}
+              width={width}
+              onResize={resize}
+              onMode={setMode}
+              onNewProject={() => setNewProject(true)}
+              onSearch={() => setSearching(true)}
+              chatOpen={showChat}
+              chatActive={isChatRoute}
+              chatWaiting={hasChat && chatWaiting}
+              onChat={hasChat ? handleSidebarChat : undefined}
+            />
           ) : null}
-          <div className="flex min-h-0 min-w-0 flex-1">
-            <div className="flex min-w-0 flex-1 flex-col">
-              <Outlet />
-            </div>
-            <ViewerPanel />
-          </div>
-          {showChat ? <ChatPanel routeProjectKey={routeProjectKey} onClose={() => setChat(false)} /> : null}
-        </main>
 
-        <CommandBar open={searching} onOpenChange={setSearching} onToggleSidebar={() => change(toggleSidebar(sidebar))} />
-        {workspaceId ? <NewProjectDialog open={newProject} onOpenChange={setNewProject} workspaceId={workspaceId} /> : null}
-        <ImageModal />
-        <NoticeStack>
-          <ReloadBar />
-          <AppRestartBar />
-        </NoticeStack>
-        <UpdateNotices />
-        <Toaster />
-      </div>
-    </SidebarContext>
+          <main
+            data-sidebar-mode={sidebar.mode}
+            className="relative my-2 mr-2 flex min-w-0 flex-1 overflow-clip rounded-lg border border-line bg-surface shadow-card data-[sidebar-mode=hidden]:ml-2"
+          >
+            {/* Hidden, the sidebar leaves a way back on every page, and the connection status. */}
+            {sidebar.mode === "hidden" ? (
+              <>
+                <ShowSidebarButton onShow={() => setMode("expanded")} />
+                <ConnectionStatus look="pill" />
+              </>
+            ) : null}
+            <div className="flex min-h-0 min-w-0 flex-1">
+              <div className="flex min-w-0 flex-1 flex-col">
+                <Outlet />
+              </div>
+              <ViewerPanel />
+            </div>
+            {showChat ? <ChatPanel routeProjectKey={routeProjectKey} onClose={() => setChat(false)} /> : null}
+          </main>
+
+          <CommandBar open={searching} onOpenChange={setSearching} onToggleSidebar={() => change(toggleSidebar(sidebar))} />
+          {workspaceId ? <NewProjectDialog open={newProject} onOpenChange={setNewProject} workspaceId={workspaceId} /> : null}
+          <ImageModal />
+          <NoticeStack>
+            <ReloadBar />
+            <AppRestartBar />
+          </NoticeStack>
+          <UpdateNotices />
+          <Toaster />
+        </div>
+      </SidebarContext>
+    </ChatOpenContext>
   )
 }
 
