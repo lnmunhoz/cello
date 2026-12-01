@@ -132,9 +132,9 @@ test("docked panel: checking, empty, project picker, streaming, folded reads, li
   await addTasks(page, "Todo", ["Autocomplete flickers on slow 3G", "Dark mode for word cards"])
   await addTasks(page, "In Progress", ["Search: rank exact matches above prefix matches"])
 
-  await caption(page, "Open chat from the sidebar: quiet checking state before status arrives")
+  await caption(page, "Open chat with ⌘E: quiet checking state before status arrives")
   await expect(chatToggle(page)).toContainText(process.platform === "darwin" ? "⌘E" : "Ctrl+E")
-  await chatToggle(page).click()
+  await page.keyboard.press(modE)
   const panel = chatPanel(page)
   await expect(panel).toBeVisible()
   await expect(panel.locator("[data-chat-checking]")).toContainText("Checking Claude Code")
@@ -347,7 +347,7 @@ test("threads menu: flat recent list, search, inline rename, immediate delete, r
   await installFakeChat(page, readyState)
 
   await page.goto(`/${key}/issues`)
-  await chatToggle(page).click()
+  await page.keyboard.press(modE)
   const panel = chatPanel(page)
   await expect(panel.locator("[data-chat-threads-trigger]")).toContainText("ThaiLookup search ideas")
 
@@ -357,7 +357,7 @@ test("threads menu: flat recent list, search, inline rename, immediate delete, r
   await expect(menu).toBeVisible()
   await expect(menu).toContainText("Recent threads")
   await expect(menu.locator("[data-chat-thread-row]")).toHaveCount(3)
-  await expect(menu).not.toContainText("All threads in Chat home")
+  await expect(menu).toContainText("All threads in Chat home")
   await snapPair(page, "threads-menu")
 
   await menu.getByLabel("Find a thread").fill("backup")
@@ -445,7 +445,7 @@ test("setup states (off, signed-out, not-found, outdated, cannot-start), turn er
   })
 
   await page.goto(`/${key}/issues`)
-  await chatToggle(page).click()
+  await page.keyboard.press(modE)
   const panel = chatPanel(page)
 
   await caption(page, "Off state links to Settings")
@@ -569,7 +569,7 @@ test("approval card: bulk move, keyboard Space toggle, Enter never approves, unc
   ])
   await addTasks(page, "In Progress", ["Bulk import of Royal Institute dictionary entries"])
 
-  await chatToggle(page).click()
+  await page.keyboard.press(modE)
   const panel = chatPanel(page)
   await expect(panel).toBeVisible()
 
@@ -764,7 +764,7 @@ test("approval card: reload survival, cancel, queued card plain-text security, e
 
   await page.goto(`/${key}/issues`)
   await addTasks(page, "Todo", ["Sidebar", "Toolbar", "Footer"])
-  await chatToggle(page).click()
+  await page.keyboard.press(modE)
   const panel = chatPanel(page)
 
   // Save snapshot for a real page reload, then reload and verify the card survives with Send disabled.
