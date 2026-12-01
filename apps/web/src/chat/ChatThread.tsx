@@ -72,6 +72,7 @@ export function ChatThread({
   const centered = layout === "centered"
   const innerClass = centered ? "mx-auto flex min-h-full w-full max-w-[700px] flex-col justify-end gap-3.5 px-6 pt-5 pb-3" : "flex min-h-full flex-col justify-end gap-3.5 px-4 pt-4 pb-2"
 
+  const showError = state.error !== null && state.error.error !== "child-exited"
   if (state.mode === "expired") {
     return (
       <div
@@ -87,11 +88,15 @@ export function ChatThread({
         <p className="mt-1.5 max-w-[340px] text-[13px] leading-relaxed text-muted">
           Claude Code no longer has this conversation on disk. Start a new chat to ask something fresh.
         </p>
+        {showError && state.error ? (
+          <div className="mt-4">
+            <ErrorNotice data-chat-error="" message={state.error.message} />
+          </div>
+        ) : null}
       </div>
     )
   }
 
-  const showError = state.error !== null && state.error.error !== "child-exited"
   const empty = blocks.length === 0 && state.openCard === null && !running && !showError && state.mode === "live"
   if (empty) {
     return (
