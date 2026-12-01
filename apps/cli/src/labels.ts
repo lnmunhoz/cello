@@ -2,7 +2,7 @@
 // reading the changes, matching names (with close matches for a typo), label groups (CEL-52) and the list's text.
 import { type Label, LABEL_GROUP_NAMES, LABEL_GROUPS, type LabelGroup } from "@cello/contract/entities"
 import type { LabelList } from "@cello/contract/views"
-import { closeMatches } from "@cello/domain/words"
+import type { NameProblem } from "@cello/domain/names"
 import { andList, columns, plural } from "./format.ts"
 
 const FLAGS = new Set(["--json", "--help", "-h"])
@@ -45,25 +45,13 @@ export const parseChanges = (tokens: ReadonlyArray<string>): Changes | string =>
 }
 
 /**
- * The labels `changes` names, from the project's live labels. Unknown names are refused together,
- * each with its close matches: nothing is ever created implicitly.
+ * `task label`'s refusal of names no label has (TaskActions finds them all at once), each with its close matches:
+ * nothing is ever created implicitly.
  */
-export const resolveChanges = (
-  changes: Changes,
-  labels: ReadonlyArray<Label>,
-): { readonly add: ReadonlyArray<Label>; readonly remove: ReadonlyArray<Label> } | string => {
-  const find = (name: string) => labels.find((l) => l.name.toLowerCase() === name.toLowerCase())
-  const unknown = [...changes.add, ...changes.remove].filter((name) => find(name) === undefined)
-  if (unknown.length) {
-    const names = labels.map((l) => l.name)
-    const parts = unknown.map((name, i) => {
-      const close = closeMatches(name, names)
-      return `${i === 0 ? "No label named" : "none named"} "${name}"${close.length ? ` (did you mean ${close.join(" or ")}?)` : ""}`
-    })
-    return `${andList(parts)}. Nothing was changed. Labels: ${names.join(", ") || "none yet"}. ` +
-      "Make a new one with `cello label create <name>`."
-  }
-  return { add: changes.add.map((n) => find(n)!), remove: changes.remove.map((n) => find(n)!) }
+export const unknownLabelsText = (problems: ReadonlyArray<NameProblem>): string => {
+  const parts = problems.map((p, i) => `${i === 0 ? "No label named" : "none named"} "${p.name}"${p.close.length ? ` (did you mean ${p.close.join(" or ")}?)` : ""}`)
+  return `${andList(parts)}. Nothing was changed. Labels: ${problems[0]?.names.join(", ") || "none yet"}. ` +
+    "Make a new one with `cello label create <name>`."
 }
 
 /** A task's labels by name, in its order; archived labels (missing from `labels`) are left out, as on the cards. */

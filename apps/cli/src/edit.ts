@@ -1,12 +1,10 @@
-// `cello task edit` (CEL-63): the pure part, turning its flags into task.update's fields. Priorities by
-// name are read here for `task create` too.
+// `cello task edit` (CEL-63): the pure part, turning its flags into task.update's fields, and the CLI's
+// words for a priority it can't read (`task create` too).
 import type { Priority } from "@cello/contract/entities"
+import { priorityOf } from "@cello/domain/names"
 
-const PRIORITIES: Record<string, Priority> = { none: 0, urgent: 1, high: 2, medium: 3, low: 4, "0": 0, "1": 1, "2": 2, "3": 3, "4": 4 }
-
-/** A priority by name (any case) or number; a string is the reason it can't be read. */
-export const priorityOf = (value: string): Priority | string =>
-  PRIORITIES[value.trim().toLowerCase()] ?? `No priority "${value}". Use urgent, high, medium, low or none.`
+/** Why a priority can't be read (@cello/domain/names' priorityOf missed). */
+export const priorityProblem = (name: string): string => `No priority "${name}". Use urgent, high, medium, low or none.`
 
 export interface EditFields {
   readonly title?: string
@@ -30,10 +28,10 @@ export const editFields = (
       "(or --body-file - for markdown from stdin), --priority high, or --milestone M3."
   }
   const priority = input.priority === undefined ? undefined : priorityOf(input.priority)
-  if (typeof priority === "string") return priority
+  if (priority !== undefined && "problem" in priority) return priorityProblem(input.priority!)
   return {
     ...(input.title === undefined ? {} : { title: input.title }),
     ...(input.description === undefined ? {} : { description: input.description }),
-    ...(priority === undefined ? {} : { priority }),
+    ...(priority === undefined ? {} : { priority: priority.found }),
   }
 }

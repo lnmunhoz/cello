@@ -4,8 +4,7 @@
 import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
-import * as BunSocket from "@effect/platform-bun/BunSocket"
-import { CelloClient, makeClientLayer, newCommandId } from "@cello/client/client"
+import { CelloClient, newCommandId } from "@cello/client/client"
 import type { HistoryNames } from "@cello/client/history"
 import type { Backup } from "@cello/contract/backups"
 import {
@@ -33,33 +32,34 @@ import { formatBytes } from "@cello/text/bytes"
 import { cleanReaction, groupReactions } from "@cello/domain/reaction"
 import { colorFromSeed } from "@cello/domain/color"
 import { cleanSource, sourceOf } from "@cello/domain/origin"
-import { findMilestone, progressText } from "@cello/domain/milestone"
+import { findMilestone, milestoneProblem, progressText } from "@cello/domain/milestone"
+import { findNamed, type NameKind, type NameProblem, PRIORITY_LABELS, priorityOf } from "@cello/domain/names"
 import { liveStatuses } from "@cello/domain/status"
 import { shortCommit } from "@cello/release/build"
 import { APP_VERSION } from "@cello/release/version"
 import * as Console from "effect/Console"
 import * as Effect from "effect/Effect"
-import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Predicate from "effect/Predicate"
 import * as Argument from "effect/cli/Argument"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
-import * as Socket from "effect/socket/Socket"
+import { commandIds, type NamesNotFound, type Outcome, TaskActions } from "./actions/TaskActions.ts"
 import { buildsText } from "./builds.ts"
 import { commentScreenshots, commentStart, commentText, type ScreenshotFile } from "./comments.ts"
+import { authHeaders, connectTo } from "./connect.ts"
 import { CliEnv, dataDirOf, flavorOf } from "./env.ts"
 import { CliFailure, explain, uploadRefused } from "./errors.ts"
-import { editFields, priorityOf } from "./edit.ts"
+import { editFields, priorityProblem } from "./edit.ts"
 import { ago, andList, author, columns, eventCells, localTime, type Names, plural } from "./format.ts"
 import { GUIDE } from "./guide.ts"
 import { type Env, identityHeaders } from "./identity.ts"
-import { groupWord, labelArgs, labelListText, labelNames, parseChanges, parseGroup, resolveChanges } from "./labels.ts"
+import { groupWord, labelArgs, labelListText, labelNames, parseChanges, parseGroup, unknownLabelsText } from "./labels.ts"
 import { contextMilestones, milestoneHeader, milestoneLine, milestoneListText, parseDue } from "./milestones.ts"
 import { openTarget } from "./open.ts"
 import { pageFiles } from "./pageFiles.ts"
 import { relatedText } from "./related.ts"
-import { boxVersionVerdict, clearRemote, diskFiles, parseRemote, pinnedRootFor, remoteStatusText, saveRemote, tlsFor, webSocketWithTls } from "./remote.ts"
+import { clearRemote, diskFiles, parseRemote, pinnedRootFor, remoteStatusText, saveRemote, tlsFor } from "./remote.ts"
 import { kindsOf, searchText } from "./search.ts"
 import { repoRootFor } from "./repo.ts"
 import { installService, restartService, serviceStatus, uninstallService } from "./launchd.ts"
@@ -91,68 +91,46 @@ const endpointOf = Effect.gen(function* () {
   })
 })
 
-/** The `Authorization` header a remote board needs; none for the local server. */
-const authHeaders = (endpoint: Endpoint): Record<string, string> => endpoint.kind === "remote" ? { authorization: `Bearer ${endpoint.token}` } : {}
-
 /** `fetch` for a path on the board (`/uploads`), with the token and, for an https board, the CA the WebSocket uses. */
 const boardFetch = (endpoint: Endpoint) => {
   const tls = tlsFor(endpoint) as { ca: string[] } | undefined
   return (route: string, init: RequestInit = {}) => fetch(`${endpoint.httpUrl}${route}`, { ...init, headers: authHeaders(endpoint), tls })
 }
 
-/** The WebSocket to a board, with the token and, for an https board, the CA it must chain to (tlsFor). */
-const boardSocket = (endpoint: Endpoint) => {
-  const options = { headers: authHeaders(endpoint) }
-  const boardTls = tlsFor(endpoint)
-  return boardTls === undefined
-    ? BunSocket.layerWebSocket(endpoint.wsUrl, options)
-    : Socket.layerWebSocket(endpoint.wsUrl, options).pipe(Layer.provide(Layer.succeed(Socket.WebSocketConstructor)(webSocketWithTls(boardTls))))
-}
-
-/**
- * Runs `use` with a client connected to `endpoint` as this environment's caller; any failure becomes a
- * CliFailure. `whenDown` runs instead when no local server answers; a remote board never falls back to this
- * Mac's disk. A remote board older than this CLI is refused first (unless `checkVersion` is false), since it
- * would drop fields it doesn't know without a word.
- */
-const connectTo = <A, E, B = never>(
+/** connectTo as this run's caller: the source and agent its environment names (identityHeaders). */
+const connectAsCli = <A, E, B = never>(
   endpoint: Endpoint,
   use: (client: CelloClient["Service"]) => Effect.Effect<A, E | CliFailure, CelloClient>,
   options: { readonly whenDown?: Effect.Effect<B, unknown, CliEnv>; readonly checkVersion?: boolean } = {},
-) =>
-  Effect.gen(function* () {
-    const { env, now } = yield* CliEnv
-    const socket = boardSocket(endpoint)
-    const headers = identityHeaders(env)
-    const checked = endpoint.kind === "remote" && options.checkVersion !== false
-      ? (client: CelloClient["Service"]) => Effect.andThen(boxVersionCheck(client), use(client))
-      : use
-    return yield* Effect.flatMap(Effect.service(CelloClient), checked).pipe(
-      Effect.provide(makeClientLayer(socket, headers)),
-      Effect.catch((error): Effect.Effect<A | B, unknown, CliEnv> =>
-        options.whenDown !== undefined && endpoint.kind === "local" && Predicate.isTagged(error, "RpcClientError")
-          ? options.whenDown
-          : Effect.fail(error)),
-      Effect.mapError((error) => error instanceof CliFailure ? error : new CliFailure({ message: explain(error, { endpoint, now: now() }) })),
-    )
-  })
-
-/** Refuses a box an older minor than this CLI, and warns about an older patch (boxVersionVerdict). */
-const boxVersionCheck = (client: CelloClient["Service"]) =>
-  Effect.gen(function* () {
-    const mine = (yield* CliEnv).build?.version ?? VERSION
-    const { version } = yield* client["server.build"]({})
-    const verdict = boxVersionVerdict(version, mine)
-    if (verdict === null) return
-    if ("warn" in verdict) return yield* Console.error(verdict.warn)
-    return yield* new CliFailure({ message: verdict.refuse })
-  })
+) => Effect.flatMap(Effect.service(CliEnv), ({ env }) => connectTo(endpoint, identityHeaders(env), use, options))
 
 /** Runs `use` with a client connected to this run's board: connectTo with endpointOf. */
 const withClient = <A, E, B = never>(
   use: (client: CelloClient["Service"]) => Effect.Effect<A, E | CliFailure, CelloClient>,
   options: { readonly whenDown?: Effect.Effect<B, unknown, CliEnv>; readonly checkVersion?: boolean } = {},
-) => Effect.flatMap(endpointOf, (endpoint) => connectTo(endpoint, use, options))
+) => Effect.flatMap(endpointOf, (endpoint) => connectAsCli(endpoint, use, options))
+
+/** Runs `use` with TaskActions on this run's board (withClient). */
+const withActions = <A, E>(use: (actions: TaskActions["Service"]) => Effect.Effect<A, E | CliFailure, CelloClient>) =>
+  withClient(() => Effect.flatMap(Effect.service(TaskActions), use).pipe(Effect.provide(TaskActions.layer)))
+
+/** What a TaskActions write returned, or the board's refusal that stopped it, explained like any other. */
+const settled = <A>(outcome: Outcome<A>) => outcome.failed ? Effect.fail(outcome.failed.error) : Effect.succeed(outcome.result)
+
+/** Names TaskActions couldn't find, in the words each command has always used; `task label` lists every unknown label. */
+const namesFailure = (labelChange = false) => <A, E, R>(effect: Effect.Effect<A, E | NamesNotFound, R>) =>
+  Effect.catchIf(effect, (e): e is NamesNotFound => Predicate.isTagged(e, "NamesNotFound"), ({ projectKey, problems }) => {
+    const first = problems[0]!
+    return Effect.fail(new CliFailure({
+      message: labelChange && first.kind === "label"
+        ? unknownLabelsText(problems)
+        : first.kind === "milestone"
+        ? `${milestoneProblem(first, { projectKey, allowNone: true })}.`
+        : first.kind === "priority"
+        ? priorityProblem(first.name)
+        : namedText(first),
+    }))
+  })
 
 /** The project a command is about: --project, else the repository the working folder is in. */
 const projectRef = (project: Option.Option<string>) =>
@@ -180,17 +158,17 @@ const bodyText = (inline: Option.Option<string>, bodyFile: Option.Option<string>
 const print = (text: string) => Console.log(text)
 const printJson = (value: unknown) => Console.log(JSON.stringify(value, null, 2))
 
-const KIND_LISTS = { status: "Statuses", label: "Labels", workspace: "Workspaces" } as const
+const KIND_LISTS: Partial<Record<NameKind, string>> = { status: "Statuses", label: "Labels", workspace: "Workspaces" }
 
-/** One id from a list by name, ignoring case, or a failure listing the real names. */
-const byName = <T extends { readonly id: string; readonly name: string }>(kind: keyof typeof KIND_LISTS, rows: ReadonlyArray<T>, name: string) => {
-  const found = rows.find((row) => row.name.trim().toLowerCase() === name.trim().toLowerCase())
-  return found
-    ? Effect.succeed(found)
-    : Effect.fail(new CliFailure({ message: `No ${kind} named "${name}". ${KIND_LISTS[kind]}: ${rows.map((r) => r.name).join(", ") || "none yet"}.` }))
+/** "No status named "Doing". Statuses: Backlog, Todo." */
+const namedText = (problem: NameProblem) =>
+  `No ${problem.kind} named "${problem.name}". ${KIND_LISTS[problem.kind]}: ${problem.names.join(", ") || "none yet"}.`
+
+/** One row from a list by name (@cello/domain/names), or a failure listing the real names. */
+const byName = <T extends { readonly name: string }>(kind: NameKind, rows: ReadonlyArray<T>, name: string) => {
+  const match = findNamed(kind, rows, name)
+  return "found" in match ? Effect.succeed(match.found) : Effect.fail(new CliFailure({ message: namedText(match.problem) }))
 }
-
-const PRIORITY_NAMES = ["None", "Urgent", "High", "Medium", "Low"]
 
 // ── formatting ──────────────────────────────────────────────────────────────────────────────────
 
@@ -256,10 +234,10 @@ const list = Command.make("list", {
 }, (input) =>
   Effect.gen(function* () {
     const ref = yield* projectRef(input.project)
-    const result = yield* withClient((client) =>
-      client["task.list"]({
+    const { list: result } = yield* withActions((actions) =>
+      actions.list({
         project: ref,
-        ...(Option.isSome(input.status) ? { status: input.status.value } : {}),
+        ...(Option.isSome(input.status) ? { column: input.status.value } : {}),
         ...(Option.isSome(input.label) ? { label: input.label.value } : {}),
         ...(Option.isSome(input.milestone) ? { milestone: input.milestone.value } : {}),
       })
@@ -278,7 +256,7 @@ const list = Command.make("list", {
 
 const get = Command.make("get", { key, json }, (input) =>
   Effect.gen(function* () {
-    const detail = yield* withClient((client) => client["task.get"]({ key: input.key }))
+    const { detail } = yield* withActions((actions) => actions.get(input.key))
     if (input.json) return yield* printJson(detail)
     const now = (yield* CliEnv).now()
     const { task } = detail
@@ -287,7 +265,7 @@ const get = Command.make("get", { key, json }, (input) =>
     const changed = task.updatedByActorId === null ? null : author(detail.actors, task.updatedByActorId)
     const lines = [
       `${task.key}  ${task.title}`,
-      `Status: ${statusName(detail, task.statusId)} · Priority: ${PRIORITY_NAMES[task.priority]}` +
+      `Status: ${statusName(detail, task.statusId)} · Priority: ${PRIORITY_LABELS[task.priority]}` +
       `${labels.length ? ` · Labels: ${labels.join(", ")}` : ""}${milestone ? ` · Milestone: ${milestone.name}` : ""}`,
       `Created by ${author(detail.actors, task.createdByActorId)}, ${ago(task.createdAt, now)}`,
       ...(changed && task.version > 1 ? [`Last changed by ${changed}, ${ago(task.updatedAt, now)}`] : []),
@@ -339,33 +317,29 @@ const create = Command.make("create", {
   Effect.gen(function* () {
     const ref = yield* projectRef(input.project)
     const description = yield* bodyText(input.description, input.bodyFile)
-    const priority = Option.isSome(input.priority) ? priorityOf(input.priority.value) : undefined
-    if (typeof priority === "string") return yield* new CliFailure({ message: priority })
-    const written = yield* withClient((client) =>
+    if (Option.isSome(input.priority) && "problem" in priorityOf(input.priority.value)) {
+      return yield* new CliFailure({ message: priorityProblem(input.priority.value) })
+    }
+    const { context: names, written } = yield* withActions((actions) =>
       Effect.gen(function* () {
-        const ctx = yield* client["context"]({ project: ref })
-        const status = Option.isSome(input.status) ? yield* byName("status", liveStatuses(ctx.statuses), input.status.value) : undefined
-        const names = input.label.flatMap((value) => value.split(",")).filter((l) => l.trim())
-        const labels = yield* Effect.forEach(names, (name) => byName("label", ctx.labels, name))
-        const milestone = Option.isSome(input.milestone) ? yield* milestoneOrFail(ctx.milestones, input.milestone.value, ctx.project.key, true) : null
-        const parent = Option.isSome(input.parent) ? (yield* client["task.get"]({ key: input.parent.value })).task : undefined
-        const result = yield* client["task.create"]({
-          commandId: newCommandId(),
-          projectId: ctx.project.id,
-          title: input.title,
-          ...(description === undefined ? {} : { description }),
-          ...(status ? { statusId: status.id } : {}),
-          ...(priority === undefined ? {} : { priority }),
-          ...(labels.length ? { labelIds: labels.map((l) => l.id) } : {}),
-          ...(milestone ? { milestoneId: milestone.id } : {}),
-          ...(parent ? { parentId: parent.id } : {}),
-        })
-        return { ...result, names: ctx, milestone }
+        const outcome = yield* actions.create(commandIds.fresh, {
+          project: ref,
+          items: [{
+            title: input.title,
+            ...(description === undefined ? {} : { description }),
+            ...(Option.isSome(input.status) ? { column: input.status.value } : {}),
+            ...(Option.isSome(input.priority) ? { priority: input.priority.value } : {}),
+            labels: input.label.flatMap((value) => value.split(",")).filter((l) => l.trim()),
+            ...(Option.isSome(input.milestone) ? { milestone: input.milestone.value } : {}),
+            ...(Option.isSome(input.parent) ? { parent: input.parent.value } : {}),
+          }],
+        }).pipe(namesFailure())
+        return { context: outcome.context, written: (yield* settled(outcome))[0]! }
       })
     )
-    const { names, milestone, ...response } = written
-    if (input.json) return yield* printJson(response)
-    yield* print(`Created ${taskLine(names, response.result)}${milestone ? `  · ${milestone.name}` : ""}`)
+    if (input.json) return yield* printJson(written)
+    const milestone = names.milestones.find((m) => m.id === written.result.milestoneId)
+    yield* print(`Created ${taskLine(names, written.result)}${milestone ? `  · ${milestone.name}` : ""}`)
   })).pipe(Command.withDescription("Create a task in the current project (in Backlog unless --status says otherwise)."))
 
 const move = Command.make("move", {
@@ -374,21 +348,11 @@ const move = Command.make("move", {
   json,
 }, (input) =>
   Effect.gen(function* () {
-    const written = yield* withClient((client) =>
-      Effect.gen(function* () {
-        const detail = yield* client["task.get"]({ key: input.key })
-        const status = yield* byName("status", liveStatuses(detail.statuses), input.status)
-        const response = yield* client["task.move"]({
-          commandId: newCommandId(),
-          id: detail.task.id,
-          expectedVersion: detail.task.version,
-          statusId: status.id,
-        })
-        return { response, detail }
-      })
-    )
-    if (input.json) return yield* printJson(written.response)
-    const { detail, response } = written
+    const { detail, moved } = (yield* withActions((actions) =>
+      Effect.flatMap(actions.change(commandIds.fresh, { items: [{ key: input.key, column: input.status }] }).pipe(namesFailure()), settled)
+    ))[0]!
+    const response = moved!
+    if (input.json) return yield* printJson(response)
     yield* print(`Moved ${response.result.key}  ${statusName(detail, detail.task.statusId)} → ${statusName(detail, response.result.statusId)}`)
   })).pipe(Command.withDescription("Move a task to a status by name."))
 
@@ -410,11 +374,12 @@ const comment = Command.make("comment", {
     const { cwd } = yield* CliEnv
     const paths = input.attach.map((file) => path.resolve(cwd, file))
     const upload = yield* uploader
-    const response = yield* withClient((client) =>
+    const response = yield* withActions((actions) =>
       Effect.gen(function* () {
-        const { task } = yield* client["task.get"]({ key: input.key })
+        // The key first, so a bad one fails before any file goes up.
+        if (paths.length) yield* actions.get(input.key)
         const files = yield* upload(paths)
-        return yield* client["comment.add"]({ commandId: newCommandId(), taskId: task.id, body: body ?? "", ...(files.length ? { files } : {}) })
+        return (yield* settled(yield* actions.comment(commandIds.fresh, { key: input.key, body: body ?? "", files })))!
       })
     )
     if (input.json) return yield* printJson(response)
@@ -487,22 +452,21 @@ const edit = Command.make("edit", {
       milestone: Option.getOrUndefined(input.milestone),
     })
     if (typeof fields === "string") return yield* new CliFailure({ message: fields })
-    const written = yield* withClient((client) =>
-      Effect.gen(function* () {
-        const detail = yield* client["task.get"]({ key: input.key })
-        const milestone = Option.isSome(input.milestone)
-          ? yield* milestoneOrFail(detail.milestones, input.milestone.value, detail.project.key, true)
-          : undefined
-        const update = Object.keys(fields).length
-          ? yield* client["task.update"]({ commandId: newCommandId(), id: detail.task.id, expectedVersion: detail.task.version, ...fields })
-          : null
-        const moved = milestone === undefined
-          ? null
-          : yield* client["task.setMilestone"]({ commandId: newCommandId(), id: detail.task.id, milestoneId: milestone?.id ?? null })
-        return { update, moved, milestone }
-      })
-    )
-    const { update, moved, milestone } = written
+    const { detail, update, milestone: moved } = (yield* withActions((actions) =>
+      Effect.flatMap(
+        actions.change(commandIds.fresh, {
+          items: [{
+            key: input.key,
+            ...(fields.title === undefined ? {} : { title: fields.title }),
+            ...(fields.description === undefined ? {} : { description: fields.description }),
+            ...(Option.isSome(input.priority) ? { priority: input.priority.value } : {}),
+            ...(Option.isSome(input.milestone) ? { milestone: input.milestone.value } : {}),
+          }],
+        }).pipe(namesFailure()),
+        settled,
+      )
+    ))[0]!
+    const milestone = moved && detail.milestones.find((m) => m.id === moved.result.milestoneId)
     // With --milestone it's two writes (task.update, task.setMilestone): the JSON holds both, null for one not sent.
     if (input.json) return yield* printJson(Option.isSome(input.milestone) ? { update, moved } : update)
     const lines: string[] = []
@@ -596,22 +560,14 @@ const taskLabel = Command.make("label", {
   Effect.gen(function* () {
     const changes = parseChanges(input.changes)
     if (typeof changes === "string") return yield* new CliFailure({ message: changes })
-    const written = yield* withClient((client) =>
-      Effect.gen(function* () {
-        const detail = yield* client["task.get"]({ key: input.key })
-        const labels = resolveChanges(changes, detail.labels)
-        if (typeof labels === "string") return yield* new CliFailure({ message: labels })
-        const response = yield* client["task.setLabels"]({
-          commandId: newCommandId(),
-          id: detail.task.id,
-          add: labels.add.map((l) => l.id),
-          remove: labels.remove.map((l) => l.id),
-        })
-        return { response, detail }
-      })
-    )
-    if (input.json) return yield* printJson(written.response)
-    const { response, detail } = written
+    const { detail, labels } = (yield* withActions((actions) =>
+      Effect.flatMap(
+        actions.change(commandIds.fresh, { items: [{ key: input.key, addLabels: changes.add, removeLabels: changes.remove }] }).pipe(namesFailure(true)),
+        settled,
+      )
+    ))[0]!
+    const response = labels!
+    if (input.json) return yield* printJson(response)
     const task = response.result
     const now = labelNames(task, detail.labels)
     if (response.seq === null) {
@@ -632,10 +588,9 @@ const colorFlag = Flag.String("color").pipe(Flag.optional, Flag.withDescription(
 const labelNamed = (client: CelloClient["Service"], ref: ProjectRef, name: string) =>
   Effect.gen(function* () {
     const list = yield* client["label.list"]({ project: ref })
-    const found = list.labels.find((l) => l.label.name.toLowerCase() === name.trim().toLowerCase())
-    if (found) return { list, found }
-    const names = list.labels.map((l) => l.label.name).join(", ") || "none yet"
-    return yield* new CliFailure({ message: `No label named "${name}". Labels: ${names}. \`cello label list\` shows them all.` })
+    const match = findNamed("label", list.labels.map((l) => ({ ...l, name: l.label.name })), name)
+    if ("found" in match) return { list, found: match.found }
+    return yield* new CliFailure({ message: `${namedText(match.problem)} \`cello label list\` shows them all.` })
   })
 
 /** A taken name or a bad colour explained, with what to do; other failures pass through. */
@@ -1189,7 +1144,7 @@ const backupCreate = Command.make("backup", { json: backupJson }, (input) =>
     const { env, now } = yield* CliEnv
     const dataDir = dataDirOf(env)
     const endpoint = yield* endpointOf
-    const taken = yield* connectTo(
+    const taken = yield* connectAsCli(
       endpoint,
       (client) => Effect.map(client["backup.create"]({}), (backup) => ({ backup, direct: false })),
       // Never refused for an old box: the refusal itself says to back up first.
@@ -1408,7 +1363,7 @@ const startCommand = Command.make("start", {}, () => start).pipe(
 
 /** Which build the local server on `port` is; null when nothing answers there. */
 const serverBuildAt = (port: number) =>
-  connectTo(
+  connectAsCli(
     localEndpoint(port),
     (client) => Effect.map(client["server.build"]({}), (build) => ({ version: build.version, commit: build.commit })),
     { whenDown: Effect.succeed(null) },
@@ -1525,7 +1480,7 @@ const service = Command.make("service").pipe(
 
 /** The board's build, without the version check: `cello remote` shows it even when it's older. */
 const boardBuild = (endpoint: Endpoint, checkVersion: boolean) =>
-  connectTo(endpoint, (client) => client["server.build"]({}), { checkVersion })
+  connectAsCli(endpoint, (client) => client["server.build"]({}), { checkVersion })
 
 const remoteSet = Command.make("set", {
   url: Argument.String("url").pipe(Argument.withDescription("The board's address, e.g. https://cello.box.")),

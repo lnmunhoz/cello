@@ -1,7 +1,8 @@
 // Labels in the CLI (CEL-56): `task label`'s +name/-name changes, close matches for a typo, and `label list`'s text.
 import type { Label } from "@cello/contract/entities"
 import { describe, expect, it } from "vitest"
-import { labelArgs, labelListText, parseChanges, parseGroup, resolveChanges } from "./labels.ts"
+import { findNamed, type NameProblem } from "@cello/domain/names"
+import { labelArgs, labelListText, parseChanges, parseGroup, unknownLabelsText } from "./labels.ts"
 
 const label = (name: string, color = "#3B82F6", archivedAt: number | null = null): Label => ({
   id: `id-${name}`,
@@ -40,19 +41,16 @@ describe("parseChanges", () => {
   })
 })
 
-describe("resolveChanges", () => {
+describe("unknownLabelsText", () => {
   const labels = [label("board"), label("cli"), label("ui"), label("feature")]
-
-  it("turns names into ids, in the labels' own spelling", () => {
-    expect(resolveChanges({ add: ["Board", "cli"], remove: ["ui"] }, labels)).toEqual({ add: [labels[0]!, labels[1]!], remove: [labels[2]!] })
-  })
+  const problems = (...names: string[]) => names.map((name) => (findNamed("label", labels, name) as { problem: NameProblem }).problem)
 
   it("refuses unknown names, all of them at once, with close matches; nothing is created", () => {
-    expect(resolveChanges({ add: ["bord", "zebra"], remove: [] }, labels)).toBe(
+    expect(unknownLabelsText(problems("bord", "zebra"))).toBe(
       `No label named "bord" (did you mean board?) and none named "zebra". Nothing was changed. ` +
         "Labels: board, cli, ui, feature. Make a new one with `cello label create <name>`.",
     )
-    expect(resolveChanges({ add: [], remove: ["fetaure"] }, labels)).toBe(
+    expect(unknownLabelsText(problems("fetaure"))).toBe(
       `No label named "fetaure" (did you mean feature?). Nothing was changed. ` +
         "Labels: board, cli, ui, feature. Make a new one with `cello label create <name>`.",
     )
