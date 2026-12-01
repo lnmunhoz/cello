@@ -2,7 +2,7 @@
 // that speaks as the caller it's given. The CLI passes its own identity (identityHeaders); chat passes its own.
 import * as BunSocket from "@effect/platform-bun/BunSocket"
 import { CelloClient, makeClientLayer } from "@cello/client/client"
-import type { Endpoint } from "@cello/host/endpoint"
+import { type Endpoint, readConfigFile, resolveEndpoint } from "@cello/host/endpoint"
 import { APP_VERSION } from "@cello/release/version"
 import * as Console from "effect/Console"
 import * as Effect from "effect/Effect"
@@ -24,6 +24,22 @@ export const boardSocket = (endpoint: Endpoint) => {
     ? BunSocket.layerWebSocket(endpoint.wsUrl, options)
     : Socket.layerWebSocket(endpoint.wsUrl, options).pipe(Layer.provide(Layer.succeed(Socket.WebSocketConstructor)(webSocketWithTls(boardTls))))
 }
+
+/**
+ * The board this run talks to (@cello/host/endpoint's rules); a setting it can't use fails with its reason, as
+ * does an https board nothing on this Mac can vouch for (tlsFor).
+ */
+export const endpointOf = Effect.gen(function* () {
+  const { env } = yield* CliEnv
+  return yield* Effect.try({
+    try: () => {
+      const endpoint = resolveEndpoint(env, readConfigFile)
+      tlsFor(endpoint)
+      return endpoint
+    },
+    catch: (error) => new CliFailure({ message: (error as Error).message }),
+  })
+})
 
 /** Refuses a box an older minor than this CLI, and warns about an older patch (boxVersionVerdict). */
 export const boxVersionCheck = (client: CelloClient["Service"]) =>

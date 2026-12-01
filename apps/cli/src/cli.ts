@@ -20,7 +20,7 @@ import {
   type Status,
   type Task,
 } from "@cello/contract/entities"
-import { configPath, type Endpoint, localEndpoint, readConfigFile, resolveEndpoint } from "@cello/host/endpoint"
+import { configPath, type Endpoint, localEndpoint } from "@cello/host/endpoint"
 import { homeOf, portOf } from "@cello/host/serverLock"
 import { BACKUPS_DIR } from "@cello/server/backup/BackupService"
 import { isAlive } from "@cello/server/process/isAlive"
@@ -47,7 +47,7 @@ import * as Flag from "effect/cli/Flag"
 import { commandIds, type NamesNotFound, type Outcome, TaskActions } from "./actions/TaskActions.ts"
 import { buildsText } from "./builds.ts"
 import { commentScreenshots, commentStart, commentText, type ScreenshotFile } from "./comments.ts"
-import { authHeaders, connectTo } from "./connect.ts"
+import { authHeaders, connectTo, endpointOf } from "./connect.ts"
 import { CliEnv, dataDirOf, flavorOf } from "./env.ts"
 import { CliFailure, explain, uploadRefused } from "./errors.ts"
 import { editFields, priorityProblem } from "./edit.ts"
@@ -74,22 +74,6 @@ export const VERSION = APP_VERSION
 const versionText = (build: CliEnv["Service"]["build"]) => build ? `${build.version ?? VERSION} (build ${shortCommit(build.commit)})` : VERSION
 
 // ── running a call ──────────────────────────────────────────────────────────────────────────────
-
-/**
- * The board this run talks to (@cello/host/endpoint's rules); a setting it can't use fails with its reason, as
- * does an https board nothing on this Mac can vouch for (tlsFor).
- */
-const endpointOf = Effect.gen(function* () {
-  const { env } = yield* CliEnv
-  return yield* Effect.try({
-    try: () => {
-      const endpoint = resolveEndpoint(env, readConfigFile)
-      tlsFor(endpoint)
-      return endpoint
-    },
-    catch: (error) => new CliFailure({ message: (error as Error).message }),
-  })
-})
 
 /** `fetch` for a path on the board (`/uploads`), with the token and, for an https board, the CA the WebSocket uses. */
 const boardFetch = (endpoint: Endpoint) => {
