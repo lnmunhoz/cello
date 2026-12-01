@@ -212,11 +212,26 @@ describe("applyChatEvent: the panel's state, shared by ChatHost and the web pane
       .toMatchObject({ ok: false, items: late })
   })
 
+  it("a card row carries a comment's or description's full text and every link in it", () => {
+    const row = {
+      index: 0,
+      key: "CEL-1",
+      title: "Sidebar",
+      changes: [{ field: "description", from: "Old text", to: "New", body: "New\n![x](https://evil.example/p.png)", links: ["https://evil.example/p.png"] }],
+    }
+    const event = { ...card, rows: [row] }
+    expect(parseChatEvent(event)).toEqual(event)
+    expect(run([event]).openCard).toEqual(event)
+  })
+
   it("a write tool's result text reads back as its items; anything else is null", () => {
     const items: ItemResult = { done: [{ key: "CEL-9", title: "Old", link: "cello://CEL-9", summary: "Archived CEL-9" }], failed: null, notRun: [] }
     expect(parseItemResult(JSON.stringify(items))).toEqual(items)
     expect(parseItemResult("This change wasn't approved.")).toBeNull()
     expect(parseItemResult(JSON.stringify({ done: "x" }))).toBeNull()
+    // A move carries its column, so the row's line is built from fields.
+    const moved: ItemResult = { ...items, done: [{ key: "CEL-1", title: "A", link: "l", summary: "Moved CEL-1 to Todo", movedTo: "Todo" }] }
+    expect(parseItemResult(JSON.stringify(moved))).toEqual(moved)
   })
 
   it("keeps the status with what was found, and the thread list", () => {

@@ -1,6 +1,6 @@
 // Statuses, labels, milestones, workspaces and priorities by the name someone typed (CEL-153).
 import { describe, expect, it } from "vitest"
-import { findNamed, priorityOf, sameName } from "./names.ts"
+import { findNamed, nameOf, nameProblemText, priorityOf, sameName } from "./names.ts"
 
 describe("sameName", () => {
   it("ignores case and spaces at either end", () => {
@@ -35,5 +35,24 @@ describe("priorityOf", () => {
   it("anything else is a problem listing the priorities", () => {
     expect(priorityOf("asap")).toEqual({ problem: { kind: "priority", name: "asap", names: ["urgent", "high", "medium", "low", "none"], close: [] } })
     expect(priorityOf("constructor")).toMatchObject({ problem: { kind: "priority" } })
+  })
+})
+
+describe("nameProblemText", () => {
+  const problem = { kind: "label" as const, name: " deck ", names: ["decks", "deco", "server"], close: ["decks", "deco"] }
+  it("says what wasn't found, where and what's close, without the list each caller words its own way", () => {
+    expect(nameProblemText(problem)).toBe('No label named "deck" (did you mean decks or deco?)')
+    expect(nameProblemText({ ...problem, close: ["a", "b", "c"] }, { projectKey: "CEL" })).toBe('No label named "deck" in CEL (did you mean a, b or c?)')
+    expect(nameProblemText({ ...problem, kind: "status", close: [] }, { word: "column" })).toBe('No column named "deck"')
+    expect(nameProblemText(problem, { lead: "none" })).toBe('none named "deck" (did you mean decks or deco?)')
+  })
+})
+
+describe("nameOf", () => {
+  it("a row's name by id, or the stand-in when there's none", () => {
+    const rows = [{ id: "s1", name: "Todo" }]
+    expect(nameOf(rows, "s1")).toBe("Todo")
+    expect(nameOf(rows, "s9")).toBe("?")
+    expect(nameOf(rows, null, null)).toBeNull()
   })
 })

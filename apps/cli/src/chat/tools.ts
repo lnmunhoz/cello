@@ -9,7 +9,7 @@ import type { BoardState } from "@cello/client/sync/applyEvents"
 import { projectsOf } from "@cello/client/sync/selectors"
 import type { Label, Milestone, ProjectRef, Status, Task } from "@cello/contract/entities"
 import type { ItemResult } from "@cello/domain/chat"
-import { findNamed, type NameProblem, PRIORITY_LABELS, sameName } from "@cello/domain/names"
+import { findNamed, type NameProblem, nameProblemText, PRIORITY_LABELS, sameName } from "@cello/domain/names"
 import { celloTaskLink } from "@cello/release/celloLink"
 import type { Flavor } from "@cello/release/flavor"
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js"
@@ -75,10 +75,9 @@ const KINDS: Record<NameProblem["kind"], readonly [string, string]> = {
 
 /** `No label named "deck" in CEL (did you mean decks?). Labels: decks, server, ui.` */
 export const problemText = (problem: NameProblem, projectKey: string | null): string => {
-  const [one, many] = KINDS[problem.kind]
-  const where = projectKey !== null && problem.kind !== "project" ? ` in ${projectKey}` : ""
-  const close = problem.close.length ? ` (did you mean ${problem.close.join(" or ")}?)` : ""
-  return `No ${one} named "${problem.name}"${where}${close}. ${many}: ${problem.names.join(", ") || "none"}.`
+  const [word, many] = KINDS[problem.kind]
+  const where = projectKey !== null && problem.kind !== "project" ? { projectKey } : {}
+  return `${nameProblemText(problem, { word, ...where })}. ${many}: ${problem.names.join(", ") || "none"}.`
 }
 
 /** A project key from the call, else the panel's; checked against the board so a typo gets the real keys. */

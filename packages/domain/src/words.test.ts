@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { andList, closeMatches, plural, runLength } from "./words.ts"
+import { andList, closeMatches, orList, plural, runLength } from "./words.ts"
 
 describe("andList", () => {
   it.each([
@@ -9,6 +9,14 @@ describe("andList", () => {
     [["a", "b", "c"], "a, b and c"],
   ])("%j reads %j", (items, text) => {
     expect(andList(items)).toBe(text)
+  })
+})
+
+describe("orList", () => {
+  it("reads like andList, with or", () => {
+    expect(orList(["a"])).toBe("a")
+    expect(orList(["a", "b"])).toBe("a or b")
+    expect(orList(["a", "b", "c"])).toBe("a, b or c")
   })
 })
 

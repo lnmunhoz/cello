@@ -1,6 +1,6 @@
 // Statuses, labels, milestones, workspaces and priorities by the name a person or an agent typed (CEL-153):
 // one matcher for the CLI, the server and chat. A miss is a NameProblem; each caller words its own message.
-import { closeMatches } from "./words.ts"
+import { closeMatches, orList } from "./words.ts"
 
 export type NameKind = "status" | "label" | "milestone" | "priority" | "project" | "workspace"
 
@@ -11,6 +11,27 @@ export interface NameProblem {
   readonly names: ReadonlyArray<string>
   readonly close: ReadonlyArray<string>
 }
+
+/**
+ * The first part of every "no such name" message: `No label named "deck" in CEL (did you mean decks or deco?)`.
+ * No period and no list of names: each caller ends it its own way. `word` replaces the kind ("column" for a
+ * status), `lead` the "No <word>" (`task label` says "none named" for the second unknown label).
+ */
+export const nameProblemText = (
+  problem: NameProblem,
+  options: { readonly projectKey?: string; readonly word?: string; readonly lead?: string } = {},
+): string => {
+  const where = options.projectKey === undefined ? "" : ` in ${options.projectKey}`
+  const close = problem.close.length ? ` (did you mean ${orList(problem.close)}?)` : ""
+  return `${options.lead ?? `No ${options.word ?? problem.kind}`} named "${problem.name.trim()}"${where}${close}`
+}
+
+/** A row's name by its id (a status, label, milestone or actor), else `missing`. */
+export const nameOf = <M extends string | null = string>(
+  rows: ReadonlyArray<{ readonly id: string; readonly name: string }>,
+  id: string | null | undefined,
+  missing: M = "?" as M,
+): string | M => rows.find((row) => row.id === id)?.name ?? missing
 
 /** Two names are the same in any case, spaces at either end ignored. */
 export const sameName = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase()

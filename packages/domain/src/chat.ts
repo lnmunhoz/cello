@@ -62,7 +62,8 @@ export const WRITE_TOOLS = ["task_create", "task_change", "task_comment", "task_
  * `failed` (the item that stopped the batch, and why), then `notRun` (keys, or titles for creates, never tried).
  */
 export const ItemResult = Schema.Struct({
-  done: Schema.Array(Schema.Struct({ key: Schema.String, title: Schema.String, link: Schema.String, summary: Schema.String })),
+  /** `movedTo`: the column, when moving it there was the item's whole change. */
+  done: Schema.Array(Schema.Struct({ key: Schema.String, title: Schema.String, link: Schema.String, summary: Schema.String, movedTo: Schema.optionalKey(Schema.String) })),
   failed: Schema.NullOr(Schema.Struct({ key: Schema.String, message: Schema.String })),
   notRun: Schema.Array(Schema.String),
 })
@@ -95,8 +96,10 @@ export type ChatItem = typeof ChatItem.Type
  * tasks to Backlog". `verb`: the approve button's ("Move", "Create", "Change", "Comment on", "Archive"), followed by
  * what stays checked ("Move 2 tasks", "Comment on CEL-3"). One row per item: `key` null for a new task; `changes`
  * the fields it changes, before and after, read from the board just now (null: none). Fields: column, labels,
- * milestone, title, description (first line), priority, due date, parent, position, comment (first line),
- * archived. `decide` answers with the `index`es left checked.
+ * milestone, title, description, priority, due date, parent, place, comment. A comment or a new description has
+ * `to` as its first line, `body` as the whole text (shown in full: it's what gets written) and `links`, every link
+ * and image address in it, listed so a planted one can't hide; a description's `from` is the current one, cut.
+ * `decide` answers with the `index`es left checked.
  */
 export const ApprovalRequested = Schema.Struct({
   kind: Schema.Literal("approvalRequested"),
@@ -108,7 +111,13 @@ export const ApprovalRequested = Schema.Struct({
     index: Schema.Number,
     key: Schema.NullOr(Schema.String),
     title: Schema.String,
-    changes: Schema.Array(Schema.Struct({ field: Schema.String, from: Schema.NullOr(Schema.String), to: Schema.NullOr(Schema.String) })),
+    changes: Schema.Array(Schema.Struct({
+      field: Schema.String,
+      from: Schema.NullOr(Schema.String),
+      to: Schema.NullOr(Schema.String),
+      body: Schema.optionalKey(Schema.String),
+      links: Schema.optionalKey(Schema.Array(Schema.String)),
+    })),
   })),
 })
 export type ApprovalRequested = typeof ApprovalRequested.Type

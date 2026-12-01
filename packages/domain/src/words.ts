@@ -4,6 +4,10 @@
 export const andList = (items: ReadonlyArray<string>): string =>
   items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`
 
+/** "a", "a or b", "a, b or c". */
+export const orList = (items: ReadonlyArray<string>): string =>
+  items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} or ${items.at(-1)}`
+
 /** "1 task", "3 tasks", or an irregular plural: `plural(2, "search", "searches")`. */
 export const plural = (count: number, word: string, many = `${word}s`): string => `${count} ${count === 1 ? word : many}`
 

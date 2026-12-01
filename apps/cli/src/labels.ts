@@ -2,7 +2,7 @@
 // reading the changes, matching names (with close matches for a typo), label groups (CEL-52) and the list's text.
 import { type Label, LABEL_GROUP_NAMES, LABEL_GROUPS, type LabelGroup } from "@cello/contract/entities"
 import type { LabelList } from "@cello/contract/views"
-import type { NameProblem } from "@cello/domain/names"
+import { type NameProblem, nameProblemText } from "@cello/domain/names"
 import { andList, columns, plural } from "./format.ts"
 
 const FLAGS = new Set(["--json", "--help", "-h"])
@@ -49,7 +49,7 @@ export const parseChanges = (tokens: ReadonlyArray<string>): Changes | string =>
  * nothing is ever created implicitly.
  */
 export const unknownLabelsText = (problems: ReadonlyArray<NameProblem>): string => {
-  const parts = problems.map((p, i) => `${i === 0 ? "No label named" : "none named"} "${p.name}"${p.close.length ? ` (did you mean ${p.close.join(" or ")}?)` : ""}`)
+  const parts = problems.map((p, i) => nameProblemText(p, i === 0 ? {} : { lead: "none" }))
   return `${andList(parts)}. Nothing was changed. Labels: ${problems[0]?.names.join(", ") || "none yet"}. ` +
     "Make a new one with `cello label create <name>`."
 }

@@ -2,7 +2,7 @@
 // never stored: the milestone's tasks counted by their status's category. The server uses it for
 // `cello context` and `cello milestone list`; the web app derives the same numbers from the tasks it
 // already has, so a bar moves as cards move (phase 2).
-import { findNamed, type NameProblem, sameName } from "./names.ts"
+import { findNamed, type NameProblem, nameProblemText, sameName } from "./names.ts"
 
 interface StatusLike {
   readonly id: string
@@ -104,13 +104,10 @@ export const milestoneNamed = <M extends { readonly name: string }>(
  * A milestone name that matched nothing, in one sentence (no closing period, so a caller can end it) with
  * close matches, the project's names and how to make it.
  */
-export const milestoneProblem = (
-  { name, names, close }: NameProblem,
-  options: { readonly projectKey: string; readonly allowNone: boolean },
-): string =>
-  `No milestone named "${name.trim()}" in ${options.projectKey}${close.length ? ` (did you mean ${close.length < 2 ? close.join("") : `${close.slice(0, -1).join(", ")} or ${close.at(-1)}`}?)` : ""}. ` +
-  `Milestones: ${names.join(", ") || "none yet"}${options.allowNone && names.length ? " (or none)" : ""}. ` +
-  `Nothing was changed; \`cello milestone create ${name.trim()}\` makes it`
+export const milestoneProblem = (problem: NameProblem, options: { readonly projectKey: string; readonly allowNone: boolean }): string =>
+  `${nameProblemText(problem, { projectKey: options.projectKey })}. ` +
+  `Milestones: ${problem.names.join(", ") || "none yet"}${options.allowNone && problem.names.length ? " (or none)" : ""}. ` +
+  `Nothing was changed; \`cello milestone create ${problem.name.trim()}\` makes it`
 
 /**
  * milestoneNamed with a miss as milestoneProblem's sentence. The server's `task list --milestone` and

@@ -33,7 +33,7 @@ import { cleanReaction, groupReactions } from "@cello/domain/reaction"
 import { colorFromSeed } from "@cello/domain/color"
 import { cleanSource, sourceOf } from "@cello/domain/origin"
 import { findMilestone, milestoneProblem, progressText } from "@cello/domain/milestone"
-import { findNamed, type NameKind, type NameProblem, PRIORITY_LABELS, priorityOf } from "@cello/domain/names"
+import { findNamed, type NameKind, type NameProblem, nameOf, nameProblemText, PRIORITY_LABELS, priorityOf } from "@cello/domain/names"
 import { liveStatuses } from "@cello/domain/status"
 import { shortCommit } from "@cello/release/build"
 import { APP_VERSION } from "@cello/release/version"
@@ -145,8 +145,7 @@ const printJson = (value: unknown) => Console.log(JSON.stringify(value, null, 2)
 const KIND_LISTS: Partial<Record<NameKind, string>> = { status: "Statuses", label: "Labels", workspace: "Workspaces" }
 
 /** "No status named "Doing". Statuses: Backlog, Todo." */
-const namedText = (problem: NameProblem) =>
-  `No ${problem.kind} named "${problem.name}". ${KIND_LISTS[problem.kind]}: ${problem.names.join(", ") || "none yet"}.`
+const namedText = (problem: NameProblem) => `${nameProblemText(problem)}. ${KIND_LISTS[problem.kind]}: ${problem.names.join(", ") || "none yet"}.`
 
 /** One row from a list by name (@cello/domain/names), or a failure listing the real names. */
 const byName = <T extends { readonly name: string }>(kind: NameKind, rows: ReadonlyArray<T>, name: string) => {
@@ -156,7 +155,7 @@ const byName = <T extends { readonly name: string }>(kind: NameKind, rows: Reado
 
 // ── formatting ──────────────────────────────────────────────────────────────────────────────────
 
-const statusName = (names: Names, id: string) => names.statuses.find((s) => s.id === id)?.name ?? "?"
+const statusName = (names: Names, id: string) => nameOf(names.statuses, id)
 
 const taskRows = (names: Names, tasks: ReadonlyArray<Task>) => columns(tasks.map((t) => [t.key, statusName(names, t.statusId), t.title]))
 
@@ -245,12 +244,12 @@ const get = Command.make("get", { key, json }, (input) =>
     const now = (yield* CliEnv).now()
     const { task } = detail
     const labels = labelNames(task, detail.labels)
-    const milestone = detail.milestones.find((m) => m.id === task.milestoneId)
+    const milestone = nameOf(detail.milestones, task.milestoneId, null)
     const changed = task.updatedByActorId === null ? null : author(detail.actors, task.updatedByActorId)
     const lines = [
       `${task.key}  ${task.title}`,
       `Status: ${statusName(detail, task.statusId)} · Priority: ${PRIORITY_LABELS[task.priority]}` +
-      `${labels.length ? ` · Labels: ${labels.join(", ")}` : ""}${milestone ? ` · Milestone: ${milestone.name}` : ""}`,
+      `${labels.length ? ` · Labels: ${labels.join(", ")}` : ""}${milestone ? ` · Milestone: ${milestone}` : ""}`,
       `Created by ${author(detail.actors, task.createdByActorId)}, ${ago(task.createdAt, now)}`,
       ...(changed && task.version > 1 ? [`Last changed by ${changed}, ${ago(task.updatedAt, now)}`] : []),
     ]
@@ -322,8 +321,8 @@ const create = Command.make("create", {
       })
     )
     if (input.json) return yield* printJson(written)
-    const milestone = names.milestones.find((m) => m.id === written.result.milestoneId)
-    yield* print(`Created ${taskLine(names, written.result)}${milestone ? `  · ${milestone.name}` : ""}`)
+    const milestone = nameOf(names.milestones, written.result.milestoneId, null)
+    yield* print(`Created ${taskLine(names, written.result)}${milestone ? `  · ${milestone}` : ""}`)
   })).pipe(Command.withDescription("Create a task in the current project (in Backlog unless --status says otherwise)."))
 
 const move = Command.make("move", {
@@ -450,14 +449,14 @@ const edit = Command.make("edit", {
         settled,
       )
     ))[0]!
-    const milestone = moved && detail.milestones.find((m) => m.id === moved.result.milestoneId)
+    const milestone = moved && nameOf(detail.milestones, moved.result.milestoneId, null)
     // With --milestone it's two writes (task.update, task.setMilestone): the JSON holds both, null for one not sent.
     if (input.json) return yield* printJson(Option.isSome(input.milestone) ? { update, moved } : update)
     const lines: string[] = []
     if (update) lines.push(update.seq === null ? `Nothing to change on ${update.result.key}  ${update.result.title}` : `Edited ${update.result.key}  ${update.result.title}`)
     if (moved) {
       const task = moved.result
-      const where = milestone ? `is ${moved.seq === null ? "already " : ""}in ${milestone.name}` : moved.seq === null ? "has no milestone" : "has no milestone now"
+      const where = milestone ? `is ${moved.seq === null ? "already " : ""}in ${milestone}` : moved.seq === null ? "has no milestone" : "has no milestone now"
       lines.push(`${task.key} ${where}  ${task.title}`)
     }
     yield* print(lines.join("\n"))
