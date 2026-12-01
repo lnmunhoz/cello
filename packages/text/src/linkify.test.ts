@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { linkify, shortUrl } from "./linkify.ts"
+import { linkify, shortUrl, linksIn } from "./linkify.ts"
 
 const link = (url: string) => ({ type: "link", text: url, url })
 const text = (t: string) => ({ type: "text", text: t })
@@ -114,5 +114,13 @@ describe("linkify: task keys", () => {
 
   it("without a way to tell which tasks exist, keys stay text", () => {
     expect(linkify("CEL-3 https://a.dev")).toEqual([text("CEL-3 "), link("https://a.dev")])
+  })
+})
+
+describe("linksIn", () => {
+  it("lists every link and image address once, markdown targets and bare addresses alike, none from code", () => {
+    const text = "See [docs](https://a.example/x) and ![p](https://evil.example/p.png?d=1)\n<img src=\"https://img.example/i.gif\">\nhttps://a.example/x again, [rel](notes.md)\n```\nhttps://code.example\n```"
+    expect(linksIn(text)).toEqual(["https://a.example/x", "https://evil.example/p.png?d=1", "notes.md", "https://img.example/i.gif"])
+    expect(linksIn("plain words")).toEqual([])
   })
 })

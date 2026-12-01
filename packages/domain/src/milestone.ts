@@ -100,6 +100,9 @@ export const milestoneNamed = <M extends { readonly name: string }>(
 ): { readonly found: M | null } | { readonly problem: NameProblem } =>
   allowNone && sameName(name, "none") ? { found: null } : findNamed("milestone", milestones, name)
 
+/** Why a task can't go into a closed milestone: the board's refusal, and chat's before its card. */
+export const closedMilestoneReason = (name: string): string => `${name} is closed: put tasks in an open milestone, or reopen ${name} first`
+
 /**
  * A milestone name that matched nothing, in one sentence (no closing period, so a caller can end it) with
  * close matches, the project's names and how to make it.

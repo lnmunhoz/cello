@@ -3,6 +3,7 @@ import type { CelloEvent } from "@cello/contract/events"
 import type { Priority, Task } from "@cello/contract/entities"
 import { Invalid, NotFound, VersionConflict } from "@cello/contract/errors"
 import type { Caller } from "@cello/contract/rpcs"
+import { closedMilestoneReason } from "@cello/domain/milestone"
 import { defaultStatus, isLiveStatus, liveStatuses } from "@cello/domain/status"
 import { parseTaskKey } from "@cello/domain/taskKey"
 import * as Context from "effect/Context"
@@ -193,7 +194,7 @@ const make = Effect.gen(function* () {
         if (milestone.state === "closed") {
           return Effect.fail(new Invalid({
             field: "milestone",
-            reason: `${milestone.name} is closed: put tasks in an open milestone, or reopen ${milestone.name} first`,
+            reason: closedMilestoneReason(milestone.name),
           }))
         }
         return Effect.void
