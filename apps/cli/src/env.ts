@@ -22,6 +22,8 @@ export interface CliBuild {
    * embeds it; left out (from source, in tests) it's `release`.
    */
   readonly flavor?: Flavor | undefined
+  /** Its version; left out it's APP_VERSION. Tests set it to act as another release (the box's version check, CEL-237). */
+  readonly version?: string | undefined
 }
 
 /** The flavor of this build: `release` unless the binary was built as `dev`. */

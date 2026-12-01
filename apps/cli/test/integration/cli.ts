@@ -2,6 +2,8 @@
 import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
+import { DEFAULT_PORT } from "@cello/host/serverLock"
+import { readConfigFile, resolveEndpoint } from "@cello/host/endpoint"
 import { tempDataDir } from "@cello/server/testing/servers"
 import * as BunServices from "@effect/platform-bun/BunServices"
 import * as Console from "effect/Console"
@@ -60,9 +62,19 @@ export const cello = (options: {
           options.onErr?.(parts.join(" "))
         },
       })
+      const env = { CELLO_PORT: String(options.port), HOME: TEST_HOME, CELLO_DATA_DIR: path.join(TEST_HOME, ".cello"), ...options.env }
+      // The human's live board answers on 4747: a test that would reach it fails here instead.
+      const endpoint = (() => {
+        try {
+          return resolveEndpoint(env, readConfigFile)
+        } catch {
+          return null // the command itself reports a setting it can't use
+        }
+      })()
+      if (endpoint?.kind === "local" && endpoint.port === DEFAULT_PORT) throw new Error("A test command would reach the live board on 4747: set CELLO_PORT.")
       const exit = yield* run(args).pipe(
         Effect.provideService(CliEnv, {
-          env: { CELLO_PORT: String(options.port), HOME: TEST_HOME, CELLO_DATA_DIR: path.join(TEST_HOME, ".cello"), ...options.env },
+          env,
           cwd: options.cwd,
           now: () => Date.now(),
           readStdin: () => Promise.resolve(options.stdin ?? ""),

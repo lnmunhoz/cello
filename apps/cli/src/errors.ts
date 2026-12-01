@@ -1,5 +1,6 @@
 // Every error a command can end with, as one sentence that says what to do next. One table, keyed
 // by error tag; commands fail with CliFailure carrying that sentence.
+import type { Endpoint } from "@cello/host/endpoint"
 import * as Data from "effect/Data"
 
 /** A command's failure, already explained. `cello` prints the message to stderr and exits 1. */
@@ -8,12 +9,15 @@ export class CliFailure extends Data.TaggedError("CliFailure")<{ readonly messag
 type Tagged = { readonly _tag?: unknown } & Record<string, any>
 
 export interface Where {
-  readonly port: number
+  /** The board this run talks to. */
+  readonly endpoint: Endpoint
   readonly now: number
 }
 
 export const explain = (error: unknown, where: Where): string => {
   const e = (typeof error === "object" && error !== null ? error : {}) as Tagged
+  const { endpoint } = where
+  const port = endpoint.kind === "local" ? endpoint.port : null
   switch (e._tag) {
     case "NotFound":
       switch (e.entity) {
@@ -43,11 +47,19 @@ export const explain = (error: unknown, where: Where): string => {
     case "RpcClientError":
       // Connected, then cut off: the server stopped mid-command, and a write it had started still commits.
       if (["SocketCloseError", "SocketReadError", "SocketWriteError"].includes(e.reason?._tag)) {
-        return `Cello on 127.0.0.1:${where.port} closed the connection before answering; it may have stopped or restarted. ` +
-          "If this command changes something, the change may have gone through: check (for example with `cello task get`) " +
-          "before running it again, because a rerun is a new command."
+        return `${port === null ? `The board at ${endpoint.httpUrl}` : `Cello on 127.0.0.1:${port}`} closed the connection before answering; ` +
+          "it may have stopped or restarted. If this command changes something, the change may have gone through: check (for example " +
+          "with `cello task get`) before running it again, because a rerun is a new command."
       }
-      return `Cello isn't running on 127.0.0.1:${where.port}. Start it with \`cello start\`.`
+      if (port === null) {
+        // A refused token, a TLS failure and a box that's down all fail the WebSocket's opening.
+        // Bun's ErrorEvent: "WebSocket connection to '<url>' failed: Expected 101 status code: 401".
+        const message = e.reason?.cause?.message
+        const cause = typeof message === "string" && message !== "" ? ` (${message.replace(/^WebSocket connection to .* failed: /, "")})` : ""
+        return `Can't reach the board at ${endpoint.httpUrl}${cause}. Check that the box is up and on your tailnet, ` +
+          "and that the token is right: `cello remote status`."
+      }
+      return `Cello isn't running on 127.0.0.1:${port}. Start it with \`cello start\`.`
     // Backups and restore, which work on the data folder itself while no server runs.
     case "RestoreBlocked":
       return `Cello is running for ${e.dataDir} (pid ${e.pid}, http://127.0.0.1:${e.port}), and restore only runs while it's stopped; ` +
@@ -71,7 +83,7 @@ export const explain = (error: unknown, where: Where): string => {
         `Check that the disk has room, that every file in ${e.dataDir}/assets can be read and that ${e.dataDir}/backups can be written, ` +
         "then run `cello backup` again."
     case "ServerAlreadyRunning":
-      return `Cello is running for ${e.dataDir} (pid ${e.pid}) but doesn't answer on 127.0.0.1:${where.port}. ` +
+      return `Cello is running for ${e.dataDir} (pid ${e.pid}) but doesn't answer on 127.0.0.1:${port}. ` +
         `Run the command again with CELLO_PORT=${e.port}.`
     case "BackupNotFound":
       return `No backup ${e.id} in ${e.dir}. Run \`cello backup list\` to see them.`

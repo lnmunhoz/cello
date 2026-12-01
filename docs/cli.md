@@ -218,6 +218,24 @@ cello service uninstall            # stop it and remove the plist; data and log 
 - **Its log** is `<data folder>/logs/server.log`. `cello service status` prints its last 10 lines.
 - **One server per data folder.** `install` refuses while another server holds the folder and names it; `--replace` stops that pid after checking it's a Cello server.
 - `status` is safe any time. `install`, `restart` and `uninstall` change the machine, so run them only when asked.
+- With a remote board set, `install` and `restart` refuse: the box runs the server.
+
+## A board on another machine
+
+The board can run on another machine, such as a home server reached over Tailscale at `https://cello.box`. Every command then talks to it instead of this Mac's server.
+
+```bash
+cello remote set https://cello.box < token.txt   # save the address, with the token from stdin
+cello remote status                              # which board, its version, this cello's version
+cello remote clear                               # back to this Mac's server
+```
+
+- **The setting** lives in `~/.config/cello/config.json` as `{ "url": …, "token": … }`. It must be mode 600; `cello remote set` writes it that way.
+- **`CELLO_URL` wins over the file**, with its token from `CELLO_TOKEN`, else from the file. `CELLO_PORT` or `CELLO_DATA_DIR` makes a run ignore the file, so dev servers and tests stay local.
+- **Nothing falls back to this Mac.** With the board down, every command fails with `Can't reach the board at <url>`, `cello backup` included. Nothing is queued.
+- **The board must be at least as new as this cello.** An older one is refused, since it would drop fields it doesn't know.
+- **`cello restore` runs on the box**, where the server can be stopped: it prints the commands.
+- **TLS:** a box behind Caddy's internal CA needs that root trusted by Bun. Point `NODE_EXTRA_CA_CERTS` at the exported root, or set `NODE_USE_SYSTEM_CA=1` when the Mac's keychain trusts it.
 
 ## Backups
 
@@ -263,6 +281,7 @@ Every `cello` command sends its source, read from the variables the calling tool
 | Variable | What it does |
 | --- | --- |
 | `CELLO_PORT` | The server's port, 4747 by default. Dev servers and tests use other ports. |
+| `CELLO_URL`, `CELLO_TOKEN` | A board on another machine and its token, instead of `~/.config/cello/config.json` (see "A board on another machine"). |
 | `CELLO_DATA_DIR` | `cello start`'s data folder, `~/.cello` by default. |
 | `CELLO_WEB_DIR` | A built web app for `cello start` to serve instead of its own. It serves every file in that folder, so point it only at a build. |
 | `CELLO_BUILD_COMMIT` | The commit a build records when it's made outside a git checkout. |
@@ -277,6 +296,9 @@ Every error is one sentence that says what to do next. The usual ones:
 | --- | --- | --- |
 | Cello isn't running on 127.0.0.1:4747 | The server is down. | `cello service status` says why. Start the app or `cello start`. |
 | This board (…) was opened by a newer Cello | The data folder was migrated by a newer Cello. Nothing was changed. | Update Cello, or point it at another board. Never edit the database. |
+| Can't reach the board at https://cello.box | The remote board is down, off the tailnet, refused the token, or failed TLS. The reason is in brackets. | `cello remote status`. Nothing was queued; run it again once the box is up. |
+| The box runs 0.7.0, this cello is 0.8.0 | The remote board is older than this CLI. Nothing was sent. | Update the box first; the message has the commands. |
+| config.json must be mode 600 · config.json is not valid | The remote setting can't be used. | `chmod 600` it, or `cello remote set` again. |
 | Cello on 127.0.0.1:4747 closed the connection before answering | The server restarted while your command ran. The change may have landed. | Check with `cello task get` before you run it again. |
 | No task CEL-99 · No status named … · No label named … | A typo, it doesn't exist, or the human deleted that column. | The message lists the real names. |
 | There's already a label named "board" | Label names are unique in a project, ignoring case. | Use that label; `cello label list` shows them all. |
@@ -769,6 +791,34 @@ Remove the background service: unloads it from launchd (stopping its server) and
 
 ```
 cello service uninstall [flags]
+```
+
+### cello remote set
+
+Use the board on another machine (the box) for every command: reads the token from stdin, saves the address and token in ~/.config/cello/config.json (mode 600), then checks that the board answers. CELLO_URL and CELLO_TOKEN override the file; CELLO_PORT or CELLO_DATA_DIR make a run ignore it, so dev servers and tests stay local.
+
+```
+cello remote set [flags] <url>
+```
+
+| | |
+| --- | --- |
+| `url string` | The board's address, e.g. https://cello.box. |
+
+### cello remote clear
+
+Forget the remote board: deletes ~/.config/cello/config.json, so commands use this Mac's server again.
+
+```
+cello remote clear [flags]
+```
+
+### cello remote status
+
+Show which board commands use, where that setting comes from, the board's version and this cello's.
+
+```
+cello remote status [flags]
 ```
 
 ### cello backup

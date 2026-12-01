@@ -21,6 +21,7 @@ import {
   type Status,
   type Task,
 } from "@cello/contract/entities"
+import { configPath, type Endpoint, localEndpoint, readConfigFile, resolveEndpoint } from "@cello/host/endpoint"
 import { BACKUPS_DIR } from "@cello/server/backup/BackupService"
 import { isAlive } from "@cello/server/process/isAlive"
 import { BackupFailed, backupOffline, listBackups, reasonOf, restore } from "@cello/server/backup/offline"
@@ -35,6 +36,7 @@ import { findMilestone, progressText } from "@cello/domain/milestone"
 import { liveStatuses } from "@cello/domain/status"
 import { shortCommit } from "@cello/release/build"
 import { APP_VERSION } from "@cello/release/version"
+import { compareVersions } from "@cello/release/updates"
 import * as Console from "effect/Console"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
@@ -44,7 +46,7 @@ import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
 import { buildsText } from "./builds.ts"
 import { commentScreenshots, commentStart, commentText, type ScreenshotFile } from "./comments.ts"
-import { CliEnv, dataDirOf, flavorOf, portOf } from "./env.ts"
+import { CliEnv, dataDirOf, flavorOf } from "./env.ts"
 import { CliFailure, explain } from "./errors.ts"
 import { editFields, priorityOf } from "./edit.ts"
 import { ago, andList, author, columns, eventCells, localTime, type Names, plural } from "./format.ts"
@@ -55,6 +57,7 @@ import { contextMilestones, milestoneHeader, milestoneLine, milestoneListText, p
 import { openTarget } from "./open.ts"
 import { pageFiles } from "./pageFiles.ts"
 import { relatedText } from "./related.ts"
+import { clearRemote, diskFiles, remoteStatusText, saveRemote } from "./remote.ts"
 import { kindsOf, searchText } from "./search.ts"
 import { repoRootFor } from "./repo.ts"
 import { installService, restartService, serviceStatus, uninstallService } from "./launchd.ts"
@@ -66,31 +69,64 @@ export { CliEnv } from "./env.ts"
 export const VERSION = APP_VERSION
 
 /** What `cello --version` prints: "0.2.0 (build c602f25)", "(build dev)" when the commit is unknown. */
-const versionText = (build: CliEnv["Service"]["build"]) => build ? `${VERSION} (build ${shortCommit(build.commit)})` : VERSION
+const versionText = (build: CliEnv["Service"]["build"]) => build ? `${build.version ?? VERSION} (build ${shortCommit(build.commit)})` : VERSION
 
 // ── running a call ──────────────────────────────────────────────────────────────────────────────
 
+/** The board this run talks to (@cello/host/endpoint's rules); a setting it can't use fails with its reason. */
+const endpointOf = Effect.gen(function* () {
+  const { env } = yield* CliEnv
+  return yield* Effect.try({ try: () => resolveEndpoint(env, readConfigFile), catch: (error) => new CliFailure({ message: (error as Error).message }) })
+})
+
+/** The `Authorization` header a remote board needs; none for the local server. */
+const authHeaders = (endpoint: Endpoint): Record<string, string> => endpoint.kind === "remote" ? { authorization: `Bearer ${endpoint.token}` } : {}
+
 /**
- * Runs `use` with a client connected as this environment's caller;
- * any failure becomes a CliFailure. `whenDown` runs instead when no server answers on CELLO_PORT;
- * without it, that's a failure too.
+ * Runs `use` with a client connected to `endpoint` as this environment's caller; any failure becomes a
+ * CliFailure. `whenDown` runs instead when no local server answers; a remote board never falls back to this
+ * Mac's disk. A remote board older than this CLI is refused first (unless `checkVersion` is false), since it
+ * would drop fields it doesn't know without a word.
  */
-const withClient = <A, E, B = never>(
+const connectTo = <A, E, B = never>(
+  endpoint: Endpoint,
   use: (client: CelloClient["Service"]) => Effect.Effect<A, E | CliFailure, CelloClient>,
-  options: { readonly whenDown?: Effect.Effect<B, unknown, CliEnv> } = {},
+  options: { readonly whenDown?: Effect.Effect<B, unknown, CliEnv>; readonly checkVersion?: boolean } = {},
 ) =>
   Effect.gen(function* () {
     const { env, now } = yield* CliEnv
-    const port = portOf(env)
-    const socket = BunSocket.layerWebSocket(`ws://127.0.0.1:${port}/rpc`)
+    const socket = BunSocket.layerWebSocket(endpoint.wsUrl, { headers: authHeaders(endpoint) })
     const headers = identityHeaders(env)
-    return yield* Effect.flatMap(Effect.service(CelloClient), use).pipe(
+    const checked = endpoint.kind === "remote" && options.checkVersion !== false
+      ? (client: CelloClient["Service"]) => Effect.andThen(boxVersionCheck(client), use(client))
+      : use
+    return yield* Effect.flatMap(Effect.service(CelloClient), checked).pipe(
       Effect.provide(makeClientLayer(socket, headers)),
       Effect.catch((error): Effect.Effect<A | B, unknown, CliEnv> =>
-        options.whenDown !== undefined && Predicate.isTagged(error, "RpcClientError") ? options.whenDown : Effect.fail(error)),
-      Effect.mapError((error) => error instanceof CliFailure ? error : new CliFailure({ message: explain(error, { port, now: now() }) })),
+        options.whenDown !== undefined && endpoint.kind === "local" && Predicate.isTagged(error, "RpcClientError")
+          ? options.whenDown
+          : Effect.fail(error)),
+      Effect.mapError((error) => error instanceof CliFailure ? error : new CliFailure({ message: explain(error, { endpoint, now: now() }) })),
     )
   })
+
+/** Refuses a box older than this CLI. */
+const boxVersionCheck = (client: CelloClient["Service"]) =>
+  Effect.gen(function* () {
+    const mine = (yield* CliEnv).build?.version ?? VERSION
+    const { version } = yield* client["server.build"]({})
+    if (compareVersions(version, mine) >= 0) return
+    return yield* new CliFailure({
+      message: `The box runs ${version}, this cello is ${mine}. Update the box first: \`cello backup\`, then on the box ` +
+        "`docker compose build cello && docker compose up -d`.",
+    })
+  })
+
+/** Runs `use` with a client connected to this run's board: connectTo with endpointOf. */
+const withClient = <A, E, B = never>(
+  use: (client: CelloClient["Service"]) => Effect.Effect<A, E | CliFailure, CelloClient>,
+  options: { readonly whenDown?: Effect.Effect<B, unknown, CliEnv> } = {},
+) => Effect.flatMap(endpointOf, (endpoint) => connectTo(endpoint, use, options))
 
 /** The project a command is about: --project, else the repository the working folder is in. */
 const projectRef = (project: Option.Option<string>) =>
@@ -232,10 +268,10 @@ const get = Command.make("get", { key, json }, (input) =>
     ]
     if (task.description.trim()) lines.push("", task.description.trim())
     if (detail.documents.length) {
-      const { env } = yield* CliEnv
+      const endpoint = yield* endpointOf
       lines.push("", `Pages (${detail.documents.length})`)
       for (const d of detail.documents) {
-        const url = d.projectId === detail.project.id ? `  ${pageUrl(env, detail.project.key, d.slug)}` : ""
+        const url = d.projectId === detail.project.id ? `  ${pageUrl(endpoint, detail.project.key, d.slug)}` : ""
         lines.push(`  ${d.title} (${d.kind}, version ${d.version})${url}`)
       }
     }
@@ -468,13 +504,13 @@ const milestoneOrFail = (milestones: ReadonlyArray<Milestone>, name: string, pro
  */
 const saveScreenshots = (shots: ReadonlyArray<ScreenshotFile>) =>
   Effect.gen(function* () {
-    const { env } = yield* CliEnv
+    const endpoint = yield* endpointOf
     const saved = new Map<string, string>()
     for (const { attachment, file: relative } of shots) {
       const file = path.join(os.tmpdir(), relative)
       const ok = yield* Effect.promise(async () => {
         try {
-          const response = await fetch(`http://127.0.0.1:${portOf(env)}/attachments/${attachment.id}`)
+          const response = await fetch(`${endpoint.httpUrl}/attachments/${attachment.id}`, { headers: authHeaders(endpoint) })
           if (!response.ok) return false
           fs.mkdirSync(path.dirname(file), { recursive: true })
           await Bun.write(file, await response.arrayBuffer())
@@ -822,8 +858,8 @@ const kindOf = (value: Option.Option<string>) => {
   return kind ? Effect.succeed(kind) : Effect.fail(new CliFailure({ message: `No kind "${value.value}". Use page, doc or spec.` }))
 }
 
-/** Where the reader shows a document: the web app `cello start` serves on the same port. */
-const pageUrl = (env: Env, projectKey: string, slug: string) => `http://127.0.0.1:${portOf(env)}${pagePath(projectKey, slug)}`
+/** Where the reader shows a document: the web app the board's server serves. */
+const pageUrl = (endpoint: Endpoint, projectKey: string, slug: string) => `${endpoint.httpUrl}${pagePath(projectKey, slug)}`
 
 /**
  * The line that hands an agent the link for its reply (CEL-88): in Claude's app an http link opens
@@ -853,7 +889,7 @@ const docPublish = Command.make("publish", {
 }, (input) =>
   Effect.gen(function* () {
     const kind = yield* kindOf(input.kind)
-    const { cwd, env, readStdin, build } = yield* CliEnv
+    const { cwd, readStdin, build } = yield* CliEnv
     const ref = yield* projectRef(input.project)
     const source = input.file === "-" ? undefined : path.resolve(cwd, input.file)
     const body = source === undefined ? yield* Effect.promise(readStdin) : yield* readFile(source)
@@ -881,7 +917,7 @@ const docPublish = Command.make("publish", {
       })
     )
     const doc = response.result
-    const url = pageUrl(env, found.key, doc.slug)
+    const url = pageUrl(yield* endpointOf, found.key, doc.slug)
     const link = celloOpenLink(url, flavorOf(build))
     if (input.json) return yield* printJson({ ...response, url, link })
     const what = `${doc.kind} "${doc.title}"`
@@ -963,7 +999,7 @@ const openCommand = Command.make("open", {
   print: Flag.Boolean("print").pipe(Flag.withDefault(false), Flag.withDescription("Print the link without opening it.")),
 }, (input) =>
   Effect.gen(function* () {
-    const { env, open, build } = yield* CliEnv
+    const { open, build } = yield* CliEnv
     const target = openTarget(input.target, flavorOf(build))
     if (target === null) {
       return yield* new CliFailure({
@@ -983,7 +1019,7 @@ const openCommand = Command.make("open", {
             return (yield* client["label.list"]({ project: ref })).project.key
           })
         )
-        const url = pageUrl(env, projectKey, target.slug)
+        const url = pageUrl(yield* endpointOf, projectKey, target.slug)
         return { link: celloOpenLink(url, flavorOf(build)), name: url, url }
       })
     if (!input.print) {
@@ -1091,13 +1127,15 @@ const backupCreate = Command.make("backup", { json: backupJson }, (input) =>
   Effect.gen(function* () {
     const { env, now } = yield* CliEnv
     const dataDir = dataDirOf(env)
-    const taken = yield* withClient(
+    const endpoint = yield* endpointOf
+    const taken = yield* connectTo(
+      endpoint,
       (client) => Effect.map(client["backup.create"]({}), (backup) => ({ backup, direct: false })),
       { whenDown: Effect.map(backupOffline({ dataDir }), (backup) => ({ backup, direct: true })) },
     ).pipe(
       // The server's disk failing is a defect there, and arrives here as one.
       Effect.catchDefect((defect) =>
-        Effect.fail(new CliFailure({ message: explain(new BackupFailed({ dataDir, reason: reasonOf(defect) }), { port: portOf(env), now: now() }) }))
+        Effect.fail(new CliFailure({ message: explain(new BackupFailed({ dataDir, reason: reasonOf(defect) }), { endpoint, now: now() }) }))
       ),
     )
     if (input.json) return yield* printJson(taken.backup)
@@ -1158,8 +1196,16 @@ const restoreCommand = Command.make("restore", {
 }, (input) =>
   Effect.gen(function* () {
     const { env, now } = yield* CliEnv
+    const endpoint = yield* endpointOf
+    // The box's data folder is the container's; restoring there needs the server stopped, which only the box can do.
+    if (endpoint.kind === "remote") {
+      return yield* new CliFailure({
+        message: `The board at ${endpoint.httpUrl} isn't on this machine, so restore runs there. On the box: ` +
+          `docker compose stop cello && docker compose run --rm cello restore ${input.id} && docker compose up -d`,
+      })
+    }
     const restored = yield* restore({ dataDir: dataDirOf(env), id: input.id }).pipe(
-      Effect.mapError((error) => new CliFailure({ message: explain(error, { port: portOf(env), now: now() }) })),
+      Effect.mapError((error) => new CliFailure({ message: explain(error, { endpoint, now: now() }) })),
     )
     if (input.json) return yield* printJson(restored)
     const { backup, safety, assets } = restored
@@ -1216,8 +1262,8 @@ const buildsCommand = Command.make("builds", {
 
 // ── setting up a repo (CEL-41) ──────────────────────────────────────────────────────────────────
 
-/** Where the board shows a project: the web app `cello start` serves on the same port. */
-const boardUrl = (env: Env, projectKey: string) => `http://127.0.0.1:${portOf(env)}/${projectKey}`
+/** Where the board shows a project: the web app the board's server serves. */
+const boardUrl = (endpoint: Endpoint, projectKey: string) => `${endpoint.httpUrl}/${projectKey}`
 
 const init = Command.make("init", {
   name: Flag.String("name").pipe(Flag.optional, Flag.withDescription("The project's name. Default: the repository's folder name.")),
@@ -1269,7 +1315,7 @@ const init = Command.make("init", {
         )
       })
     )
-    const url = boardUrl(env, project.key)
+    const url = boardUrl(yield* endpointOf, project.key)
     const ignored = (["key", "name", "workspace"] as const).filter((flag) => Option.isSome(input[flag])).map((flag) => `--${flag}`)
     if (input.json) return yield* printJson({ created, project, url })
     yield* print([
@@ -1300,18 +1346,17 @@ const startCommand = Command.make("start", {}, () => start).pipe(
 
 // ── the background service (CEL-81) ─────────────────────────────────────────────────────────────
 
-/** Which build the server on `port` is; null when nothing answers there. */
+/** Which build the local server on `port` is; null when nothing answers there. */
 const serverBuildAt = (port: number) =>
-  Effect.gen(function* () {
-    const cliEnv = yield* CliEnv
-    return yield* withClient(
-      (client) => Effect.map(client["server.build"]({}), (build) => ({ version: build.version, commit: build.commit })),
-      { whenDown: Effect.succeed(null) },
-    ).pipe(
-      Effect.provideService(CliEnv, { ...cliEnv, env: { ...cliEnv.env, CELLO_PORT: String(port) } }),
-      Effect.catch(() => Effect.succeed(null)),
-    )
-  })
+  connectTo(
+    localEndpoint(port),
+    (client) => Effect.map(client["server.build"]({}), (build) => ({ version: build.version, commit: build.commit })),
+    { whenDown: Effect.succeed(null) },
+  ).pipe(Effect.catch(() => Effect.succeed(null)))
+
+/** Fails when the board is on another machine: the box runs its server, so there's no service to run here. */
+const localOnly = Effect.flatMap(endpointOf, (endpoint) =>
+  endpoint.kind === "remote" ? Effect.fail(new CliFailure({ message: "The box runs the server; nothing to install here." })) : Effect.void)
 
 const serviceInstall = Command.make("install", {
   replace: Flag.Boolean("replace").pipe(
@@ -1331,7 +1376,10 @@ const serviceInstall = Command.make("install", {
     ),
   ),
 }, (input) =>
-  Effect.flatMap(installService({ replace: input.replace, temporary: input.temporary }, serverBuildAt), (done) => print(installText(done)))).pipe(
+  localOnly.pipe(
+    Effect.andThen(installService({ replace: input.replace, temporary: input.temporary }, serverBuildAt)),
+    Effect.flatMap((done) => print(installText(done))),
+  )).pipe(
   Command.withDescription(
     "Run Cello's server as a macOS background service: writes the launchd user agent dev.cello.server to " +
       "~/Library/LaunchAgents/dev.cello.server.plist and loads it, so `cello start` runs now, at every login, and again within " +
@@ -1369,7 +1417,10 @@ const serviceStatusCommand = Command.make("status", {
   )
 
 const serviceRestart = Command.make("restart", {}, () =>
-  Effect.flatMap(restartService(serverBuildAt), ({ program, pid, port }) => print(restartedText(program, pid, port)))).pipe(
+  localOnly.pipe(
+    Effect.andThen(restartService(serverBuildAt)),
+    Effect.flatMap(({ program, pid, port }) => print(restartedText(program, pid, port))),
+  )).pipe(
     Command.withDescription(
       "Restart the background service: launchd sends its server SIGTERM (the clean shutdown; never a kill), starts the program " +
         "again, and this waits up to 30 s for the new server to answer, then prints its pid. A stopped service is started instead. " +
@@ -1403,9 +1454,65 @@ const service = Command.make("service").pipe(
   Command.withSubcommands([serviceInstall, serviceStatusCommand, serviceRestart, serviceUninstall]),
 )
 
+// ── a board on another machine (CEL-237) ────────────────────────────────────────────────────────
+
+const homeOf = (env: Env) => env.HOME || os.homedir()
+
+/** The board's build, without the version check: `cello remote` shows it even when it's older. */
+const boardBuild = (endpoint: Endpoint, checkVersion: boolean) =>
+  connectTo(endpoint, (client) => client["server.build"]({}), { checkVersion })
+
+const remoteSet = Command.make("set", {
+  url: Argument.String("url").pipe(Argument.withDescription("The board's address, e.g. https://cello.box.")),
+}, (input) =>
+  Effect.gen(function* () {
+    const { env, readStdin } = yield* CliEnv
+    const token = yield* Effect.promise(readStdin)
+    const { file, endpoint } = yield* Effect.try({
+      try: () => saveRemote(homeOf(env), input.url, token, diskFiles),
+      catch: (error) => new CliFailure({ message: (error as Error).message }),
+    })
+    const build = yield* boardBuild(endpoint, true).pipe(
+      Effect.mapError((error) => new CliFailure({ message: `Saved ${endpoint.httpUrl} in ${file}, but: ${error.message}` })),
+    )
+    yield* print(`Saved ${endpoint.httpUrl} in ${file}. Every cello command now uses that board (Cello ${build.version}).`)
+  })).pipe(
+    Command.withDescription(
+      "Use the board on another machine (the box) for every command: reads the token from stdin, saves the address and token in " +
+        "~/.config/cello/config.json (mode 600), then checks that the board answers. CELLO_URL and CELLO_TOKEN override the file; " +
+        "CELLO_PORT or CELLO_DATA_DIR make a run ignore it, so dev servers and tests stay local.",
+    ),
+    Command.withShortDescription("Use the board on another machine; the token comes on stdin."),
+    Command.withExamples([{ command: "cello remote set https://cello.box < token.txt", description: "Save the box's address and token" }]),
+  )
+
+const remoteClear = Command.make("clear", {}, () =>
+  Effect.gen(function* () {
+    const removed = clearRemote(homeOf((yield* CliEnv).env), diskFiles)
+    yield* print(removed ? "Removed the remote board; cello uses this Mac's server again." : "No remote board was set; nothing to remove.")
+  })).pipe(Command.withDescription("Forget the remote board: deletes ~/.config/cello/config.json, so commands use this Mac's server again."))
+
+const remoteStatus = Command.make("status", {}, () =>
+  Effect.gen(function* () {
+    const { env, build } = yield* CliEnv
+    const endpoint = yield* endpointOf
+    const server = yield* boardBuild(endpoint, false).pipe(Effect.catch((error) => Effect.succeed(error.message)))
+    yield* print(remoteStatusText({
+      endpoint,
+      source: env.CELLO_URL ? "CELLO_URL" : endpoint.kind === "remote" ? configPath(homeOf(env)) : null,
+      server,
+      cli: { version: build?.version ?? VERSION, commit: build?.commit ?? null },
+    }))
+  })).pipe(Command.withDescription("Show which board commands use, where that setting comes from, the board's version and this cello's."))
+
+const remote = Command.make("remote").pipe(
+  Command.withDescription("The board on another machine (the box) that commands use instead of this Mac's server: set, clear, status."),
+  Command.withSubcommands([remoteSet, remoteClear, remoteStatus]),
+)
+
 export const cello = Command.make("cello").pipe(
   Command.withDescription("A local task board for you and your coding agents."),
-  Command.withSubcommands([context, init, task, label, milestone, doc, openCommand, searchCommand, relatedCommand, guide, startCommand, service, backup, restoreCommand, buildsCommand]),
+  Command.withSubcommands([context, init, task, label, milestone, doc, openCommand, searchCommand, relatedCommand, guide, startCommand, service, remote, backup, restoreCommand, buildsCommand]),
 )
 
 /**

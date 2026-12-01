@@ -109,6 +109,17 @@ describe("cello service install", () => {
       expect(calls()).toEqual([])
     }).pipe(Effect.scoped))
 
+  // CEL-237: with the board on the box, a service here would start a second, empty board.
+  it.live("refuses to install or restart when the board is on another machine, and never reaches launchctl", () =>
+    Effect.gen(function* () {
+      const { runWith, plist, calls } = yield* setup()
+      const remote = runWith({ CELLO_URL: "https://cello.box", CELLO_TOKEN: "t" })
+      expect((yield* remote("service", "install", "--temporary")).failure).toBe("The box runs the server; nothing to install here.")
+      expect((yield* remote("service", "restart")).failure).toBe("The box runs the server; nothing to install here.")
+      expect(fs.existsSync(plist)).toBe(false)
+      expect(calls()).toEqual([])
+    }).pipe(Effect.scoped))
+
   it.live("refuses a CELLO_PORT that isn't a port, and a HOME that isn't an absolute path", () =>
     Effect.gen(function* () {
       const { runWith, plist } = yield* setup()
