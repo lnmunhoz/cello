@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { applyChatEvent, type ChatEvent, type ChatState, initialChatState, parseChatCommand, parseChatEvent } from "./chat.ts"
+import { applyChatEvent, type ChatEvent, type ChatState, initialChatState, type ItemResult, parseChatCommand, parseChatEvent, parseItemResult } from "./chat.ts"
 
 const SESSION = "6f1c2a52-3b5e-4c43-9d8e-1a2b3c4d5e6f"
 const OTHER = "0b9e6a1c-8d7f-4e3a-b2c1-a1b2c3d4e5f6"
@@ -11,6 +11,7 @@ const card: Extract<ChatEvent, { kind: "approvalRequested" }> = {
   requestId: "r1",
   toolUseId: "tu1",
   title: "Move 2 tasks to Todo",
+  verb: "Move",
   rows: [{ index: 0, key: "CEL-1", title: "Sidebar", changes: [{ field: "column", from: "Backlog", to: "Todo" }] }],
 }
 
@@ -184,6 +185,38 @@ describe("applyChatEvent: the panel's state, shared by ChatHost and the web pane
     const state = run([card, second])
     expect(state.openCard).toEqual(second)
     expect(state.items.at(-1)).toEqual({ kind: "card", title: "Move 2 tasks to Todo", outcome: "closed" })
+  })
+
+  it("a write row: running, then what committed, what failed and what never ran; a late result still lands", () => {
+    const items: ItemResult = {
+      done: [{ key: "CEL-1", title: "Sidebar", link: "cello://CEL-1", summary: "Moved CEL-1 to Todo" }],
+      failed: { key: "CEL-2", message: "CEL-2 was changed by Codex since you read it; read it again." },
+      notRun: ["CEL-3"],
+    }
+    const started = run([
+      { kind: "userMessage", id: "u1", text: "move them" },
+      card,
+      { kind: "approvalResolved", requestId: "r1", outcome: "approved", kept: 3 },
+      { kind: "toolStarted", toolUseId: "tu1", tool: "task_change", summary: "Changing 3 tasks" },
+    ])
+    expect(started.items.slice(-2)).toEqual([
+      { kind: "card", title: "Move 2 tasks to Todo", outcome: "approved" },
+      { kind: "tool", toolUseId: "tu1", tool: "task_change", summary: "Changing 3 tasks", ok: null, items: null },
+    ])
+    const finished = run([{ kind: "toolFinished", toolUseId: "tu1", ok: false, summary: "Moved 1 of 3 tasks", commandIds: ["c:0:move", "c:1:move"], committed: ["c:0:move"], items }], started)
+    expect(finished.items.at(-1)).toEqual({ kind: "tool", toolUseId: "tu1", tool: "task_change", summary: "Moved 1 of 3 tasks", ok: false, items })
+    // Stopped mid-batch: the row first reads as not done, then the batch's own result arrives.
+    const stopped = run([{ kind: "turnEnded", reason: "stopped" }], started)
+    const late = { ...items, failed: null, notRun: ["CEL-2", "CEL-3"] }
+    expect(run([{ kind: "toolFinished", toolUseId: "tu1", ok: false, summary: "Moved 1 of 3 tasks", commandIds: [], committed: [], items: late }], stopped).items.at(-1))
+      .toMatchObject({ ok: false, items: late })
+  })
+
+  it("a write tool's result text reads back as its items; anything else is null", () => {
+    const items: ItemResult = { done: [{ key: "CEL-9", title: "Old", link: "cello://CEL-9", summary: "Archived CEL-9" }], failed: null, notRun: [] }
+    expect(parseItemResult(JSON.stringify(items))).toEqual(items)
+    expect(parseItemResult("This change wasn't approved.")).toBeNull()
+    expect(parseItemResult(JSON.stringify({ done: "x" }))).toBeNull()
   })
 
   it("keeps the status with what was found, and the thread list", () => {

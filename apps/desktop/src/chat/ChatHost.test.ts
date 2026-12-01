@@ -41,7 +41,7 @@ const setup = (saved: string | null = null) => {
 }
 
 const READY: ChatEvent = { kind: "status", status: "ready", detail: null, claude: { path: "/bin/claude", version: "2.1.300" } }
-const CARD: ChatEvent = { kind: "approvalRequested", requestId: "r1", toolUseId: "t1", title: "Move 2 tasks", rows: [] }
+const CARD: ChatEvent = { kind: "approvalRequested", requestId: "r1", toolUseId: "t1", title: "Move 2 tasks", verb: "Move", rows: [] }
 
 afterEach(() => {
   vi.useRealTimers()
@@ -310,6 +310,7 @@ describe("ChatHost", () => {
     say({ kind: "userMessage", id: "u1", text: "move them" })
     say(CARD)
     host.stop("board")
+    expect(children.runs[0]!.written.at(-1)).toEqual({ kind: "decide", requestId: "r1", allow: false })
     expect(children.runs[0]!.ended).toBe(true)
     expect(events.at(-1)).toEqual({ kind: "snapshot", state: initialChatState })
     expect(host.state).toEqual(initialChatState)
@@ -323,7 +324,20 @@ describe("ChatHost", () => {
     say({ kind: "userMessage", id: "u1", text: "move them" })
     say(CARD)
     host.stop("quit")
+    expect(children.runs[0]!.written.at(-1)).toEqual({ kind: "decide", requestId: "r1", allow: false })
     expect(children.runs[0]!.ended).toBe(true)
     expect(host.state).toMatchObject({ running: false, openCard: null, status: { status: "stopped" } })
+    expect(host.state.items.at(-1)).toEqual({ kind: "card", title: "Move 2 tasks", outcome: "closed" })
+  })
+
+  it("turning chat off with a card open denies it to the child before closing its stdin", () => {
+    const { host, children, say } = setup()
+    host.command({ kind: "status" })
+    say({ kind: "userMessage", id: "u1", text: "move them" })
+    say(CARD)
+    host.command({ kind: "setEnabled", on: false })
+    expect(children.runs[0]!.written.at(-1)).toEqual({ kind: "decide", requestId: "r1", allow: false })
+    expect(children.runs[0]!.ended).toBe(true)
+    expect(host.state.openCard).toBeNull()
   })
 })

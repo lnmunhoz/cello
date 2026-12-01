@@ -30,7 +30,7 @@ export const ChatCommand = Schema.Union([
     taskKey: Schema.NullOr(Schema.String.check(Schema.isMaxLength(30), Schema.isPattern(new RegExp(TASK_KEY.source, "i")))),
   }),
   Schema.Struct({ kind: Schema.Literal("stop") }),
-  /** `items`: the indexes of the rows left checked; left out, all of them. */
+  /** Approve (`allow`) with `items`, the indexes of the rows left checked (left out: all of them), or cancel. */
   Schema.Struct({
     kind: Schema.Literal("decide"),
     requestId: Id,
@@ -51,13 +51,27 @@ export type ChatCommand = typeof ChatCommand.Type
 export const ChatStatus = Schema.Literals(["off", "not-found", "cannot-start", "signed-out", "outdated", "ready", "stopped"])
 export type ChatStatus = typeof ChatStatus.Type
 
-/** What a batch write did: committed in order, the item that stopped it, and those never tried. */
+/** The agent's tools that only read; the panel folds their rows into one line. */
+export const READ_TOOLS = ["task_list", "task_get", "search", "activity_list", "doc_get"] as const
+/** The agent's tools that write; each call shows an approval card first, and its row lists what it did. */
+export const WRITE_TOOLS = ["task_create", "task_change", "task_comment", "task_archive"] as const
+
+/**
+ * What a write tool did, item by item: a write row (a `tool` item of a write tool) renders `done` as one line each
+ * ("Moved CEL-12 to In Progress", "Created THAI-41 in Backlog", "Commented on CEL-3", "Archived CEL-9"), then
+ * `failed` (the item that stopped the batch, and why), then `notRun` (keys, or titles for creates, never tried).
+ */
 export const ItemResult = Schema.Struct({
   done: Schema.Array(Schema.Struct({ key: Schema.String, title: Schema.String, link: Schema.String, summary: Schema.String })),
   failed: Schema.NullOr(Schema.Struct({ key: Schema.String, message: Schema.String })),
   notRun: Schema.Array(Schema.String),
 })
 export type ItemResult = typeof ItemResult.Type
+
+const decodeItemResult = Schema.decodeUnknownOption(Schema.fromJsonString(ItemResult))
+
+/** A write tool's result text (its JSON), or null: how a reopened thread gets its write rows back. */
+export const parseItemResult = (text: string): ItemResult | null => Option.getOrNull(decodeItemResult(text))
 
 export const ChatItem = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("user"), text: Schema.String }),
@@ -76,11 +90,20 @@ export const ChatItem = Schema.Union([
 ])
 export type ChatItem = typeof ChatItem.Type
 
-const ApprovalRequested = Schema.Struct({
+/**
+ * A write waiting for approval; one card is open at a time, the next comes after it's decided. `title`: "Move 3
+ * tasks to Backlog". `verb`: the approve button's ("Move", "Create", "Change", "Comment on", "Archive"), followed by
+ * what stays checked ("Move 2 tasks", "Comment on CEL-3"). One row per item: `key` null for a new task; `changes`
+ * the fields it changes, before and after, read from the board just now (null: none). Fields: column, labels,
+ * milestone, title, description (first line), priority, due date, parent, position, comment (first line),
+ * archived. `decide` answers with the `index`es left checked.
+ */
+export const ApprovalRequested = Schema.Struct({
   kind: Schema.Literal("approvalRequested"),
   requestId: Schema.String,
   toolUseId: Schema.String,
   title: Schema.String,
+  verb: Schema.String,
   rows: Schema.Array(Schema.Struct({
     index: Schema.Number,
     key: Schema.NullOr(Schema.String),
@@ -88,6 +111,7 @@ const ApprovalRequested = Schema.Struct({
     changes: Schema.Array(Schema.Struct({ field: Schema.String, from: Schema.NullOr(Schema.String), to: Schema.NullOr(Schema.String) })),
   })),
 })
+export type ApprovalRequested = typeof ApprovalRequested.Type
 
 /** `claude`: the one found, when one was. */
 const StatusInfo = {

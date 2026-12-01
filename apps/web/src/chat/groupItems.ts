@@ -1,10 +1,10 @@
 // Groups consecutive read tool calls into one foldable row for the chat stream (CEL-153).
-import type { ChatItem } from "@cello/domain/chat"
+import { type ChatItem, READ_TOOLS } from "@cello/domain/chat"
 import { plural } from "@cello/domain/words"
 
 export type ToolItem = Extract<ChatItem, { kind: "tool" }>
 
-const READ_TOOLS = new Set(["task_list", "task_get", "search", "activity_list", "doc_get"])
+const READS = new Set<string>(READ_TOOLS)
 
 export type ChatBlock =
   | { readonly kind: "user"; readonly key: string; readonly text: string }
@@ -26,7 +26,7 @@ export const groupItems = (items: ReadonlyArray<ChatItem>): ReadonlyArray<ChatBl
   for (let i = 0; i < items.length; i++) {
     const item = items[i]!
     if (item.kind === "tool") {
-      if (READ_TOOLS.has(item.tool)) {
+      if (READS.has(item.tool)) {
         if (!pendingReads) pendingReads = []
         pendingReads.push(item)
       }

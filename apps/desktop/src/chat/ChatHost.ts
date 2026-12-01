@@ -98,6 +98,11 @@ export class ChatHost {
 
   /** The window closed: an open card resolves as deny. */
   windowClosed(): void {
+    this.#closeCard()
+  }
+
+  /** An open card: the child is told to deny it, and the panel shows it closed. */
+  #closeCard(): void {
     const card = this.#state.openCard
     if (!card) return
     this.#child?.write(ndjson({ kind: "decide", requestId: card.requestId, allow: false }))
@@ -213,6 +218,8 @@ export class ChatHost {
   #halt(): void {
     const child = this.#child
     if (!child) return
+    // An explicit deny before stdin closes: the write it waits on is refused, whatever the child does next.
+    this.#closeCard()
     this.#child = null
     this.#sendPending = false
     this.#resuming = null
