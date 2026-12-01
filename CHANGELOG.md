@@ -3,6 +3,30 @@
 Every release of Cello, newest first. `bun run release` writes each section from main's commits since the
 previous tag; how releases work is in [docs/releases.md](docs/releases.md).
 
+## [0.9.0](https://github.com/lnmunhoz/cello/compare/v0.8.0...v0.9.0) (2026-12-01)
+
+### Features
+
+- **Breaking:** self-host Cello on another machine: remote board in the CLI and desktop app, token auth, uploads instead of paths, Docker image (CEL-237) ([a4f1c99](https://github.com/lnmunhoz/cello/commit/a4f1c99779f4a6cac93e93539052224659a9578b))
+- the Activity tab: the project's change log, live, with a source filter (CEL-45) ([0d0a2c1](https://github.com/lnmunhoz/cello/commit/0d0a2c1aa3d5df21172b9964ed94c553fe841fd6))
+- back to a task board: drop the agent runner (hooks, plugin, claims, asks, review packets, sessions), keep tasks, docs and live updates with a source label; custom columns (CEL-230..235) ([0b83038](https://github.com/lnmunhoz/cello/commit/0b8303817498dbeaa9df48f3c92e11efc0c204c9))
+- install Cello's Claude plugin once for every project; it keeps itself up to date and does nothing in repos that don't use Cello (CEL-214) ([0d5b653](https://github.com/lnmunhoz/cello/commit/0d5b6537820242c96d965013278662aed5346dfa))
+- cello related shows what links to a task (subtasks, mentions, pages, questions, review packets and their PRs), kept current with every change; the data for the graph view (CEL-215) ([5e44c74](https://github.com/lnmunhoz/cello/commit/5e44c74fac9203ab1c2b107356efdfeb755b4d74))
+- a research workflow: a read-only researcher agent compares options for a question, recommends one and asks you on the card before anything is planned (CEL-212) ([de4df5f](https://github.com/lnmunhoz/cello/commit/de4df5f140292970b4fe2254d98deffc119e3ef6))
+- /cello:brainstorm, a planning-only thread that files your ideas on the board, linked to the tasks they relate to and placed in milestones (CEL-209) ([59a34fd](https://github.com/lnmunhoz/cello/commit/59a34fd3cff5920495e8d269bef01c0209027242))
+- ⌘F finds text in the desktop app: in a task, a spec, any board page or the browser panel, with Enter and ⌘G to step through matches (CEL-203) ([1ee2af1](https://github.com/lnmunhoz/cello/commit/1ee2af1ae5d497d1dbac089e9143338952782381))
+
+### Fixes
+
+- the viewer frames docked task paths as pages; a published doc's row shows its current kind (CEL-45) ([ad9c431](https://github.com/lnmunhoz/cello/commit/ad9c431140943f84e4f4d00650791c3c2716c030))
+- activity follow-ups: panel back on docked tasks, live sources in the filter (CEL-45) ([1216ed1](https://github.com/lnmunhoz/cello/commit/1216ed1910974213aa7880d1adfbb6a55aa807c9))
+- research ends with a short packet, so your Approve closes it like any other task (CEL-224) ([4a8cced](https://github.com/lnmunhoz/cello/commit/4a8ccedc3f4f321edffac3f71d526b3bf869198c))
+
+### Other changes
+
+- self-hosting checks, rebuild the desktop app on update, symlinked project paths in the move (CEL-237) ([9528c84](https://github.com/lnmunhoz/cello/commit/9528c84c6f46c6b181cca4bfd9f46bd7e6440cef))
+- **agents:** the builder runs Opus 5.5 at high again, not Sonnet (CEL-229) ([2849424](https://github.com/lnmunhoz/cello/commit/2849424549179d9e5b501c4b8b1f1a9ce435b83a))
+
 ## [0.8.0](https://github.com/lnmunhoz/cello/compare/v0.7.0...v0.8.0) (2026-11-19)
 
 ### Features
