@@ -1,5 +1,5 @@
-const PROJECT_KEY = /^[A-Z][A-Z0-9]{1,9}$/
-const TASK_KEY = /^([A-Z][A-Z0-9]{1,9})-([1-9][0-9]*)$/
+export const PROJECT_KEY = /^[A-Z][A-Z0-9]{1,9}$/
+export const TASK_KEY = /^([A-Z][A-Z0-9]{1,9})-([1-9][0-9]*)$/
 
 export const isValidProjectKey = (key: string): boolean => PROJECT_KEY.test(key)
 
