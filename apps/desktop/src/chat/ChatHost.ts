@@ -3,10 +3,11 @@
 // It folds every event into the panel's state (applyChatEvent), which a reloaded page asks for, and an open approval
 // card resolves as "closed" when the window closes, the board changes, the app quits or the child exits. The child
 // starts with the first command (Settings → Chat or the panel asks for status) and stops when chat is turned off
-// (<userData>/chat.json), on a board switch and on quit: stdin closed, then killed by its pid if it hangs.
+// (<userData>/chat.json), on a board switch and on quit: stdin closed, then killed by its pid if it hangs. The approval
+// mode is saved there too, and ChatHost tells each new child the saved one.
 import { spawn } from "node:child_process"
 import * as readline from "node:readline"
-import { applyChatEvent, type ChatCommand, type ChatEvent, type ChatState, initialChatState, parseChatEvent } from "@cello/domain/chat"
+import { applyChatEvent, type ApprovalMode, type ChatCommand, type ChatEvent, type ChatState, initialChatState, parseChatEvent } from "@cello/domain/chat"
 
 /** The running `cello chat serve`, as ChatHost drives it. */
 export interface ChatChild {
@@ -33,7 +34,7 @@ export interface ChatSnapshot {
 export interface ChatHostOptions {
   /** Starts `cello chat serve`, or says why it can't (no cello binary, no board open yet). */
   readonly start: (handlers: ChildHandlers) => ChatChild | string
-  /** <userData>/chat.json: `{ "enabled": boolean }`. */
+  /** <userData>/chat.json: `{ "enabled": boolean, "approvalMode": "ask" | "auto" }`. */
   readonly settings: { read(): string | null; write(text: string): void }
   /** Each event, stamped with a strictly increasing `seq`, to the window. */
   readonly emit: (event: ChatEvent, seq: number) => void
@@ -46,18 +47,20 @@ const OFF: ChatEvent = { kind: "status", status: "off", detail: null, claude: nu
 
 const ndjson = (command: ChatCommand) => `${JSON.stringify(command)}\n`
 
-/** On unless chat.json says `"enabled": false`; on for a file that's missing or unreadable. */
-const enabledIn = (text: string | null): boolean => {
+/** On unless chat.json says `"enabled": false`, and ask unless it says `"approvalMode": "auto"`; so for a file that's missing or unreadable. */
+const settingsIn = (text: string | null): { enabled: boolean; approvalMode: ApprovalMode } => {
   try {
-    return (JSON.parse(text ?? "{}") as { enabled?: unknown } | null)?.enabled !== false
+    const saved = JSON.parse(text ?? "{}") as { enabled?: unknown; approvalMode?: unknown } | null
+    return { enabled: saved?.enabled !== false, approvalMode: saved?.approvalMode === "auto" ? "auto" : "ask" }
   } catch {
-    return true
+    return { enabled: true, approvalMode: "ask" }
   }
 }
 
 export class ChatHost {
   readonly #options: ChatHostOptions
   #enabled: boolean
+  #approvalMode: ApprovalMode
   #state: ChatState
   /** Strictly increasing stamp on every emitted event; snapshots carry the seq they were taken at. */
   #seq = 0
@@ -71,7 +74,9 @@ export class ChatHost {
 
   constructor(options: ChatHostOptions) {
     this.#options = options
-    this.#enabled = enabledIn(options.settings.read())
+    const saved = settingsIn(options.settings.read())
+    this.#enabled = saved.enabled
+    this.#approvalMode = saved.approvalMode
     this.#state = this.#initial()
   }
 
@@ -88,6 +93,7 @@ export class ChatHost {
   /** A command from the board, already checked by `parseChatCommand`. */
   command(command: ChatCommand): void {
     if (command.kind === "setEnabled") return this.#setEnabled(command.on)
+    if (command.kind === "setApprovalMode") return this.#setApprovalMode(command.mode)
     if (!this.#enabled) return this.#emit(OFF)
     const fresh = this.#child === null
     const child = this.#ensure()
@@ -120,7 +126,8 @@ export class ChatHost {
   }
 
   #initial(): ChatState {
-    return this.#enabled ? initialChatState : applyChatEvent(initialChatState, OFF)
+    const initial = { ...initialChatState, approvalMode: this.#approvalMode }
+    return this.#enabled ? initial : applyChatEvent(initial, OFF)
   }
 
   #stopped(detail: string | null = null): ChatEvent {
@@ -137,12 +144,24 @@ export class ChatHost {
     this.#options.emit(event, ++this.#seq)
   }
 
+  /** Not saved, a setting still holds until the app quits. */
+  #save(): void {
+    try {
+      this.#options.settings.write(JSON.stringify({ enabled: this.#enabled, approvalMode: this.#approvalMode }))
+    } catch {}
+  }
+
+  /** Saved and shown here, whether or not a child runs; a running one hears it, a new one hears it at start. */
+  #setApprovalMode(mode: ApprovalMode): void {
+    this.#approvalMode = mode
+    this.#save()
+    this.#emit({ kind: "approvalModeChanged", mode })
+    this.#child?.write(ndjson({ kind: "setApprovalMode", mode }))
+  }
+
   #setEnabled(on: boolean): void {
     this.#enabled = on
-    // Not saved, it still holds until the app quits.
-    try {
-      this.#options.settings.write(JSON.stringify({ enabled: on }))
-    } catch {}
+    this.#save()
     if (on) return this.command({ kind: "status" })
     this.#halt()
     this.#emit(OFF)
@@ -171,6 +190,8 @@ export class ChatHost {
     this.#sendPending = false
     this.#resuming = null
     started.write(ndjson({ kind: "status" }))
+    // A child starts in ask mode.
+    if (this.#approvalMode !== "ask") started.write(ndjson({ kind: "setApprovalMode", mode: this.#approvalMode }))
     // A new child starts a new session: the thread on screen is resumed, so claude has what the screen shows.
     const { sessionId, items } = this.#state
     if (sessionId !== null && items.length > 0) {
@@ -190,8 +211,8 @@ export class ChatHost {
       return
     }
     const event = parseChatEvent(value)
-    // A snapshot is ChatHost's own, to a reloaded page.
-    if (event === null || event.kind === "snapshot") return
+    // A snapshot is ChatHost's own, to a reloaded page; so is the approval mode, which it said when it changed.
+    if (event === null || event.kind === "snapshot" || event.kind === "approvalModeChanged") return
     this.#heard = true
     if (this.#resuming !== null && (event.kind === "threadOpened" || event.kind === "error")) {
       this.#resuming = null

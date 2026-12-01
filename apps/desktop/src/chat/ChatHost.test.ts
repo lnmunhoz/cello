@@ -261,7 +261,7 @@ describe("ChatHost", () => {
     say(READY)
     host.command({ kind: "setEnabled", on: false })
     const run = children.runs[0]!
-    expect(JSON.parse(settings.text!)).toEqual({ enabled: false })
+    expect(JSON.parse(settings.text!)).toEqual({ enabled: false, approvalMode: "ask" })
     expect(host.state.status.status).toBe("off")
     expect(run).toMatchObject({ ended: true, killed: false })
     // setEnabled never reaches the child.
@@ -282,8 +282,64 @@ describe("ChatHost", () => {
     expect(children.runs).toHaveLength(0)
     expect(host.state.status.status).toBe("off")
     host.command({ kind: "setEnabled", on: true })
-    expect(JSON.parse(settings.text!)).toEqual({ enabled: true })
+    expect(JSON.parse(settings.text!)).toEqual({ enabled: true, approvalMode: "ask" })
     expect(children.runs[0]!.written).toEqual([{ kind: "status" }])
+  })
+
+  describe("approval mode", () => {
+    it("is ask with no saved mode, and a new child hears nothing about it", () => {
+      const { host, children } = setup()
+      expect(host.state.approvalMode).toBe("ask")
+      host.command({ kind: "status" })
+      expect(children.runs[0]!.written).toEqual([{ kind: "status" }])
+    })
+
+    it("setApprovalMode saves it in chat.json beside enabled, tells the panel, and goes to a running child", () => {
+      const { host, children, settings, events } = setup()
+      host.command({ kind: "status" })
+      host.command({ kind: "setApprovalMode", mode: "auto" })
+      expect(JSON.parse(settings.text!)).toEqual({ enabled: true, approvalMode: "auto" })
+      expect(events.at(-1)).toEqual({ kind: "approvalModeChanged", mode: "auto" })
+      expect(host.state.approvalMode).toBe("auto")
+      expect(children.runs[0]!.written).toEqual([{ kind: "status" }, { kind: "setApprovalMode", mode: "auto" }])
+    })
+
+    it("with no child, it's saved and shown, and starts none", () => {
+      const { host, children, settings } = setup(JSON.stringify({ enabled: false }))
+      host.command({ kind: "setApprovalMode", mode: "auto" })
+      expect(children.runs).toHaveLength(0)
+      expect(JSON.parse(settings.text!)).toEqual({ enabled: false, approvalMode: "auto" })
+      expect(host.state).toMatchObject({ approvalMode: "auto", status: { status: "off" } })
+    })
+
+    it("a saved auto mode reaches each new child right after status: after the app restarts, a crash, and off and on", () => {
+      const { host, children, settings, events } = setup(JSON.stringify({ enabled: true, approvalMode: "auto" }))
+      expect(host.state.approvalMode).toBe("auto")
+      host.command({ kind: "status" })
+      expect(children.runs[0]!.written).toEqual([{ kind: "status" }, { kind: "setApprovalMode", mode: "auto" }])
+      // The child's own echo isn't news: ChatHost already said it.
+      const before = events.length
+      children.runs[0]!.handlers.line(JSON.stringify({ kind: "approvalModeChanged", mode: "auto" }))
+      expect(events).toHaveLength(before)
+      children.runs[0]!.handlers.exit(1, "boom")
+      host.command({ kind: "listThreads" })
+      expect(children.runs[1]!.written).toEqual([{ kind: "status" }, { kind: "setApprovalMode", mode: "auto" }, { kind: "listThreads" }])
+      host.command({ kind: "setEnabled", on: false })
+      expect(JSON.parse(settings.text!)).toEqual({ enabled: false, approvalMode: "auto" })
+      host.command({ kind: "setEnabled", on: true })
+      expect(children.runs[2]!.written).toEqual([{ kind: "status" }, { kind: "setApprovalMode", mode: "auto" }])
+    })
+
+    it("a board switch keeps the mode", () => {
+      const { host } = setup(JSON.stringify({ approvalMode: "auto" }))
+      host.command({ kind: "status" })
+      host.stop("board")
+      expect(host.state.approvalMode).toBe("auto")
+    })
+
+    it("an unknown saved mode reads as ask", () => {
+      expect(setup(JSON.stringify({ approvalMode: "yolo" })).host.state.approvalMode).toBe("ask")
+    })
   })
 
   it("a chat.json it can't read leaves chat on", () => {
