@@ -483,12 +483,12 @@ function DockedColumnsBoard({
                             }
                           : undefined
                       }
-                      className={`group flex w-full flex-col gap-1.5 rounded-lg border bg-raised px-2.5 py-2 text-left shadow-card outline-none transition-colors hover:border-line-strong focus-visible:ring-2 focus-visible:ring-ring ${
+                      className={`group relative flex w-full flex-col gap-1.5 rounded-lg border bg-raised px-2.5 py-2 text-left shadow-card outline-none transition-colors hover:border-line-strong focus-visible:ring-2 focus-visible:ring-ring ${
                         pendingTarget ? "border-dashed border-accent/60" : "border-line"
                       }`}
                     >
                       {pendingTarget ? (
-                        <span className="inline-flex items-center gap-1 self-end text-[11px] font-medium text-accent">
+                        <span className="pointer-events-none absolute top-2 right-2.5 inline-flex items-center gap-0.5 rounded bg-raised pl-1 text-[11px] font-medium whitespace-nowrap text-accent">
                           <ArrowRightIcon aria-hidden className="size-3" />
                           {pendingTarget}
                         </span>

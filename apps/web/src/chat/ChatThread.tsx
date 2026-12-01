@@ -201,7 +201,7 @@ export function ChatThread({
         </ScrollAreaContent>
       </ScrollAreaViewport>
       <div className="pointer-events-none absolute right-3 bottom-2 z-10">
-        <ScrollAreaScrollToEnd aria-label="Scroll to latest" render={<Button variant="scrollToEnd" size="iconMd" />}>
+        <ScrollAreaScrollToEnd aria-label="Scroll to latest" render={<Button variant="scrollToEnd" size="iconPill" />}>
           <ChevronDownIcon aria-hidden className="size-4" />
         </ScrollAreaScrollToEnd>
       </div>
