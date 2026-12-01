@@ -18,13 +18,12 @@ import { useContext, useEffect, useRef, useState } from "react"
 import { ChatOpenContext } from "../app/AppShell.tsx"
 import { SidebarContext } from "../app/Sidebar.tsx"
 import { Button, LinkButton } from "../components/ui/Button.tsx"
-import { relativeTime } from "../lib/format.ts"
 import { useBoard, useWorkspaceId } from "../lib/hooks.ts"
 import { useNow } from "../lib/useNow.ts"
 import { TaskOpenContext } from "../task/TaskKey.tsx"
 import { chatCommand, hasDesktopChat, useDesktopChat } from "./chatAtom.ts"
 import { ChatComposer } from "./ChatComposer.tsx"
-import { CHAT_COLOR, ChatMark } from "./ChatMark.tsx"
+import { ChatMark } from "./ChatMark.tsx"
 import {
   CheckingView,
   ErrorNotice,
@@ -51,6 +50,7 @@ import {
 import { DockedBoard, type DockedTaskRef } from "./DockedBoard.tsx"
 import { busyThread, homeSendStep, openThreadStep, type HomeSend, type OpenRequest } from "./homeFlow.ts"
 import { chatTakesEscape, retryPayload } from "./panelState.ts"
+import { ThreadRow } from "./ThreadRow.tsx"
 import { ThreadsMenu } from "./ThreadsMenu.tsx"
 
 const HOME_PROMPTS = [
@@ -120,7 +120,7 @@ function DesktopChatHome() {
   const chatColRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   // "Start a new chat from here": the thread showing then, so its replacement's id can be followed to `/chat/<id>`.
-  const seededFromRef = useRef<{ readonly beforeId: string | null } | null>(null)
+  const seededFromRef = useRef<{ readonly beforeId: string | null; readonly errorBefore: unknown } | null>(null)
   const [homeSend, setHomeSend] = useState<PendingHomeSend | null>(null)
   const [homeError, setHomeError] = useState<string | null>(null)
   const [openRequest, setOpenRequest] = useState<OpenRequest | null>(null)
@@ -218,7 +218,12 @@ function DesktopChatHome() {
   // another would cut off. A rejected open shows its error; Try again clears it to ask once more.
   useEffect(() => {
     if (!routeIsThread || routeSessionId === null || !chat || isUnavailable) return
-    if (chat.sessionId === routeSessionId || openFailure?.sessionId === routeSessionId) return
+    // Opened: forget the request, so a thread that closes under us (a restart, a failed resume) is opened again.
+    if (chat.sessionId === routeSessionId) {
+      if (openRequest !== null) setOpenRequest(null)
+      return
+    }
+    if (openFailure?.sessionId === routeSessionId) return
     if (openRequest?.sessionId === routeSessionId) {
       const step = openThreadStep(openRequest, chat)
       if (step.kind === "failed") setOpenFailure({ sessionId: routeSessionId, message: step.message })
@@ -265,9 +270,16 @@ function DesktopChatHome() {
 
   // "Start a new chat from here" lands on the new thread once `threadOpened` names it.
   const currentSessionId = chat?.sessionId ?? null
+  const currentError = chat?.error ?? null
   useEffect(() => {
     const seeded = seededFromRef.current
-    if (seeded === null || currentSessionId === null || currentSessionId === seeded.beforeId) return
+    if (seeded === null) return
+    // It failed (the thread shows why): stop waiting, or a later thread would be taken for it.
+    if (currentError !== null && currentError !== seeded.errorBefore) {
+      seededFromRef.current = null
+      return
+    }
+    if (currentSessionId === null || currentSessionId === seeded.beforeId) return
     seededFromRef.current = null
     setScrollTrigger((n) => n + 1)
     void navigate({
@@ -275,7 +287,7 @@ function DesktopChatHome() {
       params: { sessionId: currentSessionId },
       search: pickedProject ? { project: pickedProject.key } : {},
     })
-  }, [currentSessionId, navigate, pickedProject])
+  }, [currentSessionId, currentError, navigate, pickedProject])
 
   // Focus the composer on Chat home or an empty centered thread.
   const shouldFocusComposer =
@@ -347,8 +359,8 @@ function DesktopChatHome() {
 
   const handleNewChat = (seed?: string) => {
     if (seed) {
-      seededFromRef.current = { beforeId: chat?.sessionId ?? null }
-      chatCommand({ kind: "newChat", seed })
+      seededFromRef.current = { beforeId: chat?.sessionId ?? null, errorBefore: chat?.error ?? null }
+      if (!chatCommand({ kind: "newChat", seed })) seededFromRef.current = null
       return
     }
     seededFromRef.current = null
@@ -521,46 +533,16 @@ function DesktopChatHome() {
                           role="listitem"
                           className={idx === 0 ? "" : "border-t border-line"}
                         >
-                          <button
-                            type="button"
+                          <ThreadRow
+                            layout="home"
                             data-chat-home-thread={thread.sessionId}
-                            onClick={() => handleOpenThread(thread.sessionId)}
-                            className="grid w-full grid-cols-[1fr_auto] items-center gap-4 rounded-md px-2.5 py-2.5 text-left outline-none transition-colors hover:bg-hover focus-visible:bg-hover focus-visible:ring-2 focus-visible:ring-ring"
-                          >
-                            <div className="min-w-0">
-                              <span className="block truncate text-[13px] font-medium text-ink">{thread.title}</span>
-                              {changes !== null ? (
-                                <span className="mt-0.5 block text-xs text-muted tabular-nums">
-                                  {changes} {changes === 1 ? "change" : "changes"}
-                                </span>
-                              ) : null}
-                            </div>
-                            <div className="flex shrink-0 items-center gap-3">
-                              {waiting ? (
-                                <span
-                                  data-chat-thread-waiting=""
-                                  className="inline-flex h-[22px] items-center rounded-full bg-accent/12 px-2 text-xs font-medium text-accent"
-                                >
-                                  Waiting for you
-                                </span>
-                              ) : isWorking ? (
-                                <span
-                                  data-chat-thread-working=""
-                                  className="inline-flex items-center gap-1.5 text-xs text-muted"
-                                >
-                                  <span
-                                    aria-hidden
-                                    className="size-1.5 shrink-0 rounded-full"
-                                    style={{ background: CHAT_COLOR }}
-                                  />
-                                  Working
-                                </span>
-                              ) : null}
-                              <span className="text-xs whitespace-nowrap text-muted tabular-nums">
-                                {relativeTime(thread.updatedAt, now)}
-                              </span>
-                            </div>
-                          </button>
+                            thread={thread}
+                            now={now}
+                            waiting={waiting}
+                            working={isWorking}
+                            changes={changes}
+                            onOpen={() => handleOpenThread(thread.sessionId)}
+                          />
                         </div>
                       )
                     })}
