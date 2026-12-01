@@ -167,11 +167,12 @@ test("Chat home empty -> send -> centered thread with docked grouped list, Board
   await page.mouse.move(0, 0)
   await snapPair(page, "chat-home-empty")
 
-  await caption(page, "Send from Chat home: navigates to /chat/$sessionId once threadOpened arrives, sidebar collapses to rail")
+  await caption(page, "Send from Chat home: the draft stays, locked, until the message lands; then the thread opens and the sidebar folds to its rail")
   await page.getByRole("button", { name: "File ideas in Backlog" }).click()
   await composer.fill("File these 2 ideas for ThaiLookup search: fuzzy match for romanized input, search by tone")
   await composer.press("Enter")
-  await expect(composer).toHaveValue("")
+  await expect(composer).toBeDisabled()
+  await expect(composer).toHaveValue("File these 2 ideas for ThaiLookup search: fuzzy match for romanized input, search by tone")
 
   await emit(page, { kind: "threadOpened", sessionId: SESSION_1, mode: "live", items: [] })
   await emit(page, {
@@ -409,12 +410,20 @@ test("Chat home with threads, Waiting for you badge, opening a thread, Open full
   await expect(page.locator('[data-chat-approval-card="req-wait"]')).toBeVisible()
   expect((await sentCommands(page)).filter((c) => c.kind === "openThread")).toHaveLength(0)
 
-  await caption(page, "Opening a different thread from Chat home sends openThread once and switches")
+  await caption(page, "While a thread waits on its card, Home's Send and opening another thread wait, with a link to it")
   await page.getByRole("link", { name: "Chat", exact: true }).click()
   await expect(page).toHaveURL(/\/chat(\?|$)/)
+  await page.getByLabel("Message Cello chat").fill("What's stuck?")
+  await expect(page.locator("[data-chat-composer-notice]")).toHaveText("Finish or stop Tidy ThaiLookup Todo first")
+  await expect(page.getByRole("button", { name: "Send" })).toBeDisabled()
   await page.locator(`[data-chat-home-thread="${SESSION_2}"]`).click()
   await expect(page).toHaveURL(new RegExp(`/chat/${SESSION_2}`))
-  expect(await sentCommands(page)).toContainEqual({ kind: "openThread", sessionId: SESSION_2 })
+  await expect(page.locator("[data-chat-open-busy]")).toContainText("Finish or stop Tidy ThaiLookup Todo first to open this one.")
+  expect((await sentCommands(page)).filter((c) => c.kind === "openThread")).toHaveLength(0)
+
+  await caption(page, "Once that card is decided, the thread at this address opens")
+  await emit(page, { kind: "approvalResolved", requestId: "req-wait", outcome: "cancelled", kept: 0 })
+  await expect(page.getByRole("status").filter({ hasText: "Opening thread…" })).toBeVisible()
   await emit(page, {
     kind: "threadOpened",
     sessionId: SESSION_2,
@@ -425,6 +434,7 @@ test("Chat home with threads, Waiting for you badge, opening a thread, Open full
     ],
   })
   await expect(page.locator('[data-chat-item="assistant"]')).toContainText("Nightly SQLite backups are verified.")
+  expect((await sentCommands(page)).filter((c) => c.kind === "openThread")).toEqual([{ kind: "openThread", sessionId: SESSION_2 }])
 
   await caption(page, "Narrow width (1024px) with both docked chat panel and viewer open collapses sidebar to rail")
   await page.getByRole("button", { name: "Dock to the board" }).click()
@@ -447,4 +457,66 @@ test("Chat home with threads, Waiting for you badge, opening a thread, Open full
   await expect(chatPanel(page)).toHaveCount(0)
   await chatToggle(page).click()
   await expect(page).toHaveURL(new RegExp(`/chat\\?project=${thaiKey}$`))
+})
+
+test("Chat home failures: a send that fails keeps the draft with Try again, a bad or rejected address says it can't open, an unknown ?project reads as All projects", async ({
+  page,
+  cello,
+}) => {
+  const key = uniqueKey("FAIL")
+  await seedProject(cello, "ThaiLookup", key)
+  const ready: ChatState = {
+    ...initialChatState,
+    status: { status: "ready", detail: null, claude: { path: "/Users/me/.local/bin/claude", version: "2.1.333" } },
+    threads: [{ sessionId: SESSION_2, title: "Plan the box backup tasks", updatedAt: Date.now() - 3_600_000 }],
+  }
+  await installFakeChat(page, ready)
+
+  await caption(page, "An address naming no project reads as All projects, in the picker and the dock")
+  await page.goto("/chat?project=GONE")
+  await expect(page.locator("[data-chat-home]")).toBeVisible()
+  await expect(page.locator("[data-chat-project-picker]")).toContainText("All projects")
+  await expect(page.locator("[data-chat-approval-mode]")).toHaveAttribute("data-chat-approval-mode", "ask")
+
+  await caption(page, "A send that fails keeps the draft and shows why, with Try again")
+  const composer = page.getByLabel("Message Cello chat")
+  await composer.fill("What's in progress, and what's stuck?")
+  await composer.press("Enter")
+  await expect(composer).toBeDisabled()
+  await emit(page, { kind: "error", error: "overloaded", message: "Claude is overloaded right now.", resetsAt: null })
+  const homeError = page.locator("[data-chat-home-error]")
+  await expect(homeError).toContainText("Claude is overloaded right now.")
+  await expect(composer).toBeEnabled()
+  await expect(composer).toHaveValue("What's in progress, and what's stuck?")
+  await expect(page).toHaveURL(/\/chat\?project=GONE$/)
+  await page.mouse.move(0, 0)
+  await snapPair(page, "chat-home-send-failed")
+  const sendsBefore = (await sentCommands(page)).filter((c) => c.kind === "send").length
+  await homeError.getByRole("button", { name: "Try again" }).click()
+  expect((await sentCommands(page)).filter((c) => c.kind === "send")).toHaveLength(sendsBefore + 1)
+  await expect(homeError).toHaveCount(0)
+
+  await caption(page, "An address that isn't a thread's says so, with Back to chat, and asks for nothing")
+  await page.goto("/chat/not-a-thread")
+  const failed = page.locator("[data-chat-open-failed]")
+  await expect(failed).toContainText("Couldn't open this thread. This address doesn't name one.")
+  expect((await sentCommands(page)).filter((c) => c.kind === "openThread")).toHaveLength(0)
+  await failed.getByRole("link", { name: "Back to chat" }).click()
+  await expect(page.locator("[data-chat-home]")).toBeVisible()
+
+  await caption(page, "A thread the host can't open says why, with Try again and Back to chat")
+  await page.locator(`[data-chat-home-thread="${SESSION_2}"]`).click()
+  await expect(page).toHaveURL(new RegExp(`/chat/${SESSION_2}`))
+  await expect(page.getByRole("status").filter({ hasText: "Opening thread…" })).toBeVisible()
+  await emit(page, { kind: "error", error: "other", message: "That thread is gone from this Mac.", resetsAt: null })
+  await expect(failed).toContainText("Couldn't open this thread. That thread is gone from this Mac.")
+  await expect(failed.getByRole("link", { name: "Back to chat" })).toBeVisible()
+  await page.mouse.move(0, 0)
+  await snapPair(page, "chat-open-failed")
+  await failed.getByRole("button", { name: "Try again" }).click()
+  await expect(page.getByRole("status").filter({ hasText: "Opening thread…" })).toBeVisible()
+  expect((await sentCommands(page)).filter((c) => c.kind === "openThread")).toEqual([
+    { kind: "openThread", sessionId: SESSION_2 },
+    { kind: "openThread", sessionId: SESSION_2 },
+  ])
 })
