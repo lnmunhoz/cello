@@ -55,3 +55,7 @@ export const widthTrack = (width: number, rule: WidthRule): string => {
   const { minWidth, maxWidth } = widthLimits(rule)
   return `clamp(${minWidth}, ${Math.round(width)}px, ${maxWidth})`
 }
+
+/** Reserves room for another panel open beside this one in the same container so the board keeps `minRest`. */
+export const withSibling = (rule: WidthRule, siblingMin: number): WidthRule =>
+  siblingMin <= 0 ? rule : { ...rule, minRest: rule.minRest + siblingMin }
