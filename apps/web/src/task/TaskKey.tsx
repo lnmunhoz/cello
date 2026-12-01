@@ -8,7 +8,7 @@ import type { KeyedTask } from "@cello/client/sync/selectors"
 import type { LinkifyOptions } from "@cello/text/linkify"
 import { parseTaskKey, taskPath } from "@cello/domain/taskKey"
 import { useRouter } from "@tanstack/react-router"
-import type { ComponentProps } from "react"
+import { createContext, useContext, type ComponentProps } from "react"
 import type { ExtraProps } from "react-markdown"
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "../components/ui/HoverCard.tsx"
 import { StatusIcon } from "../components/ui/StatusIcon.tsx"
@@ -38,9 +38,13 @@ export const markdownTaskKey = (node: ExtraProps["node"]): string | undefined =>
  * and "Copy link" still work. Resting the pointer on it, or keyboard focus, shows a card about the task
  * (TaskPreview.tsx, CEL-142); `preview={false}` leaves it out where the task is already in view.
  */
+/** Optional override for plain task-key clicks (e.g. centered Chat opens tasks inside its docked board pane). */
+export const TaskOpenContext = createContext<((task: { readonly projectKey: string; readonly number: number }) => void) | null>(null)
+
 export function TaskLink({ taskKey, onClick, preview = true, ...props }: { taskKey: string; preview?: boolean } & Omit<ComponentProps<"a">, "href">) {
   // Absent only when rendered outside the app (tests): there's nothing to navigate then.
   const router = useRouter({ warn: false })
+  const onOpenTask = useContext(TaskOpenContext)
   const task = parseTaskKey(taskKey)
   if (!task) return <span className={props.className}>{props.children}</span>
   const link = (
@@ -51,7 +55,8 @@ export function TaskLink({ taskKey, onClick, preview = true, ...props }: { taskK
         onClick?.(e)
         if (!isPlainClick(e)) return
         const opened = openTask(taskKey, (found) => {
-          if (router) openTaskHere(router, found)
+          if (onOpenTask) onOpenTask(found)
+          else if (router) openTaskHere(router, found)
         })
         if (opened) e.preventDefault()
       }}

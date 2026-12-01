@@ -19,6 +19,8 @@ const trigger = variants(
       reaction: "h-6 items-center gap-1 rounded-full border border-dashed border-line px-1.5 text-faint hover:border-line-strong hover:text-ink data-open:border-line-strong data-open:text-ink",
       /** The chat header's thread switcher: truncated title with a chevron. */
       thread: "h-6 min-w-0 flex-1 items-center gap-1 px-1.5 text-[13px] text-muted hover:bg-hover hover:text-ink data-open:bg-hover data-open:text-ink",
+      /** Centered chat breadcrumb thread switcher: hugs the title without flexing across the header. */
+      threadInline: "h-7 min-w-0 max-w-80 items-center gap-1 px-1.5 text-[13px] font-medium text-ink hover:bg-hover data-open:bg-hover",
     },
   },
   { variant: "property" },

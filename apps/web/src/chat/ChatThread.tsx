@@ -29,6 +29,7 @@ export function ChatThread({
   state,
   pendingSend = null,
   projectName,
+  layout = "panel",
   onPickPrompt,
   onDecide,
   onRetryError,
@@ -39,6 +40,7 @@ export function ChatThread({
   /** Optimistic user message shown between Send and the first event. */
   readonly pendingSend?: string | null
   readonly projectName: string | null
+  readonly layout?: "panel" | "centered"
   readonly onPickPrompt: (prompt: string) => void
   /** False when the answer couldn't be sent. */
   readonly onDecide: (command: Extract<ChatCommand, { kind: "decide" }>) => boolean
@@ -67,12 +69,22 @@ export function ChatThread({
     if (scrollTrigger > 0) controller.scrollToEnd({ behavior: "instant" })
   }, [controller, scrollTrigger])
 
+  const centered = layout === "centered"
+  const innerClass = centered ? "mx-auto flex min-h-full w-full max-w-[700px] flex-col justify-end gap-3.5 px-6 pt-5 pb-3" : "flex min-h-full flex-col justify-end gap-3.5 px-4 pt-4 pb-2"
+
   if (state.mode === "expired") {
     return (
-      <div className="flex min-h-0 flex-1 flex-col px-6 pt-14" data-chat-expired="">
+      <div
+        className={
+          centered
+            ? "mx-auto flex min-h-0 w-full max-w-[700px] flex-1 flex-col px-6 pt-16"
+            : "flex min-h-0 flex-1 flex-col px-6 pt-14"
+        }
+        data-chat-expired=""
+      >
         <ChatMark size={20} />
         <h3 className="mt-3 text-[15px] font-semibold text-ink">This chat expired</h3>
-        <p className="mt-1.5 max-w-[300px] text-[13px] leading-relaxed text-muted">
+        <p className="mt-1.5 max-w-[340px] text-[13px] leading-relaxed text-muted">
           Claude Code no longer has this conversation on disk. Start a new chat to ask something fresh.
         </p>
       </div>
@@ -83,7 +95,14 @@ export function ChatThread({
   const empty = blocks.length === 0 && state.openCard === null && !running && !showError && state.mode === "live"
   if (empty) {
     return (
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-6 pt-14 pb-4" data-chat-empty="">
+      <div
+        className={
+          centered
+            ? "mx-auto flex min-h-0 w-full max-w-[700px] flex-1 flex-col overflow-y-auto px-6 pt-16 pb-4"
+            : "flex min-h-0 flex-1 flex-col overflow-y-auto px-6 pt-14 pb-4"
+        }
+        data-chat-empty=""
+      >
         <ChatMark size={20} />
         <p className="mt-2.5 text-[14px] font-medium text-ink">
           {projectName ? `Ask about ${projectName}, or say what to change.` : "Ask about your board, or say what to change."}
@@ -118,9 +137,10 @@ export function ChatThread({
         aria-label="Chat messages"
         aria-live="polite"
         data-chat-stream=""
+        data-chat-layout={layout}
         className="min-h-0 flex-1 overflow-y-auto outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
       >
-        <ScrollAreaContent className="flex min-h-full flex-col justify-end gap-3.5 px-4 pt-4 pb-2">
+        <ScrollAreaContent className={innerClass}>
           {blocks.map((block, index) => {
             const fresh = index >= settledCount
             switch (block.kind) {
@@ -129,7 +149,7 @@ export function ChatThread({
                   <div
                     key={block.key}
                     data-chat-item="user"
-                    className={`rounded-lg border border-line bg-sunken px-3 py-2 text-[13px] leading-relaxed break-words whitespace-pre-wrap text-ink dark:bg-raised ${fresh ? "chat-enter" : ""}`}
+                    className={`rounded-lg border border-line bg-sunken px-3 py-2 leading-relaxed break-words whitespace-pre-wrap text-ink dark:bg-raised ${centered ? "text-[14px]" : "text-[13px]"} ${fresh ? "chat-enter" : ""}`}
                   >
                     {block.text}
                   </div>

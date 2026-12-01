@@ -32,6 +32,8 @@ export function ChatComposer({
   cardOpen = false,
   disabled,
   showHint,
+  size = "panel",
+  placeholder = "Ask about the board, or say what to change",
   onSend,
   onStop,
 }: {
@@ -39,7 +41,7 @@ export function ChatComposer({
   readonly onDraftChange: (value: string) => void
   readonly textareaRef: RefObject<HTMLTextAreaElement | null>
   readonly projects: ReadonlyArray<Project>
-  /** Picked project key (defaulting to the board page's project); null means All projects. */
+  /** Picked project key (defaulting to the board page's project, or following writes in Chat home); null means All projects. */
   readonly projectKey: string | null
   readonly onProjectKeyChange: (key: string | null) => void
   /** Task currently open in the viewer or task panel, if not dismissed. */
@@ -49,6 +51,8 @@ export function ChatComposer({
   readonly cardOpen?: boolean
   readonly disabled: boolean
   readonly showHint: boolean
+  readonly size?: "panel" | "home" | "centered"
+  readonly placeholder?: string
   readonly onSend: () => void
   readonly onStop: () => void
 }) {
@@ -66,18 +70,25 @@ export function ChatComposer({
     if (active === null || active === document.body) textareaRef.current?.focus({ preventScroll: true })
   }, [cardOpen, textareaRef])
 
+  const wrapClass =
+    size === "home"
+      ? "shrink-0"
+      : size === "centered"
+        ? "mx-auto w-full max-w-[700px] shrink-0 px-6 pt-2 pb-4"
+        : "shrink-0 px-3 pt-2 pb-3"
+
   return (
-    <div className="shrink-0 px-3 pt-2 pb-3">
+    <div className={wrapClass}>
       <div
         data-chat-composer=""
         className={`flex flex-col rounded-lg border border-line-strong bg-raised transition-colors focus-within:border-accent focus-within:ring-1 focus-within:ring-accent ${disabled ? "opacity-50" : ""}`}
       >
         <Textarea
           ref={textareaRef}
-          variant="composer"
-          rows={2}
+          variant={size === "home" ? "composerLg" : "composer"}
+          rows={size === "home" ? 3 : 2}
           aria-label="Message Cello chat"
-          placeholder="Ask about the board, or say what to change"
+          placeholder={placeholder}
           maxLength={MAX_MESSAGE}
           disabled={disabled}
           value={draft}
@@ -89,8 +100,7 @@ export function ChatComposer({
             }
           }}
         />
-        <div className="flex items-center gap-1.5 px-2 pt-1 pb-1.5">
-          {/* TODO(slice 6): in Chat home, follow the project the chat works in when it switches projects. */}
+        <div className={size === "home" ? "flex items-center gap-1.5 px-2.5 pt-1.5 pb-2" : "flex items-center gap-1.5 px-2 pt-1 pb-1.5"}>
           <Menu>
             <MenuTrigger
               variant="scope"

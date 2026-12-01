@@ -2,7 +2,7 @@
 // list (newest first, title + relative time). Hover or focus reveals inline pencil rename and immediate
 // trash delete on each row.
 import { MAX_TITLE, type ChatState } from "@cello/domain/chat"
-import { CheckIcon, ChevronDownIcon, PencilIcon, SquarePenIcon, Trash2Icon } from "lucide-react"
+import { ArrowUpRightIcon, CheckIcon, ChevronDownIcon, MessageSquareIcon, PencilIcon, SquarePenIcon, Trash2Icon } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { Button } from "../components/ui/Button.tsx"
 import { Input, SearchInput } from "../components/ui/Input.tsx"
@@ -13,18 +13,22 @@ import { currentThreadTitle, filterThreads, nextThreadTitle } from "./panelState
 
 export function ThreadsMenu({
   state,
+  variant = "panel",
   onOpenMenu,
   onNewChat,
   onOpenThread,
   onRenameThread,
   onDeleteThread,
+  onAllThreads,
 }: {
   readonly state: ChatState
+  readonly variant?: "panel" | "breadcrumb"
   readonly onOpenMenu: () => void
   readonly onNewChat: () => void
   readonly onOpenThread: (sessionId: string) => void
   readonly onRenameThread: (sessionId: string, title: string) => void
   readonly onDeleteThread: (sessionId: string) => void
+  readonly onAllThreads?: (() => void) | undefined
 }) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState("")
@@ -98,8 +102,12 @@ export function ThreadsMenu({
 
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>
-      <PopoverTrigger variant="thread" aria-label={`Threads: ${title}`} data-chat-threads-trigger="">
-        <span aria-hidden className="text-faint">/</span>
+      <PopoverTrigger
+        variant={variant === "breadcrumb" ? "threadInline" : "thread"}
+        aria-label={`Threads: ${title}`}
+        data-chat-threads-trigger=""
+      >
+        {variant === "panel" ? <span aria-hidden className="text-faint">/</span> : null}
         <span className="min-w-0 truncate">{title}</span>
         <ChevronDownIcon aria-hidden className="size-3 shrink-0 text-faint" />
       </PopoverTrigger>
@@ -182,7 +190,17 @@ export function ThreadsMenu({
                         className="min-w-0 flex-1 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         <span className="block truncate text-[13px] font-medium text-ink">{thread.title}</span>
-                        <span className="block text-xs text-muted tabular-nums">{relativeTime(thread.updatedAt, now)}</span>
+                        <span className="mt-0.5 flex items-center gap-1.5 text-xs text-muted tabular-nums">
+                          <span>{relativeTime(thread.updatedAt, now)}</span>
+                          {active && state.openCard !== null ? (
+                            <span
+                              data-chat-thread-waiting=""
+                              className="inline-flex h-[18px] items-center rounded-full bg-accent/12 px-1.5 text-[11px] font-medium text-accent"
+                            >
+                              Waiting for you
+                            </span>
+                          ) : null}
+                        </span>
                       </button>
                       <div className="relative flex shrink-0 items-center">
                         {active ? (
@@ -225,6 +243,22 @@ export function ThreadsMenu({
             })
           )}
         </div>
+        {onAllThreads ? (
+          <div className="mt-1 border-t border-line pt-1">
+            <Button
+              variant="row"
+              size="row"
+              onClick={() => {
+                setOpen(false)
+                onAllThreads()
+              }}
+            >
+              <MessageSquareIcon aria-hidden className="size-3.5 shrink-0 text-muted" />
+              <span className="min-w-0 flex-1 text-left">All threads in Chat home</span>
+              <ArrowUpRightIcon aria-hidden className="size-3 shrink-0 text-faint" />
+            </Button>
+          </div>
+        ) : null}
       </PopoverContent>
     </Popover>
   )

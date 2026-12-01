@@ -14,6 +14,8 @@ const button = variants(
       row: "justify-start gap-2 font-normal text-ink hover:bg-hover",
       /** Bordered suggestion row (Cello chat empty-state example prompts). */
       prompt: "justify-start gap-2.5 border border-line bg-raised font-normal text-ink hover:bg-hover",
+      /** Pill suggestion chip under Chat home's centered composer. */
+      promptChip: "rounded-full border border-line bg-raised font-normal text-ink hover:bg-hover",
       /** Compact disclosure row inside a stream (Cello chat folded reads). */
       disclosure: "justify-start font-normal text-muted hover:bg-hover hover:text-ink",
       /** Floating scroll-to-latest pill button inside a ScrollArea; visibility driven by `data-visible`. */
@@ -36,6 +38,8 @@ const button = variants(
       rowSm: "h-6 w-full px-1.5 text-xs",
       /** Padded full-width suggestion row. */
       prompt: "w-full px-3 py-2 text-[13px]",
+      /** Compact suggestion pill under Chat home's composer. */
+      chip: "h-7 px-3 text-xs",
       icon: "size-6 text-muted",
       iconMd: "size-7",
       iconLg: "size-9",

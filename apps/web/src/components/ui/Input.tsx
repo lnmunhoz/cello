@@ -47,6 +47,8 @@ const area = variants(
       comment: "min-h-16 resize-y border border-line bg-raised p-2.5 shadow-card focus:border-accent",
       /** Borderless auto-growing textarea inside a composite composer box (Cello chat). */
       composer: "max-h-40 min-h-[52px] resize-none bg-transparent px-3 pt-2.5 pb-1 [field-sizing:content] disabled:cursor-not-allowed",
+      /** Roomier composer textarea for Chat home's centered prompt box. */
+      composerLg: "max-h-48 min-h-[84px] resize-none bg-transparent px-4 pt-3.5 pb-1.5 text-[14px] [field-sizing:content] disabled:cursor-not-allowed",
     },
   },
   { variant: "boxed" },
