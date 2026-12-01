@@ -84,6 +84,14 @@ The agent has nine board tools in an in-process MCP server and nothing else. Eve
   Deleting or renaming a thread the SDK can't find (it throws "not found": a chat not started yet, or a pruned transcript) is done,
   not an error. A rename before the first message becomes the title it starts with.
 - **No `context.workspace` RPC.** `snapshot.get` is small and fast enough.
+- **The desktop bridge (slice 3).** ChatHost in Electron main runs the child and folds every event into the chat's state.
+  A page catches up by asking for it (`celloDesktop.chat.snapshot()`, an IPC invoke) after it starts listening, rather
+  than main pushing a `snapshot` on each load: the invoke's answer comes after every event sent before it, so events
+  a page missed are in it and those after it fold onto it. A board switch resets the state (`snapshot` of the empty
+  one): the old board's threads aren't the new one's.
+  A new child (after a crash, or chat off and on) starts a new session, so ChatHost opens the thread on screen in it
+  (`openThread`) before anything else; if that fails, the conversation leaves the screen rather than show one claude
+  no longer has. A Send the child never answered is cut off by its exit, reported as `child-exited`.
 - **Every SDK upgrade and floor change** re-runs the smoke test. It also checks that `mcpServerStatus()` lists only `cello`, which needs
   no message.
 
