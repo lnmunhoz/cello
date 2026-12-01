@@ -17,6 +17,7 @@ const RESERVED_KEYS: Readonly<Record<string, string>> = {
   SETTINGS: "Settings page",
   REVIEW: "Review page",
   AGENTS: "Agents page",
+  CHAT: "Chat page",
   ASSETS: "app files",
   ICONS: "app icons",
   ATTACHMENTS: "evidence files",
