@@ -92,21 +92,30 @@ The agent has nine board tools (five reads, four writes) in an in-process MCP se
   A new child (after a crash, or chat off and on) starts a new session, so ChatHost opens the thread on screen in it
   (`openThread`) before anything else; if that fails, the conversation leaves the screen rather than show one claude
   no longer has. A Send the child never answered is cut off by its exit, reported as `child-exited`.
-- **Writes (slice 5).** Every write call gets a card. `canUseTool` checks the input against the tool's schema, then builds the card
-  from the board as it is now (`preview.ts`: `task.get` per key, names resolved). A name that matches nothing refuses the call with
-  that sentence and shows no card. Cards queue, one open at a time. Approved, the input with only the checked rows goes back as
-  `updatedInput` and is recorded for the handler with the command id base `chat:<sessionId>:<toolUseID>` and the versions the card
-  showed. A handler with no record, or one already claimed, refuses ("This change wasn't approved."). A replay of the same call
-  reuses its command ids, so the board returns its receipts and writes nothing twice. Stop, a thread switch and the child's stdin
-  closing close every card; ChatHost also writes a `decide` deny for the open card before it closes stdin.
+- **Writes (slice 5).** Every write call gets a card. `canUseTool` checks the input against the tool's schema and queues the call,
+  in the order calls came. Its card is built only when it reaches the front, and after an approval only once that write finished, so
+  a second change to a task shows the first one's result (`preview.ts`: `task.get` per key, names resolved, under the same deadlines
+  as the writes). A name that matches nothing, or a change the board would refuse (a closed milestone, a parent in another project,
+  a label both added and removed, a key twice), refuses the call with that sentence and shows no card. A label the task already has
+  is dropped from the card and the call. A comment or new description shows its whole text and every link in it. Approved, the
+  input with only the checked rows goes back as `updatedInput` (a create names the project the card showed) and is recorded for
+  the handler with the command id base `chat:<sessionId>:<toolUseID>`, the versions the card showed and the turn's signal. A
+  handler with no record, or one already claimed, refuses ("This change wasn't approved."). A replay of the same call reuses its
+  command ids, so the board returns its receipts and writes nothing twice. Stop, a thread switch and the child's stdin closing
+  close every card, abort the turn's signal (so an approved write stops before its next RPC even if the SDK leaves its handler
+  running) and drop approvals not yet claimed. ChatHost sends `stop` when the window closes with a card open, and a `decide` deny
+  for the open card before it closes stdin.
 - **Deadlines.** 10 s for each RPC to answer and no new RPC after 90 s, under the SDK's 120 s per tool call. Either one stops the
   batch with "KEY may or may not have changed. Read it with task_get before trying again." Stop lets the running RPC finish and
   starts no other; the rest of the batch is reported as not run.
 - **`expectedVersion` on `task.setLabels` and `task.setMilestone`**, as on `task.update` and `task.move`, so a label or milestone
   change on a task someone else changed since the card is refused. An older server drops the field without checking: RPC payloads
   decode with Effect Schema's default `onExcessProperty: "ignore"` (checked in effect 4.1.4's `SchemaAST.defaultParseOptions`).
-  Chat's `cello chat serve` now checks the board's version like every other command, so a remote board older than the CLI is
-  refused rather than silently skipping the check. `task.archive` and `comment.add` take no version.
+  So chat checks the board's version (`server.build`) before each card, on a local or remote board: one older than this CLI, even
+  by a patch, refuses the write ("This board runs Cello X; update it to Y before chat can change tasks."). Reads work on any
+  board. `task.archive` and `comment.add` take no version.
+- **Known gap: archive doesn't check versions.** An archive approved on a card goes ahead even if someone changed the task since.
+  It is undone from the board, so it waits for a `task.archive` that takes `expectedVersion`.
 - **Every SDK upgrade and floor change** re-runs the smoke test. It also checks that `mcpServerStatus()` lists only `cello`, which needs
   no message.
 

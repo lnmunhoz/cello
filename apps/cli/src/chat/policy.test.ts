@@ -53,6 +53,13 @@ describe("approvalBook", () => {
     expect(book.claim("task_archive", "tu2", { keys: ["CEL-1"] })).toBeNull()
   })
 
+  it("clear forgets every approval: a handler after Stop or a thread switch is refused", () => {
+    const book = approvalBook()
+    book.record("tu1", approval)
+    book.clear()
+    expect(book.claim("task_archive", "tu1", { keys: ["CEL-1"] })).toBeNull()
+  })
+
   it("without the id, claims the oldest unclaimed record of that tool with equal input, in any key order", () => {
     const book = approvalBook()
     const change = { tool: "task_change" as const, versions: {}, unchecked: [] }
@@ -66,48 +73,106 @@ describe("approvalBook", () => {
 
 describe("cardQueue", () => {
   const card = (title: string) => ({ toolUseId: title, title, verb: "Move", rows: [0, 1, 2].map((index) => ({ index, key: `CEL-${index + 1}`, title: "T", changes: [] })) })
+  /** A prepare that shows `title`'s card, noting each run. */
+  const shows = (title: string, runs: string[] = []) => async () => {
+    runs.push(title)
+    return { card: card(title) }
+  }
   const setup = () => {
     const events: Array<{ kind: string; requestId: string; title?: string; outcome?: string; kept?: number }> = []
-    const queue = cardQueue((e) => events.push(e as never))
-    return { events, queue, open: () => events.filter((e) => e.kind === "approvalRequested").at(-1)! }
+    let waiters: Array<() => boolean> = []
+    const queue = cardQueue((e) => {
+      events.push(e as never)
+      waiters = waiters.filter((done) => !done())
+    })
+    /** Settles once `n` events were emitted. */
+    const reach = (n: number) =>
+      new Promise<void>((resolve) => {
+        const done = () => events.length >= n && (resolve(), true)
+        if (!done()) waiters.push(done)
+      })
+    return { events, queue, reach, open: () => events.filter((e) => e.kind === "approvalRequested").at(-1)! }
   }
+  const signal = () => new AbortController().signal
 
-  it("shows one card at a time; the next opens when the first is decided", async () => {
-    const { events, queue, open } = setup()
-    const first = queue.ask(card("one"), new AbortController().signal)
-    const second = queue.ask(card("two"), new AbortController().signal)
+  it("shows one card at a time, each prepared only when it reaches the front; after an approval, the next once its write is done", async () => {
+    const { events, queue, open, reach } = setup()
+    const runs: string[] = []
+    const first = queue.ask(shows("one", runs), signal())
+    const second = queue.ask(shows("two", runs), signal())
+    await reach(1)
     expect(events.map((e) => e.title ?? e.kind)).toEqual(["one"])
+    expect(runs).toEqual(["one"])
     queue.decide(open().requestId, true, [0, 2])
     expect(await first).toEqual({ outcome: "approved", kept: [0, 2] })
+    // The next card reads the board after the approved write.
+    await reach(2)
+    expect(runs).toEqual(["one"])
+    queue.written()
+    await reach(3)
     expect(events.map((e) => e.title ?? `${e.kind}:${e.outcome}:${e.kept}`)).toEqual(["one", "approvalResolved:approved:2", "two"])
+    expect(runs).toEqual(["one", "two"])
     queue.decide(open().requestId, false, undefined)
     expect(await second).toEqual({ outcome: "cancelled" })
   })
 
+  it("cards open in the order the calls came, however slow the first one is to read", async () => {
+    const { events, queue, reach } = setup()
+    let ready: () => void = () => {}
+    const slow = new Promise<void>((resolve) => (ready = resolve))
+    const runs: string[] = []
+    void queue.ask(async () => {
+      runs.push("slow")
+      await slow
+      return { card: card("slow") }
+    }, signal())
+    void queue.ask(shows("quick", runs), signal())
+    await Promise.resolve()
+    expect(runs).toEqual(["slow"])
+    expect(events).toEqual([])
+    ready()
+    await reach(1)
+    expect(events.map((e) => e.title)).toEqual(["slow"])
+  })
+
+  it("a prepare that refuses answers with its sentence, shows nothing, and the next one comes up", async () => {
+    const { events, queue, reach } = setup()
+    const refused = queue.ask(async () => ({ deny: "CEL-1 already has those labels; nothing to change." }), signal())
+    void queue.ask(shows("two"), signal())
+    expect(await refused).toEqual({ outcome: "refused", message: "CEL-1 already has those labels; nothing to change." })
+    await reach(1)
+    expect(events.map((e) => e.title ?? e.kind)).toEqual(["two"])
+  })
+
   it("approve with every row unchecked is a cancel; with none named, all rows stay", async () => {
-    const { queue, open } = setup()
-    const first = queue.ask(card("one"), new AbortController().signal)
+    const { queue, open, reach } = setup()
+    const first = queue.ask(shows("one"), signal())
+    await reach(1)
     queue.decide(open().requestId, true, [])
     expect(await first).toEqual({ outcome: "cancelled" })
-    const second = queue.ask(card("two"), new AbortController().signal)
+    const second = queue.ask(shows("two"), signal())
+    await reach(3)
     queue.decide(open().requestId, true, undefined)
     expect(await second).toEqual({ outcome: "approved", kept: [0, 1, 2] })
   })
 
   it("a decision for another card is ignored", async () => {
-    const { events, queue } = setup()
-    void queue.ask(card("one"), new AbortController().signal)
+    const { events, queue, reach } = setup()
+    void queue.ask(shows("one"), signal())
+    await reach(1)
     queue.decide("nope", true, undefined)
     expect(events).toHaveLength(1)
   })
 
-  it("an abort closes its card; a waiting one closes without ever showing", async () => {
-    const { events, queue } = setup()
+  it("an abort closes its card; a waiting one closes without ever being prepared or shown", async () => {
+    const { events, queue, reach } = setup()
     const open = new AbortController()
     const waiting = new AbortController()
+    const runs: string[] = []
     const answers: CardAnswer[] = []
-    const first = queue.ask(card("one"), open.signal).then((a) => answers.push(a))
-    const second = queue.ask(card("two"), waiting.signal).then((a) => answers.push(a))
+    const first = queue.ask(shows("one", runs), open.signal).then((a) => answers.push(a))
+    const second = queue.ask(shows("two", runs), waiting.signal).then((a) => answers.push(a))
+    await reach(1)
     waiting.abort()
     await second
     expect(events.map((e) => e.title ?? e.kind)).toEqual(["one"])
@@ -115,11 +180,27 @@ describe("cardQueue", () => {
     await first
     expect(answers).toEqual([{ outcome: "closed" }, { outcome: "closed" }])
     expect(events.at(-1)).toMatchObject({ kind: "approvalResolved", outcome: "closed", kept: 0 })
+    expect(runs).toEqual(["one"])
   })
 
-  it("closeAll closes the open card and every waiting one, showing none of them", async () => {
+  it("an abort while its card is being prepared closes it silently, and the card is never shown", async () => {
     const { events, queue } = setup()
-    const answers = Promise.all([queue.ask(card("one"), new AbortController().signal), queue.ask(card("two"), new AbortController().signal)])
+    const stop = new AbortController()
+    let ready: () => void = () => {}
+    const prepared = new Promise<void>((resolve) => (ready = resolve))
+    let shown: Promise<unknown> = Promise.resolve()
+    const answer = queue.ask(() => (shown = prepared.then(() => ({ card: card("late") }))) as never, stop.signal)
+    stop.abort()
+    expect(await answer).toEqual({ outcome: "closed" })
+    ready()
+    await shown
+    expect(events).toEqual([])
+  })
+
+  it("closeAll closes the open card and every waiting one, showing none of the waiting", async () => {
+    const { events, queue, reach } = setup()
+    const answers = Promise.all([queue.ask(shows("one"), signal()), queue.ask(shows("two"), signal())])
+    await reach(1)
     queue.closeAll()
     expect(await answers).toEqual([{ outcome: "closed" }, { outcome: "closed" }])
     expect(events.map((e) => e.title ?? `${e.kind}:${e.outcome}`)).toEqual(["one", "approvalResolved:closed"])

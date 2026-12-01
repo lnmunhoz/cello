@@ -70,7 +70,8 @@ export const itemsOf = (messages: ReadonlyArray<{ readonly type: string; readonl
       }
     }
   }
-  return items
+  // A call with no result never finished (chat closed while its card was open): nothing runs in a reopened thread.
+  return items.map((i) => (i.kind === "tool" && i.ok === null ? { ...i, ok: false, summary: "Didn't finish" } : i))
 }
 
 /**

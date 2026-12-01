@@ -79,12 +79,17 @@ export const keptInput = <T extends WriteTool>(tool: T, input: WriteInput<T>, ke
 }
 
 /** Chat's limits: an answer to each RPC within 10 s, no new RPC after 90 s, both under the SDK's 120 s per call. */
-const limitsFor = (signal: AbortSignal | undefined): Limits => ({ rpc: "10 seconds", total: "90 seconds", ...(signal ? { signal } : {}) })
+export const limitsFor = (signal: AbortSignal | undefined): Limits => ({ rpc: "10 seconds", total: "90 seconds", ...(signal ? { signal } : {}) })
 
-/** Why the item that stopped a batch failed, in a sentence that says what to do next. */
-export const failureText = (key: string, failure: Failure, partly: boolean): string => {
+/** Why the item that stopped a batch failed, in a sentence that says what to do next. A new task's label is its title. */
+export const failureText = (label: string, failure: Failure, partly: boolean): string => {
   const { error } = failure
-  if (error._tag === "OutcomeUnknown") return `${key} may or may not have changed. Read it with task_get before trying again.`
+  if (error._tag === "OutcomeUnknown") {
+    return failure.rpc === "create"
+      ? `"${label}" may or may not have been created. Search for it before trying again.`
+      : `${label} may or may not have changed. Read it with task_get before trying again.`
+  }
+  const key = label
   const why = error._tag === "VersionConflict" ? `${key} was changed by ${error.changedBy} since you read it; read it again.` : `${key}: ${toolErrorText(error)}`
   return partly ? `${why} Part of its change went in; read it with task_get.` : why
 }
@@ -95,16 +100,17 @@ const UNCHECKED_NOTE = "Lucas unchecked these on the card, so they weren't chang
 export const writeRowSummary = (tool: string, items: ItemResult): string => {
   const total = items.done.length + (items.failed ? 1 : 0) + items.notRun.length
   if (items.failed === null && items.notRun.length === 0 && items.done.length === 1) return items.done[0]!.summary
-  const moved = items.done.map((d) => /^Moved \S+ to (.+)$/.exec(d.summary)?.[1])
-  if (items.done.length === total && moved[0] !== undefined && moved.every((to) => to === moved[0])) return `Moved ${plural(total, "task")} to ${moved[0]}`
+  const to = items.done[0]?.movedTo
+  if (items.done.length === total && to !== undefined && items.done.every((d) => d.movedTo === to)) return `Moved ${plural(total, "task")} to ${to}`
   const past = { task_create: "Created", task_change: "Changed", task_archive: "Archived", task_comment: "Commented on" }[tool] ?? "Did"
   return items.done.length === total ? `${past} ${plural(total, "task")}` : `${items.done.length} of ${plural(total, "task")} done`
 }
 
-/** One line for a changed task: "Moved CEL-12 to In Progress", or "Changed CEL-12: renamed, labelled ui". */
-const changeSummary = (item: ChangeItem, changed: Changed): string => {
+/** One line for a changed task: "Moved CEL-12 to In Progress" (with `movedTo`), or "Changed CEL-12: renamed, labelled ui". */
+const changeSummary = (item: ChangeItem, changed: Changed): { readonly summary: string; readonly movedTo?: string } => {
   const { detail } = changed
   const label = (name: string) => detail.labels.find((l) => sameName(l.name, name))?.name ?? name
+  const column = changed.moved && item.column !== undefined ? nameOf(detail.statuses, changed.moved.result.statusId, item.column) : undefined
   const parts = [
     ...(item.title === undefined ? [] : ["renamed"]),
     ...(item.description === undefined ? [] : ["description rewritten"]),
@@ -114,14 +120,41 @@ const changeSummary = (item: ChangeItem, changed: Changed): string => {
     ...(item.addLabels?.length ? [`labelled ${item.addLabels.map(label).join(", ")}`] : []),
     ...(item.removeLabels?.length ? [`unlabelled ${item.removeLabels.map(label).join(", ")}`] : []),
     ...(changed.milestone
-      ? [changed.milestone.result.milestoneId === null ? "out of its milestone" : `in ${detail.milestones.find((m) => m.id === changed.milestone!.result.milestoneId)?.name ?? "its milestone"}`]
+      ? [changed.milestone.result.milestoneId === null ? "out of its milestone" : `in ${nameOf(detail.milestones, changed.milestone.result.milestoneId, "its milestone")}`]
       : []),
-    ...(changed.moved
-      ? [item.column === undefined ? "reordered" : `moved to ${detail.statuses.find((st) => st.id === changed.moved!.result.statusId)?.name ?? item.column}`]
-      : []),
+    ...(changed.moved ? [column === undefined ? "reordered" : `moved to ${column}`] : []),
   ]
   const key = detail.task.key
-  return parts.length === 1 && parts[0]!.startsWith("moved to ") ? `Moved ${key} to ${parts[0]!.slice(9)}` : `Changed ${key}: ${parts.join(", ")}`
+  return parts.length === 1 && column !== undefined ? { summary: `Moved ${key} to ${column}`, movedTo: column } : { summary: `Changed ${key}: ${parts.join(", ")}` }
+}
+
+type Done = { readonly key: string; readonly title: string; readonly summary: string; readonly movedTo?: string }
+
+/**
+ * A batch's items: done in order, the one that stopped it, the ones never tried. A stop part-way through an item
+ * (some of its RPCs committed) reports that item as failed, so it isn't read as never run.
+ */
+export const batchResult = (
+  labels: ReadonlyArray<string>,
+  done: ReadonlyArray<Done>,
+  outcome: { readonly used: ReadonlyArray<string>; readonly committed: ReadonlyArray<string>; readonly failed: Failure | null },
+  baseId: string,
+  link: (key: string) => string,
+): WriteResult => {
+  const { failed } = outcome
+  const wrote = (item: number) => outcome.committed.some((c) => c.startsWith(`${baseId}:${item}:`))
+  const stopped = failed === null && wrote(done.length) ? labels[done.length] : undefined
+  const failedItem: ItemResult["failed"] = failed !== null
+    ? { key: labels[failed.item]!, message: failureText(labels[failed.item]!, failed, wrote(failed.item)) }
+    : stopped === undefined
+    ? null
+    : { key: stopped, message: `${stopped} stopped part-way; read it with task_get.` }
+  const items: ItemResult = {
+    done: done.map((d) => ({ ...d, link: link(d.key) })),
+    failed: failedItem,
+    notRun: labels.slice(failedItem === null ? done.length : done.length + 1),
+  }
+  return { ok: items.failed === null && items.notRun.length === 0, items, commandIds: outcome.used, committed: outcome.committed }
 }
 
 export const writeTools = (deps: WriteDeps): ReadonlyArray<ChatTool> => {
@@ -140,8 +173,9 @@ export const writeTools = (deps: WriteDeps): ReadonlyArray<ChatTool> => {
         deps.finished(id, NOT_APPROVED)
         return { isError: true, content: [{ type: "text", text: NOT_APPROVED }] }
       }
-      const signal = (extra as { signal?: AbortSignal } | null)?.signal
-      const exit = await deps.run(Effect.exit(Effect.suspend(() => run(args as WriteInput<T>, approval, limitsFor(signal)))))
+      // The SDK's signal for this call, and the turn's: Stop ends the write even if the SDK leaves the handler running.
+      const signals = [(extra as { signal?: AbortSignal } | null)?.signal, approval.signal].filter((s) => s !== undefined)
+      const exit = await deps.run(Effect.exit(Effect.suspend(() => run(args as WriteInput<T>, approval, limitsFor(signals.length ? AbortSignal.any(signals) : undefined)))))
       if (Exit.isSuccess(exit)) {
         const result = exit.value
         deps.finished(id, writeRowSummary(name, result.items), result)
@@ -157,23 +191,6 @@ export const writeTools = (deps: WriteDeps): ReadonlyArray<ChatTool> => {
 
   const link = (key: string) => celloTaskLink(key, deps.flavor)
 
-  /** The batch's items: done in order, the one that stopped it, the ones never tried. */
-  const resultOf = (
-    labels: ReadonlyArray<string>,
-    done: ReadonlyArray<{ readonly key: string; readonly title: string; readonly summary: string }>,
-    outcome: { readonly used: ReadonlyArray<string>; readonly committed: ReadonlyArray<string>; readonly failed: Failure | null },
-    baseId: string,
-  ): WriteResult => {
-    const { failed } = outcome
-    const partly = failed !== null && outcome.committed.some((c) => c.startsWith(`${baseId}:${failed.item}:`))
-    const items: ItemResult = {
-      done: done.map((d) => ({ ...d, link: link(d.key) })),
-      failed: failed === null ? null : { key: labels[failed.item]!, message: failureText(labels[failed.item]!, failed, partly) },
-      notRun: labels.slice(failed === null ? done.length : failed.item + 1),
-    }
-    return { ok: failed === null && items.notRun.length === 0, items, commandIds: outcome.used, committed: outcome.committed }
-  }
-
   return [
     define(
       "task_create",
@@ -181,9 +198,8 @@ export const writeTools = (deps: WriteDeps): ReadonlyArray<ChatTool> => {
       Effect.fn("tools.task_create")(function* (input, approval, limits) {
         const project = yield* projectRef(deps.board(), deps.scope(), input.project)
         const outcome = yield* (yield* TaskActions).create(commandIds.fromBase(approval.baseId), { project, items: input.items, limits })
-        const column = (id: string) => outcome.context.statuses.find((st) => st.id === id)?.name ?? "?"
-        const done = outcome.result.map(({ result: t }) => ({ key: t.key, title: t.title, summary: `Created ${t.key} in ${column(t.statusId)}` }))
-        return resultOf(input.items.map((i) => i.title), done, outcome, approval.baseId)
+        const done = outcome.result.map(({ result: t }) => ({ key: t.key, title: t.title, summary: `Created ${t.key} in ${nameOf(outcome.context.statuses, t.statusId)}` }))
+        return batchResult(input.items.map((i) => i.title), done, outcome, approval.baseId, link)
       }),
     ),
     define(
@@ -191,8 +207,8 @@ export const writeTools = (deps: WriteDeps): ReadonlyArray<ChatTool> => {
       "Change tasks: title, description, priority, due date, parent, labels, milestone, column or place. Put every task of one request in one call, one item per task.",
       Effect.fn("tools.task_change")(function* (input, approval, limits) {
         const outcome = yield* (yield* TaskActions).change(commandIds.fromBase(approval.baseId), { items: input.items, expect: approval.versions, limits })
-        const done = outcome.result.map((changed, i) => ({ key: changed.detail.task.key, title: changed.detail.task.title, summary: changeSummary(input.items[i]!, changed) }))
-        return resultOf(input.items.map((i) => i.key.toUpperCase()), done, outcome, approval.baseId)
+        const done = outcome.result.map((changed, i) => ({ key: changed.detail.task.key, title: changed.detail.task.title, ...changeSummary(input.items[i]!, changed) }))
+        return batchResult(input.items.map((i) => i.key.toUpperCase()), done, outcome, approval.baseId, link)
       }),
     ),
     define(
@@ -200,9 +216,10 @@ export const writeTools = (deps: WriteDeps): ReadonlyArray<ChatTool> => {
       "Add a comment to a task. Prefer this to rewriting a description, unless asked to rewrite it.",
       Effect.fn("tools.task_comment")(function* (input, approval, limits) {
         const outcome = yield* (yield* TaskActions).comment(commandIds.fromBase(approval.baseId), { key: input.key, body: input.body, limits })
-        const { task } = (yield* (yield* TaskActions).get(input.key)).detail
+        // The task as read before the write: a read after it could fail and hide a comment that went in.
+        const { task } = outcome
         const done = outcome.result === null ? [] : [{ key: task.key, title: task.title, summary: `Commented on ${task.key}` }]
-        return resultOf([task.key], done, outcome, approval.baseId)
+        return batchResult([task.key], done, outcome, approval.baseId, link)
       }),
     ),
     define(
@@ -211,7 +228,7 @@ export const writeTools = (deps: WriteDeps): ReadonlyArray<ChatTool> => {
       Effect.fn("tools.task_archive")(function* (input, approval, limits) {
         const outcome = yield* (yield* TaskActions).archive(commandIds.fromBase(approval.baseId), { keys: input.keys, limits })
         const done = outcome.result.map(({ result: t }) => ({ key: t.key, title: t.title, summary: `Archived ${t.key}` }))
-        return resultOf(input.keys.map((k) => k.toUpperCase()), done, outcome, approval.baseId)
+        return batchResult(input.keys.map((k) => k.toUpperCase()), done, outcome, approval.baseId, link)
       }),
     ),
   ]

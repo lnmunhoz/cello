@@ -38,6 +38,8 @@ export interface Approval {
   readonly versions: Readonly<Record<string, number>>
   /** The rows Lucas unchecked (their keys, or a new task's title): the result tells the model not to retry them. */
   readonly unchecked: ReadonlyArray<string>
+  /** The turn's: Stop aborts it, so the write stops even when the SDK doesn't abort its handler. */
+  readonly signal?: AbortSignal
 }
 
 /** JSON with every object's keys sorted: the same input in any key order reads the same. */
@@ -61,50 +63,88 @@ export const approvalBook = () => {
       record.claimed = true
       return record
     },
+    /** Stop, another thread: approvals not yet claimed lapse. */
+    clear: () => records.clear(),
   }
 }
 
-export type CardAnswer = { readonly outcome: "approved"; readonly kept: ReadonlyArray<number> } | { readonly outcome: "cancelled" | "closed" }
+export type CardAnswer =
+  | { readonly outcome: "approved"; readonly kept: ReadonlyArray<number> }
+  | { readonly outcome: "cancelled" | "closed" }
+  /** The call was refused before a card showed (a name that matches nothing, a board too old): the sentence says why. */
+  | { readonly outcome: "refused"; readonly message: string }
 
 type Card = Omit<ApprovalRequested, "kind" | "requestId">
 
+/** A card from the board as it is when the call reaches the front, or why the call is refused. */
+export type Prepare = () => Promise<{ readonly card: Card } | { readonly deny: string }>
+
 /**
- * Cards, one open at a time: calls that arrive together wait their turn, and the next is shown when one is decided.
- * `emit` gets each card as it opens and each outcome; a card closed before it was shown leaves no trace.
+ * Cards, one open at a time: calls that arrive together wait their turn, in the order they came, and each is
+ * prepared (read from the board) only when it reaches the front. After an approval the next waits for `written`,
+ * so a card shows what the write before it did. `emit` gets each card as it opens and each shown card's outcome;
+ * a card closed or refused before it showed leaves no trace.
  */
-export const cardQueue = (emit: (event: ApprovalRequested | { readonly kind: "approvalResolved"; readonly requestId: string; readonly outcome: CardAnswer["outcome"]; readonly kept: number }) => void) => {
-  const waiting: Array<{ readonly event: ApprovalRequested; readonly answer: (a: CardAnswer) => void }> = []
-  const settle = (requestId: string, answer: CardAnswer) => {
-    const at = waiting.findIndex((w) => w.event.requestId === requestId)
+export const cardQueue = (emit: (event: ApprovalRequested | { readonly kind: "approvalResolved"; readonly requestId: string; readonly outcome: "approved" | "cancelled" | "closed"; readonly kept: number }) => void) => {
+  interface Entry {
+    readonly prepare: Prepare
+    readonly answer: (a: CardAnswer) => void
+    event: ApprovalRequested | null
+    preparing: boolean
+  }
+  const waiting: Entry[] = []
+  /** An approved write is running: the next card waits to read the board after it. */
+  let writing = false
+  /** Prepares the front entry, then shows its card, or refuses it and moves on. */
+  const showFront = async (): Promise<void> => {
+    const entry = waiting[0]
+    if (entry === undefined || entry.preparing || writing) return
+    entry.preparing = true
+    const prepared = await entry.prepare().catch(() => ({ deny: "Can't reach the Cello board." }))
+    // Closed while it was being read.
+    if (waiting[0] !== entry) return
+    if ("deny" in prepared) return settle(entry, { outcome: "refused", message: prepared.deny })
+    entry.event = { kind: "approvalRequested", requestId: crypto.randomUUID(), ...prepared.card }
+    emit(entry.event)
+  }
+  const settle = (entry: Entry, answer: CardAnswer) => {
+    const at = waiting.indexOf(entry)
     if (at === -1) return
-    const [entry] = waiting.splice(at, 1)
-    if (at === 0) {
-      emit({ kind: "approvalResolved", requestId, outcome: answer.outcome, kept: answer.outcome === "approved" ? answer.kept.length : 0 })
-      if (waiting[0]) emit(waiting[0].event)
+    waiting.splice(at, 1)
+    if (entry.event !== null && answer.outcome !== "refused") {
+      emit({ kind: "approvalResolved", requestId: entry.event.requestId, outcome: answer.outcome, kept: answer.outcome === "approved" ? answer.kept.length : 0 })
     }
-    entry!.answer(answer)
+    if (answer.outcome === "approved") writing = true
+    entry.answer(answer)
+    if (at === 0) void showFront()
   }
   return {
-    ask: (card: Card, signal: AbortSignal): Promise<CardAnswer> =>
+    ask: (prepare: Prepare, signal: AbortSignal): Promise<CardAnswer> =>
       new Promise((resolve) => {
-        const event: ApprovalRequested = { kind: "approvalRequested", requestId: crypto.randomUUID(), ...card }
         if (signal.aborted) return resolve({ outcome: "closed" })
-        waiting.push({ event, answer: resolve })
-        signal.addEventListener("abort", () => settle(event.requestId, { outcome: "closed" }), { once: true })
-        if (waiting.length === 1) emit(event)
+        const entry: Entry = { prepare, answer: resolve, event: null, preparing: false }
+        waiting.push(entry)
+        signal.addEventListener("abort", () => settle(entry, { outcome: "closed" }), { once: true })
+        void showFront()
       }),
     /** The open card's answer: approve with the checked rows (all when left out; none is a cancel), or cancel. */
     decide: (requestId: string, allow: boolean, items: ReadonlyArray<number> | undefined) => {
-      const open = waiting[0]?.event
-      if (open?.requestId !== requestId) return
-      const rows = open.rows.map((r) => r.index)
+      const front = waiting[0]
+      if (front?.event?.requestId !== requestId) return
+      const rows = front.event.rows.map((r) => r.index)
       const kept = items === undefined ? rows : rows.filter((i) => items.includes(i))
-      settle(requestId, allow && kept.length > 0 ? { outcome: "approved", kept } : { outcome: "cancelled" })
+      settle(front, allow && kept.length > 0 ? { outcome: "approved", kept } : { outcome: "cancelled" })
+    },
+    /** The approved write finished, or won't run (the turn ended): the next card can be read. */
+    written: () => {
+      writing = false
+      void showFront()
     },
     /** Every card, open or waiting, closes: Stop, another thread, the query ending. */
     closeAll: () => {
       // The waiting ones first, so closing the open one shows no next card.
-      while (waiting.length) settle(waiting.at(-1)!.event.requestId, { outcome: "closed" })
+      while (waiting.length) settle(waiting.at(-1)!, { outcome: "closed" })
+      writing = false
     },
   }
 }

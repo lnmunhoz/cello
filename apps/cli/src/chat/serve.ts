@@ -98,9 +98,9 @@ export const serve = Effect.gen(function* () {
     timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
   }).pipe(Layer.provide(TaskActions.layer), Layer.provide(ClaudeQuery.layer))
   const stdin = Stream.fromReadableStream({ evaluate: () => Bun.stdin.stream(), onError: (error) => error })
-  // A remote board older than this CLI is refused, as for any command: chat writes now.
+  // Any board answers reads; ChatAgent checks the board's version before each write's card.
   const lines = serveLines(jsonLines(stdin), emit).pipe(Effect.provide(agent), Effect.scoped)
-  yield* connectTo(endpoint, { [SOURCE_HEADER]: CHAT_SOURCE }, () => lines)
+  yield* connectTo(endpoint, { [SOURCE_HEADER]: CHAT_SOURCE }, () => lines, { checkVersion: false })
   // stdin closed: the desktop app quit or restarted chat. The board's socket would keep the process up.
   exit?.(0)
 }).pipe(Effect.provide(stderrLogger))

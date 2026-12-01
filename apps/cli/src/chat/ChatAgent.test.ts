@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { lockdownBreach } from "./ChatAgent.ts"
+import { causeLine, lockdownBreach } from "./ChatAgent.ts"
 
 describe("lockdownBreach: what a claude loaded beyond Cello's tools", () => {
   it("nothing when only cello's tools load, whatever agents Claude Code lists: no tool can start one", () => {
@@ -17,5 +17,13 @@ describe("lockdownBreach: what a claude loaded beyond Cello's tools", () => {
   it("names any other tool, skill or plugin, five at most", () => {
     expect(lockdownBreach({ tools: ["mcp__cello__task_list", "Bash", "Agent"], skills: ["review"], plugins: [{ name: "x" }] })).toBe("Bash, Agent, skill review, plugin x")
     expect(lockdownBreach({ tools: ["A", "B", "C", "D", "E", "F", "G"] })).toBe("A, B, C, D, E, and 2 more")
+  })
+})
+
+describe("causeLine: what the log says about an SDK failure", () => {
+  it("names the error and its exit code, never its text, which can carry an apiKeyHelper's output or the env", () => {
+    const leaky = new Error("Claude Code process exited with code 1\nANTHROPIC_AUTH_TOKEN=sk-ant-secret0123456789abcdef")
+    expect(causeLine(leaky)).toBe("(Error: exited with code 1)")
+    expect(causeLine({ env: { ANTHROPIC_API_KEY: "sk-secret" } })).toBe("(object: stopped unexpectedly)")
   })
 })

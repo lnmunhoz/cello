@@ -46,6 +46,12 @@ describe("itemsOf: a past thread's messages for the panel", () => {
     ])).toEqual([{ kind: "tool", toolUseId: "tu1", tool: "task_change", summary: "1 of 3 tasks done", ok: false, items: written }])
   })
 
+  it("a tool call with no result (chat closed mid-card) didn't finish: it never shows as running", () => {
+    expect(itemsOf([assistant("m1", [{ type: "tool_use", id: "tu1", name: "mcp__cello__task_archive", input: { keys: ["CEL-1"] } }])])).toEqual([
+      { kind: "tool", toolUseId: "tu1", tool: "task_archive", summary: "Didn't finish", ok: false, items: null },
+    ])
+  })
+
   it("drops the board context from user messages, joins an assistant message's text, and rebuilds tool rows", () => {
     const items = itemsOf([
       user("<board_context>\nNow: x\n</board_context>\n\nwhat's in progress?"),

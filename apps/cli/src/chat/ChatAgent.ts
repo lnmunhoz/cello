@@ -12,6 +12,7 @@ import { follow, sourceFromClient } from "@cello/client/sync/follow"
 import type { ChatCommand, ChatEvent } from "@cello/domain/chat"
 import { CLAUDE_FLOOR, type ClaudeProbe, type SignIn } from "@cello/host/claudeCode"
 import type { Flavor } from "@cello/release/flavor"
+import { compareVersions } from "@cello/release/updates"
 import * as Context from "effect/Context"
 import * as Cause from "effect/Cause"
 import * as Data from "effect/Data"
@@ -26,11 +27,11 @@ import { boardContext, type ChatScope } from "./boardContext.ts"
 import { type CanUseTool, type ChatQuery, ClaudeQuery, type Options, type QueryOptions, type SDKMessage, type SDKUserMessage } from "./ClaudeQuery.ts"
 import { claudeEnv } from "./env.ts"
 import { approvalBook, CANCELLED, cardQueue, CLOSED, toolPolicy, type WriteTool } from "./policy.ts"
-import { previewOf } from "./preview.ts"
+import { type Preview, previewOf } from "./preview.ts"
 import { SYSTEM_PROMPT } from "./prompt.ts"
 import { chatFolder, itemsOf, seedText, threadsOf, threadTitle } from "./threads.ts"
-import { type ChatTool, readTools, startSummary, toolErrorText, type WriteResult } from "./tools.ts"
-import { keptInput, parseWriteInput, writeTools } from "./writeTools.ts"
+import { type ChatTool, readTools, startSummary, toolErrorText, ToolProblem, type WriteResult } from "./tools.ts"
+import { keptInput, limitsFor, parseWriteInput, type WriteInput, writeTools } from "./writeTools.ts"
 
 type Env = Readonly<Record<string, string | undefined>>
 type Found = Extract<ClaudeProbe, { kind: "found" }>
@@ -119,6 +120,9 @@ export const shortReason = (error: unknown): string => {
   return code === undefined ? "stopped unexpectedly" : `exited with code ${code}`
 }
 
+/** An SDK failure for the log: its kind and exit code only, since its text can carry an apiKeyHelper's output. */
+export const causeLine = (error: unknown): string => `(${error instanceof Error ? error.name : typeof error}: ${shortReason(error)})`
+
 export interface ChatConfig {
   /** Where chat keeps each board's folder (CELLO_CHAT_DIR: the desktop app's `<userData>/chat`). */
   readonly chatDir: string
@@ -186,8 +190,9 @@ const closeHandle = (handle: Live) => {
   }
 }
 
-/** The running turn: its streamed message, whether Stop was asked, and what failed. */
+/** The running turn: its streamed message, whether Stop was asked, and what failed. Stop and closing abort `aborts`. */
 interface Turn {
+  readonly aborts: AbortController
   messageId: string
   stopping: boolean
   error: string | null
@@ -266,24 +271,55 @@ export class ChatAgent extends Context.Service<ChatAgent, {
           if (write) toolFinished(id, write.ok, summary, write)
         },
       }
-      const tools = [...readTools(deps), ...writeTools({ ...deps, claim: book.claim })]
+      const tools = [
+        ...readTools(deps),
+        // A write that finished lets the next card read the board after it.
+        ...writeTools({
+          ...deps,
+          claim: book.claim,
+          finished: (id, summary, write) => {
+            deps.finished(id, summary, write)
+            cards.written()
+          },
+        }),
+      ]
 
       /**
-       * A write's card, from the board as it is now. Approved, the input with only the checked rows is recorded for
-       * its handler under this call's command ids; a name problem refuses the call with no card.
+       * A write's card, read from the board when the call reaches the front of the queue (so it shows what the writes
+       * before it did). A board older than this CLI would drop the versions the writes pass, so it gets no card.
+       */
+      const cardOf = <T extends WriteTool>(tool: T, input: WriteInput<T>, signal: AbortSignal) =>
+        Effect.gen(function* () {
+          const state = board?.state
+          if (state === undefined) return yield* new ToolProblem({ message: "Can't reach the Cello board." })
+          const { version } = yield* client["server.build"]({})
+          if (compareVersions(version, config.version) < 0) {
+            return yield* new ToolProblem({ message: `This board runs Cello ${version}; update it to ${config.version} before chat can change tasks.` })
+          }
+          return yield* previewOf(tool, input, { board: state, scope: chatScope, limits: limitsFor(signal) })
+        })
+
+      /**
+       * Asks for a write with a card. Approved, the input with only the checked rows is recorded for its handler under
+       * this call's command ids, with the turn's signal; a name problem refuses the call with no card.
        */
       const approve = async (tool: WriteTool, raw: Record<string, unknown>, toolUseId: string, signal: AbortSignal) => {
         const parsed = parseWriteInput(tool, raw)
         if ("problem" in parsed) return { behavior: "deny" as const, message: parsed.problem }
-        if (board === null) return { behavior: "deny" as const, message: "Can't reach the Cello board." }
-        const preview = await Effect.runPromiseWith(services)(Effect.exit(Effect.suspend(() => previewOf(tool, parsed.input, { board: board!.state, scope: chatScope }))))
-        if (Exit.isFailure(preview)) return { behavior: "deny" as const, message: toolErrorText(Cause.squash(preview.cause)) }
-        const { title, verb, rows, versions } = preview.value
-        const answer = await cards.ask({ toolUseId, title, verb, rows }, signal)
-        if (answer.outcome !== "approved") return { behavior: "deny" as const, message: answer.outcome === "cancelled" ? CANCELLED : CLOSED }
-        const input = keptInput(tool, parsed.input, answer.kept)
+        const turnSignal = turn?.aborts.signal
+        let preview: Preview | null = null
+        const answer = await cards.ask(async () => {
+          const read = await Effect.runPromiseWith(services)(Effect.exit(cardOf(tool, parsed.input, signal)))
+          if (Exit.isFailure(read)) return { deny: toolErrorText(Cause.squash(read.cause)) }
+          preview = read.value
+          return { card: { toolUseId, title: read.value.title, verb: read.value.verb, rows: read.value.rows } }
+        }, signal)
+        if (answer.outcome === "refused") return { behavior: "deny" as const, message: answer.message }
+        if (answer.outcome !== "approved" || preview === null) return { behavior: "deny" as const, message: answer.outcome === "cancelled" ? CANCELLED : CLOSED }
+        const { rows, versions } = preview as Preview
+        const input = keptInput(tool, (preview as Preview).input, answer.kept)
         const unchecked = rows.filter((r) => !answer.kept.includes(r.index)).map((r) => r.key ?? r.title)
-        book.record(toolUseId, { tool, input, baseId: `chat:${sessionId}:${toolUseId}`, versions, unchecked })
+        book.record(toolUseId, { tool, input, baseId: `chat:${sessionId}:${toolUseId}`, versions, unchecked, ...(turnSignal ? { signal: turnSignal } : {}) })
         return { behavior: "allow" as const, updatedInput: input as Record<string, unknown> }
       }
 
@@ -300,7 +336,7 @@ export class ChatAgent extends Context.Service<ChatAgent, {
       /** One SDK call; a failure is SdkFailed with `message`, and its cause goes to the log (stderr). */
       const sdkCall = <A>(call: () => Promise<A> | A, message: string) =>
         Effect.tryPromise({ try: async () => call(), catch: (cause) => new SdkFailed({ message, cause }) }).pipe(
-          Effect.tapError((e) => Effect.logWarning(message, e.cause)),
+          Effect.tapError((e) => Effect.logWarning(`${message} ${causeLine(e.cause)}`)),
         )
 
       /** A session the SDK says isn't there: deleting or renaming it is then already done. */
@@ -320,10 +356,18 @@ export class ChatAgent extends Context.Service<ChatAgent, {
 
       const statusOf = () => claude && { path: claude.path, version: claude.version }
 
+      /** The turn's calls with no result yet: a write that finishes later reports its row then. */
+      const awaitLate = () => {
+        for (const id of results.keys()) resultSent.add(id)
+        results.clear()
+      }
+
       const endTurn = (handle: Live, subtype: string) => {
         const t = turn
         turn = null
         if (t === null) return
+        awaitLate()
+        cards.written()
         if (!listed) {
           listed = true
           fork(emitThreads)
@@ -440,7 +484,7 @@ export class ChatAgent extends Context.Service<ChatAgent, {
           }
         }).pipe(Effect.flatMap((error) =>
           Effect.gen(function* () {
-            if (error !== null && !handle.closed) yield* Effect.logWarning("Claude Code stopped", error)
+            if (error !== null && !handle.closed) yield* Effect.logWarning(`Claude Code stopped ${causeLine(error)}`)
             if (handle.closed || live !== handle) return
             live = null
             if (turn === null) return
@@ -459,14 +503,20 @@ export class ChatAgent extends Context.Service<ChatAgent, {
         return handle
       })
 
-      /** Ends the live query (and its `claude`); a running turn ends as stopped, and an open card closes. */
+      /**
+       * Ends the live query (and its `claude`); a running turn ends as stopped, its writes stop, and an open card
+       * closes. Approvals not yet claimed lapse.
+       */
       const closeLive = Effect.sync(() => {
         cards.closeAll()
+        book.clear()
+        turn?.aborts.abort()
         const handle = live
         if (handle === null) return
         live = null
         if (turn !== null) {
           turn = null
+          awaitLate()
           emit({ kind: "turnEnded", reason: "stopped" })
         }
         closeHandle(handle)
@@ -493,7 +543,7 @@ export class ChatAgent extends Context.Service<ChatAgent, {
         }).pipe(
           // shortcut: 10 s for a claude to say who's signed in, then its probe is closed; a setting if one needs more.
           Effect.timeoutOrElse({ duration: "10 seconds", orElse: () => Effect.fail(new SdkFailed({ message: "Claude Code didn't answer.", cause: new Error("no answer in 10 seconds") })) }),
-          Effect.tapError((e) => Effect.logWarning(e.message, e.cause)),
+          Effect.tapError((e) => Effect.logWarning(`${e.message} ${causeLine(e.cause)}`)),
           Effect.map((info) => info.tokenSource !== "none" || info.apiKeySource !== undefined),
         )
 
@@ -578,7 +628,7 @@ export class ChatAgent extends Context.Service<ChatAgent, {
           announced = true
           emit({ kind: "threadOpened", sessionId, mode, items: [] })
         }
-        turn = { messageId: "", stopping: false, error: null, resetsAt: null }
+        turn = { aborts: new AbortController(), messageId: "", stopping: false, error: null, resetsAt: null }
         emit({ kind: "userMessage", id: crypto.randomUUID(), text: command.text })
         handle.input.push(text)
       }, reported)
@@ -586,8 +636,10 @@ export class ChatAgent extends Context.Service<ChatAgent, {
       const stop = Effect.fn("ChatAgent.stop")(function* () {
         if (turn === null || live === null) return
         turn.stopping = true
-        // interrupt() aborts the open card's signal too; closing it first keeps the order the panel sees.
+        // interrupt() aborts the open card's signal too; closing it first keeps the order the panel sees. A write
+        // already approved stops before its next RPC, whether or not the SDK aborts its handler.
         cards.closeAll()
+        turn.aborts.abort()
         const handle = live
         yield* Effect.ignore(Effect.tryPromise(() => handle.query.interrupt()))
       })
@@ -606,6 +658,7 @@ export class ChatAgent extends Context.Service<ChatAgent, {
           announced = false
           mode = "live"
           resultSent.clear()
+          book.clear()
         }))
 
       const newChat = Effect.fn("ChatAgent.newChat")(function* (from: string | undefined) {

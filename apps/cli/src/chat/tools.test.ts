@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest"
 import { VersionConflict } from "@cello/contract/errors"
 import { OutcomeUnknown } from "../actions/TaskActions.ts"
 import { cut, readTools } from "./tools.ts"
-import { failureText, keptInput, parseWriteInput, writeRowSummary } from "./writeTools.ts"
+import { batchResult, failureText, keptInput, parseWriteInput, writeRowSummary } from "./writeTools.ts"
 
 describe("cut: long board text for the model", () => {
   it("cuts by character, never through an emoji's two halves", () => {
@@ -64,6 +64,9 @@ describe("write tools' pure parts", () => {
 
   it("failureText says what to do: an unknown outcome reads the task first, a conflict names who", () => {
     expect(failureText("CEL-2", { item: 1, rpc: "move", error: new OutcomeUnknown() }, false)).toBe("CEL-2 may or may not have changed. Read it with task_get before trying again.")
+    expect(failureText("Dark mode", { item: 0, rpc: "create", error: new OutcomeUnknown() }, false)).toBe(
+      '"Dark mode" may or may not have been created. Search for it before trying again.',
+    )
     const conflict = new VersionConflict({ entity: "task", id: "t", currentVersion: 3, changedBy: "Codex" })
     expect(failureText("CEL-2", { item: 1, rpc: "labels", error: conflict }, true)).toBe(
       "CEL-2 was changed by Codex since you read it; read it again. Part of its change went in; read it with task_get.",
@@ -75,8 +78,22 @@ describe("write tools' pure parts", () => {
     expect(writeRowSummary("task_archive", { done: [done("CEL-1")], failed: null, notRun: [] })).toBe("Archived CEL-1")
     expect(writeRowSummary("task_archive", { done: [done("CEL-1"), done("CEL-2")], failed: null, notRun: [] })).toBe("Archived 2 tasks")
     expect(writeRowSummary("task_archive", { done: [], failed: { key: "CEL-1", message: "m" }, notRun: [] })).toBe("0 of 1 task done")
-    const moved = (key: string, to: string) => ({ key, title: "t", link: "l", summary: `Moved ${key} to ${to}` })
+    const moved = (key: string, to: string) => ({ key, title: "t", link: "l", summary: `Moved ${key} to ${to}`, movedTo: to })
     expect(writeRowSummary("task_change", { done: [moved("CEL-1", "In Progress"), moved("CEL-2", "In Progress")], failed: null, notRun: [] })).toBe("Moved 2 tasks to In Progress")
     expect(writeRowSummary("task_change", { done: [moved("CEL-1", "Todo"), moved("CEL-2", "Done")], failed: null, notRun: [] })).toBe("Changed 2 tasks")
+  })
+
+  it("batchResult: a stop part-way through an item reports it as partly done, not as never run", () => {
+    const link = (key: string) => `cello://task/${key}`
+    const done = [{ key: "CEL-1", title: "a", summary: "Changed CEL-1: renamed" }]
+    const outcome = { used: ["b:0:update", "b:1:update", "b:1:move"], committed: ["b:0:update", "b:1:update"], failed: null }
+    expect(batchResult(["CEL-1", "CEL-2", "CEL-3"], done, outcome, "b", link).items).toEqual({
+      done: [{ ...done[0], link: "cello://task/CEL-1" }],
+      failed: { key: "CEL-2", message: "CEL-2 stopped part-way; read it with task_get." },
+      notRun: ["CEL-3"],
+    })
+    // Stopped between items: the rest never ran, and nothing failed.
+    const between = { used: ["b:0:update"], committed: ["b:0:update"], failed: null }
+    expect(batchResult(["CEL-1", "CEL-2"], done, between, "b", link).items).toMatchObject({ failed: null, notRun: ["CEL-2"] })
   })
 })
