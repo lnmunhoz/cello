@@ -44,6 +44,9 @@ import {
 /** Lets Chat home open the docked side panel when returning to a board ("Dock to the board"). */
 export const ChatOpenContext = createContext<(open: boolean) => void>(() => {})
 
+/** A centered chat thread says when it shows the board docked beside it: only then does the sidebar fold to its rail. */
+export const ChatDockedContext = createContext<(shown: boolean) => void>(() => {})
+
 export function AppShell() {
   const workspaceId = useWorkspaceId()
   const navigate = useNavigate()
@@ -62,29 +65,30 @@ export function AppShell() {
   const projectMatch = useMatch({ from: "/$projectKey", shouldThrow: false })
   const routeProjectKey = projectMatch?.params.projectKey ?? null
   const isChatRoute = location.pathname === "/chat" || location.pathname.startsWith("/chat/")
-  const centeredChat = /^\/chat\/[^/]+/.test(location.pathname)
+  const [chatDocked, setChatDocked] = useState(false)
   const [chatOpen, setChatOpen] = useState(() => readChatOpen(readStored(CHAT_OPEN_KEY)))
   const setChat = (next: boolean) => {
     setChatOpen(next)
     writeStored(CHAT_OPEN_KEY, writeChatOpen(next))
   }
   const showChat = hasChat && chatOpen && routeProjectKey !== null
-  // Collapse an expanded sidebar to its icon rail when narrow, in a centered chat thread, or when
+  // Collapse an expanded sidebar to its icon rail when narrow, in a centered chat thread beside the board, or when
   // both the chat panel and another right panel (viewer or docked task) would squeeze the board under 360px.
   const narrow = useMediaQuery(`(max-width: ${NARROW_WIDTH - 1}px)`)
   const siblingMin = viewerItem !== null ? VIEWER_WIDTH.min : taskPlacement === "side" ? TASK_PANEL_WIDTH.min : 0
   const autoRail = needsSidebarRail({
     narrow,
-    centeredChat,
+    chatWithBoard: chatDocked && isChatRoute,
     windowWidth,
     sidebarWidth: width,
     chatOpen: showChat,
     siblingMin,
   })
   const [expandedHere, setExpandedHere] = useState(false)
-  const [prevAutoRail, setPrevAutoRail] = useState(autoRail)
-  if (autoRail !== prevAutoRail) {
-    setPrevAutoRail(autoRail)
+  // Expanding the sidebar over the rail holds for this page only: another page that needs the rail gets it again.
+  const [railFor, setRailFor] = useState({ autoRail, pathname: location.pathname })
+  if (autoRail !== railFor.autoRail || location.pathname !== railFor.pathname) {
+    setRailFor({ autoRail, pathname: location.pathname })
     if (autoRail) setExpandedHere(false)
   }
   const sidebar = shownSidebar(saved, { narrow, autoRail, expandedHere })
@@ -142,54 +146,56 @@ export function AppShell() {
   // the window and never scrolls.
   return (
     <ChatOpenContext value={setChat}>
-      <SidebarContext value={sidebar.mode}>
-        <div ref={shellRef} className="relative flex h-dvh overflow-clip">
-          {sidebar.mode !== "hidden" ? (
-            <Sidebar
-              mode={sidebar.mode}
-              width={width}
-              onResize={resize}
-              onMode={setMode}
-              onNewProject={() => setNewProject(true)}
-              onSearch={() => setSearching(true)}
-              chatOpen={showChat}
-              chatActive={isChatRoute}
-              chatWaiting={hasChat && chatWaiting}
-              onChat={hasChat ? handleSidebarChat : undefined}
-            />
-          ) : null}
-
-          <main
-            data-sidebar-mode={sidebar.mode}
-            className="relative my-2 mr-2 flex min-w-0 flex-1 overflow-clip rounded-lg border border-line bg-surface shadow-card data-[sidebar-mode=hidden]:ml-2"
-          >
-            {/* Hidden, the sidebar leaves a way back on every page, and the connection status. */}
-            {sidebar.mode === "hidden" ? (
-              <>
-                <ShowSidebarButton onShow={() => setMode("expanded")} />
-                <ConnectionStatus look="pill" />
-              </>
+      <ChatDockedContext value={setChatDocked}>
+        <SidebarContext value={sidebar.mode}>
+          <div ref={shellRef} className="relative flex h-dvh overflow-clip">
+            {sidebar.mode !== "hidden" ? (
+              <Sidebar
+                mode={sidebar.mode}
+                width={width}
+                onResize={resize}
+                onMode={setMode}
+                onNewProject={() => setNewProject(true)}
+                onSearch={() => setSearching(true)}
+                chatOpen={showChat}
+                chatActive={isChatRoute}
+                chatWaiting={hasChat && chatWaiting}
+                onChat={hasChat ? handleSidebarChat : undefined}
+              />
             ) : null}
-            <div className="flex min-h-0 min-w-0 flex-1">
-              <div className="flex min-w-0 flex-1 flex-col">
-                <Outlet />
-              </div>
-              <ViewerPanel />
-            </div>
-            {showChat ? <ChatPanel routeProjectKey={routeProjectKey} onClose={() => setChat(false)} /> : null}
-          </main>
 
-          <CommandBar open={searching} onOpenChange={setSearching} onToggleSidebar={() => change(toggleSidebar(sidebar))} />
-          {workspaceId ? <NewProjectDialog open={newProject} onOpenChange={setNewProject} workspaceId={workspaceId} /> : null}
-          <ImageModal />
-          <NoticeStack>
-            <ReloadBar />
-            <AppRestartBar />
-          </NoticeStack>
-          <UpdateNotices />
-          <Toaster />
-        </div>
-      </SidebarContext>
+            <main
+              data-sidebar-mode={sidebar.mode}
+              className="relative my-2 mr-2 flex min-w-0 flex-1 overflow-clip rounded-lg border border-line bg-surface shadow-card data-[sidebar-mode=hidden]:ml-2"
+            >
+              {/* Hidden, the sidebar leaves a way back on every page, and the connection status. */}
+              {sidebar.mode === "hidden" ? (
+                <>
+                  <ShowSidebarButton onShow={() => setMode("expanded")} />
+                  <ConnectionStatus look="pill" />
+                </>
+              ) : null}
+              <div className="flex min-h-0 min-w-0 flex-1">
+                <div className="flex min-w-0 flex-1 flex-col">
+                  <Outlet />
+                </div>
+                <ViewerPanel />
+              </div>
+              {showChat ? <ChatPanel routeProjectKey={routeProjectKey} onClose={() => setChat(false)} /> : null}
+            </main>
+
+            <CommandBar open={searching} onOpenChange={setSearching} onToggleSidebar={() => change(toggleSidebar(sidebar))} />
+            {workspaceId ? <NewProjectDialog open={newProject} onOpenChange={setNewProject} workspaceId={workspaceId} /> : null}
+            <ImageModal />
+            <NoticeStack>
+              <ReloadBar />
+              <AppRestartBar />
+            </NoticeStack>
+            <UpdateNotices />
+            <Toaster />
+          </div>
+        </SidebarContext>
+      </ChatDockedContext>
     </ChatOpenContext>
   )
 }

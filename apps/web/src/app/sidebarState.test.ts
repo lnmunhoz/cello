@@ -98,7 +98,7 @@ describe("needsSidebarRail: shared auto-rail rule for centered chat and narrow d
     expect(
       needsSidebarRail({
         narrow: false,
-        centeredChat: true,
+        chatWithBoard: true,
         windowWidth: 1440,
         sidebarWidth: 240,
         chatOpen: false,
@@ -113,7 +113,7 @@ describe("needsSidebarRail: shared auto-rail rule for centered chat and narrow d
     expect(
       needsSidebarRail({
         narrow: false,
-        centeredChat: false,
+        chatWithBoard: false,
         windowWidth: 1024,
         sidebarWidth: 240,
         chatOpen: true,
@@ -124,7 +124,7 @@ describe("needsSidebarRail: shared auto-rail rule for centered chat and narrow d
     expect(
       needsSidebarRail({
         narrow: false,
-        centeredChat: false,
+        chatWithBoard: false,
         windowWidth: 1440,
         sidebarWidth: 240,
         chatOpen: true,
@@ -135,7 +135,7 @@ describe("needsSidebarRail: shared auto-rail rule for centered chat and narrow d
     expect(
       needsSidebarRail({
         narrow: false,
-        centeredChat: false,
+        chatWithBoard: false,
         windowWidth: 1024,
         sidebarWidth: 240,
         chatOpen: true,
@@ -146,7 +146,7 @@ describe("needsSidebarRail: shared auto-rail rule for centered chat and narrow d
     expect(
       needsSidebarRail({
         narrow: false,
-        centeredChat: false,
+        chatWithBoard: false,
         windowWidth: 0,
         sidebarWidth: 240,
         chatOpen: true,

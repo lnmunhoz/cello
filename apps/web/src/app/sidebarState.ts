@@ -48,18 +48,18 @@ const MAIN_RIGHT_MARGIN = 8
 
 /**
  * Whether the shell automatically collapses an expanded sidebar to its icon rail: in a narrow window,
- * inside a centered chat thread (so the chat keeps a ~700px measure beside the docked board), or when
+ * while a centered chat thread shows the board docked beside it (so the chat keeps a ~700px measure), or when
  * both the chat panel and another right panel (viewer or task panel) would squeeze the board below 360px.
  */
 export const needsSidebarRail = (layout: {
   readonly narrow: boolean
-  readonly centeredChat: boolean
+  readonly chatWithBoard: boolean
   readonly windowWidth: number
   readonly sidebarWidth: number
   readonly chatOpen: boolean
   readonly siblingMin: number
 }): boolean => {
-  if (layout.narrow || layout.centeredChat) return true
+  if (layout.narrow || layout.chatWithBoard) return true
   if (!layout.chatOpen || layout.siblingMin <= 0 || layout.windowWidth <= 0) return false
   const boardWidth = layout.windowWidth - layout.sidebarWidth - MAIN_RIGHT_MARGIN - CHAT_WIDTH.min - layout.siblingMin
   return boardWidth < BOARD_MIN_WIDTH

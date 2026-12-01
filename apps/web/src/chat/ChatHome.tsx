@@ -15,12 +15,13 @@ import {
   SquarePenIcon,
 } from "lucide-react"
 import { useContext, useEffect, useRef, useState } from "react"
-import { ChatOpenContext } from "../app/AppShell.tsx"
+import { ChatDockedContext, ChatOpenContext } from "../app/AppShell.tsx"
 import { SidebarContext } from "../app/Sidebar.tsx"
 import { Button, LinkButton } from "../components/ui/Button.tsx"
 import { useBoard, useWorkspaceId } from "../lib/hooks.ts"
 import { useNow } from "../lib/useNow.ts"
 import { TaskOpenContext } from "../task/TaskKey.tsx"
+import { useViewerItem } from "../viewer/store.ts"
 import { chatCommand, hasDesktopChat, useDesktopChat } from "./chatAtom.ts"
 import { ChatComposer } from "./ChatComposer.tsx"
 import { ChatMark } from "./ChatMark.tsx"
@@ -104,6 +105,8 @@ function DesktopChatHome() {
   const workspaceId = useWorkspaceId()
   const navigate = useNavigate()
   const setChatPanelOpen = useContext(ChatOpenContext)
+  const setChatDocked = useContext(ChatDockedContext)
+  const viewerItem = useViewerItem()
   const sidebarHidden = useContext(SidebarContext) === "hidden"
   const params = useParams({ strict: false }) as { sessionId?: string }
   const search = useSearch({ strict: false }) as ChatRouteSearch
@@ -399,6 +402,14 @@ function DesktopChatHome() {
     setOpenTask(task)
     setBoardVisible(true)
   }
+
+  // A doc or diff opened from the docked task takes the board's place while it's open, so the chat keeps its room.
+  const dockShown =
+    routeSessionId !== null && !isUnavailable && board !== null && workspaceId !== null && dockedProject !== null && boardVisible && viewerItem === null
+  useEffect(() => {
+    setChatDocked(dockShown)
+  }, [dockShown, setChatDocked])
+  useEffect(() => () => setChatDocked(false), [setChatDocked])
 
   const stopped = status === "stopped" && !checking
   const restarting = status === "stopped" && checking && !isInitialChecking
@@ -735,7 +746,7 @@ function DesktopChatHome() {
           ) : null}
         </div>
 
-        {board && workspaceId && dockedProject && boardVisible ? (
+        {dockShown && board && workspaceId && dockedProject ? (
           <DockedBoard
             board={board}
             workspaceId={workspaceId}
