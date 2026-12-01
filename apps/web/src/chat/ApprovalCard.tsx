@@ -8,7 +8,6 @@ import {
   ArchiveIcon,
   ArrowRightIcon,
   ArrowRightLeftIcon,
-  CheckIcon,
   CircleCheckIcon,
   CircleMinusIcon,
   CircleXIcon,
@@ -16,8 +15,9 @@ import {
   PencilIcon,
   PlusIcon,
 } from "lucide-react"
-import { Fragment, useState } from "react"
+import { Fragment, useEffect, useRef, useState } from "react"
 import { Button } from "../components/ui/Button.tsx"
+import { Checkbox } from "../components/ui/Checkbox.tsx"
 import { StatusIcon } from "../components/ui/StatusIcon.tsx"
 import { useBoard, useWorkspaceId } from "../lib/hooks.ts"
 import { TaskLink } from "../task/TaskKey.tsx"
@@ -67,6 +67,17 @@ export function ApprovalCard({
   const statuses = board && workspaceId ? statusesOf(board, workspaceId) : []
   const [checkedIndexes, setCheckedIndexes] = useState<ReadonlyArray<number>>(() => card.rows.map((r) => r.index))
   const [submitted, setSubmitted] = useState(false)
+  const sectionRef = useRef<HTMLElement>(null)
+  const firstBoxRef = useRef<HTMLInputElement>(null)
+
+  // A card opening takes focus from the composer (or from nowhere), never from the board: its first checkbox,
+  // where Enter does nothing, so a key meant for the composer can't approve. A card with no rows focuses
+  // itself; Tab reaches Cancel and the approve button.
+  useEffect(() => {
+    const active = document.activeElement
+    if (active !== null && active !== document.body && active.closest("[data-chat-composer]") === null) return
+    ;(firstBoxRef.current ?? sectionRef.current)?.focus({ preventScroll: true })
+  }, [card.requestId])
 
   const targetKey = cardProjectKey(card)
   const targetProject = board && targetKey ? projectByKey(board, targetKey) : undefined
@@ -100,9 +111,11 @@ export function ApprovalCard({
 
   return (
     <section
+      ref={sectionRef}
+      tabIndex={-1}
       aria-label={card.title}
       data-chat-approval-card={card.requestId}
-      className={`overflow-hidden rounded-lg border border-line-strong bg-raised shadow-card ${fresh ? "chat-enter" : ""}`}
+      className={`overflow-hidden rounded-lg border border-line-strong bg-raised shadow-card outline-none ${fresh ? "chat-enter" : ""}`}
     >
       <header className="grid grid-cols-[16px_1fr] gap-x-2 border-b border-line px-3 py-2.5">
         <CardVerbIcon verb={card.verb} />
@@ -126,23 +139,14 @@ export function ApprovalCard({
               }}
               className="grid min-h-[52px] cursor-pointer grid-cols-[16px_1fr] items-start gap-x-2.5 px-3 py-2.5 transition-colors hover:bg-hover"
             >
-              <span className="relative mt-0.5 inline-flex size-4 shrink-0 items-center justify-center">
-                <input
-                  type="checkbox"
+              <span className="mt-0.5 inline-flex">
+                <Checkbox
+                  ref={row.index === card.rows[0]?.index ? firstBoxRef : undefined}
                   checked={checked}
                   disabled={submitted}
                   aria-label={checkboxLabel}
                   onChange={() => toggleRow(row.index)}
-                  className="peer absolute inset-0 m-0 size-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
                 />
-                <span
-                  aria-hidden
-                  className={`pointer-events-none flex size-4 items-center justify-center rounded-[4px] border transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-1 peer-focus-visible:ring-offset-raised ${
-                    checked ? "border-accent bg-accent text-accent-ink" : "border-line-strong bg-surface"
-                  }`}
-                >
-                  {checked ? <CheckIcon className="size-2.5" strokeWidth={3} /> : null}
-                </span>
               </span>
 
               <div className="min-w-0">
