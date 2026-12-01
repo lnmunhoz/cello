@@ -5,7 +5,9 @@ import * as fs from "node:fs"
 import * as path from "node:path"
 import { describe, expect, it } from "@effect/vitest"
 import { MAX_ATTACHMENT_BYTES } from "@cello/text/attachment"
+import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
+import * as Fiber from "effect/Fiber"
 import * as Stream from "effect/Stream"
 import * as TestClock from "effect/testing/TestClock"
 import * as AssetStore from "../attachment/AssetStore.ts"
@@ -73,6 +75,29 @@ describe("Uploads", () => {
       writeSparse(dir, "01ARZ3NDEKTSV4RRFFQ69G5FAV.mp4", Uploads.MAX_STAGED_BYTES - 2)
       yield* uploads.stage("fits.txt", Stream.make(new Uint8Array(2)))
       expect(yield* Effect.flip(uploads.stage("one-more.txt", Stream.make(new Uint8Array(1))))).toMatchObject({ _tag: "TooLarge" })
+    }).pipe(Effect.scoped))
+
+  // Each upload counts the bytes the others are still receiving, so two at once can't pass the cap together.
+  it.effect("counts uploads still arriving against the 500 MB, so two at once can't pass it together", () =>
+    Effect.gen(function* () {
+      const { uploads, dir } = yield* setup
+      fs.mkdirSync(dir, { recursive: true })
+      writeSparse(dir, "01ARZ3NDEKTSV4RRFFQ69G5FAV.mp4", Uploads.MAX_STAGED_BYTES - 10)
+      const firstChunkRead = yield* Deferred.make<void>()
+      const finish = yield* Deferred.make<void>()
+      // The first sends 6 bytes, then waits; the second sends 6 while the first is still arriving.
+      // The stream is pulled, so asking for what follows the first chunk means that chunk has been counted.
+      const slow = Stream.make(new Uint8Array(6)).pipe(
+        Stream.concat(Stream.fromEffect(Effect.andThen(Deferred.succeed(firstChunkRead, undefined), Deferred.await(finish))).pipe(Stream.drain)),
+      )
+      const first = yield* Effect.forkChild(uploads.stage("first.txt", slow))
+      yield* Deferred.await(firstChunkRead)
+      expect(yield* Effect.flip(uploads.stage("second.txt", Stream.make(new Uint8Array(6))))).toMatchObject({ _tag: "TooLarge" })
+      yield* Deferred.succeed(finish, undefined)
+      yield* Fiber.join(first)
+      // Once the first is in, what's left fits.
+      yield* uploads.stage("third.txt", Stream.make(new Uint8Array(4)))
+      expect(filesIn(dir)).toHaveLength(3)
     }).pipe(Effect.scoped))
 
   it.effect("sweeps uploads a day after they were written, before each new one", () =>

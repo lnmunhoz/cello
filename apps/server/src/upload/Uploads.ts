@@ -1,8 +1,9 @@
 // The CLI's files (CEL-237): the board may run on another machine than the CLI, so `cello doc publish` and
 // `cello task comment --attach` upload each file first (POST /uploads?name=<file>) and name it by its id. Those
 // are only files, in `<assets>/uploads/<id><ext>`, with no row. The page or comment that uses one claims it inside
-// its command, copies it in, and releases it after the commit. Unused ones are swept a day after the upload;
-// the sweep skips a claimed one, so a file never goes while a command is reading it.
+// its command, copies it in, and releases it after the commit. Unused ones are swept once a day old, before each
+// upload and at each daily backup check (BackupSchedule); the sweep skips a claimed one, so a file never goes
+// while a command is reading it.
 import * as fs from "node:fs"
 import * as path from "node:path"
 import { Invalid, TooLarge } from "@cello/contract/errors"
@@ -55,6 +56,8 @@ export class Uploads extends Context.Service<Uploads, {
 export const makeUploads = (assets: AssetStore.AssetStore["Service"]) => {
   const dir = assets.resolve(UPLOADS_DIR)
   const claimed = new Set<string>()
+  /** Bytes of uploads still arriving, which count against MAX_STAGED_BYTES like the waiting ones. */
+  let inFlight = 0
   /** The uploads waiting, with their sizes and when each was written. */
   const waiting = () => {
     try {
@@ -84,20 +87,23 @@ export const makeUploads = (assets: AssetStore.AssetStore["Service"]) => {
     const base = path.basename(name)
     if (classify(base) === null) return yield* new Invalid({ field: "name", reason: `${base} isn't an image, a video or a text file (accepted: ${ACCEPTED})` })
     yield* sweep()
-    const taken = waiting().reduce((total, u) => total + u.bytes, 0)
+    const takenNow = () => waiting().reduce((total, u) => total + u.bytes, 0)
+    const full = new TooLarge({ reason: `uploads waiting to be used are over ${megabytes(MAX_STAGED_BYTES)}; try again once they're used or a day old` })
+    const taken = takenNow()
     const chunks: Uint8Array[] = []
     let bytes = 0
+    const id = newId(yield* Clock.currentTimeMillis)
     yield* Stream.runForEach(body, (chunk) => {
       bytes += chunk.byteLength
+      inFlight += chunk.byteLength
       if (bytes > MAX_ATTACHMENT_BYTES) return Effect.fail(new TooLarge({ reason: `${base} is over ${megabytes(MAX_ATTACHMENT_BYTES)}` }))
-      // shortcut: uploads running at the same time each see the total from before; fine for one person's CLI.
-      if (taken + bytes > MAX_STAGED_BYTES) {
-        return Effect.fail(new TooLarge({ reason: `uploads waiting to be used are over ${megabytes(MAX_STAGED_BYTES)}; try again once they're used or a day old` }))
-      }
+      // Stops reading early; `taken` may miss an upload that finished since, so the write checks again.
+      if (taken + inFlight > MAX_STAGED_BYTES) return Effect.fail(full)
       chunks.push(chunk)
       return Effect.void
-    })
-    const id = newId(yield* Clock.currentTimeMillis)
+    }).pipe(Effect.ensuring(Effect.sync(() => (inFlight -= bytes))))
+    // In one synchronous step with the write, and with this upload's bytes counted only once.
+    if (takenNow() + inFlight + bytes > MAX_STAGED_BYTES) return yield* full
     yield* assets.writeIn(Buffer.concat(chunks), UPLOADS_DIR, id, path.extname(base))
     return { id }
   })

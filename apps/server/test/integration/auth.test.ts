@@ -30,7 +30,13 @@ const tokenBoard = Effect.gen(function* () {
   const get = (pathname: string, init: RequestInit = {}) =>
     Effect.promise(async () => {
       const response = await fetch(`${base}${pathname}`, { redirect: "manual", ...init })
-      return { status: response.status, location: response.headers.get("location"), cookie: response.headers.get("set-cookie"), body: await response.text() }
+      return {
+        status: response.status,
+        location: response.headers.get("location"),
+        cookie: response.headers.get("set-cookie"),
+        csp: response.headers.get("content-security-policy"),
+        body: await response.text(),
+      }
     })
   return { port, base, get }
 })
@@ -101,12 +107,13 @@ describe("a board with a token", () => {
     Effect.gen(function* () {
       const { get } = yield* tokenBoard
       const form = yield* get("/login", { headers: { accept: "text/html" } })
-      expect(form.status).toBe(200)
+      // Another site can't frame the form to catch the token.
+      expect(form).toMatchObject({ status: 200, csp: "frame-ancestors 'self'" })
       expect(form.body).toContain(`name="token" type="password"`)
       const post = (token: string) =>
         get("/login", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ token }) })
       const wrong = yield* post("nope")
-      expect(wrong).toMatchObject({ status: 401, cookie: null })
+      expect(wrong).toMatchObject({ status: 401, cookie: null, csp: "frame-ancestors 'self'" })
       expect(wrong.body).toContain("Wrong token.")
       const right = yield* post(TOKEN)
       expect(right).toMatchObject({
@@ -114,6 +121,14 @@ describe("a board with a token", () => {
         location: "/",
         cookie: `cello_token=${TOKEN}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=34560000`,
       })
+    }).pipe(Effect.scoped))
+
+  it.live("refuses a /login body over 4 KB with 413, without reading the rest", () =>
+    Effect.gen(function* () {
+      const { get } = yield* tokenBoard
+      const form = { "content-type": "application/x-www-form-urlencoded" }
+      expect((yield* get("/login", { method: "POST", headers: form, body: `token=${"a".repeat(5000)}` })).status).toBe(413)
+      expect((yield* get("/login", { method: "POST", headers: form, body: new URLSearchParams({ token: TOKEN }) })).status).toBe(303)
     }).pipe(Effect.scoped))
 
   it.live("opens only GET and POST on exactly /login: `//x/login` and other methods need the token", () =>

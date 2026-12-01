@@ -287,9 +287,10 @@ export const CelloRpcs = RpcGroup.make(
     error: Schema.Union([NotFound, Invalid]),
   }),
   // Documents (docs, specs, pages). `document.publish` creates a page or saves a new version of one:
-  // the same slug, else the same source file, updates it. `files` are absolute paths on this machine
-  // (the CLI runs on the same one), copied into the data folder; links in the body that point at them
-  // are rewritten to `/attachments/<id>`. Republishing what's already there changes nothing (seq null).
+  // the same slug, else the same source file, updates it. `files` are the CLI's uploads (UploadedFile: each
+  // file's path on the CLI's machine and the upload holding its bytes), copied into the data folder; links in
+  // the body that point at those paths are rewritten to `/attachments/<id>`. Republishing what's already there
+  // changes nothing (seq null).
   Rpc.make("document.publish", {
     payload: {
       commandId,
