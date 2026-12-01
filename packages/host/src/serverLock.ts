@@ -10,7 +10,7 @@ type Env = Readonly<Record<string, string | undefined>>
 
 /** The port `cello start` listens on without CELLO_PORT. */
 export const DEFAULT_PORT = 4747
-/** The lock a running server keeps in its data folder: its pid and port. One server per data folder. */
+/** The lock a running server keeps in its data folder: its pid, port and machine. One server per data folder. */
 export const LOCK_FILE = "server.lock"
 /** The database a board keeps in its data folder: a folder with it is a board. */
 export const DB_FILE = "cello.db"
@@ -34,13 +34,16 @@ export interface LockInfo {
   readonly pid: number
   /** 0 until the server records the port it bound. */
   readonly port: number
+  /** The machine (os.hostname(), a container's own in Docker) whose pid it is; left out by Cello before CEL-237. */
+  readonly host?: string
 }
 
-/** The pid and port in a lock file's text; null when there is no numeric pid or the text can't be read. */
+/** The pid, port and host in a lock file's text; null when there is no numeric pid or the text can't be read. */
 export const parseLock = (text: string): LockInfo | null => {
   try {
     const info = JSON.parse(text) as Partial<LockInfo>
-    return typeof info.pid === "number" ? { pid: info.pid, port: typeof info.port === "number" ? info.port : 0 } : null
+    if (typeof info.pid !== "number") return null
+    return { pid: info.pid, port: typeof info.port === "number" ? info.port : 0, ...(typeof info.host === "string" ? { host: info.host } : {}) }
   } catch {
     return null
   }

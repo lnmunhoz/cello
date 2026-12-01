@@ -1,25 +1,36 @@
 // A board on another machine (CEL-237): CELLO_URL or `cello remote set` point every command at it, the token
 // rides on the WebSocket handshake, and nothing falls back to this machine's data folder. A server on port 0
-// stands in for the box (it doesn't check tokens yet; slice 2 adds that).
+// with a token stands in for the box, so every command here also proves the token gets through.
 import * as fs from "node:fs"
 import * as path from "node:path"
-import { newCommandId } from "@cello/client/client"
+import * as BunSocket from "@effect/platform-bun/BunSocket"
+import { CelloClient, makeClientLayer, newCommandId } from "@cello/client/client"
 import { configPath } from "@cello/host/endpoint"
 import { APP_VERSION } from "@cello/release/version"
 import { startServer, tempDataDir } from "@cello/server/testing/servers"
 import { describe, expect, it } from "@effect/vitest"
+import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
+import * as Layer from "effect/Layer"
 import * as Scope from "effect/Scope"
-import { connect } from "../../../server/test/integration/harness.ts"
 import { cello } from "./cli.ts"
+
+/** The box's token. */
+const TOKEN = "b0x".repeat(16)
+
+/** The board's own human, connected with the token. */
+const connectHuman = (port: number) =>
+  Layer.build(makeClientLayer(BunSocket.layerWebSocket(`ws://127.0.0.1:${port}/rpc`, { headers: { authorization: `Bearer ${TOKEN}` } }))).pipe(
+    Effect.map((context) => Context.get(context, CelloClient)),
+  )
 
 /** A board with project CEL, and a `cello` that reaches it only through CELLO_URL (no CELLO_PORT, a data folder of its own). */
 const setup = Effect.gen(function* () {
   const dir = yield* tempDataDir
   const running = yield* Scope.make()
-  const { port } = yield* startServer(path.join(dir, "box")).pipe(Scope.provide(running))
-  const human = yield* connect(port).pipe(Scope.provide(running))
+  const { port } = yield* startServer(path.join(dir, "box"), { token: TOKEN }).pipe(Scope.provide(running))
+  const human = yield* connectHuman(port).pipe(Scope.provide(running))
   const workspaceId = (yield* human["snapshot.get"]({})).workspaces[0]!.id
   yield* human["project.create"]({ commandId: newCommandId(), workspaceId, name: "Cello", key: "CEL" })
   const home = path.join(dir, "home")
@@ -28,7 +39,7 @@ const setup = Effect.gen(function* () {
   const url = `http://127.0.0.1:${port}`
   const env = { HOME: home, CELLO_PORT: "", CELLO_DATA_DIR: "" }
   const run = (extra: Record<string, string> = {}, stdin?: string) =>
-    cello({ port, cwd: dir, env: { ...env, CELLO_URL: url, CELLO_TOKEN: "secret", ...extra }, ...(stdin === undefined ? {} : { stdin }) })
+    cello({ port, cwd: dir, env: { ...env, CELLO_URL: url, CELLO_TOKEN: TOKEN, ...extra }, ...(stdin === undefined ? {} : { stdin }) })
   return { dir, port, url, home, localData, env, run, stop: Scope.close(running, Exit.void) }
 })
 
@@ -63,8 +74,20 @@ describe("CELLO_URL", () => {
       const { run } = yield* setup
       const url = `http://127.0.0.1:${box.port}`
       const result = yield* run({ CELLO_URL: url })("task", "list", "--project", "CEL")
-      expect(seen).toEqual(["Bearer secret"])
+      expect(seen).toEqual([`Bearer ${TOKEN}`])
       expect(result.failure).toMatch(new RegExp(`^Can't reach the board at ${url.replace(/\./g, "\\.")}\\b.*401.*\`cello remote status\`\\.$`))
+    }).pipe(Effect.scoped))
+})
+
+describe("a board with a token", () => {
+  it.live("refuses a wrong token with its address and the 401, and changes nothing", () =>
+    Effect.gen(function* () {
+      const { run, url } = yield* setup
+      const refused = yield* run({ CELLO_TOKEN: "wrong".repeat(8) })("task", "create", "Not made", "--project", "CEL")
+      expect(refused.failure).toContain(`Can't reach the board at ${url}`)
+      expect(refused.failure).toContain("401")
+      expect(refused.failure).not.toContain("wrong".repeat(8))
+      expect((yield* run()("task", "list", "--project", "CEL")).out).not.toContain("Not made")
     }).pipe(Effect.scoped))
 })
 
@@ -99,7 +122,7 @@ describe("the version check", () => {
     Effect.gen(function* () {
       const { port, dir, env, url } = yield* setup
       const as = (version: string) =>
-        cello({ port, cwd: dir, env: { ...env, CELLO_URL: url, CELLO_TOKEN: "secret" }, build: { commit: null, version } })
+        cello({ port, cwd: dir, env: { ...env, CELLO_URL: url, CELLO_TOKEN: TOKEN }, build: { commit: null, version } })
       const refused = yield* as("99.0.0")("task", "create", "Not made", "--project", "CEL")
       expect(refused.failure).toBe(
         `The box runs ${APP_VERSION}, this cello is 99.0.0. Update the box first: \`cello backup\`, then on the box ` +
@@ -125,11 +148,11 @@ describe("cello remote", () => {
         `This CLI  Cello ${APP_VERSION} (build c602f25)`,
       ].join("\n"))
 
-      const saved = yield* set("secret\n")("remote", "set", `${url}/`)
+      const saved = yield* set(`${TOKEN}\n`)("remote", "set", `${url}/`)
       const file = configPath(home)
       expect(saved).toEqual({ out: `Saved ${url} in ${file}. Every cello command now uses that board (Cello ${APP_VERSION}).`, failure: null })
       expect(fs.statSync(file).mode & 0o777).toBe(0o600)
-      expect(JSON.parse(fs.readFileSync(file, "utf8"))).toEqual({ url, token: "secret" })
+      expect(JSON.parse(fs.readFileSync(file, "utf8"))).toEqual({ url, token: TOKEN })
 
       expect((yield* run()("remote", "status")).out).toBe([
         `Board     ${url} (from ${file})`,

@@ -19,7 +19,7 @@ import * as Option from "effect/Option"
 import * as Stream from "effect/Stream"
 import { APP_VERSION } from "@cello/release/version"
 import { connect } from "../../../server/test/integration/harness.ts"
-import { readUntil, spawnStart, startProcess } from "./cli.ts"
+import { cello, readUntil, RUNNING, spawnStart, startProcess } from "./cli.ts"
 
 /** A board tab: an RPC client with a live event subscription that has delivered an event. */
 const connectSubscriber = (port: number) =>
@@ -172,6 +172,37 @@ describe("cello start", () => {
         yield* expectStops(proc, dataDir, signal)
       }).pipe(Effect.scoped), TEST_TIMEOUT)
   }
+
+  it.live("CEL-237: with a token it prints the same banner, never the token, and every request needs it", () =>
+    Effect.gen(function* () {
+      const dataDir = yield* tempDataDir
+      const token = "f".repeat(64)
+      const proc = yield* spawnStart({ CELLO_DATA_DIR: path.join(dataDir, "data"), CELLO_PORT: "0", CELLO_TOKEN: token })
+      const banner = yield* readUntil(proc.stdout, RUNNING)
+      const port = Number(RUNNING.exec(banner)![1])
+      expect(banner).toContain(`\nCello is running at http://127.0.0.1:${port} (data in ${path.join(dataDir, "data")}`)
+      const status = (headers: Record<string, string>) =>
+        Effect.promise(() => fetch(`http://127.0.0.1:${port}/auth/check`, { headers }).then((r) => r.status))
+      expect(yield* status({})).toBe(401)
+      expect(yield* status({ authorization: `Bearer ${token}` })).toBe(204)
+      proc.kill("SIGTERM")
+      // Everything else it prints until it exits (a pattern that never matches reads to the end).
+      const [out, err] = yield* Effect.all([readUntil(proc.stdout, /(?!)/), Effect.promise(() => new Response(proc.stderr).text())])
+      expect(banner + out + err).not.toContain(token)
+    }).pipe(Effect.scoped))
+
+  it.live("CEL-237: refuses an address other machines reach without a token, or a token file it can't read, and starts nothing", () =>
+    Effect.gen(function* () {
+      const dataDir = yield* tempDataDir
+      const run = (env: Record<string, string>) => cello({ port: 0, cwd: dataDir, env: { CELLO_DATA_DIR: dataDir, ...env } })("start")
+      expect((yield* run({ CELLO_HOST: "0.0.0.0" })).failure).toBe(
+        "CELLO_HOST=0.0.0.0 lets other machines reach the board: set CELLO_TOKEN (or CELLO_TOKEN_FILE) too. Make one with `openssl rand -hex 32`.",
+      )
+      expect((yield* run({ CELLO_HOST: "0.0.0.0", CELLO_TOKEN: "short" })).failure).toContain("at least 32 characters")
+      const missing = path.join(dataDir, "no-token")
+      expect((yield* run({ CELLO_HOST: "0.0.0.0", CELLO_TOKEN_FILE: missing })).failure).toBe(`Couldn't read CELLO_TOKEN_FILE (${missing}).`)
+      expect(fs.readdirSync(dataDir)).toEqual([])
+    }))
 
   it.live("CEL-37: from source it reports CELLO_BUILD_COMMIT as its commit, and the stamp of the web app it serves", () =>
     Effect.gen(function* () {

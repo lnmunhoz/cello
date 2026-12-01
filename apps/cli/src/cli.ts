@@ -1348,7 +1348,11 @@ const task = Command.make("task").pipe(
 )
 
 const startCommand = Command.make("start", {}, () => start).pipe(
-  Command.withDescription("Run the Cello server on 127.0.0.1:4747 with data in ~/.cello (CELLO_PORT, CELLO_DATA_DIR), serving its built-in web app, or every file in CELLO_WEB_DIR when that folder has an index.html."),
+  Command.withDescription(
+    "Run the Cello server on 127.0.0.1:4747 with data in ~/.cello (CELLO_PORT, CELLO_DATA_DIR), serving its built-in web app, or every file in CELLO_WEB_DIR " +
+      "when that folder has an index.html. To serve other machines (the box), set CELLO_HOST (the address to listen on), CELLO_ALLOWED_HOSTS (the names a " +
+      "proxy serves it under, like cello.box) and CELLO_TOKEN or CELLO_TOKEN_FILE (at least 32 characters); it refuses to listen beyond this machine without a token.",
+  ),
 )
 
 // ── the background service (CEL-81) ─────────────────────────────────────────────────────────────

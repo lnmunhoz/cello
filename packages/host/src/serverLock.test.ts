@@ -41,6 +41,11 @@ describe("parseLock", () => {
     expect(parseLock(JSON.stringify({ pid: 4242, port: 4747 }))).toEqual({ pid: 4242, port: 4747 })
   })
 
+  it("reads the machine it was written on, when there is one (CEL-237)", () => {
+    expect(parseLock(JSON.stringify({ pid: 4242, port: 4747, host: "box" }))).toEqual({ pid: 4242, port: 4747, host: "box" })
+    expect(parseLock(JSON.stringify({ pid: 4242, port: 4747, host: 1 }))).toStrictEqual({ pid: 4242, port: 4747 })
+  })
+
   it("takes a port that isn't there, or isn't a number, as 0 (the server hasn't recorded it yet)", () => {
     expect(parseLock(JSON.stringify({ pid: 4242 }))).toEqual({ pid: 4242, port: 0 })
     expect(parseLock(JSON.stringify({ pid: 4242, port: "4747" }))).toEqual({ pid: 4242, port: 0 })
