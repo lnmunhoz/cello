@@ -29,6 +29,7 @@ export function ChatComposer({
   taskKey,
   onDismissTask,
   running,
+  cardOpen = false,
   disabled,
   showHint,
   onSend,
@@ -45,13 +46,14 @@ export function ChatComposer({
   readonly taskKey: string | null
   readonly onDismissTask: () => void
   readonly running: boolean
+  readonly cardOpen?: boolean
   readonly disabled: boolean
   readonly showHint: boolean
   readonly onSend: () => void
   readonly onStop: () => void
 }) {
   const picked = projectKey === null ? undefined : projects.find((p) => p.key.toUpperCase() === projectKey.toUpperCase())
-  const canSend = !disabled && !running && draft.trim() !== ""
+  const canSend = !disabled && !running && !cardOpen && draft.trim() !== ""
 
   return (
     <div className="shrink-0 px-3 pt-2 pb-3">
@@ -64,8 +66,7 @@ export function ChatComposer({
           variant="composer"
           rows={2}
           aria-label="Message Cello chat"
-          // TODO(slice 5): update placeholder to "Ask about the board, or say what to change" once write tools ship.
-          placeholder="Ask about the board"
+          placeholder="Ask about the board, or say what to change"
           maxLength={MAX_MESSAGE}
           disabled={disabled}
           value={draft}
@@ -157,7 +158,11 @@ export function ChatComposer({
           </div>
         </div>
       </div>
-      {showHint ? (
+      {cardOpen ? (
+        <p data-chat-card-hint="" className="mt-1.5 px-1 text-[11px] text-muted">
+          Approve or cancel the card above first.
+        </p>
+      ) : showHint ? (
         <p className="mt-1.5 px-1 text-[11px] text-muted">Enter to send · Shift+Enter for a new line</p>
       ) : null}
     </div>

@@ -130,7 +130,7 @@ export function ChatPanel({
 
   const handleSend = () => {
     const text = draft.trim()
-    if (!text || !workspaceId || running || status !== "ready") return
+    if (!text || !workspaceId || running || chat?.openCard !== null || status !== "ready") return
     const sent = chatCommand({
       kind: "send",
       text,
@@ -224,6 +224,9 @@ export function ChatPanel({
             pendingSend={pendingSend}
             projectName={pickedProject?.name ?? null}
             onPickPrompt={handlePickPrompt}
+            onDecide={(cmd) => {
+              chatCommand(cmd)
+            }}
             onRetryError={
               retryCmd
                 ? () => {
@@ -231,7 +234,7 @@ export function ChatPanel({
                   }
                 : null
             }
-            retryDisabled={status !== "ready" || running}
+            retryDisabled={status !== "ready" || running || chat.openCard !== null}
             scrollTrigger={scrollTrigger}
           />
 
@@ -269,6 +272,7 @@ export function ChatPanel({
               taskKey={sentTaskKey}
               onDismissTask={() => setDismissedTaskKey(activeTaskKey)}
               running={running}
+              cardOpen={chat.openCard !== null}
               disabled={status !== "ready"}
               showHint={chat.items.length === 0 && !running && chat.error === null}
               onSend={handleSend}

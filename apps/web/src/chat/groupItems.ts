@@ -1,8 +1,10 @@
-// Groups consecutive read tool calls into one foldable row for the chat stream (CEL-153).
+// Groups chat items into render blocks for the stream (CEL-153): consecutive read lookups fold
+// into one row, decided approval cards precede their writes, and denied/waiting write stubs stay out.
 import { type ChatItem, READ_TOOLS } from "@cello/domain/chat"
 import { plural } from "@cello/domain/words"
 
 export type ToolItem = Extract<ChatItem, { kind: "tool" }>
+export type CardItem = Extract<ChatItem, { kind: "card" }>
 
 const READS = new Set<string>(READ_TOOLS)
 
@@ -10,11 +12,22 @@ export type ChatBlock =
   | { readonly kind: "user"; readonly key: string; readonly text: string }
   | { readonly kind: "assistant"; readonly key: string; readonly id: string; readonly text: string }
   | { readonly kind: "reads"; readonly key: string; readonly tools: ReadonlyArray<ToolItem> }
+  | { readonly kind: "card"; readonly key: string; readonly title: string; readonly outcome: CardItem["outcome"] }
+  | { readonly kind: "write"; readonly key: string; readonly tool: ToolItem }
 
-/** Turns flat ChatItems into render blocks: consecutive read lookups fold into one row. */
-export const groupItems = (items: ReadonlyArray<ChatItem>): ReadonlyArray<ChatBlock> => {
+const shouldShowWrite = (item: ToolItem, hasOpenCard: boolean): boolean =>
+  item.items !== null || item.ok === true || (item.ok === null && !hasOpenCard)
+
+/**
+ * Turns flat ChatItems into render blocks: consecutive read lookups fold into one row, decided
+ * cards appear before any preceding write tools that started before approvalResolved, and
+ * write stubs waiting on an open card or denied with no ItemResult stay hidden.
+ */
+export const groupItems = (items: ReadonlyArray<ChatItem>, hasOpenCard = false): ReadonlyArray<ChatBlock> => {
   const blocks: ChatBlock[] = []
   let pendingReads: ToolItem[] | null = null
+  let pendingWrites: ToolItem[] = []
+  let justEmittedCard = false
 
   const flushReads = () => {
     if (pendingReads && pendingReads.length > 0) {
@@ -23,21 +36,43 @@ export const groupItems = (items: ReadonlyArray<ChatItem>): ReadonlyArray<ChatBl
     pendingReads = null
   }
 
+  const flushWrites = () => {
+    for (const tool of pendingWrites) {
+      blocks.push({ kind: "write", key: `write-${tool.toolUseId}`, tool })
+    }
+    pendingWrites = []
+  }
+
   for (let i = 0; i < items.length; i++) {
     const item = items[i]!
     if (item.kind === "tool") {
       if (READS.has(item.tool)) {
+        flushWrites()
+        justEmittedCard = false
         if (!pendingReads) pendingReads = []
         pendingReads.push(item)
+      } else {
+        flushReads()
+        if (!shouldShowWrite(item, hasOpenCard)) continue
+        if (justEmittedCard) {
+          blocks.push({ kind: "write", key: `write-${item.toolUseId}`, tool: item })
+          justEmittedCard = false
+        } else {
+          pendingWrites.push(item)
+        }
       }
-      // TODO(slice 5): render write tool rows when write tools ship.
       continue
     }
     if (item.kind === "card") {
-      // TODO(slice 5): render decided approval card rows when write tools ship.
+      flushReads()
+      blocks.push({ kind: "card", key: `card-${i}`, title: item.title, outcome: item.outcome })
+      // If writes were already buffered ahead of this card (live ChatAgent order), keep deferring them until after cards.
+      justEmittedCard = pendingWrites.length === 0
       continue
     }
     flushReads()
+    flushWrites()
+    justEmittedCard = false
     if (item.kind === "user") {
       blocks.push({ kind: "user", key: `user-${i}`, text: item.text })
     } else {
@@ -45,6 +80,7 @@ export const groupItems = (items: ReadonlyArray<ChatItem>): ReadonlyArray<ChatBl
     }
   }
   flushReads()
+  flushWrites()
   return blocks
 }
 

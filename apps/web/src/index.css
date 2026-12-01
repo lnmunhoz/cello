@@ -591,3 +591,14 @@ body {
     translate: 0 4px;
   }
 }
+/* A decided approval card collapsing to its one-line outcome (CEL-153): zero time under reduced motion. */
+.chat-card-collapse {
+  transform-origin: top center;
+  animation: chat-card-collapse var(--motion-base) var(--motion-ease-out);
+}
+@keyframes chat-card-collapse {
+  from {
+    opacity: 0;
+    transform: scaleY(0.86) translateY(-4px);
+  }
+}
