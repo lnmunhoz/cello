@@ -3,7 +3,7 @@ import * as os from "node:os"
 import * as path from "node:path"
 import { type ConfigFile, configPath, localEndpoint, remoteEndpoint, resolveEndpoint } from "@cello/host/endpoint"
 import { describe, expect, it } from "vitest"
-import { clearRemote, diskFiles, type RemoteFiles, remoteStatusText, saveRemote } from "./remote.ts"
+import { clearRemote, diskFiles, type RemoteFiles, remoteStatusText, saveRemote, tlsFor, webSocketWithTls } from "./remote.ts"
 
 const HOME = "/Users/lucas"
 const CONFIG = configPath(HOME)
@@ -78,5 +78,38 @@ describe("diskFiles", () => {
     expect(fs.readdirSync(path.dirname(file))).toEqual(["config.json"])
     expect(diskFiles.remove(file)).toBe(true)
     expect(diskFiles.remove(file)).toBe(false)
+  })
+})
+
+describe("tlsFor", () => {
+  const systemCa = () => ["-----BEGIN CERTIFICATE-----\nCaddy\n-----END CERTIFICATE-----"]
+
+  it("trusts this machine's certificate store for an https board, so Caddy's internal CA works without NODE_EXTRA_CA_CERTS", () => {
+    expect(tlsFor(remoteEndpoint("https://cello.box", "t"), systemCa)).toEqual({ ca: systemCa() })
+  })
+
+  it("leaves Bun's defaults alone for an http board and for the local server", () => {
+    expect(tlsFor(remoteEndpoint("http://127.0.0.1:4748", "t"), systemCa)).toBeUndefined()
+    expect(tlsFor(localEndpoint(4747), systemCa)).toBeUndefined()
+  })
+})
+
+describe("webSocketWithTls", () => {
+  it("passes the handshake headers, the protocols and the CA to Bun's WebSocket", () => {
+    const made: Array<[string, unknown]> = []
+    class Fake {
+      constructor(url: string, options: unknown) {
+        made.push([url, options])
+      }
+    }
+    const make = webSocketWithTls({ ca: ["root"] }, Fake as never)
+    make("wss://cello.box/rpc", { headers: { authorization: "Bearer t" }, protocols: "json" })
+    make("wss://cello.box/rpc", ["a", "b"])
+    make("wss://cello.box/rpc")
+    expect(made).toEqual([
+      ["wss://cello.box/rpc", { protocols: ["json"], headers: { authorization: "Bearer t" }, tls: { ca: ["root"] } }],
+      ["wss://cello.box/rpc", { protocols: ["a", "b"], tls: { ca: ["root"] } }],
+      ["wss://cello.box/rpc", { protocols: undefined, tls: { ca: ["root"] } }],
+    ])
   })
 })

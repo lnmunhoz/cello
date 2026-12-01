@@ -1,7 +1,10 @@
 // `cello remote` (CEL-237): saves, clears and shows the board on another machine (the box) that every command
-// then talks to. The rules for which board a run uses are @cello/host/endpoint's; this file writes the setting.
+// then talks to, and how the CLI trusts its certificate. The rules for which board a run uses are
+// @cello/host/endpoint's; this file writes the setting.
 import * as fs from "node:fs"
 import * as path from "node:path"
+import * as tls from "node:tls"
+import type * as Socket from "effect/socket/Socket"
 import { type ConfigFile, configPath, type Endpoint, EndpointError, parseBoardUrl, readConfigFile, remoteEndpoint } from "@cello/host/endpoint"
 import { shortCommit } from "@cello/release/build"
 
@@ -64,3 +67,29 @@ export const remoteStatusText = (status: {
     `Server    ${typeof status.server === "string" ? status.server : buildText(status.server)}`,
     `This CLI  ${buildText(status.cli)}`,
   ].join("\n")
+
+/** The TLS options for talking to a board: what `fetch` takes as `tls`, and Bun's WebSocket too. */
+export interface BoardTls {
+  readonly ca: ReadonlyArray<string>
+}
+
+/**
+ * An https board is trusted by this machine's certificate store (the macOS keychain), not only Bun's bundled
+ * roots: the box's Caddy signs with its own CA, which the Mac trusts, and agents' shells don't set
+ * NODE_EXTRA_CA_CERTS. Undefined (Bun's defaults) for http and for the local server.
+ */
+export const tlsFor = (endpoint: Endpoint, systemCa: () => ReadonlyArray<string> = () => tls.getCACertificates("system")): BoardTls | undefined =>
+  endpoint.kind === "remote" && endpoint.httpUrl.startsWith("https:") ? { ca: systemCa() } : undefined
+
+/**
+ * A Socket.WebSocketConstructor that adds `tls` to Bun's WebSocket. @effect/platform-bun's own passes only
+ * the protocols and headers.
+ */
+export const webSocketWithTls = (boardTls: BoardTls, Ctor: typeof globalThis.WebSocket = globalThis.WebSocket) =>
+  (url: string, options?: Socket.WebSocketConstructorOptions): globalThis.WebSocket => {
+    const init = options === undefined || typeof options === "string" || Array.isArray(options)
+      ? { protocols: typeof options === "string" ? [options] : options }
+      : { protocols: typeof options.protocols === "string" ? [options.protocols] : options.protocols, headers: options.headers }
+    // Bun takes headers and tls here; bun-types picks the DOM overload, which hides them.
+    return new (Ctor as unknown as new(url: string, init: object) => globalThis.WebSocket)(url, { ...init, tls: boardTls })
+  }

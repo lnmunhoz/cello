@@ -39,11 +39,13 @@ import { APP_VERSION } from "@cello/release/version"
 import { compareVersions } from "@cello/release/updates"
 import * as Console from "effect/Console"
 import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Predicate from "effect/Predicate"
 import * as Argument from "effect/cli/Argument"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
+import * as Socket from "effect/socket/Socket"
 import { buildsText } from "./builds.ts"
 import { commentScreenshots, commentStart, commentText, type ScreenshotFile } from "./comments.ts"
 import { CliEnv, dataDirOf, flavorOf } from "./env.ts"
@@ -57,7 +59,7 @@ import { contextMilestones, milestoneHeader, milestoneLine, milestoneListText, p
 import { openTarget } from "./open.ts"
 import { pageFiles } from "./pageFiles.ts"
 import { relatedText } from "./related.ts"
-import { clearRemote, diskFiles, remoteStatusText, saveRemote } from "./remote.ts"
+import { clearRemote, diskFiles, remoteStatusText, saveRemote, tlsFor, webSocketWithTls } from "./remote.ts"
 import { kindsOf, searchText } from "./search.ts"
 import { repoRootFor } from "./repo.ts"
 import { installService, restartService, serviceStatus, uninstallService } from "./launchd.ts"
@@ -82,6 +84,15 @@ const endpointOf = Effect.gen(function* () {
 /** The `Authorization` header a remote board needs; none for the local server. */
 const authHeaders = (endpoint: Endpoint): Record<string, string> => endpoint.kind === "remote" ? { authorization: `Bearer ${endpoint.token}` } : {}
 
+/** The WebSocket to a board, with the token and, for an https board, this machine's trusted CAs (tlsFor). */
+const boardSocket = (endpoint: Endpoint) => {
+  const options = { headers: authHeaders(endpoint) }
+  const boardTls = tlsFor(endpoint)
+  return boardTls === undefined
+    ? BunSocket.layerWebSocket(endpoint.wsUrl, options)
+    : Socket.layerWebSocket(endpoint.wsUrl, options).pipe(Layer.provide(Layer.succeed(Socket.WebSocketConstructor)(webSocketWithTls(boardTls))))
+}
+
 /**
  * Runs `use` with a client connected to `endpoint` as this environment's caller; any failure becomes a
  * CliFailure. `whenDown` runs instead when no local server answers; a remote board never falls back to this
@@ -95,7 +106,7 @@ const connectTo = <A, E, B = never>(
 ) =>
   Effect.gen(function* () {
     const { env, now } = yield* CliEnv
-    const socket = BunSocket.layerWebSocket(endpoint.wsUrl, { headers: authHeaders(endpoint) })
+    const socket = boardSocket(endpoint)
     const headers = identityHeaders(env)
     const checked = endpoint.kind === "remote" && options.checkVersion !== false
       ? (client: CelloClient["Service"]) => Effect.andThen(boxVersionCheck(client), use(client))
@@ -505,12 +516,13 @@ const milestoneOrFail = (milestones: ReadonlyArray<Milestone>, name: string, pro
 const saveScreenshots = (shots: ReadonlyArray<ScreenshotFile>) =>
   Effect.gen(function* () {
     const endpoint = yield* endpointOf
+    const boardTls = tlsFor(endpoint) as { ca: string[] } | undefined
     const saved = new Map<string, string>()
     for (const { attachment, file: relative } of shots) {
       const file = path.join(os.tmpdir(), relative)
       const ok = yield* Effect.promise(async () => {
         try {
-          const response = await fetch(`${endpoint.httpUrl}/attachments/${attachment.id}`, { headers: authHeaders(endpoint) })
+          const response = await fetch(`${endpoint.httpUrl}/attachments/${attachment.id}`, { headers: authHeaders(endpoint), tls: boardTls })
           if (!response.ok) return false
           fs.mkdirSync(path.dirname(file), { recursive: true })
           await Bun.write(file, await response.arrayBuffer())

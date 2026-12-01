@@ -237,7 +237,7 @@ cello remote clear                               # back to this Mac's server
 - **Nothing falls back to this Mac.** With the board down, every command fails with \`Can't reach the board at <url>\`, \`cello backup\` included. Nothing is queued.
 - **The board must be at least as new as this cello.** An older one is refused, since it would drop fields it doesn't know.
 - **\`cello restore\` runs on the box**, where the server can be stopped: it prints the commands.
-- **TLS:** a box behind Caddy's internal CA needs that root trusted by Bun. Point \`NODE_EXTRA_CA_CERTS\` at the exported root, or set \`NODE_USE_SYSTEM_CA=1\` when the Mac's keychain trusts it.
+- **TLS:** for an https board, \`cello\` trusts the certificates this Mac trusts (the system keychain), so a box behind Caddy's internal CA works once the Mac trusts Caddy's root. Nothing needs setting. If it still fails with \`unable to get local issuer certificate\`, the root isn't in the keychain: add it there, or as a fallback point \`NODE_EXTRA_CA_CERTS\` at the exported root.
 
 ## Backups
 
