@@ -169,6 +169,9 @@ test("Chat home empty -> send -> centered thread with docked grouped list, Board
 
   await caption(page, "Send from Chat home: the draft stays, locked, until the message lands; then the thread opens and the sidebar folds to its rail")
   await page.getByRole("button", { name: "File ideas in Backlog" }).click()
+  // The chip puts the caret after its text on the next frame; type over it only once it has.
+  await expect(composer).toHaveValue("File these ideas in Backlog: ")
+  await expect(composer).toHaveJSProperty("selectionStart", "File these ideas in Backlog: ".length)
   await composer.fill("File these 2 ideas for ThaiLookup search: fuzzy match for romanized input, search by tone")
   await composer.press("Enter")
   await expect(composer).toBeDisabled()
@@ -457,6 +460,108 @@ test("Chat home with threads, Waiting for you badge, opening a thread, Open full
   await expect(chatPanel(page)).toHaveCount(0)
   await chatToggle(page).click()
   await expect(page).toHaveURL(new RegExp(`/chat\\?project=${thaiKey}$`))
+})
+
+/** The element's left and right edges, in px. */
+const edges = async (locator: ReturnType<Page["locator"]>) => {
+  const box = (await locator.boundingBox())!
+  return { left: box.x, right: box.x + box.width }
+}
+
+test("Chat side: left of the board by default on a project page and Chat home, the panel's Move button and Settings switch it, the task pane stays far right", async ({
+  page,
+  cello,
+}) => {
+  const key = uniqueKey("SIDE")
+  const project = await seedProject(cello, "ThaiLookup", key)
+  const { statuses } = await defaultWorkspace(cello)
+  for (const title of ["Autocomplete flickers on slow 3G", "Dark mode for word cards"]) {
+    await cello.run((c) =>
+      c["task.create"]({ commandId: newCommandId(), projectId: project.id, statusId: statuses["Todo"]!.id, title }),
+    )
+  }
+  await installFakeChat(page, {
+    ...initialChatState,
+    status: { status: "ready", detail: null, claude: { path: "/Users/me/.local/bin/claude", version: "2.1.333" } },
+    sessionId: SESSION_1,
+    threads: [{ sessionId: SESSION_1, title: "Tidy ThaiLookup Todo", updatedAt: Date.now() - 60_000 }],
+    items: [
+      { kind: "user", text: "What's in Todo?" },
+      { kind: "assistant", id: "m1", text: `Two tasks: ${key}-1 and ${key}-2.` },
+    ],
+  })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  // The board's area in the page's grid (its columns may run on under a panel, as they always have).
+  const board = page.locator("[data-project-page]")
+  const taskPane = page.getByRole("complementary", { name: `${key}-1 details` })
+
+  await caption(page, "By default the chat opens left of the board, its resize handle on the edge facing the board")
+  await page.goto(`/${key}/issues`)
+  await expect(page.locator("[data-column]").first()).toBeVisible()
+  await page.keyboard.press(modE)
+  const panel = chatPanel(page)
+  await expect(panel).toHaveAttribute("data-chat-side", "left")
+  await animationsSettled(page)
+  const chatLeft = await edges(panel)
+  expect(chatLeft.right).toBeLessThanOrEqual((await edges(board)).left)
+  const handle = await edges(panel.getByRole("separator", { name: "Resize chat" }))
+  expect(Math.abs((handle.left + handle.right) / 2 - chatLeft.right)).toBeLessThan(6)
+  await page.mouse.move(0, 0)
+  await snapPair(page, "chat-side-left")
+
+  await caption(page, "An open task sits on the far right, past the board")
+  await page.locator(`[data-task-key="${key}-1"]`).first().click()
+  await expect(taskPane).toBeVisible()
+  await animationsSettled(page)
+  expect((await edges(board)).right).toBeLessThanOrEqual((await edges(taskPane)).left)
+  expect((await edges(taskPane)).right).toBeGreaterThan(1430)
+  await page.mouse.move(0, 0)
+  await snapPair(page, "chat-side-left-task")
+
+  await caption(page, "At 1024px the sidebar folds to its rail and the order holds, with the task pane and without")
+  await page.setViewportSize({ width: 1024, height: 900 })
+  await expect(page.locator("aside[data-sidebar]")).toHaveAttribute("data-sidebar", "rail")
+  expect((await edges(panel)).right).toBeLessThanOrEqual((await edges(board)).left)
+  await snapPair(page, "chat-side-left-task-1024")
+  await taskPane.getByRole("button", { name: /^Close/ }).click()
+  await expect(taskPane).toHaveCount(0)
+  await page.mouse.move(0, 0)
+  await snapPair(page, "chat-side-left-1024")
+  await page.setViewportSize({ width: 1440, height: 900 })
+
+  await caption(page, "Move chat to the right, from the panel's header: the same chat, now right of the board")
+  await panel.getByRole("button", { name: "Move chat to the right" }).click()
+  await expect(panel).toHaveAttribute("data-chat-side", "right")
+  await expect(panel.locator('[data-chat-item="assistant"]')).toContainText("Two tasks")
+  expect((await edges(board)).right).toBeLessThanOrEqual((await edges(panel)).left)
+  await page.mouse.move(0, 0)
+  await snapPair(page, "chat-side-right")
+  await page.locator(`[data-task-key="${key}-1"]`).first().click()
+  await expect(taskPane).toBeVisible()
+  await animationsSettled(page)
+  expect((await edges(panel)).right).toBeLessThanOrEqual((await edges(taskPane)).left)
+  expect((await edges(taskPane)).right).toBeGreaterThan(1430)
+  await page.mouse.move(0, 0)
+  await snapPair(page, "chat-side-right-task")
+
+  await caption(page, "Open full: on Chat home the docked board takes the left and the chat the right")
+  await panel.getByRole("button", { name: "Open full" }).click()
+  await expect(page).toHaveURL(new RegExp(`/chat/${SESSION_1}`))
+  const docked = page.locator("[data-chat-docked-board]")
+  const composer = page.getByLabel("Message Cello chat")
+  await expect(docked).toBeVisible()
+  expect((await edges(docked)).right).toBeLessThanOrEqual((await edges(composer)).left)
+  await expect(page.getByRole("button", { name: "Dock to the board" })).toBeVisible()
+
+  await caption(page, "Settings → Chat → Chat side: Left puts the chat back, on Chat home too")
+  await page.goto("/settings")
+  const sides = page.getByRole("radiogroup", { name: "Chat side" })
+  await expect(sides.getByRole("radio", { name: "Right" })).toHaveAttribute("aria-checked", "true")
+  await sides.getByRole("radio", { name: "Left" }).click()
+  await expect(sides.getByRole("radio", { name: "Left" })).toHaveAttribute("aria-checked", "true")
+  await page.goto(`/chat/${SESSION_1}?project=${key}`)
+  await expect(docked).toBeVisible()
+  expect((await edges(composer)).right).toBeLessThanOrEqual((await edges(docked)).left)
 })
 
 test("Chat home failures: a send that fails keeps the draft with Try again, a bad or rejected address says it can't open, an unknown ?project reads as All projects", async ({
