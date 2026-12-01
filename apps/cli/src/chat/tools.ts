@@ -226,7 +226,7 @@ export const readTools = (deps: ToolDeps): ReadonlyArray<ChatTool> => {
         })
         const parentKey = related?.edges.find((e) => e.kind === "subtask" && e.from === related.root)?.to
         const comments = detail.comments.filter((c) => c.deletedAt === null).slice(-10).reverse().map((c) => ({
-          author: detail.actors.find((a) => a.id === c.actorId)?.name ?? "Someone",
+          author: nameOf(detail.actors, c.actorId, "Someone"),
           at: new Date(c.createdAt).toISOString(),
           body: cut(c.body, 1024),
         }))
