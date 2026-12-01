@@ -45,8 +45,11 @@ export class NamesNotFound extends Data.TaggedError("NamesNotFound")<{
 /** A write whose answer didn't come in time: it may or may not have committed. */
 export class OutcomeUnknown extends Data.TaggedError("OutcomeUnknown")<{}> {}
 
-/** The board's refusals before anything is written, names that matched nothing, and a lost connection. */
-export type ReadError = NotFound | Invalid | NamesNotFound | RpcClientError
+/** A read before the writes, with limits, got no answer in time (or the call's time ran out): nothing was written. */
+export class BoardTimeout extends Data.TaggedError("BoardTimeout")<{}> {}
+
+/** The board's refusals before anything is written, names that matched nothing, a read too slow and a lost connection. */
+export type ReadError = NotFound | Invalid | NamesNotFound | BoardTimeout | RpcClientError
 type WriteError = NotFound | Invalid | VersionConflict
 
 const isWriteError = <E>(error: E): error is Extract<E, WriteError> =>
@@ -59,7 +62,10 @@ export interface Failure {
   readonly error: WriteError | OutcomeUnknown
 }
 
-/** `result` holds the items done before `failed`; the ones after it never ran. A stop leaves `failed` null. */
+/**
+ * `result` holds the items done before `failed`; the ones after it never ran. A stop (the signal, or no time left
+ * to start an RPC) leaves `failed` null: the item it reached may have committed some of its RPCs.
+ */
 export interface Outcome<A> {
   readonly result: A
   readonly used: ReadonlyArray<string>
@@ -172,23 +178,37 @@ const expectedOf = (expect: Versions | undefined, key: string) =>
   expect === undefined ? undefined : Object.entries(expect).find(([k]) => k.toUpperCase() === key.toUpperCase())?.[1]
 
 /**
- * The ids a call sends and commits; `write` sends one RPC under its id, and a board refusal, a deadline or a stop
- * becomes Stopped. With limits, no RPC starts after `total`, or once `signal` aborted.
+ * The ids a call sends and commits. `read` runs a read before the writes, and `write` sends one RPC under its id;
+ * a board refusal, a deadline or a stop becomes Stopped. With limits, each RPC (read or write) gets `rpc` to answer,
+ * none starts after `total`, and no write starts once `signal` aborted. A write whose answer is lost (no answer in
+ * time, the connection gone) has an unknown outcome, so the items committed before it stay reported.
  */
 const recorder = (ids: CommandIds, limits: Limits | undefined) =>
   Effect.map(Clock.currentTimeMillis, (start) => {
     const used: string[] = []
     const committed: string[] = []
     const ends = limits === undefined ? Infinity : start + Duration.toMillis(limits.total)
+    const timeLeft = Effect.map(Clock.currentTimeMillis, (now) => now < ends)
+    const read = <A, E, R>(call: Effect.Effect<A, E, R>): Effect.Effect<A, E | BoardTimeout, R> =>
+      limits === undefined
+        ? call
+        : Effect.gen(function* () {
+          if (!(yield* timeLeft)) return yield* new BoardTimeout()
+          return yield* Effect.timeoutOrElse(call, { duration: limits.rpc, orElse: () => Effect.fail(new BoardTimeout()) })
+        })
     const write = <A, E, R>(item: number, rpc: WriteRpc, call: (commandId: string) => Effect.Effect<A, E, R>) =>
       Effect.gen(function* () {
-        if (limits?.signal?.aborted) return yield* new Stopped({ failure: null })
-        if ((yield* Clock.currentTimeMillis) >= ends) return yield* new Stopped({ failure: { item, rpc, error: new OutcomeUnknown() } })
+        if (limits?.signal?.aborted || !(yield* timeLeft)) return yield* new Stopped({ failure: null })
         const commandId = ids(item, rpc)
         used.push(commandId)
+        const unknown = () => new Stopped({ failure: { item, rpc, error: new OutcomeUnknown() } })
         const sent = limits === undefined
           ? call(commandId)
-          : Effect.timeoutOrElse(call(commandId), { duration: limits.rpc, orElse: () => Effect.fail(new Stopped({ failure: { item, rpc, error: new OutcomeUnknown() } })) })
+          : Effect.catchIf(
+            Effect.timeoutOrElse(call(commandId), { duration: limits.rpc, orElse: () => Effect.fail(unknown()) }),
+            (error) => Predicate.isTagged(error, "RpcClientError"),
+            () => Effect.fail(unknown()),
+          )
         const result = yield* Effect.catchIf(sent, isWriteError, (error) => Effect.fail(new Stopped({ failure: { item, rpc, error } })))
         committed.push(commandId)
         return result
@@ -207,8 +227,10 @@ const recorder = (ids: CommandIds, limits: Limits | undefined) =>
         }
         return { result: done, used, committed, failed: null } satisfies Outcome<A[]>
       })
-    return { write, batch }
+    return { read, write, batch }
   })
+
+type Read = <A, E, R>(call: Effect.Effect<A, E, R>) => Effect.Effect<A, E | BoardTimeout, R>
 
 export class TaskActions extends Context.Service<TaskActions, {
   readonly list: (input: {
@@ -221,13 +243,13 @@ export class TaskActions extends Context.Service<TaskActions, {
   }) => Effect.Effect<{ list: TaskList; tasks: ReadonlyArray<Task>; total: number; truncated: boolean }, ReadError>
   readonly get: (key: string, options?: { readonly related?: boolean }) => Effect.Effect<{ detail: TaskDetail; related: TaskGraph | null }, ReadError>
   /** The reads and name lookups of `create`, writing nothing: chat's preview. */
-  readonly prepareCreate: (input: { readonly project: ProjectRef; readonly items: ReadonlyArray<CreateItem> }) => Effect.Effect<CreatePlan, ReadError>
+  readonly prepareCreate: (input: { readonly project: ProjectRef; readonly items: ReadonlyArray<CreateItem> }, limits?: Limits) => Effect.Effect<CreatePlan, ReadError>
   readonly create: (
     ids: CommandIds,
     input: { readonly project: ProjectRef; readonly items: ReadonlyArray<CreateItem>; readonly limits?: Limits },
   ) => Effect.Effect<Outcome<ReadonlyArray<Written<Task>>> & { readonly context: ProjectContext }, ReadError>
   /** The reads and name lookups of `change`, writing nothing: chat's preview. */
-  readonly prepareChange: (items: ReadonlyArray<ChangeItem>) => Effect.Effect<ChangePlan, ReadError>
+  readonly prepareChange: (items: ReadonlyArray<ChangeItem>, limits?: Limits) => Effect.Effect<ChangePlan, ReadError>
   readonly change: (
     ids: CommandIds,
     input: { readonly items: ReadonlyArray<ChangeItem>; readonly expect?: Versions; readonly limits?: Limits },
@@ -235,7 +257,9 @@ export class TaskActions extends Context.Service<TaskActions, {
   readonly comment: (
     ids: CommandIds,
     input: { readonly key: string; readonly body: string; readonly files?: ReadonlyArray<EvidenceFile>; readonly limits?: Limits },
-  ) => Effect.Effect<Outcome<Written<Comment> | null>, ReadError>
+  ) => Effect.Effect<Outcome<Written<Comment> | null> & { readonly task: Task }, ReadError>
+  /** The tasks `archive` would archive, writing nothing: chat's preview. A key twice in the batch is refused. */
+  readonly prepareArchive: (keys: ReadonlyArray<string>, limits?: Limits) => Effect.Effect<ReadonlyArray<Task>, ReadError>
   readonly archive: (
     ids: CommandIds,
     input: { readonly keys: ReadonlyArray<string>; readonly limits?: Limits },
@@ -243,7 +267,7 @@ export class TaskActions extends Context.Service<TaskActions, {
 }>()("cello/TaskActions") {
   static readonly layer: Layer.Layer<TaskActions, never, CelloClient> = Layer.effect(TaskActions, Effect.gen(function* () {
     const client = yield* CelloClient
-    const taskOf = (key: string) => Effect.map(client["task.get"]({ key }), (d) => d.task)
+    const taskOf = (read: Read, key: string) => Effect.map(read(client["task.get"]({ key })), (d) => d.task)
 
     const list = Effect.fn("TaskActions.list")(function* (input: Parameters<TaskActions["Service"]["list"]>[0]) {
       const found = yield* client["task.list"]({
@@ -265,8 +289,8 @@ export class TaskActions extends Context.Service<TaskActions, {
       return { detail, related }
     })
 
-    const prepareCreate = Effect.fn("TaskActions.prepareCreate")(function* (input: { readonly project: ProjectRef; readonly items: ReadonlyArray<CreateItem> }) {
-      const context = yield* client["context"]({ project: input.project })
+    const planCreate = (read: Read, input: { readonly project: ProjectRef; readonly items: ReadonlyArray<CreateItem> }) => Effect.gen(function* () {
+      const context = yield* read(client["context"]({ project: input.project }))
       const key = context.project.key
       const names = nameChecker()
       const resolved = input.items.map((item) => ({
@@ -277,16 +301,20 @@ export class TaskActions extends Context.Service<TaskActions, {
         priority: item.priority === undefined ? undefined : names.found(key, priorityOf(item.priority)),
       }))
       if (names.problems.length) return yield* new NamesNotFound({ problems: names.problems })
-      const parents = yield* Effect.forEach(input.items, (item) => item.parent === undefined ? Effect.succeed(undefined) : taskOf(item.parent))
+      const parents = yield* Effect.forEach(input.items, (item) => item.parent === undefined ? Effect.succeed(undefined) : taskOf(read, item.parent))
       return { context, items: resolved.map((r, i) => ({ ...r, parent: parents[i] })) } satisfies CreatePlan
+    })
+
+    const prepareCreate = Effect.fn("TaskActions.prepareCreate")(function* (input: { readonly project: ProjectRef; readonly items: ReadonlyArray<CreateItem> }, limits?: Limits) {
+      return yield* planCreate((yield* recorder(commandIds.fresh, limits)).read, input)
     })
 
     const create = Effect.fn("TaskActions.create")(function* (
       ids: CommandIds,
       input: { readonly project: ProjectRef; readonly items: ReadonlyArray<CreateItem>; readonly limits?: Limits },
     ) {
-      const { context, items } = yield* prepareCreate(input)
       const run = yield* recorder(ids, input.limits)
+      const { context, items } = yield* planCreate(run.read, input)
       const outcome = yield* run.batch(items, ({ item, status, labels, milestone, priority, parent }, i) =>
         run.write(i, "create", (commandId) =>
           client["task.create"]({
@@ -304,8 +332,8 @@ export class TaskActions extends Context.Service<TaskActions, {
       return { ...outcome, context }
     })
 
-    const prepareChange = Effect.fn("TaskActions.prepareChange")(function* (items: ReadonlyArray<ChangeItem>) {
-      const details = yield* Effect.forEach(items, (item) => client["task.get"]({ key: item.key }))
+    const planChange = (read: Read, items: ReadonlyArray<ChangeItem>) => Effect.gen(function* () {
+      const details = yield* Effect.forEach(items, (item) => read(client["task.get"]({ key: item.key })))
       // Every task is read before the first write, so a second item for one task would carry a stale version.
       const twice = details.find((d, i) => details.findIndex((other) => other.task.id === d.task.id) !== i)
       if (twice) return yield* new Invalid({ field: "items", reason: `${twice.task.key} is in the batch twice; put its changes in one item` })
@@ -325,7 +353,7 @@ export class TaskActions extends Context.Service<TaskActions, {
         }
       })
       if (names.problems.length) return yield* new NamesNotFound({ problems: names.problems })
-      const keyed = (key: string | null | undefined) => key === undefined || key === null ? Effect.succeed(key) : taskOf(key)
+      const keyed = (key: string | null | undefined) => key === undefined || key === null ? Effect.succeed(key) : taskOf(read, key)
       return {
         items: yield* Effect.forEach(resolved, (r) =>
           Effect.gen(function* () {
@@ -334,12 +362,16 @@ export class TaskActions extends Context.Service<TaskActions, {
       } satisfies ChangePlan
     })
 
+    const prepareChange = Effect.fn("TaskActions.prepareChange")(function* (items: ReadonlyArray<ChangeItem>, limits?: Limits) {
+      return yield* planChange((yield* recorder(commandIds.fresh, limits)).read, items)
+    })
+
     const change = Effect.fn("TaskActions.change")(function* (
       ids: CommandIds,
       input: { readonly items: ReadonlyArray<ChangeItem>; readonly expect?: Versions; readonly limits?: Limits },
     ) {
-      const { items } = yield* prepareChange(input.items)
       const run = yield* recorder(ids, input.limits)
+      const { items } = yield* planChange(run.read, input.items)
       return yield* run.batch(items, (plan, i) =>
         Effect.gen(function* () {
           const { item, detail, priority, add, remove, milestone, status, parent, before, after } = plan
@@ -387,20 +419,30 @@ export class TaskActions extends Context.Service<TaskActions, {
       ids: CommandIds,
       input: { readonly key: string; readonly body: string; readonly files?: ReadonlyArray<EvidenceFile>; readonly limits?: Limits },
     ) {
-      const task = yield* taskOf(input.key)
       const run = yield* recorder(ids, input.limits)
+      const task = yield* taskOf(run.read, input.key)
       const outcome = yield* run.batch([input], (item, i) =>
         run.write(i, "comment", (commandId) =>
           client["comment.add"]({ commandId, taskId: task.id, body: item.body, ...(item.files?.length ? { files: item.files } : {}) })))
-      return { ...outcome, result: outcome.result[0] ?? null }
+      return { ...outcome, result: outcome.result[0] ?? null, task }
+    })
+
+    const planArchive = (read: Read, keys: ReadonlyArray<string>) => Effect.gen(function* () {
+      const twice = keys.find((key, i) => keys.findIndex((other) => other.toUpperCase() === key.toUpperCase()) !== i)
+      if (twice !== undefined) return yield* new Invalid({ field: "keys", reason: `${twice.toUpperCase()} is in the batch twice` })
+      return yield* Effect.forEach(keys, (key) => taskOf(read, key))
+    })
+
+    const prepareArchive = Effect.fn("TaskActions.prepareArchive")(function* (keys: ReadonlyArray<string>, limits?: Limits) {
+      return yield* planArchive((yield* recorder(commandIds.fresh, limits)).read, keys)
     })
 
     const archive = Effect.fn("TaskActions.archive")(function* (ids: CommandIds, input: { readonly keys: ReadonlyArray<string>; readonly limits?: Limits }) {
-      const tasks = yield* Effect.forEach(input.keys, taskOf)
       const run = yield* recorder(ids, input.limits)
+      const tasks = yield* planArchive(run.read, input.keys)
       return yield* run.batch(tasks, (task, i) => run.write(i, "archive", (commandId) => client["task.archive"]({ commandId, id: task.id })))
     })
 
-    return TaskActions.of({ list, get, prepareCreate, create, prepareChange, change, comment, archive })
+    return TaskActions.of({ list, get, prepareCreate, create, prepareChange, change, comment, prepareArchive, archive })
   }))
 }
