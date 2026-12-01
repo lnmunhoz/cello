@@ -1,6 +1,6 @@
 import { type ChatEvent, initialChatState } from "@cello/domain/chat"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { type ChatChild, ChatHost, type ChildHandlers } from "./ChatHost.ts"
+import { type ChatChild, ChatHost, type ChildHandlers, scrubStderr } from "./ChatHost.ts"
 
 /** Children that record what they're told; a test plays their side through `handlers`. */
 const fakeChildren = () => {
@@ -290,18 +290,29 @@ describe("ChatHost", () => {
     expect(setup("{oops").host.state.status.status).toBe("stopped")
   })
 
-  it("the window closing denies an open card to the child and closes it in the state", () => {
+  it("the window closing with a card open stops the turn: no write queued behind it opens a card with no window", () => {
     const { host, children, say } = setup()
     host.command({ kind: "status" })
     say({ kind: "userMessage", id: "u1", text: "move them" })
     say(CARD)
     host.windowClosed()
-    expect(children.runs[0]!.written.at(-1)).toEqual({ kind: "decide", requestId: "r1", allow: false })
+    expect(children.runs[0]!.written.at(-1)).toEqual({ kind: "stop" })
+    // The child closes the card (the model reads it as closed, not cancelled) and ends the turn.
+    say({ kind: "approvalResolved", requestId: "r1", outcome: "closed", kept: 0 })
+    say({ kind: "turnEnded", reason: "stopped" })
     expect(host.state.openCard).toBeNull()
-    expect(host.state.items.at(-1)).toEqual({ kind: "card", title: "Move 2 tasks", outcome: "closed" })
-    // Nothing to deny the second time.
+    expect(host.state.items).toContainEqual({ kind: "card", title: "Move 2 tasks", outcome: "closed" })
+    // Nothing to stop the second time.
     host.windowClosed()
     expect(children.runs[0]!.written).toHaveLength(2)
+  })
+
+  it("the window closing with no card open leaves a running reply alone", () => {
+    const { host, children, say } = setup()
+    host.command({ kind: "status" })
+    say({ kind: "userMessage", id: "u1", text: "what's open?" })
+    host.windowClosed()
+    expect(children.runs[0]!.written).toEqual([{ kind: "status" }])
   })
 
   it("a board switch stops the child and forgets the old board's chat; the next command starts a child for the new one", () => {
@@ -341,3 +352,17 @@ describe("ChatHost", () => {
     expect(host.state.openCard).toBeNull()
   })
 })
+
+describe("scrubStderr: what an exit's detail may show of the child's stderr", () => {
+  it("drops lines that look like a secret: KEY=value, or a long token", () => {
+    const stderr = [
+      "level=WARN msg=\"Claude Code stopped (Error: exited with code 1)\"",
+      "ANTHROPIC_AUTH_TOKEN=sk-ant-oat01-abcdefghijklmnop",
+      "key helper said: sk-ant-api03-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789",
+      "token 0123456789abcdef0123456789abcdef01234567",
+      "Can't reach the board at http://127.0.0.1:4757.",
+    ].join("\n")
+    expect(scrubStderr(stderr)).toBe("level=WARN msg=\"Claude Code stopped (Error: exited with code 1)\"\nCan't reach the board at http://127.0.0.1:4757.")
+  })
+})
+

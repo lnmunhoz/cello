@@ -96,9 +96,12 @@ export class ChatHost {
     if (command.kind === "send") this.#sendPending = true
   }
 
-  /** The window closed: an open card resolves as deny. */
+  /**
+   * The window closed with a card open: the turn stops, so the card closes (the model reads it as closed) and no
+   * write queued behind it opens a card with no window. A reply with no card open runs on.
+   */
   windowClosed(): void {
-    this.#closeCard()
+    if (this.#state.openCard) this.#child?.write(ndjson({ kind: "stop" }))
   }
 
   /** An open card: the child is told to deny it, and the panel shows it closed. */
@@ -228,7 +231,17 @@ export class ChatHost {
   }
 }
 
-/** Runs `<command> chat serve` with `env`. Its stderr is free text: it goes to `log`, and the last of it explains an exit. */
+/** An env-style `KEY=value`, or a run of 32 token characters (an API key, a hex or base64 secret). */
+const SECRET_LINE = /\b[A-Z][A-Z0-9_]{2,}=\S|[A-Za-z0-9_+-]{32,}/
+
+/** The child's stderr without the lines that look like a secret: what an exit's detail may show on the panel. */
+export const scrubStderr = (stderr: string): string =>
+  stderr.split("\n").filter((line) => !SECRET_LINE.test(line)).join("\n")
+
+/**
+ * Runs `<command> chat serve` with `env`. Its stderr is free text: it goes to `log`, and the last of it, scrubbed of
+ * anything that looks like a secret, explains an exit.
+ */
 export const spawnServe = (
   command: string,
   env: Readonly<Record<string, string | undefined>>,
@@ -251,7 +264,7 @@ export const spawnServe = (
   // A write after it exited fails with EPIPE; its exit already says what happened.
   child.stdin!.on("error", () => {})
   child.on("error", (error) => exit(null, `Couldn't run ${command}: ${error.message}`))
-  child.on("close", (code) => exit(code, stderr.trim() || null))
+  child.on("close", (code) => exit(code, scrubStderr(stderr).trim() || null))
   return {
     write: (line) => {
       if (child.stdin!.writable) child.stdin!.write(line)
