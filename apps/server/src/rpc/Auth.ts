@@ -10,7 +10,6 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import { AUTH_COOKIE } from "@cello/host/token"
 
-export { AUTH_COOKIE }
 export const LOGIN_PATH = "/login"
 /** 400 days, the longest browsers keep a cookie. */
 const COOKIE_MAX_AGE = 34_560_000

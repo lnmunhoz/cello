@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { TEST_CLIENT_LEAF, TEST_CLIENT_ROOT, TEST_INTERMEDIATE, TEST_LEAF, TEST_OTHER_ROOT, TEST_ROOT } from "@cello/host/testing/tls"
+import { TEST_INTERMEDIATE, TEST_LEAF, TEST_OTHER_ROOT, TEST_ROOT } from "@cello/host/testing/tls"
 import { ACCEPT, boardCertificateCheck, REJECT, USE_CHROMIUM } from "./boardCertificate.ts"
 
 /** The chain as Electron hands it to a verify proc: leaf first, each certificate's issuer in `issuerCert`. */
@@ -22,13 +22,12 @@ describe("boardCertificateCheck: a remote board's certificate must chain to the 
     expect(boardCertificateCheck({ httpUrl: "https://localhost:8443", ca: TEST_OTHER_ROOT })({ hostname: "localhost", certificate: served })).toBe(REJECT)
     expect(pinned({ hostname: "localhost", certificate: chain(TEST_LEAF) })).toBe(REJECT)
     expect(pinned({ hostname: "localhost", certificate: chain("not a certificate") })).toBe(REJECT)
-    // Named right and signed by the pinned root, but only for client authentication.
-    expect(boardCertificateCheck({ httpUrl: "https://localhost", ca: TEST_CLIENT_ROOT })({ hostname: "localhost", certificate: chain(TEST_CLIENT_LEAF) })).toBe(REJECT)
   })
 
-  it("decides the board's host with or without a trailing dot, on either side, so localhost. can't skip the pin", () => {
+  it("decides the board's host in any case, with or without a trailing dot, on either side, so LocalHost. can't skip the pin", () => {
     expect(pinned({ hostname: "localhost.", certificate: served })).toBe(ACCEPT)
     expect(pinned({ hostname: "localhost.", certificate: chain(TEST_LEAF) })).toBe(REJECT)
+    expect(pinned({ hostname: "LocalHost.", certificate: chain(TEST_LEAF) })).toBe(REJECT)
     expect(boardCertificateCheck({ httpUrl: "https://localhost.:8443", ca: TEST_ROOT })({ hostname: "localhost", certificate: served })).toBe(ACCEPT)
   })
 

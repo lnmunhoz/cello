@@ -51,15 +51,58 @@ export const rootOf = (chain: ReadonlyArray<X509Certificate>, roots: ReadonlyArr
     roots.find((root) => top.checkIssued(root) && top.verify(root.publicKey))
 }
 
-/** The certificates a TLS peer sent, leaf first; Bun adds the trusted root the handshake found. */
-const peerChain = (peer: tls.DetailedPeerCertificate): ReadonlyArray<X509Certificate> => {
+/**
+ * The certificates a TLS stack handed over as links (Node's peer certificate, Electron's verify request), leaf
+ * first and each once: a self-signed root may name itself as its issuer. Throws on one that isn't a certificate.
+ */
+export const linkedChain = <L>(first: L | undefined, certOf: (link: L) => string | Buffer | undefined, next: (link: L) => L | undefined): ReadonlyArray<X509Certificate> => {
   const chain: Array<X509Certificate> = []
-  const seen = new Set<string>()
-  for (let cert: tls.DetailedPeerCertificate | undefined = peer; cert?.raw && !seen.has(cert.fingerprint256); cert = cert.issuerCertificate) {
-    seen.add(cert.fingerprint256)
-    chain.push(new X509Certificate(cert.raw))
+  for (let link = first; link !== undefined; link = next(link)) {
+    const bytes = certOf(link)
+    if (!bytes) break
+    const cert = new X509Certificate(bytes)
+    if (chain.some((seen) => seen.fingerprint256 === cert.fingerprint256)) break
+    chain.push(cert)
   }
   return chain
+}
+
+/** A host as certificates name it: lowercase, no IPv6 brackets, no trailing dot (checkHost misses `localhost.`). */
+export const bareHost = (hostname: string): string => hostname.replace(/^\[|\]$/g, "").replace(/\.+$/, "").toLowerCase()
+
+/** TLS server authentication, the extended key usage a board's certificate must have. */
+const SERVER_AUTH = "1.3.6.1.5.5.7.3.1"
+
+/** The leaf first, then whatever signed each one, by signature rather than the order sent; the rest are left out. */
+const inIssuerOrder = (sent: ReadonlyArray<X509Certificate>): ReadonlyArray<X509Certificate> => {
+  const rest = sent.slice(1)
+  const chain = sent.slice(0, 1)
+  for (let i = 0; i >= 0;) {
+    const cert = chain.at(-1)!
+    i = rest.findIndex((issuer) => cert.checkIssued(issuer) && cert.verify(issuer.publicKey))
+    if (i >= 0) chain.push(...rest.splice(i, 1))
+  }
+  return chain
+}
+
+/**
+ * Does the chain a server sent (leaf first, any order after) prove `host` (bareHost'd) at `now` under one of
+ * `roots`? The leaf must name the host in its subject alt names and be for TLS servers, not a CA; each certificate
+ * above it must be a CA signed by the next; the top must be one of the roots or signed by one; and all of them,
+ * the root too, must be in date.
+ * shortcut: Node's X509Certificate doesn't expose pathLenConstraint, so an intermediate's pathlen (Caddy's is 0)
+ * isn't enforced; parse basicConstraints from `cert.raw` if a pinned root's owner ever issues sub-CAs.
+ */
+export const chainsTo = (sent: ReadonlyArray<X509Certificate>, roots: ReadonlyArray<X509Certificate>, now: number, host: string): boolean => {
+  const chain = inIssuerOrder(sent)
+  const leaf = chain[0]
+  if (leaf === undefined) return false
+  const inDate = (cert: X509Certificate) => Date.parse(cert.validFrom) <= now && now <= Date.parse(cert.validTo)
+  const named = net.isIP(host) ? leaf.checkIP(host) !== undefined : leaf.checkHost(host, { subject: "never" }) !== undefined
+  const forServers = !leaf.ca && leaf.keyUsage?.includes(SERVER_AUTH) === true
+  const linked = chain.every((cert, i) => inDate(cert) && (i === 0 || cert.ca))
+  const root = rootOf(chain, roots.filter((cert) => cert.ca))
+  return named && forServers && linked && root !== undefined && inDate(root)
 }
 
 /** The roots this machine trusts (`system`) and the public ones Bun ships (`bundled`, Mozilla's set). */
@@ -76,7 +119,7 @@ export interface CaStores {
 export const findBoardRoot = (httpUrl: string, stores: CaStores, timeoutMs = 10_000): Promise<string> =>
   new Promise((resolve, reject) => {
     const url = new URL(httpUrl)
-    const host = url.hostname.replace(/^\[|\]$/g, "")
+    const host = bareHost(url.hostname)
     const fail = (message: string) => {
       socket.destroy()
       reject(new Error(message))
@@ -95,7 +138,7 @@ export const findBoardRoot = (httpUrl: string, stores: CaStores, timeoutMs = 10_
       // Public roots too, so a public CA's certificate gets its own refusal rather than a TLS error.
       ca: [...stores.system, ...stores.bundled],
     }, () => {
-      const chain = peerChain(socket.getPeerCertificate(true))
+      const chain = linkedChain(socket.getPeerCertificate(true), (cert) => cert.raw, (cert) => cert.issuerCertificate)
       const root = rootOf(chain, system.filter((cert) => !isPublic.has(cert.fingerprint256)))
       if (root !== undefined) {
         socket.end()

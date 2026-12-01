@@ -10,6 +10,9 @@ import * as Schema from "effect/Schema"
 
 type Env = Readonly<Record<string, string | undefined>>
 
+/** The settings above, which the desktop app keeps from its own server: that one stays on loopback, without a token. */
+export const SERVER_NETWORK_ENV: ReadonlyArray<string> = ["CELLO_HOST", "CELLO_ALLOWED_HOSTS", "CELLO_SERVER_TOKEN", "CELLO_SERVER_TOKEN_FILE"]
+
 export interface Listen {
   readonly host: string
   readonly allowedHosts: ReadonlyArray<string>

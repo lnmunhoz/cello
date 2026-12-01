@@ -27,6 +27,9 @@ export interface ConfigFile {
 /** A setting that can't be used; the message says what to fix. */
 export class EndpointError extends Error {}
 
+/** The settings that name a board on another machine for this run, over the file (resolveEndpoint). */
+export const REMOTE_ENV: ReadonlyArray<string> = ["CELLO_URL", "CELLO_TOKEN", "CELLO_CA"]
+
 /** Where `cello remote set` saves the board's address and token. */
 export const configPath = (home: string): string => path.join(home, ".config", "cello", "config.json")
 

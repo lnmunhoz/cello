@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { AUTH_COOKIE, isAuthorized, isLoginRequest, isPageRequest, sameToken, sessionCookie } from "./Auth.ts"
+import { AUTH_COOKIE } from "@cello/host/token"
+import { isAuthorized, isLoginRequest, isPageRequest, sameToken, sessionCookie } from "./Auth.ts"
 
 const TOKEN = "t".repeat(64)
 

@@ -41,7 +41,8 @@ describe.skipIf(!image)("the server image", () => {
   let dataDir = ""
   let url = ""
 
-  // Measured on an M-series Mac with OrbStack: ~1 s idle; a container start is a real process, so UNDER_LOAD.
+  // A container start is a real process, so UNDER_LOAD. Measured on an M-series Mac with OrbStack (Dec 1): 0.4 s at
+  // load average ~12, up to 3.3 s at ~15 with a desktop e2e run alongside.
   beforeAll(async () => {
     dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "cello-image-"))
     fs.chmodSync(dataDir, 0o777) // the image runs as uid 1000, which may not own the folder on Linux

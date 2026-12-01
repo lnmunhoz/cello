@@ -5,19 +5,16 @@
 // its pid and port before opening the database (@cello/host/serverLock), so the app
 // never starts a second one against a folder a live server holds; it joins that server instead.
 import * as path from "node:path"
-import { type ConfigFile, type Endpoint, EndpointError, resolveEndpoint } from "@cello/host/endpoint"
+import { type ConfigFile, type Endpoint, EndpointError, REMOTE_ENV, resolveEndpoint } from "@cello/host/endpoint"
 import { parsePlist } from "@cello/host/launchAgent"
 import { type LockInfo, serverUrl } from "@cello/host/serverLock"
+import { SERVER_NETWORK_ENV } from "@cello/server/server/listen"
 
 type Env = Readonly<Record<string, string | undefined>>
 
 /** A board on another machine (CEL-237): its address, token and pinned root, as @cello/host/endpoint resolves it. */
 export type RemoteBoard = Extract<Endpoint, { readonly kind: "remote" }>
 
-/** A board on another machine, for the CLI (@cello/host/endpoint); never the app's own server's. */
-const REMOTE_ENV = ["CELLO_URL", "CELLO_TOKEN", "CELLO_CA"]
-/** Serving other machines (@cello/server/server/listen): the app's own server stays on loopback, without a token. */
-const SERVER_NETWORK_ENV = ["CELLO_HOST", "CELLO_ALLOWED_HOSTS", "CELLO_SERVER_TOKEN", "CELLO_SERVER_TOKEN_FILE"]
 
 const withoutKeys = (env: Env, keys: ReadonlyArray<string>): Env => Object.fromEntries(Object.entries(env).filter(([name]) => !keys.includes(name)))
 
