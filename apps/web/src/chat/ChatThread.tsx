@@ -1,6 +1,6 @@
 // The chat message stream (CEL-153), shared with slice 6's Chat home: ScrollArea with stick-to-end,
 // empty state with example prompts, user messages, folded read rows, approval cards and decided card
-// outcomes, write rows with live task links, streaming markdown, inline error NoticeBar, and expired view.
+// outcomes, write rows with live task links, streaming markdown, inline error notice, and expired view.
 import type { ChatCommand, ChatState } from "@cello/domain/chat"
 import {
   createScrollAreaController,
@@ -9,11 +9,11 @@ import {
   ScrollAreaScrollToEnd,
   ScrollAreaViewport,
 } from "@ui-sdk/react/scroll-area"
-import { ArrowRightLeftIcon, ChevronDownIcon, ChevronRightIcon, CircleAlertIcon, ListIcon, PlusIcon, SearchIcon } from "lucide-react"
+import { ArrowRightLeftIcon, ChevronDownIcon, ChevronRightIcon, ListIcon, PlusIcon, SearchIcon } from "lucide-react"
 import { useEffect, useState } from "react"
 import { Button } from "../components/ui/Button.tsx"
 import { Markdown } from "../components/ui/Markdown.tsx"
-import { NoticeBar } from "../components/ui/NoticeBar.tsx"
+import { ErrorNotice } from "./ChatStatusViews.tsx"
 import { ApprovalCard, DecidedCardRow } from "./ApprovalCard.tsx"
 import { ChatMark } from "./ChatMark.tsx"
 import { groupItems, readsSummary, type ToolItem } from "./groupItems.ts"
@@ -186,17 +186,12 @@ export function ChatThread({
           ) : null}
 
           {showError && state.error ? (
-            <NoticeBar variant="error" size="bar" layout="block" data-chat-error="">
-              <CircleAlertIcon aria-hidden className="mt-0.5 size-3.5 shrink-0 text-danger" />
-              <div className="flex min-w-0 flex-1 flex-col items-start gap-2">
-                <p className="leading-relaxed text-ink">{state.error.message}</p>
-                {onRetryError ? (
-                  <Button variant="secondary" size="sm" disabled={retryDisabled} onClick={onRetryError}>
-                    Try again
-                  </Button>
-                ) : null}
-              </div>
-            </NoticeBar>
+            <ErrorNotice
+              data-chat-error=""
+              message={state.error.message}
+              onRetry={onRetryError}
+              retryDisabled={retryDisabled}
+            />
           ) : null}
         </ScrollAreaContent>
       </ScrollAreaViewport>

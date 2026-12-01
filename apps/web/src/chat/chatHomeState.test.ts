@@ -12,8 +12,10 @@ import {
   readDockedView,
   resolveDockedProject,
   syncDockedProject,
+  syncTouched,
   touchedActionLabel,
   touchedTasksOf,
+  UNTOUCHED,
 } from "./chatHomeState.ts"
 
 const makeBoard = (): BoardState => ({
@@ -178,6 +180,44 @@ describe("chatHomeState: touched keys, project following, and docked grouped lis
     expect(touched.has("THAI-54")).toBe(false)
     expect(touched.has("THAI-55")).toBe(false)
     expect(committedWriteCount(items)).toBe(3)
+  })
+
+  it("keeps the touched tasks while a reply streams, and rebuilds them when a write's result lands", () => {
+    const write: ChatItem = {
+      kind: "tool",
+      toolUseId: "w1",
+      tool: "task_create",
+      summary: "Created THAI-52",
+      ok: true,
+      items: {
+        done: [{ key: "THAI-52", title: "Fuzzy", link: "cello://THAI-52", summary: "Created THAI-52 in Backlog" }],
+        failed: null,
+        notRun: [],
+      },
+    }
+    const first = syncTouched(UNTOUCHED, [{ kind: "user", text: "File it" }, write])
+    expect([...first.touched.keys()]).toEqual(["THAI-52"])
+
+    // A streamed delta makes a new items array and a new assistant item; the write rows are the same.
+    const streamed = syncTouched(first, [{ kind: "user", text: "File it" }, write, { kind: "assistant", id: "m1", text: "Done" }])
+    expect(streamed).toBe(first)
+
+    const moved: ChatItem = {
+      kind: "tool",
+      toolUseId: "w2",
+      tool: "task_change",
+      summary: "Moved THAI-52",
+      ok: true,
+      items: {
+        done: [{ key: "THAI-52", title: "Fuzzy", link: "cello://THAI-52", summary: "Moved THAI-52 to Todo", movedTo: "Todo" }],
+        failed: null,
+        notRun: [],
+      },
+    }
+    const next = syncTouched(streamed, [write, moved])
+    expect(next).not.toBe(first)
+    expect(next.touched.get("THAI-52")?.action).toBe("Moved")
+    expect(syncTouched(next, [])).toEqual(UNTOUCHED)
   })
 
   it("maps write tool names and summaries to concise action labels", () => {

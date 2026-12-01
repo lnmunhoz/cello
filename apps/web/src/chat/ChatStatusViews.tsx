@@ -1,6 +1,7 @@
 // Shared status, setup, stopped, and read-only views for the docked chat panel and Chat home (CEL-153).
 import type { ChatStatus } from "@cello/domain/chat"
-import { TerminalIcon } from "lucide-react"
+import { CircleAlertIcon, TerminalIcon } from "lucide-react"
+import type { ReactNode } from "react"
 import { Button, LinkButton } from "../components/ui/Button.tsx"
 import { NoticeBar } from "../components/ui/NoticeBar.tsx"
 import { relativeTime } from "../lib/format.ts"
@@ -231,5 +232,38 @@ export function ReadOnlyBar({
         Start a new chat from here
       </Button>
     </div>
+  )
+}
+
+/** A chat error in place: the message, then Try again when there's something to retry. */
+export function ErrorNotice({
+  message,
+  onRetry = null,
+  retryDisabled = false,
+  children,
+  ...data
+}: {
+  readonly message: string
+  readonly onRetry?: (() => void) | null
+  readonly retryDisabled?: boolean
+  readonly children?: ReactNode
+} & { readonly [attr: `data-${string}`]: string }) {
+  return (
+    <NoticeBar variant="error" size="bar" layout="block" {...data}>
+      <CircleAlertIcon aria-hidden className="mt-0.5 size-3.5 shrink-0 text-danger" />
+      <div className="flex min-w-0 flex-1 flex-col items-start gap-2">
+        <p className="leading-relaxed text-ink">{message}</p>
+        {onRetry || children ? (
+          <div className="flex items-center gap-2">
+            {onRetry ? (
+              <Button variant="secondary" size="sm" disabled={retryDisabled} onClick={onRetry}>
+                Try again
+              </Button>
+            ) : null}
+            {children}
+          </div>
+        ) : null}
+      </div>
+    </NoticeBar>
   )
 }

@@ -3,7 +3,7 @@
 import type { Project } from "@cello/contract/entities"
 import { MAX_MESSAGE } from "@cello/domain/chat"
 import { ArrowUpIcon, CheckIcon, ChevronDownIcon, LayoutGridIcon, XIcon } from "lucide-react"
-import { type RefObject, useEffect, useRef } from "react"
+import { type ReactNode, type RefObject, useEffect, useRef } from "react"
 import { Button } from "../components/ui/Button.tsx"
 import { Textarea } from "../components/ui/Input.tsx"
 import {
@@ -16,8 +16,28 @@ import {
   MenuTrigger,
 } from "../components/ui/Menu.tsx"
 import { ProjectDot } from "../components/ui/ProjectDot.tsx"
+import { variants } from "../components/ui/variants.ts"
 
 const ALL_PROJECTS = "__all__"
+
+type ComposerSize = "panel" | "home" | "centered"
+
+/** Where the composer sits: the docked panel, Chat home's centered box, or under the centered thread's measure. */
+const wrapLook = variants(
+  "shrink-0",
+  { size: { panel: "px-3 pt-2 pb-3", home: "", centered: "mx-auto w-full max-w-[700px] px-6 pt-2 pb-4" } },
+  { size: "panel" },
+)
+const toolbarLook = variants(
+  "flex items-center gap-1.5",
+  { size: { panel: "px-2 pt-1 pb-1.5", home: "px-2.5 pt-1.5 pb-2", centered: "px-2 pt-1 pb-1.5" } },
+  { size: "panel" },
+)
+const TEXTAREA = {
+  panel: { variant: "composer", rows: 2 },
+  home: { variant: "composerLg", rows: 3 },
+  centered: { variant: "composer", rows: 2 },
+} as const satisfies Record<ComposerSize, { variant: "composer" | "composerLg"; rows: number }>
 
 export function ChatComposer({
   draft,
@@ -30,6 +50,7 @@ export function ChatComposer({
   onDismissTask,
   running,
   cardOpen = false,
+  notice = null,
   disabled,
   showHint,
   size = "panel",
@@ -49,15 +70,17 @@ export function ChatComposer({
   readonly onDismissTask: () => void
   readonly running: boolean
   readonly cardOpen?: boolean
+  /** Why Send waits, in place of the hint (Chat home while another thread is busy); typing stays open. */
+  readonly notice?: ReactNode
   readonly disabled: boolean
   readonly showHint: boolean
-  readonly size?: "panel" | "home" | "centered"
+  readonly size?: ComposerSize
   readonly placeholder?: string
   readonly onSend: () => void
   readonly onStop: () => void
 }) {
   const picked = projectKey === null ? undefined : projects.find((p) => p.key.toUpperCase() === projectKey.toUpperCase())
-  const canSend = !disabled && !running && !cardOpen && draft.trim() !== ""
+  const canSend = !disabled && !running && !cardOpen && notice === null && draft.trim() !== ""
 
   // Approve or Cancel removes the card and the focus with it: give it back to the input. Only when focus fell to
   // the page; someone who moved on to the board keeps their place.
@@ -70,23 +93,16 @@ export function ChatComposer({
     if (active === null || active === document.body) textareaRef.current?.focus({ preventScroll: true })
   }, [cardOpen, textareaRef])
 
-  const wrapClass =
-    size === "home"
-      ? "shrink-0"
-      : size === "centered"
-        ? "mx-auto w-full max-w-[700px] shrink-0 px-6 pt-2 pb-4"
-        : "shrink-0 px-3 pt-2 pb-3"
-
   return (
-    <div className={wrapClass}>
+    <div className={wrapLook({ size })}>
       <div
         data-chat-composer=""
         className={`flex flex-col rounded-lg border border-line-strong bg-raised transition-colors focus-within:border-accent focus-within:ring-1 focus-within:ring-accent ${disabled ? "opacity-50" : ""}`}
       >
         <Textarea
           ref={textareaRef}
-          variant={size === "home" ? "composerLg" : "composer"}
-          rows={size === "home" ? 3 : 2}
+          variant={TEXTAREA[size].variant}
+          rows={TEXTAREA[size].rows}
           aria-label="Message Cello chat"
           placeholder={placeholder}
           maxLength={MAX_MESSAGE}
@@ -100,7 +116,7 @@ export function ChatComposer({
             }
           }}
         />
-        <div className={size === "home" ? "flex items-center gap-1.5 px-2.5 pt-1.5 pb-2" : "flex items-center gap-1.5 px-2 pt-1 pb-1.5"}>
+        <div className={toolbarLook({ size })}>
           <Menu>
             <MenuTrigger
               variant="scope"
@@ -182,6 +198,10 @@ export function ChatComposer({
       {cardOpen ? (
         <p data-chat-card-hint="" className="mt-1.5 px-1 text-[11px] text-muted">
           Approve or cancel the card above first.
+        </p>
+      ) : notice !== null ? (
+        <p data-chat-composer-notice="" className="mt-1.5 px-1 text-[11px] text-muted">
+          {notice}
         </p>
       ) : showHint ? (
         <p className="mt-1.5 px-1 text-[11px] text-muted">Enter to send · Shift+Enter for a new line</p>

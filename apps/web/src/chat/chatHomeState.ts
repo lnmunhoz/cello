@@ -74,6 +74,21 @@ export const touchedTasksOf = (items: ReadonlyArray<ChatItem>): Map<string, Touc
   return touched
 }
 
+/** The touched tasks and the write results they came from, so a page can keep them while a reply streams. */
+export interface TouchedCache {
+  readonly results: ReadonlyArray<object>
+  readonly touched: ReadonlyMap<string, TouchedTask>
+}
+
+export const UNTOUCHED: TouchedCache = { results: [], touched: new Map() }
+
+/** `touchedTasksOf`, rebuilt only when a write's result changes; otherwise `cache` itself comes back. */
+export const syncTouched = (cache: TouchedCache, items: ReadonlyArray<ChatItem>): TouchedCache => {
+  const results = items.flatMap((item) => (item.kind === "tool" && item.items !== null ? [item.items] : []))
+  if (results.length === cache.results.length && results.every((result, i) => result === cache.results[i])) return cache
+  return results.length === 0 ? UNTOUCHED : { results, touched: touchedTasksOf(items) }
+}
+
 /** Total committed writes across all write rows in a thread's items. */
 export const committedWriteCount = (items: ReadonlyArray<ChatItem>): number => {
   let count = 0
