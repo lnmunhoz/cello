@@ -10,7 +10,7 @@ import * as EventStore from "../events/EventStore.ts"
 import * as AssetStore from "../attachment/AssetStore.ts"
 import * as SnapshotService from "../snapshot/SnapshotService.ts"
 import * as TaskService from "../task/TaskService.ts"
-import { cmd, setupProject } from "../testing/fixtures.ts"
+import { cmd, setupProject, uploaded } from "../testing/fixtures.ts"
 import { writePng, writeText } from "../testing/media.ts"
 import { tempDataDir } from "../testing/tempDir.ts"
 import { asAgent, asHuman, services } from "../testing/TestLayers.ts"
@@ -169,7 +169,8 @@ describe("DocumentService.publish", () => {
       const log = writeText(files, "vitest.log", "Tests  12 passed")
       const body = "# Shots\n\n![The board](shots/board.png)\n\n[The log](vitest.log) · ![Remote](https://example.com/a.png)"
       const source = path.join(files, "report.md")
-      const { result } = yield* agent(documents.publish(publish({ body, sourcePath: source, files: [png, log] })))
+      const upload = Effect.all([uploaded(png), uploaded(log)])
+      const { result } = yield* agent(documents.publish(publish({ body, sourcePath: source, files: yield* upload })))
 
       const ids = [...result.body.matchAll(/\/attachments\/(\w+)/g)].map((m) => m[1]!)
       expect(ids).toHaveLength(2)
@@ -179,14 +180,15 @@ describe("DocumentService.publish", () => {
       expect(fs.readFileSync(image.path)).toEqual(fs.readFileSync(png))
       expect(path.dirname(image.path)).toBe(path.join(assets.dir, "documents", result.id))
 
-      // Unchanged: nothing new is stored, and the page doesn't change.
-      const same = yield* agent(documents.publish(publish({ body, sourcePath: source, files: [png, log] })))
+      // Unchanged: nothing new is stored, and the page doesn't change. The uploads are used up either way.
+      const same = yield* agent(documents.publish(publish({ body, sourcePath: source, files: yield* upload })))
       expect(same.seq).toBeNull()
       expect(fs.readdirSync(path.join(assets.dir, "documents", result.id))).toHaveLength(2)
+      expect(fs.readdirSync(path.join(assets.dir, "uploads"))).toEqual([])
 
       // A changed image is a new file and a new version; the old version still shows the old one.
       fs.writeFileSync(png, Buffer.concat([fs.readFileSync(png), Buffer.from([0])]))
-      const next = yield* agent(documents.publish(publish({ body, sourcePath: source, files: [png, log] })))
+      const next = yield* agent(documents.publish(publish({ body, sourcePath: source, files: yield* upload })))
       expect(next.result.version).toBe(2)
       expect(next.result.body).not.toContain(ids[0]!)
       expect(next.result.body).toContain(`/attachments/${ids[1]}`)
@@ -201,16 +203,16 @@ describe("DocumentService.publish", () => {
       const log = writeText(files, "vitest.log", "Tests  12 passed")
       const source = path.join(files, "scope.md")
       const body = "# Scope\n\nTyping: [a-palette-typing.mp4](a-palette-typing.mp4)."
-      const { result } = yield* agent(documents.publish(publish({ body, sourcePath: source, files: [video] })))
+      const { result } = yield* agent(documents.publish(publish({ body, sourcePath: source, files: [yield* uploaded(video)] })))
       const [videoId] = [...result.body.matchAll(/\/attachments\/(\w+)/g)].map((m) => m[1]!)
       const videoFile = { id: videoId!, kind: "video", name: "a-palette-typing.mp4", mime: "video/mp4", hasPoster: false }
       expect(result.files).toEqual([videoFile])
       expect((yield* documents.get({ project: CEL, slug: "scope" })).files).toEqual([videoFile])
       // Republishing the same thing returns it too.
-      expect((yield* agent(documents.publish(publish({ body, sourcePath: source, files: [video] })))).result.files).toEqual([videoFile])
+      expect((yield* agent(documents.publish(publish({ body, sourcePath: source, files: [yield* uploaded(video)] })))).result.files).toEqual([videoFile])
 
       // Version 2 swaps the video for a log; reading version 1 still knows the video.
-      const next = yield* agent(documents.publish(publish({ body: "# Scope\n\n[The log](vitest.log)", sourcePath: source, files: [log] })))
+      const next = yield* agent(documents.publish(publish({ body: "# Scope\n\n[The log](vitest.log)", sourcePath: source, files: [yield* uploaded(log)] })))
       const logId = /\/attachments\/(\w+)/.exec(next.result.body)![1]!
       const logFile = { id: logId, kind: "file", name: "vitest.log", mime: "text/plain; charset=utf-8", hasPoster: false }
       expect(next.result.files).toEqual([videoFile, logFile])
@@ -225,12 +227,21 @@ describe("DocumentService.publish", () => {
       expect(yield* fails({ body: "  \n" })).toMatchObject({ _tag: "Invalid", field: "body" })
       expect(yield* fails({ body: REPORT, slug: "Not A Slug" })).toMatchObject({ _tag: "Invalid", field: "slug" })
       expect(yield* fails({ body: REPORT, sourcePath: "report.md" })).toMatchObject({ _tag: "Invalid", field: "sourcePath" })
-      expect(yield* fails({ body: REPORT, files: [path.join(files, "missing.png")] })).toMatchObject({
+      const png = yield* uploaded(writePng(files, "board.png"))
+      // An upload this server never made, or one already used.
+      expect(yield* fails({ body: REPORT, files: [{ path: png.path, upload: "01ARZ3NDEKTSV4RRFFQ69G5FAV" }] })).toMatchObject({
         _tag: "Invalid",
         field: "files",
-        reason: `there's no file at ${path.join(files, "missing.png")}`,
+        reason: "upload 01ARZ3NDEKTSV4RRFFQ69G5FAV for board.png isn't there (used, more than a day old, or never made); run the command again",
       })
-      expect(yield* fails({ body: REPORT, files: [writeText(files, "page.html", "<script>")] })).toMatchObject({ _tag: "Invalid", field: "files" })
+      expect(yield* fails({ body: REPORT, files: [{ path: png.path, upload: "../../cello.db" }] })).toMatchObject({ _tag: "Invalid", field: "files" })
+      // The path decides the name and the type; the upload must be that kind of file.
+      expect(yield* fails({ body: REPORT, files: [{ path: path.join(files, "page.html"), upload: png.upload }] })).toMatchObject({ _tag: "Invalid", field: "files" })
+      expect(yield* fails({ body: REPORT, files: [{ path: path.join(files, "board.mp4"), upload: png.upload }] })).toMatchObject({
+        _tag: "Invalid",
+        reason: `upload ${png.upload} isn't board.mp4: it was uploaded as a .png file`,
+      })
+      expect(yield* fails({ body: REPORT, files: [{ path: "board.png", upload: png.upload }] })).toMatchObject({ _tag: "Invalid", field: "files" })
       expect(yield* Effect.flip(agent(documents.publish({ commandId: cmd(), project: { key: "NOPE" }, body: REPORT })))).toMatchObject({
         _tag: "NotFound",
         entity: "project",

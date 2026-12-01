@@ -55,8 +55,16 @@ const commandId = Schema.String
 const write = <S extends Schema.Top>(result: S) => Schema.Struct({ result, seq: Schema.NullOr(Schema.Number) })
 const neighbors = { before: Schema.optionalKey(Schema.NullOr(Id)), after: Schema.optionalKey(Schema.NullOr(Id)) }
 
-/** A file for a comment: an absolute path on the server's machine (the CLI runs on the same one). */
-export const EvidenceFile = Schema.Struct({ path: Schema.String, caption: Schema.optionalKey(Schema.String) })
+/**
+ * A file the CLI sends with a page or a comment (CEL-237): its absolute path on the CLI's machine, which gives its
+ * name, its type and the links that point at it, and the upload holding its bytes (POST /uploads?name=<file>
+ * answers `{ id }`), since the board may run on another machine.
+ */
+export const UploadedFile = Schema.Struct({ path: Schema.String, upload: Schema.String })
+export type UploadedFile = typeof UploadedFile.Type
+
+/** A comment's file: an uploaded file and its caption. */
+export const EvidenceFile = Schema.Struct({ ...UploadedFile.fields, caption: Schema.optionalKey(Schema.String) })
 export type EvidenceFile = typeof EvidenceFile.Type
 export const CelloRpcs = RpcGroup.make(
   // No scope: the first non-archived workspace by position. Every snapshot lists all non-archived workspaces.
@@ -298,7 +306,7 @@ export const CelloRpcs = RpcGroup.make(
       sourcePath: Schema.optionalKey(Schema.String),
       /** Tasks to link the document to ("CEL-12"); links are only ever added. */
       taskKeys: Schema.optionalKey(Schema.Array(Schema.String)),
-      files: Schema.optionalKey(Schema.Array(Schema.String)),
+      files: Schema.optionalKey(Schema.Array(UploadedFile)),
     },
     success: write(Document),
     error: Schema.Union([NotFound, Invalid]),
@@ -369,8 +377,8 @@ export const CelloRpcs = RpcGroup.make(
 
   Rpc.make("comment.list", { payload: { taskId: Id }, success: Schema.Array(Comment), error: NotFound }),
   // Screenshots in comments (CEL-73): Lucas's are uploaded while he writes (POST /tasks/<id>/uploads)
-  // and sent by id (`attachmentIds`); an agent's are image files on this machine (`files`, absolute
-  // paths), copied into the data folder. The body may be empty when the comment carries a screenshot.
+  // and sent by id (`attachmentIds`); an agent's are image files it uploaded first (`files`, POST /uploads),
+  // copied into the data folder. The body may be empty when the comment carries a screenshot.
   Rpc.make("comment.add", {
     payload: {
       commandId,

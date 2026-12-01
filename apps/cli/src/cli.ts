@@ -394,15 +394,17 @@ const comment = Command.make("comment", {
       return yield* new CliFailure({ message: `Say something: cello task comment ${input.key} "text", or --body-file - for markdown from stdin.` })
     }
     const { cwd } = yield* CliEnv
-    const files = input.attach.map((file) => ({ path: path.resolve(cwd, file) }))
+    const paths = input.attach.map((file) => path.resolve(cwd, file))
+    const upload = yield* uploader
     const response = yield* withClient((client) =>
       Effect.gen(function* () {
         const { task } = yield* client["task.get"]({ key: input.key })
+        const files = yield* upload(paths)
         return yield* client["comment.add"]({ commandId: newCommandId(), taskId: task.id, body: body ?? "", ...(files.length ? { files } : {}) })
       })
     )
     if (input.json) return yield* printJson(response)
-    const shots = files.length === 0 ? "" : files.length === 1 ? " with 1 image" : ` with ${files.length} images`
+    const shots = paths.length === 0 ? "" : paths.length === 1 ? " with 1 image" : ` with ${paths.length} images`
     yield* print(`Commented on ${input.key.toUpperCase()}${shots}`)
   })).pipe(Command.withDescription("Add a markdown comment to a task: progress, a question, an answer to the human. --attach adds screenshots."))
 
@@ -536,6 +538,39 @@ const saveScreenshots = (shots: ReadonlyArray<ScreenshotFile>) =>
     }
     return saved as ReadonlyMap<string, string>
   })
+
+// ── uploads ─────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Uploads files to this run's board (POST /uploads, CEL-237), which may run on another machine, so a page or
+ * comment names each by its path and the upload holding its bytes. Same address, token and certificate as the
+ * WebSocket. A missing file, a refused one or a board that can't be reached fails the command.
+ */
+const uploader = Effect.gen(function* () {
+  const endpoint = yield* endpointOf
+  const { now } = yield* CliEnv
+  const boardTls = tlsFor(endpoint) as { ca: string[] } | undefined
+  const send = (file: string) =>
+    Effect.tryPromise({
+      try: async () => {
+        if (!fs.statSync(file, { throwIfNoEntry: false })?.isFile()) throw new CliFailure({ message: `There's no file at ${file}.` })
+        const url = `${endpoint.httpUrl}/uploads?name=${encodeURIComponent(path.basename(file))}`
+        const response = await fetch(url, { method: "POST", body: Bun.file(file), headers: authHeaders(endpoint), tls: boardTls })
+        const answer = await response.json().catch(() => ({})) as { id?: string; error?: string; reason?: string }
+        if (response.status === 201 && answer.id !== undefined) return { path: file, upload: answer.id }
+        throw new CliFailure({
+          message: answer.reason === undefined
+            ? `The board at ${endpoint.httpUrl} refused ${path.basename(file)} (HTTP ${response.status}). Check the token: \`cello remote status\`.`
+            : explain({ _tag: "Invalid", reason: answer.reason }, { endpoint, now: now() }),
+        })
+      },
+      catch: (error) =>
+        error instanceof CliFailure
+          ? error
+          : new CliFailure({ message: explain({ _tag: "RpcClientError", reason: { cause: error } }, { endpoint, now: now() }) }),
+    })
+  return (files: ReadonlyArray<string>) => Effect.forEach(files, send)
+})
 
 // ── labels ──────────────────────────────────────────────────────────────────────────────────────
 
@@ -912,8 +947,10 @@ const docPublish = Command.make("publish", {
       yield* Console.error(`Warning: ${target} ${why}, so the page shows that link as a missing file.`)
     }
     const taskKeys = input.task.flatMap((value) => value.split(",")).map((k) => k.trim()).filter((k) => k !== "")
+    const upload = yield* uploader
     const { response, project: found } = yield* withClient((client) =>
       Effect.gen(function* () {
+        const uploads = yield* upload(files)
         const response = yield* client["document.publish"]({
           commandId: newCommandId(),
           project: ref,
@@ -924,7 +961,7 @@ const docPublish = Command.make("publish", {
           ...(Option.isSome(input.summary) ? { summary: input.summary.value } : {}),
           ...(source === undefined ? {} : { sourcePath: source }),
           ...(taskKeys.length ? { taskKeys } : {}),
-          ...(files.length ? { files } : {}),
+          ...(uploads.length ? { files: uploads } : {}),
         })
         return { response, project: (yield* client["label.list"]({ project: ref })).project }
       })

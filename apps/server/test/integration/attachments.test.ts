@@ -7,7 +7,7 @@ import { newCommandId } from "@cello/client/client"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import { writeMp4, writePng } from "../../src/testing/media.ts"
-import { AGENT_SOURCE, connect, startServer, tempDataDir } from "./harness.ts"
+import { AGENT_SOURCE, connect, startServer, tempDataDir, upload } from "./harness.ts"
 
 describe("GET /attachments/<id>", () => {
   it.live("serves the file with its type, whole or by range; refuses other origins", () =>
@@ -23,7 +23,7 @@ describe("GET /attachments/<id>", () => {
         commandId: newCommandId(),
         project: { key: project.key },
         body: "# A video\n\n![flow](flow.mp4)",
-        files: [video],
+        files: [yield* upload(port, video)],
       })
       const [attachment] = result.files
       const original = fs.readFileSync(video)

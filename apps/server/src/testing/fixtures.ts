@@ -1,5 +1,9 @@
-// Small builders for service tests: the seeded workspace and a project in it.
+// Small builders for service tests: the seeded workspace and a project in it, and files uploaded as the CLI does.
+import * as fs from "node:fs"
+import * as path from "node:path"
 import * as Effect from "effect/Effect"
+import * as Stream from "effect/Stream"
+import * as Drafts from "../upload/drafts.ts"
 import * as ProjectService from "../project/ProjectService.ts"
 import * as SnapshotService from "../snapshot/SnapshotService.ts"
 
@@ -20,3 +24,10 @@ export const setupProject = Effect.gen(function* () {
   })
   return { workspace, status, project }
 })
+
+/** `file` uploaded as the CLI uploads it (POST /uploads), as a page's or comment's file names it. */
+export const uploaded = (file: string) =>
+  Effect.gen(function* () {
+    const { id } = yield* (yield* Drafts.Uploads).stage(path.basename(file), Stream.make(new Uint8Array(fs.readFileSync(file))))
+    return { path: file, upload: id }
+  })

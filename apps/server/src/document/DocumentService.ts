@@ -1,11 +1,12 @@
 // Documents: docs, specs and pages. An agent publishes markdown with one command; the same slug, else
-// the same source file, updates the page and keeps every version, so its link never changes. Files go
-// into the attachments storage (`<dataDir>/assets/documents/<id>/`, served at /attachments/<id>) and
-// the markdown's links to them are rewritten to those URLs. Tasks link by key; links are only added.
+// the same source file, updates the page and keeps every version, so its link never changes. Files, uploaded
+// first (upload/drafts.ts), go into the attachments storage (`<dataDir>/assets/documents/<id>/`, served at
+// /attachments/<id>) and the markdown's links to them are rewritten to those URLs. Tasks link by key; links
+// are only added.
 import * as path from "node:path"
 import type { Document, DocumentFile, DocumentKind, DocumentSummary, DocumentVersion, Project, ProjectRef } from "@cello/contract/entities"
 import { Invalid, NotFound } from "@cello/contract/errors"
-import type { Caller } from "@cello/contract/rpcs"
+import type { Caller, UploadedFile } from "@cello/contract/rpcs"
 import type { DocumentList } from "@cello/contract/views"
 import { attachmentPath } from "@cello/text/attachment"
 import { isSlug, mapLinkTargets, slugify, summaryOf, titleFromFileName, titleOf, uniqueSlug } from "@cello/text/document"
@@ -21,6 +22,7 @@ import * as ProjectService from "../project/ProjectService.ts"
 import * as AssetStore from "../attachment/AssetStore.ts"
 import { type CheckedFile, checkFile } from "../attachment/evidence.ts"
 import * as TaskService from "../task/TaskService.ts"
+import * as Drafts from "../upload/drafts.ts"
 import { assetResolver } from "./assets.ts"
 
 export interface PublishDocument {
@@ -34,8 +36,8 @@ export interface PublishDocument {
   /** The markdown file's absolute path. */
   readonly sourcePath?: string
   readonly taskKeys?: ReadonlyArray<string>
-  /** Absolute paths on this machine. */
-  readonly files?: ReadonlyArray<string>
+  /** Each file's absolute path on the CLI's machine, and the upload holding it. */
+  readonly files?: ReadonlyArray<UploadedFile>
 }
 
 export interface DocumentRef {
@@ -72,6 +74,8 @@ interface VersionRow {
 }
 
 const unique = (values: ReadonlyArray<string>) => [...new Set(values)]
+/** The first of each key, in order. */
+const uniqueBy = <A>(values: ReadonlyArray<A>, key: (a: A) => string) => values.filter((v, i) => values.findIndex((w) => key(w) === key(v)) === i)
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient
@@ -79,6 +83,7 @@ const make = Effect.gen(function* () {
   const projects = yield* ProjectService.ProjectService
   const tasks = yield* TaskService.TaskService
   const assets = yield* AssetStore.AssetStore
+  const uploads = yield* Drafts.Uploads
 
   const first = (where: Statement.Fragment) => Effect.map(selectDocuments(sql, where), (rows) => rows[0])
   const bodyOf = (id: string) => Effect.map(sql<{ body: string }>`SELECT body FROM documents WHERE id = ${id}`, (rows) => rows[0]!.body)
@@ -134,7 +139,7 @@ const make = Effect.gen(function* () {
     if (sourcePath !== undefined && !path.isAbsolute(sourcePath)) {
       return yield* new Invalid({ field: "sourcePath", reason: `${sourcePath} isn't an absolute path` })
     }
-    const files = yield* Effect.forEach(unique(input.files ?? []), (file) => checkFile(assets.sizeOf, { path: file }))
+    const files = yield* Effect.forEach(uniqueBy(input.files ?? [], (f) => f.path), (file) => checkFile(uploads.find, file))
     const project = yield* projects.resolve(input.project)
 
     // Files copied so far, removed again if the command fails after copying.
@@ -151,11 +156,11 @@ const make = Effect.gen(function* () {
         for (const file of files) {
           const sha256 = yield* assets.hashOf(file.source)
           const [same] = existing === undefined ? [] : yield* sql<{ id: string }>`
-            SELECT id FROM attachments WHERE document_id = ${id} AND name = ${path.basename(file.source)} AND sha256 = ${sha256}
+            SELECT id FROM attachments WHERE document_id = ${id} AND name = ${file.name} AND sha256 = ${sha256}
               AND deleted_at IS NULL ORDER BY created_at LIMIT 1`
           const attachmentId = same?.id ?? newId(now)
           if (same === undefined) fresh.push({ ...file, id: attachmentId, sha256 })
-          stored.push({ path: file.source, url: attachmentPath(attachmentId) })
+          stored.push({ path: file.path, url: attachmentPath(attachmentId) })
         }
 
         const text = mapLinkTargets(body, assetResolver(sourcePath === undefined ? null : path.dirname(sourcePath), stored))
@@ -192,7 +197,7 @@ const make = Effect.gen(function* () {
           const relative = yield* assets.copyIn(file.source, path.join("documents", id), file.id)
           copied.push(relative)
           yield* sql`INSERT INTO attachments (id, document_id, kind, name, path, mime, bytes, sha256, actor_id, created_at)
-            VALUES (${file.id}, ${id}, ${file.kind}, ${path.basename(file.source)}, ${relative}, ${file.mime}, ${file.bytes}, ${file.sha256},
+            VALUES (${file.id}, ${id}, ${file.kind}, ${file.name}, ${relative}, ${file.mime}, ${file.bytes}, ${file.sha256},
                     ${caller.actorId}, ${now})`
         }
         for (const task of newLinks) {
@@ -204,7 +209,10 @@ const make = Effect.gen(function* () {
         if (existing === undefined) yield* emit({ type: "document.published", document }, where)
         else yield* emit({ type: "document.updated", id, version: document.version, document }, where)
         return yield* withBody(document, text)
-      })).pipe(Effect.onError(() => assets.remove(copied)))
+      })).pipe(
+      Effect.onError(() => assets.remove(copied)),
+      Effect.tap(() => uploads.release(files.map((f) => f.upload))),
+    )
   })
 
   const get = Effect.fn("DocumentService.get")(function* (input: DocumentRef & { readonly version?: number }) {

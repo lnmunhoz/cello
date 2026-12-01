@@ -14,7 +14,7 @@ import * as Cause from "effect/Cause"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Scope from "effect/Scope"
-import { AGENT_SOURCE, connect } from "../../../server/test/integration/harness.ts"
+import { AGENT_SOURCE, connect, upload } from "../../../server/test/integration/harness.ts"
 import { localTime } from "../../src/format.ts"
 import { cello, TEST_HOME } from "./cli.ts"
 
@@ -32,7 +32,7 @@ const setup = Effect.gen(function* () {
   fs.mkdirSync(scratch)
   const second = writePng(scratch, "after.png")
   fs.appendFileSync(second, "2") // a different file, so the asset store keeps two
-  yield* agent["comment.add"]({ commandId: newCommandId(), taskId: task.id, body: "Evidence", files: [{ path: writePng(scratch, "board.png") }, { path: second }] })
+  yield* agent["comment.add"]({ commandId: newCommandId(), taskId: task.id, body: "Evidence", files: [yield* upload(port, writePng(scratch, "board.png")), yield* upload(port, second)] })
   const run = cello({ port, cwd: dataDir, env: { CELLO_DATA_DIR: dataDir } })
   const stop = Scope.close(running, Exit.void)
   return { dataDir, port, human, project, task, run, stop }

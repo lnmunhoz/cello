@@ -6,7 +6,7 @@ import * as TestClock from "effect/testing/TestClock"
 import * as EventStore from "../events/EventStore.ts"
 import * as AssetStore from "../attachment/AssetStore.ts"
 import * as TaskService from "../task/TaskService.ts"
-import { cmd, setupProject } from "../testing/fixtures.ts"
+import { cmd, setupProject, uploaded } from "../testing/fixtures.ts"
 import { writePng, writeText } from "../testing/media.ts"
 import { tempDataDir } from "../testing/tempDir.ts"
 import { asAgent, asHuman, services } from "../testing/TestLayers.ts"
@@ -190,17 +190,21 @@ describe("CommentService screenshots", () => {
       expect(result).toMatchObject({ body: "" })
     })))
 
-  it.effect("an agent attaches image files by path: they're copied in; anything but an image is refused", () =>
+  it.effect("an agent attaches image files it uploaded: they're copied in with their captions and the uploads used up; anything but an image is refused", () =>
     runWithFiles(Effect.gen(function* () {
       const { comments, task } = yield* setup
       const dir = yield* tempDataDir
-      const { result } = yield* agent(comments.add({ commandId: cmd(), taskId: task.id, body: "The empty state", files: [{ path: writePng(dir, "empty.png") }] }))
-      expect(result.attachments!.map((a) => [a.name, a.kind, a.mime])).toEqual([["empty.png", "image", "image/png"]])
+      const shot = yield* uploaded(writePng(dir, "empty.png"))
+      const { result } = yield* agent(comments.add({ commandId: cmd(), taskId: task.id, body: "The empty state", files: [{ ...shot, caption: " Before " }] }))
+      expect(result.attachments!.map((a) => [a.name, a.kind, a.mime, a.caption])).toEqual([["empty.png", "image", "image/png", "Before"]])
+      const assets = yield* AssetStore.AssetStore
       const stored = yield* file(result.attachments![0]!.id, "original")
-      expect(stored.path.startsWith((yield* AssetStore.AssetStore).dir)).toBe(true)
-      expect(yield* Effect.flip(agent(comments.add({ commandId: cmd(), taskId: task.id, body: "x", files: [{ path: writeText(dir, "notes.txt", "hi") }] }))))
+      expect(stored.path.startsWith(assets.dir)).toBe(true)
+      expect(fs.readdirSync(path.join(assets.dir, "uploads"))).toEqual([])
+      expect(yield* Effect.flip(agent(comments.add({ commandId: cmd(), taskId: task.id, body: "x", files: [yield* uploaded(writeText(dir, "notes.txt", "hi"))] }))))
         .toMatchObject({ _tag: "Invalid", field: "files", reason: "notes.txt isn't an image (PNG, JPEG, GIF, WebP or AVIF)" })
-      expect(yield* Effect.flip(agent(comments.add({ commandId: cmd(), taskId: task.id, body: "x", files: [{ path: path.join(dir, "gone.png") }] }))))
+      // Used up by the first comment.
+      expect(yield* Effect.flip(agent(comments.add({ commandId: cmd(), taskId: task.id, body: "x", files: [shot] }))))
         .toMatchObject({ _tag: "Invalid", field: "files" })
       expect((yield* comments.list(task.id)).length).toBe(1)
     })))

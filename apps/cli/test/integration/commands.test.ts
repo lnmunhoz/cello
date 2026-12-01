@@ -1,8 +1,10 @@
 // Test 8: every command against a real server, with text and --json output. Each change records where it
 // came from: the tool the CLI ran in (CEL-232). One server serves the whole file, each test with its own
 // project: a server per test outlasted Vitest's 5 s on a loaded machine (CEL-121).
+import * as fs from "node:fs"
 import * as path from "node:path"
 import { newCommandId } from "@cello/client/client"
+import { writePng } from "@cello/server/testing/media"
 import { startServer, tempDataDir } from "@cello/server/testing/servers"
 import { beforeAll, describe, expect, it } from "@effect/vitest"
 import { APP_VERSION } from "@cello/release/version"
@@ -77,6 +79,20 @@ describe("cello commands against a real server", () => {
       expect(yield* agent("task", "comment", `${key}-1`, "Halfway there")).toEqual({ out: `Commented on ${key}-1`, failure: null })
       const fromStdin = piped("## Notes\n\nFrom a heredoc")
       expect(json(yield* fromStdin("task", "comment", `${key}-1`, "--body-file", "-", "--json")).result.body).toBe("## Notes\n\nFrom a heredoc")
+    }).pipe(Effect.scoped))
+
+  it.live("comment --attach uploads each image to the board and the comment carries it; a missing file fails before anything is sent", () =>
+    Effect.gen(function* () {
+      const { agent, key, repo } = yield* setup
+      yield* agent("task", "create", "Write the CLI")
+      const shot = writePng(path.join(repo, "src"), "empty.png")
+      expect(yield* agent("task", "comment", `${key}-1`, "The empty state", "--attach", "empty.png")).toEqual({ out: `Commented on ${key}-1 with 1 image`, failure: null })
+      const [comment] = json(yield* agent("task", "get", `${key}-1`, "--json")).comments
+      expect(comment.attachments).toMatchObject([{ name: "empty.png", kind: "image" }])
+      const served = yield* Effect.promise(() => fetch(`http://127.0.0.1:${server.port}/attachments/${comment.attachments[0].id}`).then((r) => r.arrayBuffer()))
+      expect(Buffer.from(served).equals(fs.readFileSync(shot))).toBe(true)
+      expect((yield* agent("task", "comment", `${key}-1`, "Gone", "--attach", "gone.png")).failure).toBe(`There's no file at ${path.join(repo, "src", "gone.png")}.`)
+      expect(json(yield* agent("task", "get", `${key}-1`, "--json")).comments).toHaveLength(1)
     }).pipe(Effect.scoped))
 
   it.live("move, in text and --json", () =>

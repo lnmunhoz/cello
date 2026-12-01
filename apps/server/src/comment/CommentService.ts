@@ -1,10 +1,9 @@
 // Comments on a task. Deleting sets `deleted_at`; nothing is hard-deleted. Adding, editing or deleting
 // one is activity on its task: the task's last change becomes the commenter's, in the same transaction.
 // A comment can carry screenshots (CEL-73): the human's are uploaded while writing (`upload`, drafts of the
-// task's comment box, no event) and named by id on send; the CLI's are image files copied in.
+// task's comment box, no event) and named by id on send; the CLI's are image files it uploaded, copied in.
 // Emoji reactions on a comment (CEL-77) are no activity on the task: they leave it alone, and removing
 // one deletes its row (its events keep the history).
-import * as path from "node:path"
 import type { Attachment, Comment } from "@cello/contract/entities"
 import { type HumanOnly, Invalid, NotFound } from "@cello/contract/errors"
 import type { Caller, EvidenceFile } from "@cello/contract/rpcs"
@@ -30,7 +29,7 @@ export interface NewComment {
   readonly body: string
   /** The human's drafts (`upload`) of this task's comment box, in any order; they show in the order pasted. */
   readonly attachmentIds?: ReadonlyArray<string> | undefined
-  /** The CLI's image files: absolute paths on this machine, copied into the data folder. */
+  /** The CLI's image files: each one's path on the CLI's machine and the upload holding it, copied into the data folder. */
   readonly files?: ReadonlyArray<EvidenceFile> | undefined
 }
 
@@ -78,6 +77,7 @@ const make = Effect.gen(function* () {
   const assets = yield* AssetStore.AssetStore
   const human = yield* Seed.HumanActor
   const drafts = Drafts.make(sql, assets, human)
+  const uploads = yield* Drafts.Uploads
 
   /** The task's project and workspace, which every comment event carries. */
   const placeOfTask = (taskId: string) =>
@@ -112,10 +112,10 @@ const make = Effect.gen(function* () {
   /** The CLI's files: images only, checked before anything is written. */
   const checkImages = (files: ReadonlyArray<EvidenceFile>) =>
     Effect.forEach(files, (file) =>
-      Effect.flatMap(checkFile(assets.sizeOf, file), (checked) =>
+      Effect.flatMap(checkFile(uploads.find, file), (checked) =>
         checked.kind === "image"
           ? Effect.succeed(checked)
-          : Effect.fail(new Invalid({ field: "files", reason: `${path.basename(file.path)} isn't an image (PNG, JPEG, GIF, WebP or AVIF)` }))))
+          : Effect.fail(new Invalid({ field: "files", reason: `${checked.name} isn't an image (PNG, JPEG, GIF, WebP or AVIF)` }))))
 
   const addWithin = (context: Commands.WriteContext, input: NewComment) =>
     Effect.gen(function* () {
@@ -142,7 +142,7 @@ const make = Effect.gen(function* () {
           const relative = yield* assets.copyIn(image.source, input.taskId, attachmentId)
           copied.push(relative)
           yield* sql`INSERT INTO attachments (id, task_id, comment_id, kind, name, path, caption, mime, bytes, actor_id, created_at)
-            VALUES (${attachmentId}, ${input.taskId}, ${id}, 'image', ${path.basename(image.source)}, ${relative}, ${image.caption},
+            VALUES (${attachmentId}, ${input.taskId}, ${id}, 'image', ${image.name}, ${relative}, ${image.caption},
                     ${image.mime}, ${image.bytes}, ${caller.actorId}, ${now})`
         }
       }).pipe(Effect.onError(() => assets.remove(copied)))
@@ -154,7 +154,9 @@ const make = Effect.gen(function* () {
 
   const add = Effect.fn("CommentService.add")(function* (input: NewComment & { readonly commandId: string }) {
     yield* bodyOf(input)
-    return yield* commands.write({ commandId: input.commandId, rpc: "comment.add" }, (context) => addWithin(context, input))
+    return yield* commands.write({ commandId: input.commandId, rpc: "comment.add" }, (context) => addWithin(context, input)).pipe(
+      Effect.tap(() => uploads.release((input.files ?? []).map((f) => f.upload))),
+    )
   })
 
   const upload = Effect.fn("CommentService.upload")(function* (input: CommentUpload) {

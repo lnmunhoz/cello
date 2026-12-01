@@ -36,3 +36,6 @@ export const newId = (now: number = Date.now()): string => {
   }
   return encodeTime(lastTime) + lastRandom.map((d) => ALPHABET[d]).join("")
 }
+
+/** Whether `id` has the shape of an id `newId` makes. */
+export const isId = (id: string): boolean => /^[0-9A-HJKMNP-TV-Z]{26}$/.test(id)

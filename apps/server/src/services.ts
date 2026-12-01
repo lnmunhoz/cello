@@ -17,6 +17,7 @@ import * as SearchService from "./search/SearchService.ts"
 import * as SnapshotService from "./snapshot/SnapshotService.ts"
 import * as StatusService from "./status/StatusService.ts"
 import * as TaskService from "./task/TaskService.ts"
+import * as Drafts from "./upload/drafts.ts"
 import * as WorkspaceService from "./workspace/WorkspaceService.ts"
 
 const domain = Layer.mergeAll(
@@ -31,6 +32,8 @@ const domain = Layer.mergeAll(
   CommentService.layer.pipe(Layer.provide(TaskService.layer)),
   SnapshotService.layer,
 ).pipe(
+  // The CLI's uploads, which pages and comments copy in (upload/drafts.ts).
+  Layer.provideMerge(Drafts.uploadsLayer),
   Layer.provideMerge(Commands.layer),
   Layer.provideMerge(EventLog.layer),
   Layer.provideMerge(EventStore.layer),

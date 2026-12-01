@@ -9,6 +9,7 @@ import { parseCa } from "@cello/host/boardCa"
 import { configPath } from "@cello/host/endpoint"
 import { TEST_INTERMEDIATE, TEST_LEAF, TEST_LEAF_KEY, TEST_OTHER_ROOT, TEST_ROOT } from "@cello/host/testing/tls"
 import { APP_VERSION } from "@cello/release/version"
+import { writePng, writeText } from "@cello/server/testing/media"
 import { startServer, tempDataDir } from "@cello/server/testing/servers"
 import { describe, expect, it } from "@effect/vitest"
 import * as Context from "effect/Context"
@@ -58,6 +59,26 @@ describe("CELLO_URL", () => {
       const page = yield* run({}, "# Notes\n\nFrom the Mac.\n")("doc", "publish", "-", "--project", "CEL", "--slug", "notes", "--json")
       expect(page.failure).toBeNull()
       expect(JSON.parse(page.out).url).toBe(`${url}/CEL/pages/notes`)
+    }).pipe(Effect.scoped))
+
+  it.live("uploads a page's files and a comment's images to that board, with the token", () =>
+    Effect.gen(function* () {
+      const { run, dir, url } = yield* setup
+      yield* run()("task", "create", "Remote task", "--project", "CEL")
+      fs.writeFileSync(path.join(dir, "notes.md"), "# Notes\n\n![The board](board.png)\n")
+      writeText(dir, "run.log", "Tests 3 passed")
+      const png = writePng(dir, "board.png")
+      const published = yield* run()("doc", "publish", "notes.md", "--project", "CEL", "--asset", "run.log", "--json")
+      expect(published.failure).toBeNull()
+      const page = JSON.parse(published.out).result
+      expect(page.files.map((f: { name: string }) => f.name)).toEqual(["run.log", "board.png"])
+      const image = page.files[1].id
+      expect(page.body).toBe(`# Notes\n\n![The board](/attachments/${image})\n`)
+      const served = yield* Effect.promise(() => fetch(`${url}/attachments/${image}`, { headers: { authorization: `Bearer ${TOKEN}` } }).then((r) => r.arrayBuffer()))
+      expect(Buffer.from(served).equals(fs.readFileSync(png))).toBe(true)
+      expect((yield* run()("task", "comment", "CEL-1", "Shot", "--attach", "board.png")).out).toBe("Commented on CEL-1 with 1 image")
+      // A wrong token is refused at the upload, with the board's address.
+      expect((yield* run({ CELLO_TOKEN: "x".repeat(64) })("doc", "publish", "notes.md", "--project", "CEL")).failure).toContain(url)
     }).pipe(Effect.scoped))
 
   it.live("puts the token on the WebSocket handshake; a board that refuses it can't be reached", () =>
