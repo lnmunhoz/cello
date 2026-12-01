@@ -3,6 +3,7 @@
 // artifacts, `frame-ancestors 'self'`). Its preload exposes `window.celloDesktop`. Cello's own pages,
 // text files, images and videos open in the board's own side panel (apps/web/src/viewer) either way;
 // in a plain browser the bridge is missing and outside sites open there too.
+import type { ChatCommand, ChatEvent, ChatState } from "@cello/domain/chat"
 import type { DesktopBoardCommand, DesktopBoardState } from "@cello/domain/desktopBoard"
 import { parseTaskKey } from "@cello/domain/taskKey"
 import type { UpdateCommand, UpdateState } from "@cello/release/updates"
@@ -36,6 +37,33 @@ export interface CelloDesktop {
   readonly updates?: DesktopUpdates
   /** Settings → Board: the data folder and port the app's server uses (CEL-149); missing in desktop builds before it. */
   readonly board?: DesktopBoard
+  /** Cello chat (CEL-153): missing in a browser and in desktop builds before it, and then chat isn't shown. */
+  readonly chat?: DesktopChat
+}
+
+/** A chat event relayed from main, stamped with ChatHost's strictly increasing sequence number. */
+export interface DesktopChatEvent {
+  readonly seq: number
+  readonly event: ChatEvent
+}
+
+/** Chat state as main has it, stamped with the event sequence number it includes. */
+export interface DesktopChatSnapshot {
+  readonly seq: number
+  readonly state: ChatState
+}
+
+/**
+ * Cello chat (CEL-153). The app's main process runs `cello chat serve` and keeps the chat's state, folded with
+ * `applyChatEvent`. A page listens with `onEvent` first, buffers events until `snapshot` resolves, then folds
+ * only events with `seq > snapshot.seq`. Sending `status` starts the chat if it's on.
+ */
+export interface DesktopChat {
+  /** Calls `listener` with each sequenced event from now on, until the returned function is called. */
+  onEvent(listener: (entry: DesktopChatEvent) => void): () => void
+  /** The state as main has it now and its sequence number; null only for a page that isn't the board. */
+  snapshot(): Promise<DesktopChatSnapshot | null>
+  command(command: ChatCommand): void
 }
 
 /**

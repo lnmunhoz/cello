@@ -5,12 +5,15 @@ import { execFile } from "node:child_process"
 import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
+import { parseChatCommand } from "@cello/domain/chat"
 import { parseDesktopBoardCommand } from "@cello/domain/desktopBoard"
 import { parseFlavor } from "@cello/release/flavor"
 import { readConfigFile } from "@cello/host/endpoint"
 import { parsePrint, plistPath, serviceLogPath, serviceTarget } from "@cello/host/launchAgent"
 import { parseUpdateCommand } from "@cello/release/updates"
 import { app, BaseWindow, dialog, Menu, session, shell, webContents } from "electron"
+import { ChatHost, spawnServe } from "./chat/ChatHost.ts"
+import { fileSettings } from "./fileSettings.ts"
 import { appIdentity, executableOf, userDataName } from "./flavor.ts"
 import { findCelloLink, parseCelloLink, routeCelloLink, type CelloLink } from "./links/celloLink.ts"
 import { buildMenu, type MenuActions } from "./menu.ts"
@@ -31,7 +34,7 @@ import {
 } from "./server/board.ts"
 import { DB_FILE } from "@cello/host/serverLock"
 import { forgetRemote, openRemote } from "./server/remoteBoard.ts"
-import { celloCommand, isBoardTooNew, planBoard, planServer, type RemoteBoard, serviceFor, serviceInstaller, takenPortMessage } from "./server/plan.ts"
+import { celloCommand, chatEnv, isBoardTooNew, planBoard, planServer, type RemoteBoard, serviceFor, serviceInstaller, takenPortMessage } from "./server/plan.ts"
 import { answerOf, parseQuitChoice, planQuit, QUIT_CHOICE_FILE, QUIT_QUESTION, type QuitAnswer, type QuitChoice, serverStatusLabel } from "./server/quit.ts"
 import { connectServer, installService, lockHolder, type Server, startDetached, survey } from "./server/sidecar.ts"
 import { appNotice, boardNotice, bundleOf, relaunchOptions, restartTarget, stampFile, type AppNotice } from "./update/appUpdate.ts"
@@ -113,7 +116,6 @@ function run() {
    * the version and ~/Downloads. The packaged app ignores all three.
    */
   let updater: Updater | null = null
-  const updatesFile = () => path.join(app.getPath("userData"), "updates.json")
   const startUpdates = () => {
     const feed = feedFor(process.env, app.isPackaged, identity.checksUpdates)
     if (!feed) return
@@ -123,16 +125,7 @@ function run() {
       arch: process.arch,
       feed: githubFeed(feed.url),
       trusted: feed.trusted,
-      settings: {
-        read: () => {
-          try {
-            return fs.readFileSync(updatesFile(), "utf8")
-          } catch {
-            return null
-          }
-        },
-        write: (text) => fs.writeFileSync(updatesFile(), text),
-      },
+      settings: fileSettings(path.join(app.getPath("userData"), "updates.json")),
       downloadsDir: (test && process.env.CELLO_UPDATE_DOWNLOADS) || app.getPath("downloads"),
       fetchFile: downloadFile,
       // shell is read at each call, so a test can stand in for Finder.
@@ -162,16 +155,8 @@ function run() {
   const home = process.env.HOME || os.homedir()
   const boardFile = path.join(app.getPath("userData"), BOARD_FILE)
   /** board.json as it is now: none, a board, or a file that's there but can't be used. */
-  const readSavedBoard = (): SavedBoard => {
-    let text: string
-    try {
-      text = fs.readFileSync(boardFile, "utf8")
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return { kind: "none" }
-      text = ""
-    }
-    return readBoardFile(text, boardFile)
-  }
+  const boardSettings = fileSettings(boardFile)
+  const readSavedBoard = (): SavedBoard => readBoardFile(boardSettings.read(), boardFile)
   const launched = launchBoard({ env: process.env, saved: readSavedBoard(), home })
   let config: Board = launched.board
   /** Why no board can open yet (board.json unreadable, CELLO_PORT not a port): connect asks before trying any. */
@@ -196,6 +181,27 @@ function run() {
   /** The `cello` the app starts servers with. */
   const appCommand = () =>
     celloCommand({ env: process.env, isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, repoRoot: files.repoRoot, exists: fs.existsSync })
+
+  /**
+   * Cello chat (CEL-153): `cello chat serve` for the board open now, its threads in <userData>/chat. Started by the
+   * first command (Settings → Chat or the panel asks for status); a board switch and quitting stop it.
+   */
+  const chat = new ChatHost({
+    start: (handlers) => {
+      const command = appCommand()
+      if (!command) return "There's no cello binary to run Cello chat with. Build the CLI (bun run build in apps/cli)."
+      if (!server || boardSwitching) return "Cello chat starts once the board is open."
+      const env = chatEnv(process.env, remote ? null : { url: server.url, dataDir: config.dataDir }, path.join(app.getPath("userData"), "chat"))
+      return spawnServe(command, env, handlers, (text) => process.stdout.write(text))
+    },
+    settings: fileSettings(path.join(app.getPath("userData"), "chat.json")),
+    emit: (event, seq) => live()?.showChatEvent(event, seq),
+  })
+  /** A command from Cello chat, checked field by field. */
+  const chatCommand = (message: unknown) => {
+    const command = parseChatCommand(message)
+    if (command) chat.command(command)
+  }
 
   /** A background service is installed for this data folder (CEL-81): its plist in ~/Library/LaunchAgents names it. */
   const serviceInstalled = (dataDir = config.dataDir) => {
@@ -342,8 +348,12 @@ function run() {
       restartApp: restart,
       updateCommand,
       boardCommand,
+      chatCommand,
+      chatSnapshot: () => chat.snapshot,
       title: identity.name,
     })
+    // An open approval card resolves as deny when its window goes (macOS keeps the app running without one).
+    main.window.on("closed", () => chat.windowClosed())
     if (updater) main.showUpdateState(updater.state)
     showBoard()
     main.window.on("focus", () => {
@@ -359,13 +369,9 @@ function run() {
    * Written beside it and renamed over it, so the file is the old board or the new one, never half of one.
    */
   const saveBoard = (next: Board): boolean => {
-    const staged = `${boardFile}.new`
     try {
-      fs.mkdirSync(path.dirname(boardFile), { recursive: true })
-      fs.writeFileSync(staged, boardFileText(next))
-      fs.renameSync(staged, boardFile)
+      boardSettings.write(boardFileText(next))
     } catch (error) {
-      fs.rmSync(staged, { force: true })
       boardError = `Couldn't save the board in ${boardFile}: ${error instanceof Error ? error.message : String(error)}`
       showBoard()
       return false
@@ -495,6 +501,7 @@ function run() {
     // waits for the switch (before-quit), so it settles whichever server is the app's then.
     boardLoaded = false
     window.showMessage(`Opening the board in ${next.dataDir}…`)
+    chat.stop("board")
     if (server?.startedByUs) await server.stop()
     server = null
     server = await connect(window)
@@ -648,6 +655,9 @@ function run() {
     await refreshMenu()
     if (!window.isClosed) await window.loadBoard(server.url)
   }
+
+  // Quitting for good (a quit question answered, nothing cancelled it): chat's child stops with the app.
+  app.on("will-quit", () => chat.stop("quit"))
 
   // A server the app joined is never stopped; one it started is settled first, then the app quits again.
   let settling: Promise<void> | null = null
