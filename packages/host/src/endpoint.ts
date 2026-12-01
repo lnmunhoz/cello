@@ -51,14 +51,17 @@ export const localEndpoint = (port: number): Endpoint => ({ kind: "local", port,
 export const remoteEndpoint = (httpUrl: string, token: string, ca?: string): Endpoint => ({ kind: "remote", httpUrl, wsUrl: withWs(httpUrl), token, ca })
 
 /**
- * The file's text and mode; undefined when it can't be read at all (missing, a file where its folder should be,
- * no permission), so local mode never breaks on it. A file that is there but wrong fails in resolveEndpoint.
+ * The file's text and mode; undefined when there's none (missing, or a file where its folder should be). One that's
+ * there but can't be read (no permission, a folder) is an EndpointError, as is one that's wrong (resolveEndpoint):
+ * going on with this Mac's board instead would quietly split the data.
  */
 export const readConfigFile = (file: string): ConfigFile | undefined => {
   try {
     return { mode: fs.statSync(file).mode, text: fs.readFileSync(file, "utf8") }
-  } catch {
-    return undefined
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    if (code === "ENOENT" || code === "ENOTDIR") return undefined
+    throw new EndpointError(`Can't read ${file} (${code}). Fix it, or run \`cello remote clear\`.`)
   }
 }
 

@@ -1,8 +1,11 @@
 // A board on another machine (CEL-237) end to end: the built Electron app with a temp HOME whose
 // ~/.config/cello/config.json names the board, as `cello remote set` writes it. The app must start no server of its
-// own (the data would split), send the token as the board's cookie, and trust only the pinned root for its host.
+// own (the data would split), send the token as an Authorization header to the board's origins only (never as a
+// cookie, which every port on the host would get), and trust only the pinned root for its host.
 import * as crypto from "node:crypto"
+import { EventEmitter } from "node:events"
 import * as fs from "node:fs"
+import type * as http from "node:http"
 import * as https from "node:https"
 import type * as net from "node:net"
 import * as path from "node:path"
@@ -46,15 +49,25 @@ const messageView = async (app: ElectronApplication): Promise<Page> => {
 }
 
 /**
- * An https board stand-in on localhost, its certificate signed by the test intermediate under TEST_ROOT (which no
- * system store trusts): it answers every request with a small page and records each request's path and cookie.
+ * An https server on localhost, its certificate signed by the test intermediate under TEST_ROOT (which no system store
+ * trusts). It answers /auth/check with 204 and anything else with `page(url)`, and records each request's path and
+ * auth headers, WebSocket upgrades included (it takes none). `arrived(path)` settles once a request for `path` came.
  */
-const httpsBoard = async () => {
-  const requests: Array<{ path: string; cookie: string }> = []
+const httpsServer = async (page: (url: string) => string = () => "") => {
+  const requests: Array<{ path: string; authorization: string; cookie: string }> = []
+  const events = new EventEmitter()
+  const seen = (request: http.IncomingMessage) => {
+    requests.push({ path: request.url ?? "", authorization: request.headers.authorization ?? "", cookie: request.headers.cookie ?? "" })
+    events.emit("request")
+  }
   const server = https.createServer({ key: TEST_LEAF_KEY, cert: TEST_LEAF + TEST_INTERMEDIATE }, (request, response) => {
-    requests.push({ path: request.url ?? "", cookie: request.headers.cookie ?? "" })
+    seen(request)
     if (request.url === "/auth/check") return response.writeHead(204).end()
-    response.writeHead(200, { "content-type": "text/html" }).end("<!doctype html><title>Pinned board</title><p>The pinned board</p>")
+    response.writeHead(200, { "content-type": "text/html" }).end(page(url))
+  })
+  server.on("upgrade", (request: http.IncomingMessage, socket: net.Socket) => {
+    seen(request)
+    socket.destroy()
   })
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
   const sockets = new Set<net.Socket>()
@@ -62,10 +75,20 @@ const httpsBoard = async () => {
     sockets.add(socket)
     socket.once("close", () => sockets.delete(socket))
   })
-  const port = (server.address() as net.AddressInfo).port
+  const url = `https://localhost:${(server.address() as net.AddressInfo).port}`
   return {
-    url: `https://localhost:${port}`,
+    url,
     requests,
+    arrived: (path: string) =>
+      new Promise<void>((resolve) => {
+        const check = () => {
+          if (!requests.some((request) => request.path === path)) return
+          events.off("request", check)
+          resolve()
+        }
+        events.on("request", check)
+        check()
+      }),
     close: () =>
       new Promise<void>((resolve) => {
         for (const socket of sockets) socket.destroy()
@@ -106,16 +129,23 @@ test("CEL-237: a board on another machine: the app starts no server, opens it wi
 })
 
 test("CEL-237: an https board's certificate must chain to the pinned root: the right one opens, another root's is refused before any request", async () => {
-  const pinned = await httpsBoard()
+  // Another port on the board's host, which the board's page loads an image from: it must never see the token.
+  const other = await httpsServer()
+  const pinned = await httpsServer((url) =>
+    `<!doctype html><title>Pinned board</title><p>The pinned board</p><img src="${other.url}/pixel.png">` +
+    `<script>new WebSocket("${url.replace("https:", "wss:")}/rpc")</script>`)
   const secret = token()
   const userData = tempDir("cello-desktop-user-")
 
-  // TEST_ROOT pinned: the board opens though Chromium trusts no such root, and its first request carries the cookie.
+  // TEST_ROOT pinned: the board opens though Chromium trusts no such root, and every request to it, the WebSocket
+  // upgrade too, carries the token as a header; the other port gets neither the header nor a cookie.
   const trusted = await launchApp({ HOME: homeWith({ url: pinned.url, token: secret, ca: TEST_ROOT }), CELLO_DESKTOP_USER_DATA: userData })
   const { board } = await appPages(trusted, pinned.url)
   await expect(board.locator("p")).toHaveText("The pinned board")
-  expect(pinned.requests.map((request) => request.path)).toEqual(expect.arrayContaining(["/auth/check", "/"]))
-  for (const request of pinned.requests) expect(request.cookie).toBe(`cello_token=${secret}`)
+  await Promise.all([pinned.arrived("/rpc"), other.arrived("/pixel.png")])
+  expect(pinned.requests.map((request) => request.path)).toEqual(expect.arrayContaining(["/auth/check", "/", "/rpc"]))
+  for (const request of pinned.requests) expect(request).toMatchObject({ authorization: `Bearer ${secret}`, cookie: "" })
+  for (const request of other.requests) expect(request).toMatchObject({ authorization: "", cookie: "" })
   await screenshotWindow(trusted, path.join(SCREENSHOTS_DIR, "remote-board-pinned.png"))
   await trusted.close()
 
@@ -127,5 +157,5 @@ test("CEL-237: an https board's certificate must chain to the pinned root: the r
   await screenshotWindow(refused, path.join(SCREENSHOTS_DIR, "remote-board-wrong-root.png"))
   expect(pinned.requests.length).toBe(before)
   await refused.close()
-  await pinned.close()
+  await Promise.all([pinned.close(), other.close()])
 })

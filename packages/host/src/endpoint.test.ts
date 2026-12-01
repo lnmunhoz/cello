@@ -3,7 +3,7 @@ import * as os from "node:os"
 import * as path from "node:path"
 import { describe, expect, it } from "vitest"
 import { parseCa } from "./boardCa.ts"
-import { configPath, type ConfigFile, localEndpoint, parseBoardUrl, readConfigFile, resolveEndpoint } from "./endpoint.ts"
+import { configPath, type ConfigFile, EndpointError, localEndpoint, parseBoardUrl, readConfigFile, resolveEndpoint } from "./endpoint.ts"
 import { TEST_OTHER_ROOT, TEST_ROOT } from "./testing/tls.ts"
 
 const HOME = "/Users/lucas"
@@ -188,22 +188,29 @@ describe("readConfigFile", () => {
     expect(readConfigFile(file)).toEqual({ text: "{}", mode: fs.statSync(file).mode })
   })
 
-  // A config that can't be read at all must not break local mode.
-  it("is undefined when a file stands where its folder should be, or the folder can't be read", () => {
+  // Only no config means this Mac's board: one that's there but can't be read would otherwise split the data (CEL-237).
+  it("is undefined when a file stands where its folder should be (ENOTDIR): there's no config", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cello-endpoint-"))
     fs.writeFileSync(path.join(dir, ".config"), "")
-    expect(readConfigFile(configPath(dir))).toBeUndefined() // ENOTDIR
+    expect(readConfigFile(configPath(dir))).toBeUndefined()
     expect(resolveEndpoint({ HOME: dir }, readConfigFile)).toEqual(localEndpoint(4747))
   })
 
-  it.skipIf(process.getuid?.() === 0)("is undefined for a folder this user can't enter (EACCES)", () => {
+  it("is an EndpointError naming the file when it's there but can't be read: a folder (EISDIR)", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cello-endpoint-"))
+    fs.mkdirSync(configPath(dir), { recursive: true })
+    expect(() => readConfigFile(configPath(dir))).toThrow(EndpointError)
+    expect(() => resolveEndpoint({ HOME: dir }, readConfigFile)).toThrow(`Can't read ${configPath(dir)} (EISDIR)`)
+  })
+
+  it.skipIf(process.getuid?.() === 0)("is an EndpointError for a folder this user can't enter (EACCES)", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cello-endpoint-"))
     const file = configPath(dir)
     fs.mkdirSync(path.dirname(file), { recursive: true })
     fs.writeFileSync(file, "{}", { mode: 0o600 })
     fs.chmodSync(path.dirname(file), 0o000)
     try {
-      expect(readConfigFile(file)).toBeUndefined()
+      expect(() => readConfigFile(file)).toThrow(`Can't read ${file} (EACCES)`)
     } finally {
       fs.chmodSync(path.dirname(file), 0o700)
     }

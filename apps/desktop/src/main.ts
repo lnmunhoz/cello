@@ -9,7 +9,6 @@ import { parseDesktopBoardCommand } from "@cello/domain/desktopBoard"
 import { parseFlavor } from "@cello/release/flavor"
 import { readConfigFile } from "@cello/host/endpoint"
 import { parsePrint, plistPath, serviceLogPath, serviceTarget } from "@cello/host/launchAgent"
-import { AUTH_COOKIE } from "@cello/host/token"
 import { parseUpdateCommand } from "@cello/release/updates"
 import { app, BaseWindow, dialog, Menu, session, shell, webContents } from "electron"
 import { appIdentity, executableOf, userDataName } from "./flavor.ts"
@@ -31,7 +30,7 @@ import {
   type SavedBoard,
 } from "./server/board.ts"
 import { DB_FILE } from "@cello/host/serverLock"
-import { boardCertificateCheck } from "./server/boardCertificate.ts"
+import { forgetRemote, openRemote } from "./server/remoteBoard.ts"
 import { celloCommand, isBoardTooNew, planBoard, planServer, type RemoteBoard, serviceFor, serviceInstaller, takenPortMessage } from "./server/plan.ts"
 import { answerOf, parseQuitChoice, planQuit, QUIT_CHOICE_FILE, QUIT_QUESTION, type QuitAnswer, type QuitChoice, serverStatusLabel } from "./server/quit.ts"
 import { connectServer, installService, lockHolder, type Server, startDetached, survey } from "./server/sidecar.ts"
@@ -395,28 +394,8 @@ function run() {
     return saveBoard(checked)
   }
 
-  /**
-   * Opens a board on another machine (CEL-237) in both sessions, the board's and the browser panel's: only the root
-   * `cello remote set` pinned vouches for its host, and the token goes in the cookie its server reads. Then asks the
-   * board, as the board's page will, whether it answers and takes the token. Null when it does, else why not.
-   */
-  const openRemote = async (board: RemoteBoard): Promise<string | null> => {
-    const check = boardCertificateCheck(board)
-    for (const target of [session.defaultSession, session.fromPartition(PANEL_PARTITION)]) {
-      target.setCertificateVerifyProc((request, callback) => callback(check(request)))
-      // No expiry: a session cookie, never written to the app's disk; it's set again at each launch.
-      await target.cookies.set({ url: board.httpUrl, name: AUTH_COOKIE, value: board.token, secure: board.httpUrl.startsWith("https:"), httpOnly: true, sameSite: "strict" })
-    }
-    const answer = await session.defaultSession
-      .fetch(`${board.httpUrl}/auth/check`, { credentials: "include", redirect: "manual", signal: AbortSignal.timeout(10_000) })
-      .then((response) => response.status, (error: unknown) => (error instanceof Error ? error.message : String(error)))
-    if (typeof answer === "number" && answer < 300) return null
-    const clear = "or `cello remote clear` to use the board on this Mac"
-    if (answer === 401) return `The board at ${board.httpUrl} refused this Mac's token. Run \`cello remote set ${board.httpUrl}\` again with its token, ${clear}.`
-    return typeof answer === "number"
-      ? `The board at ${board.httpUrl} answered HTTP ${answer}.`
-      : `Can't reach the board at ${board.httpUrl} (${answer}). Check that it runs and this Mac is on its network; a certificate the root \`cello remote set\` pinned didn't sign is refused too. Or run \`cello remote clear\` to use the board on this Mac.`
-  }
+  /** The sessions a board on another machine opens in (remoteBoard.ts): the board's and the browser panel's. */
+  const boardSessions = () => [session.defaultSession, session.fromPartition(PANEL_PARTITION)]
 
   /**
    * Finds or starts the server for the board, asking what to do when it can't (or when no board can open yet:
@@ -430,9 +409,11 @@ function run() {
       const { port, dataDir } = config
       // ~/.config/cello/config.json is read at each try, so Try Again picks up a fixed or cleared one.
       const plan = planBoard(process.env, readConfigFile)
+      // Nothing of a board an earlier try opened stays in the sessions (a cleared or broken config, then Try Again).
+      if (plan.kind !== "remote") await forgetRemote(boardSessions())
       let message: string
       if (plan.kind === "remote") {
-        const refused = await openRemote(plan)
+        const refused = await openRemote(plan, boardSessions(), (url, init) => session.defaultSession.fetch(url, init))
         if (refused === null) {
           remote = plan
           showBoard()

@@ -319,7 +319,7 @@ Every error is one sentence that says what to do next. The usual ones:
 | This board (…) was opened by a newer Cello | The data folder was migrated by a newer Cello. Nothing was changed. | Update Cello, or point it at another board. Never edit the database. |
 | Can't reach the board at https://cello.box | The remote board is down, off the tailnet, refused the token, or failed TLS. The reason is in brackets. | `cello remote status`. Nothing was queued; run it again once the box is up. |
 | The box runs 0.7.0, this cello is 0.8.0 | The remote board is older than this CLI. Nothing was sent. | Update the box first; the message has the commands. |
-| config.json must be mode 600 · config.json is not valid · config.json has no pinned certificate | The remote setting can't be used. | `chmod 600` it, or `cello remote set` again. |
+| config.json must be mode 600 · config.json is not valid · config.json has no pinned certificate · Can't read …/config.json | The remote setting can't be used. | `chmod 600` it, or `cello remote set` again (or `cello remote clear`). |
 | No certificate this Mac trusts signed https://cello.box's | `cello remote set` couldn't find a trusted root for the board's certificate. Nothing was saved. | Trust Caddy's root in the keychain, or pass it with `--ca`. |
 | The board's certificate is signed by a public CA | `cello remote set` pins only a root added on this Mac. Nothing was saved. | Check you reached the box (on the tailnet). Pass `--ca <file>` only if you mean to pin that CA. |
 | Cello on 127.0.0.1:4747 closed the connection before answering | The server restarted while your command ran. The change may have landed. | Check with `cello task get` before you run it again. |

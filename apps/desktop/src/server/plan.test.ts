@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { parseCa } from "@cello/host/boardCa"
-import type { ConfigFile } from "@cello/host/endpoint"
+import { type ConfigFile, EndpointError } from "@cello/host/endpoint"
 import { renderPlist } from "@cello/host/launchAgent"
 import { TEST_ROOT } from "@cello/host/testing/tls"
 import {
@@ -48,6 +48,11 @@ describe("planBoard: a board on another machine (CEL-237)", () => {
   it("is a problem, never the local board, when the config can't be used: the app mustn't quietly split the data", () => {
     const open = { [CONFIG]: { ...box[CONFIG], mode: 0o100644 } }
     expect(planBoard({ HOME }, reader(open))).toEqual({ kind: "problem", message: expect.stringContaining("config.json must be mode 600") })
+    // One it can't read at all (main.ts reads it with readConfigFile).
+    const unreadable = () => {
+      throw new EndpointError(`Can't read ${CONFIG} (EACCES). Fix it, or run \`cello remote clear\`.`)
+    }
+    expect(planBoard({ HOME }, unreadable)).toEqual({ kind: "problem", message: expect.stringContaining(`Can't read ${CONFIG}`) })
   })
 })
 

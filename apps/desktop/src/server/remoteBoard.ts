@@ -1,0 +1,63 @@
+// A board on another machine (CEL-237) in the app's sessions, the board's and the browser panel's. The token goes as
+// an Authorization header on requests to the board's own origins (its page and its WebSocket), never as a cookie: a
+// cookie isn't scoped by port, and on an http board it isn't Secure, so it would reach every port on that host. Only
+// the root `cello remote set` pinned vouches for the board's host (boardCertificate.ts). A board that fails, or one
+// given up, leaves neither behind, so Try Again after `cello remote clear` or a new address starts clean.
+import { AUTH_COOKIE } from "@cello/host/token"
+import { boardCertificateCheck } from "./boardCertificate.ts"
+import type { RemoteBoard } from "./plan.ts"
+
+type BoardSession = Pick<Electron.Session, "setCertificateVerifyProc" | "webRequest" | "cookies">
+type Headers = Record<string, string>
+
+/** The board's origins, http and WebSocket (`new URL(...).origin`), their URL patterns, and the headers for a request. */
+export const withToken = (board: Pick<RemoteBoard, "httpUrl" | "wsUrl" | "token">) => {
+  const origins = [new URL(board.httpUrl).origin, new URL(board.wsUrl).origin]
+  return {
+    urls: origins.map((origin) => `${origin}/*`),
+    // The patterns filter already; the exact origin is checked again here, so nothing else ever gets the token.
+    headers: (url: string, headers: Headers): Headers =>
+      origins.includes(URL.parse(url)?.origin ?? "") ? { ...headers, Authorization: `Bearer ${board.token}` } : headers,
+  }
+}
+
+/** Takes back what openRemote gave the sessions, and removes the cookie earlier builds kept the token in. */
+export const forgetRemote = async (sessions: ReadonlyArray<BoardSession>): Promise<void> => {
+  for (const target of sessions) {
+    target.setCertificateVerifyProc(null)
+    target.webRequest.onBeforeSendHeaders(null)
+    for (const cookie of await target.cookies.get({ name: AUTH_COOKIE })) {
+      await target.cookies.remove(`${cookie.secure ? "https" : "http"}://${(cookie.domain ?? "").replace(/^\./, "")}${cookie.path ?? "/"}`, AUTH_COOKIE)
+    }
+  }
+}
+
+/**
+ * Opens `board` in `sessions`, then asks it, as the board's page will, whether it answers and takes the token
+ * (`fetch` is the board session's). Null when it does; else why not, with the sessions as they were.
+ */
+export const openRemote = async (
+  board: RemoteBoard,
+  sessions: ReadonlyArray<BoardSession>,
+  fetch: (url: string, init: RequestInit) => Promise<Response>,
+): Promise<string | null> => {
+  await forgetRemote(sessions)
+  const check = boardCertificateCheck(board)
+  const token = withToken(board)
+  for (const target of sessions) {
+    target.setCertificateVerifyProc((request, callback) => callback(check(request)))
+    target.webRequest.onBeforeSendHeaders({ urls: token.urls }, (details, callback) => callback({ requestHeaders: token.headers(details.url, details.requestHeaders) }))
+  }
+  const answer = await fetch(`${board.httpUrl}/auth/check`, {
+    headers: { Authorization: `Bearer ${board.token}` },
+    redirect: "manual",
+    signal: AbortSignal.timeout(10_000),
+  }).then((response) => response.status, (error: unknown) => (error instanceof Error ? error.message : String(error)))
+  if (typeof answer === "number" && answer < 300) return null
+  await forgetRemote(sessions)
+  const clear = "or `cello remote clear` to use the board on this Mac"
+  if (answer === 401) return `The board at ${board.httpUrl} refused this Mac's token. Run \`cello remote set ${board.httpUrl}\` again with its token, ${clear}.`
+  return typeof answer === "number"
+    ? `The board at ${board.httpUrl} answered HTTP ${answer}.`
+    : `Can't reach the board at ${board.httpUrl} (${answer}). Check that it runs and this Mac is on its network; a certificate the root \`cello remote set\` pinned didn't sign is refused too. Or run \`cello remote clear\` to use the board on this Mac.`
+}

@@ -31,20 +31,39 @@ const chainOf = (leaf: ChainLink): ReadonlyArray<X509Certificate> => {
   return chain
 }
 
+/** The leaf first, then whatever signed each one, by signature rather than the order sent; the rest are left out. */
+const inIssuerOrder = (sent: ReadonlyArray<X509Certificate>): ReadonlyArray<X509Certificate> => {
+  const rest = sent.slice(1)
+  const chain = sent.slice(0, 1)
+  for (let i = 0; i >= 0;) {
+    const cert = chain.at(-1)!
+    i = rest.findIndex((issuer) => cert.checkIssued(issuer) && cert.verify(issuer.publicKey))
+    if (i >= 0) chain.push(...rest.splice(i, 1))
+  }
+  return chain
+}
+
+/** TLS server authentication, the extended key usage a board's certificate must have. */
+const SERVER_AUTH = "1.3.6.1.5.5.7.3.1"
+
+/** A host as the certificate check compares it: no IPv6 brackets, no trailing dot. */
+const bareHost = (hostname: string) => hostname.replace(/^\[|\]$/g, "").replace(/\.+$/, "")
+
 /**
- * The verify proc for the board at `httpUrl`: a certificate for its host is accepted only when it names that host,
- * every certificate in the chain is in date and signed by the next, and the top is `ca` or signed by it. Any other
- * host, an http board, or one with no pinned root (CELLO_URL never reaches the app) is left to Chromium.
+ * The verify proc for the board at `httpUrl`: a certificate for its host is accepted only when it names that host
+ * and is for TLS servers, every certificate from it up to the pinned root is in date and signed by the next, and
+ * the top is `ca` or signed by it. Any other host, an http board, or one with no pinned root (CELLO_URL never
+ * reaches the app) is left to Chromium.
  */
 export const boardCertificateCheck = (board: { readonly httpUrl: string; readonly ca: string | undefined }, now: () => number = Date.now) => {
   const url = new URL(board.httpUrl)
-  const host = url.hostname.replace(/^\[|\]$/g, "")
+  const host = bareHost(url.hostname)
   const root = board.ca !== undefined && url.protocol === "https:" ? new X509Certificate(board.ca) : undefined
   return (request: { readonly hostname: string; readonly certificate: ChainLink }): number => {
-    if (root === undefined || request.hostname.replace(/^\[|\]$/g, "") !== host) return USE_CHROMIUM
+    if (root === undefined || bareHost(request.hostname) !== host) return USE_CHROMIUM
     let chain: ReadonlyArray<X509Certificate>
     try {
-      chain = chainOf(request.certificate)
+      chain = inIssuerOrder(chainOf(request.certificate))
     } catch {
       return REJECT
     }
@@ -53,10 +72,8 @@ export const boardCertificateCheck = (board: { readonly httpUrl: string; readonl
     const leaf = chain[0]
     if (leaf === undefined) return REJECT
     const named = net.isIP(host) ? leaf.checkIP(host) !== undefined : leaf.checkHost(host) !== undefined
-    const linked = chain.every((cert, i) => {
-      const issuer = chain[i + 1]
-      return inDate(cert) && (i === 0 || cert.ca) && (issuer === undefined || (cert.checkIssued(issuer) && cert.verify(issuer.publicKey)))
-    })
-    return named && linked && inDate(root) && rootOf(chain, [root]) !== undefined ? ACCEPT : REJECT
+    const forServers = !leaf.ca && leaf.keyUsage?.includes(SERVER_AUTH) === true
+    const linked = chain.every((cert, i) => inDate(cert) && (i === 0 || cert.ca))
+    return named && forServers && linked && inDate(root) && rootOf(chain, [root]) !== undefined ? ACCEPT : REJECT
   }
 }
