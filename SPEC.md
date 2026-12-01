@@ -45,13 +45,13 @@ Two things set it apart from Trello, Linear or GitHub Issues:
 
 **Out of scope**
 
-- Anything that manages agents: waking or running sessions, tracking conversations or models, claims, assignees, asks, review packets and merge approval. Other tools do this better. Agents use Cello only because a repository's AGENTS.md says so, and nothing in Cello enforces it.
+- Anything that manages agents: waking or running sessions, tracking conversations or models, claims, assignees, asks, review packets and merge approval. Other tools do this better. Agents use Cello only because a repository's AGENTS.md says so, and nothing in Cello enforces it. Cello chat (CEL-153) is the one session Cello runs: the desktop app drives the user's own `claude` as the board's assistant, with board tools only ([docs/internals/chat-agent.md](docs/internals/chat-agent.md)).
 - Teams, multiple human users, permissions, accounts. A self-hosted board has one shared token and nothing more.
 - Cloud hosting or sync, a mobile app. Self-hosting on your own server over a private network is in scope; a phone reaches that board in its browser.
 - Two-way sync with GitHub Issues.
 - Live co-editing of a document by two writers at once (CRDTs). Docs use "last save wins" with a version check.
 - Sprints, estimates, time tracking, burndown charts, notifications by email.
-- An MCP server.
+- An MCP server for other agents. Cello chat has an in-process one that only its own `claude` session sees.
 
 ## Three core ideas
 
