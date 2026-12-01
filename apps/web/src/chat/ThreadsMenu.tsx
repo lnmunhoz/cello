@@ -7,9 +7,9 @@ import { useEffect, useRef, useState } from "react"
 import { Button } from "../components/ui/Button.tsx"
 import { Input, SearchInput } from "../components/ui/Input.tsx"
 import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/Popover.tsx"
-import { relativeTime } from "../lib/format.ts"
 import { useNow } from "../lib/useNow.ts"
 import { currentThreadTitle, filterThreads, nextThreadTitle } from "./panelState.ts"
+import { ThreadRow } from "./ThreadRow.tsx"
 
 export function ThreadsMenu({
   state,
@@ -177,31 +177,20 @@ export function ThreadsMenu({
                     </div>
                   ) : (
                     <>
-                      <button
-                        ref={(el) => {
+                      <ThreadRow
+                        layout="menu"
+                        buttonRef={(el) => {
                           if (el) rowRefs.current.set(thread.sessionId, el)
                           else rowRefs.current.delete(thread.sessionId)
                         }}
-                        type="button"
-                        onClick={() => {
+                        thread={thread}
+                        now={now}
+                        waiting={active && state.openCard !== null}
+                        onOpen={() => {
                           setOpen(false)
                           onOpenThread(thread.sessionId)
                         }}
-                        className="min-w-0 flex-1 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      >
-                        <span className="block truncate text-[13px] font-medium text-ink">{thread.title}</span>
-                        <span className="mt-0.5 flex items-center gap-1.5 text-xs text-muted tabular-nums">
-                          <span>{relativeTime(thread.updatedAt, now)}</span>
-                          {active && state.openCard !== null ? (
-                            <span
-                              data-chat-thread-waiting=""
-                              className="inline-flex h-[18px] items-center rounded-full bg-accent/12 px-1.5 text-[11px] font-medium text-accent"
-                            >
-                              Waiting for you
-                            </span>
-                          ) : null}
-                        </span>
-                      </button>
+                      />
                       <div className="relative flex shrink-0 items-center">
                         {active ? (
                           <CheckIcon
