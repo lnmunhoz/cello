@@ -6,6 +6,7 @@ import type { CelloEvent } from "@cello/contract/events"
 import { Caller } from "@cello/contract/rpcs"
 import type { Activity, LabelList, MilestoneDetail, MilestoneList, MilestoneSummary, ProjectContext, TaskDetail, TaskList, TaskTimeline } from "@cello/contract/views"
 import { findMilestone, milestoneProgress } from "@cello/domain/milestone"
+import { sameName } from "@cello/domain/names"
 import { isActiveCategory, liveStatuses } from "@cello/domain/status"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
@@ -57,8 +58,6 @@ const taskIdOf = (e: CelloEvent): { readonly taskId: string } | { readonly comme
       return e.type.startsWith("task.") ? { taskId: (e as { id: string }).id } : null
   }
 }
-
-const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient
