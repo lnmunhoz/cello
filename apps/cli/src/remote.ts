@@ -4,7 +4,7 @@
 import * as fs from "node:fs"
 import * as tls from "node:tls"
 import type * as Socket from "effect/socket/Socket"
-import { describeCa, findBoardRoot, parseCa } from "@cello/host/boardCa"
+import { type CaStores, describeCa, findBoardRoot, parseRootCa } from "@cello/host/boardCa"
 import { type ConfigFile, configPath, type Endpoint, EndpointError, parseBoardUrl, readConfigFile, remoteEndpoint } from "@cello/host/endpoint"
 import { isTokenText, TOKEN_CHARACTERS } from "@cello/host/token"
 import { shortCommit } from "@cello/release/build"
@@ -31,6 +31,7 @@ export const diskFiles: RemoteFiles = {
 
 type SystemCa = () => ReadonlyArray<string>
 const systemStore: SystemCa = () => tls.getCACertificates("system")
+const caStores = (): CaStores => ({ system: tls.getCACertificates("system"), bundled: tls.getCACertificates("bundled") })
 
 /** The address and token `cello remote set` was given; throws an EndpointError for one it can't use. */
 export const parseRemote = (rawUrl: string, rawToken: string): { readonly url: string; readonly token: string } => {
@@ -43,15 +44,15 @@ export const parseRemote = (rawUrl: string, rawToken: string): { readonly url: s
 }
 
 /**
- * The root CA to pin for the board at `url`: the certificate given with --ca, else the system root that signed
- * the board's chain (rejecting when none did); nothing for plain http.
+ * The root CA to pin for the board at `url`: the one given with --ca, else the root added on this machine that
+ * signed the board's chain (findBoardRoot: never a public CA); nothing for plain http.
  */
-export const pinnedRootFor = async (url: string, given: string | undefined, systemCa: SystemCa = systemStore): Promise<string | undefined> => {
+export const pinnedRootFor = async (url: string, given: string | undefined, stores: () => CaStores = caStores): Promise<string | undefined> => {
   if (!url.startsWith("https:")) return undefined
-  if (given === undefined) return findBoardRoot(url, systemCa())
-  const ca = parseCa(given)
-  if (ca === null) throw new EndpointError("--ca must be a PEM certificate file.")
-  return ca
+  if (given === undefined) return findBoardRoot(url, stores())
+  const parsed = parseRootCa(given)
+  if ("problem" in parsed) throw new EndpointError(parsed.problem)
+  return parsed.ca
 }
 
 /** Saves the board's address, token and pinned root, so only its owner can read them; returns the file and the board. */

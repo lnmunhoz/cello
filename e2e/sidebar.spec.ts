@@ -170,7 +170,8 @@ test("CEL-24: while the server is unreachable, the reconnecting status shows in 
   await caption(page, "Hide the sidebar: the status shows as a pill in the main panel")
   await sidebar.getByRole("button", { name: "Hide sidebar" }).click()
   await expect(sidebar).toHaveCount(0)
-  await expect(page.getByRole("main").getByRole("status")).toContainText("Reconnecting to the Cello server")
+  // The board's column announcer is a status in main too (CEL-234): pick the reconnecting one by its text.
+  await expect(page.getByRole("main").getByRole("status").filter({ hasText: "Reconnecting to the Cello server" })).toBeVisible()
   await still(page, "status-hidden-reconnecting")
 
   await caption(page, "The server is back: the status goes away")

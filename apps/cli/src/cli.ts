@@ -1520,7 +1520,7 @@ const remoteSet = Command.make("set", {
   url: Argument.String("url").pipe(Argument.withDescription("The board's address, e.g. https://cello.box.")),
   ca: Flag.String("ca").pipe(
     Flag.optional,
-    Flag.withDescription("A PEM file with the root CA to pin, instead of the trusted root that signed the board's certificate."),
+    Flag.withDescription("A PEM file holding exactly one self-signed root CA to pin, instead of the root added on this Mac that signed the board's certificate."),
   ),
 }, (input) =>
   Effect.gen(function* () {
@@ -1542,7 +1542,7 @@ const remoteSet = Command.make("set", {
   })).pipe(
     Command.withDescription(
       "Use the board on another machine (the box) for every command: reads the token from stdin, pins the root CA that signed an " +
-        "https board's certificate (one this Mac trusts, or --ca), saves the address, token and root in ~/.config/cello/config.json " +
+        "https board's certificate (one added on this Mac, never a public CA; or --ca), saves the address, token and root in ~/.config/cello/config.json " +
         "(mode 600), then checks that the board answers. From then on the CLI trusts only that root for the board. CELLO_URL and " +
         "CELLO_TOKEN override the file; CELLO_PORT or CELLO_DATA_DIR make a run ignore it, so dev servers and tests stay local.",
     ),

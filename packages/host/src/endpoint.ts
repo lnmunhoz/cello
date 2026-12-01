@@ -112,8 +112,15 @@ export const resolveEndpoint = (env: Readonly<Record<string, string | undefined>
     // Trimmed, so a blank CELLO_TOKEN counts as unset.
     const fromEnv = env.CELLO_TOKEN?.trim() || undefined
     if (fromEnv !== undefined && !isTokenText(fromEnv)) throw new EndpointError(`CELLO_TOKEN has a character a token can't have: ${TOKEN_CHARACTERS}.`)
-    // The file's token and pinned certificate only go to the board they were saved for.
-    const config = saved()
+    // The file's token and pinned certificate only go to the board they were saved for. With CELLO_TOKEN the
+    // env names the board on its own and the file is only asked for a pin, so one that can't be used is no pin.
+    const config = fromEnv === undefined ? saved() : (() => {
+      try {
+        return saved()
+      } catch {
+        return undefined
+      }
+    })()
     const same = config !== undefined && config.url === url ? config : undefined
     const token = fromEnv ?? same?.token
     if (!token) throw new EndpointError("CELLO_URL is set but no token: set CELLO_TOKEN too, or save one with `cello remote set`.")

@@ -110,6 +110,17 @@ describe("the pinned certificate", () => {
       .toThrow("CELLO_CA must be a PEM certificate file")
   })
 
+  // CELLO_URL and CELLO_TOKEN name the board on their own; the file is only asked for a pin.
+  it("is CELLO_CA, else none, when CELLO_URL and CELLO_TOKEN are set and the file can't be used", () => {
+    const env = { HOME, CELLO_URL: "https://cello.box", CELLO_TOKEN: "env-token" }
+    for (const broken of [saved("not json"), saved({ url: "https://cello.box", token: "t" }), saved({ url: "https://cello.box", token: "t", ca: TEST_ROOT }, 0o100644)]) {
+      expect(resolveEndpoint(env, reader(broken))).toMatchObject({ httpUrl: "https://cello.box", token: "env-token", ca: undefined })
+      expect(resolveEndpoint({ ...env, CELLO_CA: "/tmp/ca.pem" }, reader({ ...broken, ...caFile }))).toMatchObject({ ca: parseCa(TEST_OTHER_ROOT) })
+    }
+    // Without CELLO_TOKEN the file is needed for the token, so a broken one still fails.
+    expect(() => resolveEndpoint({ HOME, CELLO_URL: "https://cello.box" }, reader(saved("not json")))).toThrow("config.json is not valid")
+  })
+
   it("must be in a saved https setting: one saved before pinning is refused", () => {
     expect(() => resolveEndpoint({ HOME }, reader(saved({ url: "https://cello.box", token: "t" })))).toThrow(
       "config.json has no pinned certificate for https://cello.box: run `cello remote set` again to pin the board's certificate.",

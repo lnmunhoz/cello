@@ -4,7 +4,7 @@ import * as path from "node:path"
 import { X509Certificate } from "node:crypto"
 import { parseCa } from "@cello/host/boardCa"
 import { type ConfigFile, configPath, localEndpoint, remoteEndpoint, resolveEndpoint } from "@cello/host/endpoint"
-import { TEST_ROOT } from "@cello/host/testing/tls"
+import { TEST_INTERMEDIATE, TEST_ROOT } from "@cello/host/testing/tls"
 import { describe, expect, it } from "vitest"
 import { clearRemote, diskFiles, parseRemote, pinnedRootFor, type RemoteFiles, remoteStatusText, saveRemote, tlsFor, webSocketWithTls } from "./remote.ts"
 
@@ -52,10 +52,11 @@ describe("pinnedRootFor", () => {
     throw new Error("read the system store")
   }
 
-  it("is the --ca certificate when given, nothing for http, and refuses a --ca that isn't one", async () => {
+  it("is the --ca root when given, nothing for http, and refuses a --ca that isn't one root CA", async () => {
     expect(await pinnedRootFor("https://cello.box", TEST_ROOT, noSystem)).toBe(PINNED)
     expect(await pinnedRootFor("http://cello.box:8080", undefined, noSystem)).toBeUndefined()
-    await expect(pinnedRootFor("https://cello.box", "junk", noSystem)).rejects.toThrow("--ca must be a PEM certificate file.")
+    await expect(pinnedRootFor("https://cello.box", "junk", noSystem)).rejects.toThrow("--ca must hold exactly one certificate, the root CA; this file has 0.")
+    await expect(pinnedRootFor("https://cello.box", TEST_INTERMEDIATE, noSystem)).rejects.toThrow("--ca must be a root CA (self-signed, CA:TRUE)")
   })
 })
 

@@ -1,6 +1,6 @@
 import { X509Certificate } from "node:crypto"
 import { describe, expect, it } from "vitest"
-import { describeCa, parseCa, rootOf } from "./boardCa.ts"
+import { describeCa, parseCa, parseRootCa, rootOf } from "./boardCa.ts"
 import { TEST_INTERMEDIATE, TEST_LEAF, TEST_OTHER_ROOT, TEST_ROOT } from "./testing/tls.ts"
 
 const x509 = (pem: string) => new X509Certificate(pem)
@@ -30,6 +30,22 @@ describe("parseCa", () => {
     expect(parseCa(`\n${TEST_ROOT}\n`)).toBe(root.toString())
     expect(parseCa("not a certificate")).toBeNull()
     expect(parseCa("")).toBeNull()
+  })
+})
+
+describe("parseRootCa (--ca)", () => {
+  it("is the one root CA in the file, as PEM", () => {
+    expect(parseRootCa(`\n${TEST_ROOT}\n`)).toEqual({ ca: root.toString() })
+  })
+
+  it("refuses a file with no certificate or more than one", () => {
+    expect(parseRootCa("junk")).toEqual({ problem: "--ca must hold exactly one certificate, the root CA; this file has 0." })
+    expect(parseRootCa(`${TEST_ROOT}${TEST_INTERMEDIATE}`)).toEqual({ problem: "--ca must hold exactly one certificate, the root CA; this file has 2." })
+  })
+
+  it("refuses a certificate that isn't a self-signed CA, like the intermediate or the leaf", () => {
+    expect(parseRootCa(TEST_INTERMEDIATE)).toEqual({ problem: "--ca must be a root CA (self-signed, CA:TRUE); CN=Cello Test Intermediate isn't one." })
+    expect(parseRootCa(TEST_LEAF)).toEqual({ problem: "--ca must be a root CA (self-signed, CA:TRUE); CN=127.0.0.1 isn't one." })
   })
 })
 

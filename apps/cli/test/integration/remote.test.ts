@@ -235,17 +235,25 @@ describe("cello remote", () => {
 })
 
 describe("a pinned certificate", () => {
-  /** An https server on 127.0.0.1 with the test chain; it isn't a board, so a WebSocket gets past TLS and no further. */
+  /**
+   * An https server on 127.0.0.1 with the test chain, noting each request's Authorization header; it isn't a
+   * board, so a WebSocket gets past TLS and no further.
+   */
   const tlsBoard = Effect.acquireRelease(
-    Effect.sync(() =>
-      Bun.serve({
+    Effect.sync(() => {
+      const seen: Array<string | null> = []
+      const server = Bun.serve({
         port: 0,
         hostname: "127.0.0.1",
         tls: { cert: `${TEST_LEAF}${TEST_INTERMEDIATE}`, key: TEST_LEAF_KEY },
-        fetch: () => new Response("not a board", { status: 404 }),
+        fetch: (request) => {
+          seen.push(request.headers.get("authorization"))
+          return new Response("not a board", { status: 404 })
+        },
       })
-    ),
-    (server) => Effect.promise(() => server.stop(true)),
+      return { port: server.port, seen, server }
+    }),
+    ({ server }) => Effect.promise(() => server.stop(true)),
   )
 
   it.live("set pins --ca, or refuses a board no root this Mac trusts signs; commands then trust only the pinned root", () =>
@@ -261,11 +269,18 @@ describe("a pinned certificate", () => {
       expect(refused.failure).toContain(`No certificate this Mac trusts signed ${url}'s`)
       expect(refused.failure).toContain("nothing was saved")
       expect(fs.existsSync(configPath(home))).toBe(false)
+      fs.writeFileSync(path.join(dir, "intermediate.pem"), TEST_INTERMEDIATE)
+      expect((yield* set("--ca", "intermediate.pem")).failure).toBe("--ca must be a root CA (self-signed, CA:TRUE); CN=Cello Test Intermediate isn't one.")
+      expect(fs.existsSync(configPath(home))).toBe(false)
+      // Neither sent a request, so the token never left.
+      expect(box.seen).toEqual([])
 
       fs.writeFileSync(path.join(dir, "root.pem"), TEST_ROOT)
       const saved = yield* set("--ca", "root.pem")
       // Past TLS: the server answers the handshake with its 404.
       expect(saved.failure).toMatch(new RegExp(`^Saved ${url.replace(/\./g, "\\.")} in .*, but: Can't reach the board at .*101`))
+      // The token went out once, over the connection that trusts only the pinned root.
+      expect(box.seen).toEqual([`Bearer ${TOKEN}`])
       expect(JSON.parse(fs.readFileSync(configPath(home), "utf8"))).toEqual({ url, token: TOKEN, ca: parseCa(TEST_ROOT) })
       const pinned = (yield* status()).out.split("\n")
       expect(pinned[1]).toMatch(/^Pinned {4}CN=Cello Test Root \(SHA-256 [0-9A-F:]{95}\)$/)
