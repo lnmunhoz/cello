@@ -581,6 +581,26 @@ body {
   }
 }
 
+/* The chat panel opened by hand (CEL-153): it slides in from its own side of the board. */
+.chat-panel-slide[data-slide-in] {
+  animation: chat-panel-in var(--motion-slow) var(--motion-ease-out);
+}
+@keyframes chat-panel-in {
+  from {
+    opacity: 0;
+    translate: 24px 0;
+  }
+}
+.chat-panel-slide[data-slide-in][data-chat-side="left"] {
+  animation-name: chat-panel-in-left;
+}
+@keyframes chat-panel-in-left {
+  from {
+    opacity: 0;
+    translate: -24px 0;
+  }
+}
+
 /* A chat row arriving live from an event (CEL-153): quiet entrance, zero time under reduced motion. */
 .chat-enter {
   animation: chat-enter var(--motion-fast) var(--motion-ease-out);

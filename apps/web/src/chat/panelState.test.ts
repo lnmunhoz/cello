@@ -1,6 +1,8 @@
 import { initialChatState, MAX_TITLE, type ChatState } from "@cello/domain/chat"
 import { describe, expect, it } from "vitest"
 import {
+  otherSide,
+  readChatSide,
   CHAT_SHORTCUT,
   chatTakesEscape,
   currentThreadTitle,
@@ -114,5 +116,15 @@ describe("panelState", () => {
 
     // Focus on an outside element (list row, card, input, viewer) never lets chat take Esc.
     expect(chatTakesEscape(row, panel, docWith())).toBe(false)
+  })
+})
+
+describe("chat side", () => {
+  it("is left unless right was saved, and the switch moves it to the other side", () => {
+    expect(readChatSide(null)).toBe("left")
+    expect(readChatSide("garbage")).toBe("left")
+    expect(readChatSide("right")).toBe("right")
+    expect(otherSide("left")).toBe("right")
+    expect(otherSide("right")).toBe("left")
   })
 })

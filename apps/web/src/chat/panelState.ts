@@ -2,6 +2,7 @@
 // thread title fallback, rename validation, search filter, scope reset, escape gating and Try again payload.
 import { MAX_TITLE, type ChatCommand, type ChatItem, type ChatState } from "@cello/domain/chat"
 import { popupTakesEscape } from "../lib/escape.ts"
+import { useStored, writeStored } from "../lib/storage.ts"
 import type { WidthRule } from "../lib/resize.ts"
 
 export const CHAT_OPEN_KEY = "cello:chat-open"
@@ -14,6 +15,21 @@ export const CHAT_WIDTH: WidthRule = { initial: 380, min: 320, max: 640, minRest
 
 export const readChatOpen = (stored: string | null): boolean => stored === "1"
 export const writeChatOpen = (open: boolean): string => (open ? "1" : "0")
+
+/** Whether the panel is open on board pages, saved on this device: every place that lays it out follows a change. */
+export const useChatOpen = (): boolean => readChatOpen(useStored(CHAT_OPEN_KEY))
+export const setChatOpen = (open: boolean): void => writeStored(CHAT_OPEN_KEY, writeChatOpen(open))
+
+/**
+ * Which side of the board the chat sits on: the panel on a board page, and the thread beside the docked board in
+ * Chat home. Left unless you chose right (Settings → Chat, or the panel's own button); saved on this device.
+ */
+export type ChatSide = "left" | "right"
+export const CHAT_SIDE_KEY = "cello:chat-side"
+export const readChatSide = (stored: string | null): ChatSide => (stored === "right" ? "right" : "left")
+export const otherSide = (side: ChatSide): ChatSide => (side === "left" ? "right" : "left")
+export const useChatSide = (): ChatSide => readChatSide(useStored(CHAT_SIDE_KEY))
+export const setChatSide = (side: ChatSide): void => writeStored(CHAT_SIDE_KEY, side)
 
 /** What the panel header shows for the current thread: its saved title, else the first user message, else "New chat". */
 export const currentThreadTitle = (state: ChatState): string => {

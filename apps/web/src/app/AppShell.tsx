@@ -2,8 +2,7 @@ import { Outlet, useLocation, useMatch, useNavigate, useParams, useRouter, useSe
 import { useShortcut } from "@ui-sdk/react/shortcuts"
 import { createContext, useEffect, useState } from "react"
 import { hasDesktopChat, useChatWaiting } from "../chat/chatAtom.ts"
-import { ChatPanel } from "../chat/ChatPanel.tsx"
-import { CHAT_OPEN_KEY, CHAT_SHORTCUT, readChatOpen, writeChatOpen } from "../chat/panelState.ts"
+import { CHAT_SHORTCUT, setChatOpen, useChatOpen } from "../chat/panelState.ts"
 import { NoticeStack } from "../components/ui/NoticeBar.tsx"
 import { useStoredWidth } from "../components/ui/ResizeHandle.tsx"
 import { Toaster } from "../components/ui/Toast.tsx"
@@ -41,8 +40,17 @@ import {
   type SidebarState,
 } from "./sidebarState.ts"
 
-/** Lets Chat home open the docked side panel when returning to a board ("Dock to the board"). */
-export const ChatOpenContext = createContext<(open: boolean) => void>(() => {})
+/**
+ * The chat panel on a board page, for the project layout that places it beside the board (CEL-153). `slideIn`: it
+ * was just opened by hand (⌘E, the sidebar's Chat), so it slides in from its side once; `onSlid` says it has.
+ */
+export interface ChatPanelSlot {
+  readonly shown: boolean
+  readonly slideIn: boolean
+  readonly onSlid: () => void
+  readonly onClose: () => void
+}
+export const ChatPanelContext = createContext<ChatPanelSlot>({ shown: false, slideIn: false, onSlid: () => {}, onClose: () => {} })
 
 /** A centered chat thread says when it shows the board docked beside it: only then does the sidebar fold to its rail. */
 export const ChatDockedContext = createContext<(shown: boolean) => void>(() => {})
@@ -66,10 +74,11 @@ export function AppShell() {
   const routeProjectKey = projectMatch?.params.projectKey ?? null
   const isChatRoute = location.pathname === "/chat" || location.pathname.startsWith("/chat/")
   const [chatDocked, setChatDocked] = useState(false)
-  const [chatOpen, setChatOpen] = useState(() => readChatOpen(readStored(CHAT_OPEN_KEY)))
+  const chatOpen = useChatOpen()
+  const [slideIn, setSlideIn] = useState(false)
   const setChat = (next: boolean) => {
+    setSlideIn(next)
     setChatOpen(next)
-    writeStored(CHAT_OPEN_KEY, writeChatOpen(next))
   }
   const showChat = hasChat && chatOpen && routeProjectKey !== null
   // Collapse an expanded sidebar to its icon rail when narrow, in a centered chat thread beside the board, or when
@@ -145,7 +154,7 @@ export function AppShell() {
   // own (screen-reader-only text in rows below the fold), and clips it, so the page never grows past
   // the window and never scrolls.
   return (
-    <ChatOpenContext value={setChat}>
+    <ChatPanelContext value={{ shown: showChat, slideIn, onSlid: () => setSlideIn(false), onClose: () => setChat(false) }}>
       <ChatDockedContext value={setChatDocked}>
         <SidebarContext value={sidebar.mode}>
           <div ref={shellRef} className="relative flex h-dvh overflow-clip">
@@ -181,7 +190,6 @@ export function AppShell() {
                 </div>
                 <ViewerPanel />
               </div>
-              {showChat ? <ChatPanel routeProjectKey={routeProjectKey} onClose={() => setChat(false)} /> : null}
             </main>
 
             <CommandBar open={searching} onOpenChange={setSearching} onToggleSidebar={() => change(toggleSidebar(sidebar))} />
@@ -196,7 +204,7 @@ export function AppShell() {
           </div>
         </SidebarContext>
       </ChatDockedContext>
-    </ChatOpenContext>
+    </ChatPanelContext>
   )
 }
 

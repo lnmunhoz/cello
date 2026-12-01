@@ -93,7 +93,7 @@ const snapPair = async (page: Page, name: string) => {
   await setTheme(page, false)
 }
 
-/** Drags the chat panel's left resize handle by `dx` px (negative widens the panel). */
+/** Drags the chat panel's resize handle by `dx` px. The chat sits left of the board by default, its handle on its right edge, so positive widens it. */
 const dragChatEdge = async (page: Page, dx: number) => {
   const box = (await chatPanel(page).getByRole("separator", { name: "Resize chat" }).boundingBox())!
   const x = box.x + box.width / 2
@@ -307,7 +307,7 @@ test("docked panel: checking, empty, project picker, streaming, folded reads, li
   await expect(page.getByRole("complementary", { name: `${key}-3 details` }).getByRole("button", { name: /^Back/ })).toHaveCount(0)
 
   await caption(page, "Resize chat and verify width and open state persist across reload")
-  await dragChatEdge(page, -60)
+  await dragChatEdge(page, 60)
   await expect(panel.getByRole("separator", { name: "Resize chat" })).toHaveAttribute("aria-valuenow", "440")
   await page.reload()
   await expect(chatPanel(page)).toBeVisible()

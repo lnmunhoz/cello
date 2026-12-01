@@ -1,8 +1,9 @@
 import { documentBySlug } from "@cello/client/sync/documents"
 import { projectByKey, taskByKey } from "@cello/client/sync/selectors"
 import { Outlet, useMatch, useParams, useSearch } from "@tanstack/react-router"
-import type { CSSProperties, ReactNode } from "react"
+import { useContext, type CSSProperties, type ReactNode } from "react"
 import { parseActivitySearch } from "../activity/source.ts"
+import { ChatPanelContext } from "../app/AppShell.tsx"
 import { Breadcrumb, type Crumb } from "../app/Breadcrumb.tsx"
 import { Centered } from "../app/Home.tsx"
 import { NotFound } from "../app/NotFound.tsx"
@@ -12,16 +13,20 @@ import { TabLink } from "../components/ui/TabLink.tsx"
 import { DisplayOptions } from "../issues/DisplayOptions.tsx"
 import { isEmbed } from "../lib/embed.ts"
 import { useBoard, useWorkspaceId } from "../lib/hooks.ts"
-import { widthTrack } from "../lib/resize.ts"
+import { widthTrack, withSibling } from "../lib/resize.ts"
+import { ChatPanel } from "../chat/ChatPanel.tsx"
+import { CHAT_WIDTH, CHAT_WIDTH_KEY, useChatSide } from "../chat/panelState.ts"
 import { TaskPanel, useTaskPlacement } from "../task/TaskPanel.tsx"
 import { TASK_PANEL_WIDTH, TASK_PANEL_WIDTH_KEY } from "../task/view.ts"
+import { projectColumns } from "./columns.ts"
 
 /**
  * A project's pages under its breadcrumb and tabs. An open task docks on the right at full height, from
  * the main area's top edge down like a browser's side panel, so the breadcrumb and the tabs row span
  * only the board or list beside it. Its width is this grid's second column, dragged by the panel's left
  * edge. As a full page, or below 768 px, the task takes the board's place under the tabs instead. It's
- * one grid either way, so the panel stays mounted (drafts, scroll) when it moves.
+ * one grid either way, so the panel stays mounted (drafts, scroll) when it moves. Cello chat's panel (CEL-153) is a
+ * full-height column beside the board, on the side you chose: left of it, or between it and the task.
  */
 export function ProjectLayout() {
   const params = useParams({ strict: false }) as { projectKey: string; number?: string; slug?: string; milestoneId?: string }
@@ -38,22 +43,53 @@ export function ProjectLayout() {
   const onIssues = useMatch({ from: "/$projectKey/issues", shouldThrow: false }) !== undefined || taskOnIssues
   const placement = useTaskPlacement(number !== undefined)
   const [width, resize] = useStoredWidth(TASK_PANEL_WIDTH_KEY, TASK_PANEL_WIDTH)
+  const chatSlot = useContext(ChatPanelContext)
+  const chatSide = useChatSide()
+  const [chatWidth, resizeChat] = useStoredWidth(CHAT_WIDTH_KEY, CHAT_WIDTH)
   if (!board) return <Centered>Loading…</Centered>
   const project = projectByKey(board, projectKey)
   if (!project) return <NotFound title={`No project with the key ${projectKey.toUpperCase()}`} />
 
   const docked = placement === "side"
-  // The breadcrumb and the tabs fill the first two rows of the first column; the page is the third.
+  const chatShown = chatSlot.shown && !embed
+  const columns = projectColumns({ chat: chatShown ? chatSide : null, taskDocked: docked })
+  // Both panels are columns of this grid, whose width their limits are of: the chat leaves the board and a docked
+  // task's minimum, and the task leaves the board and the chat as wide as it is.
+  const chatRule = withSibling(CHAT_WIDTH, docked ? TASK_PANEL_WIDTH.min : 0)
+  const taskRule = withSibling(TASK_PANEL_WIDTH, chatShown ? chatWidth : 0)
+  // The breadcrumb and the tabs fill the first two rows of the board's column; the page is the third.
   const grid = (header: ReactNode) => (
     <div
-      className={`grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_minmax(0,1fr)] ${docked ? "md:grid-cols-[minmax(0,1fr)_var(--task-panel-width)]" : ""}`}
-      style={docked ? ({ "--task-panel-width": widthTrack(width, TASK_PANEL_WIDTH) } as CSSProperties) : undefined}
+      className="grid min-h-0 flex-1 grid-cols-(--columns) grid-rows-[auto_auto_minmax(0,1fr)] md:grid-cols-(--columns-wide)"
+      style={
+        {
+          "--columns": columns.narrow,
+          "--columns-wide": columns.wide,
+          "--board-column": columns.board,
+          "--task-column": columns.task,
+          ...(chatShown ? { "--chat-panel-width": widthTrack(chatWidth, chatRule) } : {}),
+          ...(docked ? { "--task-panel-width": widthTrack(width, taskRule) } : {}),
+        } as CSSProperties
+      }
     >
-      {header}
-      <div className="col-start-1 row-start-3 flex min-h-0 min-w-0 flex-col">
+      {header ? <div className="col-start-(--board-column) row-span-2 row-start-1 flex min-w-0 flex-col">{header}</div> : null}
+      <div data-project-page="" className="col-start-(--board-column) row-start-3 flex min-h-0 min-w-0 flex-col">
         <Outlet />
       </div>
-      {number !== undefined ? <TaskPanel board={board} project={project} number={Number(number)} width={width} onResize={resize} /> : null}
+      {chatShown ? (
+        <ChatPanel
+          routeProjectKey={projectKey}
+          side={chatSide}
+          column={columns.chat}
+          width={chatWidth}
+          rule={chatRule}
+          onResize={resizeChat}
+          slideIn={chatSlot.slideIn}
+          onSlid={chatSlot.onSlid}
+          onClose={chatSlot.onClose}
+        />
+      ) : null}
+      {number !== undefined ? <TaskPanel board={board} project={project} number={Number(number)} width={width} rule={taskRule} onResize={resize} /> : null}
     </div>
   )
   // In a panel the route shows on its own, without the breadcrumb and the tabs.

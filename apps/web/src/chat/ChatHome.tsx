@@ -9,13 +9,15 @@ import {
   ArrowRightLeftIcon,
   ChevronRightIcon,
   ListIcon,
+  PanelLeftIcon,
+  PanelLeftOpenIcon,
   PanelRightIcon,
   PanelRightOpenIcon,
   PlusIcon,
   SquarePenIcon,
 } from "lucide-react"
 import { useContext, useEffect, useRef, useState } from "react"
-import { ChatDockedContext, ChatOpenContext } from "../app/AppShell.tsx"
+import { ChatDockedContext } from "../app/AppShell.tsx"
 import { SidebarContext } from "../app/Sidebar.tsx"
 import { Button, LinkButton } from "../components/ui/Button.tsx"
 import { useBoard, useWorkspaceId } from "../lib/hooks.ts"
@@ -50,7 +52,7 @@ import {
 } from "./chatHomeState.ts"
 import { DockedBoard, type DockedTaskRef } from "./DockedBoard.tsx"
 import { busyThread, homeSendStep, openThreadStep, type HomeSend, type OpenRequest } from "./homeFlow.ts"
-import { chatTakesEscape, retryPayload } from "./panelState.ts"
+import { chatTakesEscape, retryPayload, setChatOpen, useChatSide } from "./panelState.ts"
 import { ThreadRow } from "./ThreadRow.tsx"
 import { ThreadsMenu } from "./ThreadsMenu.tsx"
 
@@ -104,7 +106,7 @@ function DesktopChatHome() {
   const board = useBoard()
   const workspaceId = useWorkspaceId()
   const navigate = useNavigate()
-  const setChatPanelOpen = useContext(ChatOpenContext)
+  const chatSide = useChatSide()
   const setChatDocked = useContext(ChatDockedContext)
   const viewerItem = useViewerItem()
   const sidebarHidden = useContext(SidebarContext) === "hidden"
@@ -394,7 +396,8 @@ function DesktopChatHome() {
 
   const handleDockToBoard = () => {
     if (!dockedProject) return
-    setChatPanelOpen(true)
+    // The panel opens without its slide-in: the same chat moving to the project page, not a new one arriving.
+    setChatOpen(true)
     void navigate({ to: "/$projectKey/issues", params: { projectKey: dockedProject.key } })
   }
 
@@ -405,7 +408,7 @@ function DesktopChatHome() {
 
   // A doc or diff opened from the docked task takes the board's place while it's open, so the chat keeps its room.
   const dockShown =
-    routeSessionId !== null && !isUnavailable && board !== null && workspaceId !== null && dockedProject !== null && boardVisible && viewerItem === null
+    threadMatchesRoute && !isUnavailable && board !== null && workspaceId !== null && dockedProject !== null && boardVisible && viewerItem === null
   useEffect(() => {
     setChatDocked(dockShown)
   }, [dockShown, setChatDocked])
@@ -584,7 +587,8 @@ function DesktopChatHome() {
   return (
     <TaskOpenContext value={dockedProject ? handleOpenTaskInDock : null}>
       <div
-        className="flex min-h-0 flex-1"
+        className={`flex min-h-0 flex-1 ${chatSide === "right" ? "flex-row-reverse" : ""}`}
+        data-chat-side={chatSide}
         data-chat-centered={routeSessionId}
         data-chat-status={checking ? "checking" : status}
       >
@@ -627,7 +631,11 @@ function DesktopChatHome() {
             ) : null}
             {dockedProject ? (
               <Button variant="secondary" size="sm" onClick={handleDockToBoard}>
-                <PanelRightIcon aria-hidden className="size-3.5" />
+                {chatSide === "left" ? (
+                  <PanelLeftIcon aria-hidden className="size-3.5" />
+                ) : (
+                  <PanelRightIcon aria-hidden className="size-3.5" />
+                )}
                 Dock to the board
               </Button>
             ) : null}
@@ -639,7 +647,11 @@ function DesktopChatHome() {
                 title="Show board"
                 onClick={() => setBoardVisible(true)}
               >
-                <PanelRightOpenIcon className="size-3.5" />
+                {chatSide === "left" ? (
+                  <PanelRightOpenIcon className="size-3.5" />
+                ) : (
+                  <PanelLeftOpenIcon className="size-3.5" />
+                )}
               </Button>
             ) : null}
           </header>
@@ -755,6 +767,7 @@ function DesktopChatHome() {
             board={board}
             workspaceId={workspaceId}
             sessionId={routeSessionId}
+            chatSide={chatSide}
             project={dockedProject}
             touchedTasks={touchedTasks}
             pendingColumns={pendingColumns}

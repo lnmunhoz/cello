@@ -38,6 +38,7 @@ import { ListRow } from "../list/ListRow.tsx"
 import { isCollapsed, keyChars } from "../list/rows.ts"
 import { TaskInViewer } from "../task/TaskPanel.tsx"
 import { CHAT_COLOR } from "./ChatMark.tsx"
+import type { ChatSide } from "./panelState.ts"
 import {
   DOCKED_VIEW_KEY,
   DOCKED_WIDTH,
@@ -60,6 +61,7 @@ export function DockedBoard({
   board,
   workspaceId,
   sessionId,
+  chatSide,
   project,
   touchedTasks,
   pendingColumns,
@@ -72,6 +74,8 @@ export function DockedBoard({
   readonly workspaceId: string
   /** The thread beside it: the groups you fold are this thread's, so another thread's touched tasks still open. */
   readonly sessionId: string
+  /** The chat's side: the board sits on the other one, its border and resize edge facing the chat. */
+  readonly chatSide: ChatSide
   readonly project: Project
   readonly touchedTasks: ReadonlyMap<string, TouchedTask>
   readonly pendingColumns: ReadonlyMap<string, string>
@@ -130,9 +134,16 @@ export function DockedBoard({
       data-docked-project={project.key}
       data-docked-view={openTask ? "task" : view}
       style={{ width, ...widthLimits(DOCKED_WIDTH) }}
-      className="relative flex min-h-0 shrink-0 flex-col border-l border-line bg-surface"
+      data-chat-side={chatSide}
+      className={`relative flex min-h-0 shrink-0 flex-col border-line bg-surface ${chatSide === "left" ? "border-l" : "border-r"}`}
     >
-      <ResizeHandle edge="left" label="Resize board" rule={DOCKED_WIDTH} width={width} onResize={resize} />
+      <ResizeHandle
+        edge={chatSide === "left" ? "left" : "right"}
+        label="Resize board"
+        rule={DOCKED_WIDTH}
+        width={width}
+        onResize={resize}
+      />
 
       {openTask ? (
         <DockedTaskPane task={openTask} projectName={project.name} onClose={onCloseTask} />

@@ -4,16 +4,14 @@
 import { projectsOf } from "@cello/client/sync/selectors"
 import { formatTaskKey } from "@cello/domain/taskKey"
 import { useNavigate, useParams } from "@tanstack/react-router"
-import { Maximize2Icon, SquarePenIcon, XIcon } from "lucide-react"
+import { Maximize2Icon, PanelLeftIcon, PanelRightIcon, SquarePenIcon, XIcon } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { Button } from "../components/ui/Button.tsx"
-import { ResizeHandle, useStoredWidth } from "../components/ui/ResizeHandle.tsx"
+import { ResizeHandle } from "../components/ui/ResizeHandle.tsx"
 import { useBoard, useWorkspaceId } from "../lib/hooks.ts"
-import { widthLimits, withSibling } from "../lib/resize.ts"
-import { useTaskPlacement } from "../task/TaskPanel.tsx"
-import { TASK_PANEL_WIDTH } from "../task/view.ts"
+import type { WidthRule } from "../lib/resize.ts"
 import { useViewerItem } from "../viewer/store.ts"
-import { VIEWER_WIDTH, viewerTaskOf } from "../viewer/viewer.ts"
+import { viewerTaskOf } from "../viewer/viewer.ts"
 import { chatCommand, useDesktopChat } from "./chatAtom.ts"
 import { ChatComposer } from "./ChatComposer.tsx"
 import { ChatMark } from "./ChatMark.tsx"
@@ -27,14 +25,39 @@ import {
   StoppedBar,
 } from "./ChatStatusViews.tsx"
 import { ChatThread } from "./ChatThread.tsx"
-import { CHAT_WIDTH, CHAT_WIDTH_KEY, chatTakesEscape, retryPayload, syncPickedProject } from "./panelState.ts"
+import {
+  chatTakesEscape,
+  otherSide,
+  retryPayload,
+  setChatSide,
+  syncPickedProject,
+  type ChatSide,
+} from "./panelState.ts"
 import { ThreadsMenu } from "./ThreadsMenu.tsx"
 
 export function ChatPanel({
   routeProjectKey,
+  side,
+  column,
+  width,
+  rule,
+  onResize,
+  slideIn,
+  onSlid,
   onClose,
 }: {
   readonly routeProjectKey: string
+  /** Which side of the board it sits on: its border and resize edge face the board. */
+  readonly side: ChatSide
+  /** Its column in the project page's grid. */
+  readonly column: number
+  /** Its width, kept by the project page, whose grid sizes its column within `rule`. */
+  readonly width: number
+  readonly rule: WidthRule
+  readonly onResize: (width: number, persist: boolean) => void
+  /** Opened by hand just now: slides in from its side once, then `onSlid`. */
+  readonly slideIn: boolean
+  readonly onSlid: () => void
   readonly onClose: () => void
 }) {
   const store = useDesktopChat()
@@ -43,7 +66,6 @@ export function ChatPanel({
   const viewerItem = useViewerItem()
   const navigate = useNavigate()
   const params = useParams({ strict: false }) as { projectKey?: string; number?: string }
-  const [width, resize] = useStoredWidth(CHAT_WIDTH_KEY, CHAT_WIDTH)
   const [draft, setDraft] = useState("")
   const [scrollTrigger, setScrollTrigger] = useState(0)
   // Default to the board page's project; reset only when the route's project key changes (case-insensitively).
@@ -61,9 +83,6 @@ export function ChatPanel({
     params.projectKey && params.number && /^\d+$/.test(params.number)
       ? formatTaskKey(params.projectKey, Number(params.number))
       : null
-  const taskPlacement = useTaskPlacement(routeTaskKey !== null)
-  const siblingMin = viewerItem !== null ? VIEWER_WIDTH.min : taskPlacement === "side" ? TASK_PANEL_WIDTH.min : 0
-  const chatRule = withSibling(CHAT_WIDTH, siblingMin)
   const activeTaskKey = viewerTask ? formatTaskKey(viewerTask.projectKey, viewerTask.number) : routeTaskKey
   const [dismissedTaskKey, setDismissedTaskKey] = useState<string | null>(null)
   if (dismissedTaskKey !== null && activeTaskKey !== dismissedTaskKey) {
@@ -171,10 +190,21 @@ export function ChatPanel({
       aria-label="Cello chat"
       data-side-panel="chat"
       data-chat-status={checking ? "checking" : status}
-      style={{ width, ...widthLimits(chatRule) }}
-      className="relative flex min-h-0 shrink-0 flex-col border-l border-line bg-surface"
+      data-chat-side={side}
+      data-slide-in={slideIn ? "" : undefined}
+      onAnimationEnd={(e) => {
+        if (e.target === e.currentTarget && e.animationName.startsWith("chat-panel-in")) onSlid()
+      }}
+      style={{ gridColumn: column }}
+      className={`chat-panel-slide relative row-span-full flex min-h-0 shrink-0 flex-col border-line bg-surface ${side === "left" ? "border-r" : "border-l"}`}
     >
-      <ResizeHandle edge="left" label="Resize chat" rule={chatRule} width={width} onResize={resize} />
+      <ResizeHandle
+        edge={side === "left" ? "right" : "left"}
+        label="Resize chat"
+        rule={rule}
+        width={width}
+        onResize={onResize}
+      />
 
       <header className="flex h-11 shrink-0 items-center gap-1.5 border-b border-line pr-2 pl-3.5">
         <ChatMark size={16} />
@@ -195,6 +225,16 @@ export function ChatPanel({
             </Button>
             <Button variant="ghost" size="icon" aria-label="Open full" title="Open full" onClick={handleOpenFull}>
               <Maximize2Icon className="size-3.5" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={`Move chat to the ${otherSide(side)}`}
+              title={`Move chat to the ${otherSide(side)}`}
+              data-chat-move-side={otherSide(side)}
+              onClick={() => setChatSide(otherSide(side))}
+            >
+              {side === "left" ? <PanelRightIcon className="size-3.5" /> : <PanelLeftIcon className="size-3.5" />}
             </Button>
           </>
         ) : (
