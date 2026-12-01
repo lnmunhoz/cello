@@ -13,6 +13,7 @@ import * as Scope from "effect/Scope"
 import { BACKUPS_DIR } from "../../src/backup/BackupService.ts"
 import { backupOffline, listBackups, restore } from "../../src/backup/offline.ts"
 import { failingCopy, failingRename } from "../../src/testing/failures.ts"
+import { UPLOADS_DIR } from "../../src/upload/Uploads.ts"
 import { writePng, writeText } from "../../src/testing/media.ts"
 import { AGENT_SOURCE, connect, startServer, tempDataDir, upload, withClient } from "./harness.ts"
 
@@ -332,7 +333,7 @@ describe("a backup with no server running", () => {
       const dataDir = yield* tempDataDir
       yield* stoppedWithBackup(dataDir)
       // A new file must be copied (an unchanged one is only linked), and that copy fails.
-      const taskDir = fs.readdirSync(path.join(dataDir, "assets"))[0]!
+      const taskDir = fs.readdirSync(path.join(dataDir, "assets")).find((d) => d !== UPLOADS_DIR)!
       writeText(path.join(dataDir, "assets", taskDir), "new.txt", "can't be copied")
 
       const error = yield* Effect.flip(backupOffline({ dataDir, copyFile: failingCopy((source) => source.endsWith("new.txt")) }))

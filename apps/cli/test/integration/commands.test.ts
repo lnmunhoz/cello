@@ -4,7 +4,7 @@
 import * as fs from "node:fs"
 import * as path from "node:path"
 import { newCommandId } from "@cello/client/client"
-import { writePng } from "@cello/server/testing/media"
+import { writePng, writeSparse } from "@cello/server/testing/media"
 import { startServer, tempDataDir } from "@cello/server/testing/servers"
 import { beforeAll, describe, expect, it } from "@effect/vitest"
 import { APP_VERSION } from "@cello/release/version"
@@ -93,6 +93,25 @@ describe("cello commands against a real server", () => {
       expect(Buffer.from(served).equals(fs.readFileSync(shot))).toBe(true)
       expect((yield* agent("task", "comment", `${key}-1`, "Gone", "--attach", "gone.png")).failure).toBe(`There's no file at ${path.join(repo, "src", "gone.png")}.`)
       expect(json(yield* agent("task", "get", `${key}-1`, "--json")).comments).toHaveLength(1)
+    }).pipe(Effect.scoped))
+
+  it.live("comment --attach: a file over 50 MB fails before it's sent; the board's other refusals show its status and reason", () =>
+    Effect.gen(function* () {
+      const { agent, key, repo } = yield* setup
+      yield* agent("task", "create", "Write the CLI")
+      const staged = path.join(server.dataDir, "assets", "uploads")
+      const waiting = () => (fs.existsSync(staged) ? fs.readdirSync(staged) : [])
+      writeSparse(path.join(repo, "src"), "big.png", 60 * 1024 * 1024)
+      expect((yield* agent("task", "comment", `${key}-1`, "Big", "--attach", "big.png")).failure).toBe("big.png is 60 MB; the limit is 50 MB.")
+      expect(waiting()).toEqual([])
+      // The waiting uploads are full: the board answers 413.
+      fs.mkdirSync(staged, { recursive: true })
+      const full = writeSparse(staged, "01ARZ3NDEKTSV4RRFFQ69G5FAV.mp4", 500 * 1024 * 1024)
+      writePng(path.join(repo, "src"), "shot.png")
+      const refused = (yield* agent("task", "comment", `${key}-1`, "Shot", "--attach", "shot.png")).failure
+      fs.rmSync(full)
+      expect(refused).toMatch(/^The board at http:\/\/127\.0\.0\.1:\d+ refused shot\.png \(HTTP 413\): uploads waiting to be used are over 500 MB; /)
+      expect(json(yield* agent("task", "get", `${key}-1`, "--json")).comments).toEqual([])
     }).pipe(Effect.scoped))
 
   it.live("move, in text and --json", () =>

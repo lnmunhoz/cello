@@ -208,6 +208,19 @@ describe("CommentService screenshots", () => {
         .toMatchObject({ _tag: "Invalid", field: "files" })
       expect((yield* comments.list(task.id)).length).toBe(1)
     })))
+
+  it.effect("refuses an upload named twice and gives it back; a retry hands back what the first run returned", () =>
+    runWithFiles(Effect.gen(function* () {
+      const { comments, task } = yield* setup
+      const dir = yield* tempDataDir
+      const shot = yield* uploaded(writePng(dir, "empty.png"))
+      expect(yield* Effect.flip(agent(comments.add({ commandId: cmd(), taskId: task.id, body: "x", files: [shot, shot] }))))
+        .toMatchObject({ _tag: "Invalid", field: "files", reason: `upload ${shot.upload} is named twice` })
+      const input = { commandId: cmd(), taskId: task.id, body: "The empty state", files: [shot] }
+      const first = yield* agent(comments.add(input))
+      expect(yield* agent(comments.add(input))).toEqual(first)
+      expect((yield* comments.list(task.id)).length).toBe(1)
+    })))
 })
 
 describe("CommentService.upload", () => {

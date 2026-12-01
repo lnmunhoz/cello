@@ -6,7 +6,7 @@
 // or 404 (no such task).
 //
 // The CLI's files (CEL-237): POST /uploads?name=<file>, the file as the body, from anyone. It answers { id } (201),
-// or { error, reason } with 400 (a type the board doesn't store) or 413 (over 50 MB, or too many waiting uploads).
+// or { error, reason } with 400 (a type the board doesn't store, or a body that broke off) or 413 (over 50 MB, or too many waiting uploads).
 import type { Attachment } from "@cello/contract/entities"
 import type { HumanOnly, Invalid, NotFound, TooLarge } from "@cello/contract/errors"
 import { cleanSource } from "@cello/domain/origin"
@@ -18,7 +18,7 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import { CommentService } from "../comment/CommentService.ts"
 import * as Seed from "../persistence/Seed.ts"
-import * as Drafts from "../upload/drafts.ts"
+import * as Uploads from "../upload/Uploads.ts"
 
 const json = (body: unknown, status: number) =>
   HttpServerResponse.text(JSON.stringify(body), { status, contentType: "application/json" })
@@ -52,7 +52,7 @@ const route = (pattern: `/${string}/:id/uploads`, humanId: string, store: Store)
   }))
 
 /** The CLI's uploads: the body streams into the store, which stops reading at the limit. */
-const staging = (uploads: Drafts.Uploads["Service"]) =>
+export const staging = (uploads: Uploads.Uploads["Service"]) =>
   HttpRouter.add("POST", "/uploads", Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest
     return yield* uploads.stage(nameOf(request, ""), request.stream).pipe(
@@ -60,14 +60,15 @@ const staging = (uploads: Drafts.Uploads["Service"]) =>
       Effect.catchTags({
         Invalid: invalid,
         TooLarge: (e: TooLarge) => Effect.succeed(json({ error: "TooLarge", reason: e.reason }, 413)),
+        // The body broke off or couldn't be read: the client's fault, not the server's.
+        HttpServerError: () => Effect.succeed(json({ error: "Invalid", reason: "the upload's body couldn't be read; send it again" }, 400)),
       }),
-      Effect.orDie,
     )
   }))
 
 export const layer = Layer.unwrap(Effect.gen(function* () {
   const comments = yield* CommentService
-  const uploads = yield* Drafts.Uploads
+  const uploads = yield* Uploads.Uploads
   const human = yield* Seed.HumanActor
   return Layer.mergeAll(
     route("/tasks/:id/uploads", human.id, (taskId, name, bytes) => comments.upload({ taskId, name, bytes })),

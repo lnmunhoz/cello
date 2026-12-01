@@ -10,6 +10,9 @@ export const attachmentIdOf = (url: string): string | null => /^\/attachments\/(
 
 export const MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024
 
+/** A size in binary megabytes, as the limits are: "50 MB", "60.5 MB". */
+export const megabytes = (bytes: number): string => `${Number((bytes / 1024 / 1024).toFixed(1))} MB`
+
 export type FileKind = "image" | "video" | "file"
 
 const TEXT = "text/plain; charset=utf-8"
@@ -41,7 +44,9 @@ const TYPES: Record<string, { readonly kind: FileKind; readonly mime: string }> 
 export const classify = (fileName: string): { readonly kind: FileKind; readonly mime: string } | null => {
   const dot = fileName.lastIndexOf(".")
   if (dot <= 0) return null
-  return TYPES[fileName.slice(dot + 1).toLowerCase()] ?? null
+  const ext = fileName.slice(dot + 1).toLowerCase()
+  // Own keys only: "a.constructor" mustn't find Object.prototype's.
+  return Object.hasOwn(TYPES, ext) ? TYPES[ext]! : null
 }
 
 /** The extensions `classify` accepts, for error messages. */

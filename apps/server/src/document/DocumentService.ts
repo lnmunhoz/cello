@@ -1,6 +1,6 @@
 // Documents: docs, specs and pages. An agent publishes markdown with one command; the same slug, else
 // the same source file, updates the page and keeps every version, so its link never changes. Files, uploaded
-// first (upload/drafts.ts), go into the attachments storage (`<dataDir>/assets/documents/<id>/`, served at
+// first (upload/Uploads.ts), go into the attachments storage (`<dataDir>/assets/documents/<id>/`, served at
 // /attachments/<id>) and the markdown's links to them are rewritten to those URLs. Tasks link by key; links
 // are only added.
 import * as path from "node:path"
@@ -20,9 +20,9 @@ import { newId } from "../persistence/ids.ts"
 import { selectDocuments } from "../persistence/rows.ts"
 import * as ProjectService from "../project/ProjectService.ts"
 import * as AssetStore from "../attachment/AssetStore.ts"
-import { type CheckedFile, checkFile } from "../attachment/evidence.ts"
+import { type CheckedFile, checkFiles, repeated } from "../attachment/evidence.ts"
 import * as TaskService from "../task/TaskService.ts"
-import * as Drafts from "../upload/drafts.ts"
+import * as Uploads from "../upload/Uploads.ts"
 import { assetResolver } from "./assets.ts"
 
 export interface PublishDocument {
@@ -74,8 +74,6 @@ interface VersionRow {
 }
 
 const unique = (values: ReadonlyArray<string>) => [...new Set(values)]
-/** The first of each key, in order. */
-const uniqueBy = <A>(values: ReadonlyArray<A>, key: (a: A) => string) => values.filter((v, i) => values.findIndex((w) => key(w) === key(v)) === i)
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient
@@ -83,7 +81,7 @@ const make = Effect.gen(function* () {
   const projects = yield* ProjectService.ProjectService
   const tasks = yield* TaskService.TaskService
   const assets = yield* AssetStore.AssetStore
-  const uploads = yield* Drafts.Uploads
+  const uploads = yield* Uploads.Uploads
 
   const first = (where: Statement.Fragment) => Effect.map(selectDocuments(sql, where), (rows) => rows[0])
   const bodyOf = (id: string) => Effect.map(sql<{ body: string }>`SELECT body FROM documents WHERE id = ${id}`, (rows) => rows[0]!.body)
@@ -139,13 +137,17 @@ const make = Effect.gen(function* () {
     if (sourcePath !== undefined && !path.isAbsolute(sourcePath)) {
       return yield* new Invalid({ field: "sourcePath", reason: `${sourcePath} isn't an absolute path` })
     }
-    const files = yield* Effect.forEach(uniqueBy(input.files ?? [], (f) => f.path), (file) => checkFile(uploads.find, file))
+    const named = input.files ?? []
+    const twice = repeated(named, (f) => f.path)
+    if (twice !== undefined) return yield* new Invalid({ field: "files", reason: `${twice.path} is named twice` })
     const project = yield* projects.resolve(input.project)
 
     // Files copied so far, removed again if the command fails after copying.
     const copied: string[] = []
-    return yield* commands.write({ commandId: input.commandId, rpc: "document.publish" }, ({ now, caller, emit }) =>
+    // The uploads are claimed inside the command, so a retry gets its receipt before they're looked for.
+    return yield* Uploads.holding(uploads, (held) => commands.write({ commandId: input.commandId, rpc: "document.publish" }, ({ now, caller, emit }) =>
       Effect.gen(function* () {
+        const files = yield* checkFiles(uploads, named, held)
         const linked = yield* Effect.forEach(unique((input.taskKeys ?? []).map((k) => k.trim().toUpperCase())), (key) => tasks.byKey(key))
         const existing = yield* existingFor(project, slug, sourcePath)
         const id = existing?.id ?? newId(now)
@@ -209,10 +211,7 @@ const make = Effect.gen(function* () {
         if (existing === undefined) yield* emit({ type: "document.published", document }, where)
         else yield* emit({ type: "document.updated", id, version: document.version, document }, where)
         return yield* withBody(document, text)
-      })).pipe(
-      Effect.onError(() => assets.remove(copied)),
-      Effect.tap(() => uploads.release(files.map((f) => f.upload))),
-    )
+      })).pipe(Effect.onError(() => assets.remove(copied))))
   })
 
   const get = Effect.fn("DocumentService.get")(function* (input: DocumentRef & { readonly version?: number }) {

@@ -17,9 +17,10 @@ import { newId } from "../persistence/ids.ts"
 import { selectComments, selectReactions } from "../persistence/rows.ts"
 import * as Seed from "../persistence/Seed.ts"
 import * as AssetStore from "../attachment/AssetStore.ts"
-import { checkFile } from "../attachment/evidence.ts"
+import { checkFiles } from "../attachment/evidence.ts"
 import { TaskService } from "../task/TaskService.ts"
 import * as Drafts from "../upload/drafts.ts"
+import * as Uploads from "../upload/Uploads.ts"
 import { requireText } from "../validation.ts"
 
 /** What a new comment says, and the screenshots it carries. */
@@ -77,7 +78,7 @@ const make = Effect.gen(function* () {
   const assets = yield* AssetStore.AssetStore
   const human = yield* Seed.HumanActor
   const drafts = Drafts.make(sql, assets, human)
-  const uploads = yield* Drafts.Uploads
+  const uploads = yield* Uploads.Uploads
 
   /** The task's project and workspace, which every comment event carries. */
   const placeOfTask = (taskId: string) =>
@@ -109,19 +110,20 @@ const make = Effect.gen(function* () {
   const bodyOf = (input: NewComment) =>
     (input.attachmentIds?.length ?? 0) + (input.files?.length ?? 0) > 0 ? Effect.succeed(input.body.trim()) : requireText("body", input.body)
 
-  /** The CLI's files: images only, checked before anything is written. */
-  const checkImages = (files: ReadonlyArray<EvidenceFile>) =>
-    Effect.forEach(files, (file) =>
-      Effect.flatMap(checkFile(uploads.find, file), (checked) =>
-        checked.kind === "image"
-          ? Effect.succeed(checked)
-          : Effect.fail(new Invalid({ field: "files", reason: `${checked.name} isn't an image (PNG, JPEG, GIF, WebP or AVIF)` }))))
+  /** The CLI's files: images only, checked and their uploads claimed (into `held`) before anything is written. */
+  const checkImages = (files: ReadonlyArray<EvidenceFile>, held: Array<string>) =>
+    Effect.flatMap(checkFiles(uploads, files, held), (checked) => {
+      const other = checked.find((c) => c.kind !== "image")
+      return other === undefined
+        ? Effect.succeed(checked)
+        : Effect.fail(new Invalid({ field: "files", reason: `${other.name} isn't an image (PNG, JPEG, GIF, WebP or AVIF)` }))
+    })
 
-  const addWithin = (context: Commands.WriteContext, input: NewComment) =>
+  const addWithin = (context: Commands.WriteContext, input: NewComment, held: Array<string>) =>
     Effect.gen(function* () {
       const { now, caller, emit } = context
       const body = yield* bodyOf(input)
-      const images = yield* checkImages(input.files ?? [])
+      const images = yield* checkImages(input.files ?? [], held)
       const where = yield* placeOfTask(input.taskId)
       // The human's own drafts of this task's box, each once; the CLI has none. `answer_to` and `ask_id` are
       // legacy column names (asks were removed in CEL-233): a draft is `answer_to = 'draft'`.
@@ -154,9 +156,8 @@ const make = Effect.gen(function* () {
 
   const add = Effect.fn("CommentService.add")(function* (input: NewComment & { readonly commandId: string }) {
     yield* bodyOf(input)
-    return yield* commands.write({ commandId: input.commandId, rpc: "comment.add" }, (context) => addWithin(context, input)).pipe(
-      Effect.tap(() => uploads.release((input.files ?? []).map((f) => f.upload))),
-    )
+    return yield* Uploads.holding(uploads, (held) =>
+      commands.write({ commandId: input.commandId, rpc: "comment.add" }, (context) => addWithin(context, input, held)))
   })
 
   const upload = Effect.fn("CommentService.upload")(function* (input: CommentUpload) {

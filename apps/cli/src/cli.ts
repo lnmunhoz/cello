@@ -26,7 +26,7 @@ import { homeOf, portOf } from "@cello/host/serverLock"
 import { BACKUPS_DIR } from "@cello/server/backup/BackupService"
 import { isAlive } from "@cello/server/process/isAlive"
 import { BackupFailed, backupOffline, listBackups, reasonOf, restore } from "@cello/server/backup/offline"
-import { ACCEPTED } from "@cello/text/attachment"
+import { ACCEPTED, MAX_ATTACHMENT_BYTES, megabytes } from "@cello/text/attachment"
 import { celloOpenLink } from "@cello/release/celloLink"
 import { pagePath } from "@cello/text/document"
 import { formatBytes } from "@cello/text/bytes"
@@ -84,6 +84,12 @@ const endpointOf = Effect.gen(function* () {
 
 /** The `Authorization` header a remote board needs; none for the local server. */
 const authHeaders = (endpoint: Endpoint): Record<string, string> => endpoint.kind === "remote" ? { authorization: `Bearer ${endpoint.token}` } : {}
+
+/** `fetch` for a path on the board (`/uploads`), with the token and, for an https board, the CA the WebSocket uses. */
+const boardFetch = (endpoint: Endpoint) => {
+  const tls = tlsFor(endpoint) as { ca: string[] } | undefined
+  return (route: string, init: RequestInit = {}) => fetch(`${endpoint.httpUrl}${route}`, { ...init, headers: authHeaders(endpoint), tls })
+}
 
 /** The WebSocket to a board, with the token and, for an https board, the CA it must chain to (tlsFor). */
 const boardSocket = (endpoint: Endpoint) => {
@@ -518,14 +524,13 @@ const milestoneOrFail = (milestones: ReadonlyArray<Milestone>, name: string, pro
  */
 const saveScreenshots = (shots: ReadonlyArray<ScreenshotFile>) =>
   Effect.gen(function* () {
-    const endpoint = yield* endpointOf
-    const boardTls = tlsFor(endpoint) as { ca: string[] } | undefined
+    const get = boardFetch(yield* endpointOf)
     const saved = new Map<string, string>()
     for (const { attachment, file: relative } of shots) {
       const file = path.join(os.tmpdir(), relative)
       const ok = yield* Effect.promise(async () => {
         try {
-          const response = await fetch(`${endpoint.httpUrl}/attachments/${attachment.id}`, { headers: authHeaders(endpoint), tls: boardTls })
+          const response = await get(`/attachments/${attachment.id}`)
           if (!response.ok) return false
           fs.mkdirSync(path.dirname(file), { recursive: true })
           await Bun.write(file, await response.arrayBuffer())
@@ -549,19 +554,22 @@ const saveScreenshots = (shots: ReadonlyArray<ScreenshotFile>) =>
 const uploader = Effect.gen(function* () {
   const endpoint = yield* endpointOf
   const { now } = yield* CliEnv
-  const boardTls = tlsFor(endpoint) as { ca: string[] } | undefined
+  const post = boardFetch(endpoint)
   const send = (file: string) =>
     Effect.tryPromise({
       try: async () => {
-        if (!fs.statSync(file, { throwIfNoEntry: false })?.isFile()) throw new CliFailure({ message: `There's no file at ${file}.` })
-        const url = `${endpoint.httpUrl}/uploads?name=${encodeURIComponent(path.basename(file))}`
-        const response = await fetch(url, { method: "POST", body: Bun.file(file), headers: authHeaders(endpoint), tls: boardTls })
-        const answer = await response.json().catch(() => ({})) as { id?: string; error?: string; reason?: string }
+        const name = path.basename(file)
+        const stat = fs.statSync(file, { throwIfNoEntry: false })
+        if (!stat?.isFile()) throw new CliFailure({ message: `There's no file at ${file}.` })
+        if (stat.size > MAX_ATTACHMENT_BYTES) throw new CliFailure({ message: `${name} is ${megabytes(stat.size)}; the limit is ${megabytes(MAX_ATTACHMENT_BYTES)}.` })
+        const response = await post(`/uploads?name=${encodeURIComponent(name)}`, { method: "POST", body: Bun.file(file) })
+        const answer = await response.json().catch(() => ({})) as { id?: string; reason?: string }
         if (response.status === 201 && answer.id !== undefined) return { path: file, upload: answer.id }
+        const refused = `The board at ${endpoint.httpUrl} refused ${name} (HTTP ${response.status})`
         throw new CliFailure({
-          message: answer.reason === undefined
-            ? `The board at ${endpoint.httpUrl} refused ${path.basename(file)} (HTTP ${response.status}). Check the token: \`cello remote status\`.`
-            : explain({ _tag: "Invalid", reason: answer.reason }, { endpoint, now: now() }),
+          message: endpoint.kind === "remote" && (response.status === 401 || response.status === 403)
+            ? `${refused}. Check the token: \`cello remote status\`.`
+            : `${refused}${answer.reason === undefined ? "" : `: ${answer.reason}`}.`,
         })
       },
       catch: (error) =>

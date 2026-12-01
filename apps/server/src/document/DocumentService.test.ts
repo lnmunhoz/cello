@@ -219,6 +219,30 @@ describe("DocumentService.publish", () => {
       expect((yield* documents.get({ project: CEL, slug: "scope", version: 1 })).files).toEqual([videoFile, logFile])
     })))
 
+  it.effect("a retry of a publish with files hands back what the first run returned", () =>
+    run(Effect.gen(function* () {
+      const { documents, files } = yield* setup
+      const png = writePng(files, "board.png")
+      const input = publish({ body: "# Shot\n\n![](board.png)", sourcePath: path.join(files, "shot.md"), files: [yield* uploaded(png)] })
+      const first = yield* agent(documents.publish(input))
+      expect(yield* agent(documents.publish(input))).toEqual(first)
+    })))
+
+  it.effect("refuses a path or an upload named twice, and gives the uploads back for the next try", () =>
+    run(Effect.gen(function* () {
+      const { documents, files } = yield* setup
+      const assets = yield* AssetStore.AssetStore
+      const a = yield* uploaded(writePng(files, "a.png"))
+      const b = yield* uploaded(writePng(files, "b.png"))
+      const fails = (named: ReadonlyArray<{ path: string; upload: string }>) => Effect.flip(agent(documents.publish(publish({ body: REPORT, files: named }))))
+      expect(yield* fails([a, { path: a.path, upload: b.upload }])).toMatchObject({ _tag: "Invalid", field: "files", reason: `${a.path} is named twice` })
+      expect(yield* fails([a, { path: b.path, upload: a.upload }])).toMatchObject({ _tag: "Invalid", field: "files", reason: `upload ${a.upload} is named twice` })
+      // One claimed before a later file failed is given back too.
+      expect(yield* fails([a, { path: path.join(files, "c.mp4"), upload: b.upload }])).toMatchObject({ _tag: "Invalid", field: "files" })
+      yield* agent(documents.publish(publish({ body: REPORT, files: [a, b] })))
+      expect(fs.readdirSync(path.join(assets.dir, "uploads"))).toEqual([])
+    })))
+
   it.effect("refuses bad input and writes nothing", () =>
     run(Effect.gen(function* () {
       const { documents, files } = yield* setup

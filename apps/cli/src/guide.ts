@@ -254,7 +254,7 @@ CELLO_HOST=0.0.0.0 CELLO_ALLOWED_HOSTS=cello.box CELLO_SERVER_TOKEN_FILE=/run/se
 - **Every request needs the token**: the CLI sends it as \`Authorization: Bearer <token>\`, and browsers as the \`cello_token\` cookie. A page load without it goes to \`/login\`, which asks for the token once and sets the cookie; anything else gets 401. Only \`GET\` and \`POST\` on exactly \`/login\` are open. There is no rate limit on guesses, since anyone on the tailnet could use one to lock you out; the token's length carries it.
 - **Pages from other sites still get 403**, checked before the token.
 - **With no token set nothing changes:** no \`/login\`, no token on any request.
-- **Files go up as uploads.** The server can't read the Mac's files, so \`cello doc publish\` and \`cello task comment --attach\` send each file to \`POST /uploads?name=<file>\` first (with the token), then name it by the id it gets back. It's the same on the Mac's own board. An upload may be up to 50 MB, and the uploads not yet used may take 500 MB together (413 past either). One left unused is deleted a day later.
+- **Files go up as uploads.** The server can't read the Mac's files, so \`cello doc publish\` and \`cello task comment --attach\` send each file to \`POST /uploads?name=<file>\` first (with the token), then name it by the id it gets back. It's the same on the Mac's own board. An upload may be up to 50 MB (the CLI checks that before sending), and the uploads not yet used may take 500 MB together (413 past either). One left unused is deleted a day later.
 
 ## Backups
 
