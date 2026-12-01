@@ -65,9 +65,9 @@ describe("boardContext: what each message carries about the board", () => {
     ].join("\n"))
   })
 
-  it("all projects: no columns, labels or milestones, and a reminder to name one before writing", () => {
+  it("all projects: no labels or milestones, and tells the model to work out the project from context", () => {
     const text = boardContext(state, { workspaceId: "w1", projectKey: null, taskKey: null }, NOW, "UTC", "release")
-    expect(text).toContain("Current project: none (all projects); ask which one before changing anything")
+    expect(text).toContain("Current project: none (all projects); work out the project from context and ask only if ambiguous")
     expect(text).toContain("Columns: Backlog (hidden), Todo, In Progress, Done")
     expect(text).not.toContain("Labels:")
     expect(text).not.toContain("viewer")

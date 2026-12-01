@@ -31,7 +31,7 @@ export const boardContext = (state: BoardState, scope: ChatScope, now: number, t
     `Now: ${localTime(now, timeZone)} (${timeZone})`,
     `Workspace: ${plain(workspace?.name ?? "")}`,
     `Projects: ${projects.map((p) => `${p.key} · ${plain(p.name)}`).join(", ")}`,
-    project ? `Current project: ${project.key}` : "Current project: none (all projects); ask which one before changing anything",
+    project ? `Current project: ${project.key}` : "Current project: none (all projects); work out the project from context and ask only if ambiguous",
     `Columns: ${statusesOf(state, scope.workspaceId).map((s) => `${plain(s.name)}${s.hidden ? " (hidden)" : ""}`).join(", ")}`,
   ]
   if (project) {

@@ -149,7 +149,11 @@ export const readTools = (deps: ToolDeps): ReadonlyArray<ChatTool> => {
       const keys = projectsOf(deps.board(), deps.scope().workspaceId).map((p) => ({ name: p.key }))
       const key = wanted ?? deps.scope().projectKey
       if (key === null) {
-        return Effect.fail(new ToolProblem({ message: `The panel shows all projects: name one with project. Projects: ${keys.map((k) => k.name).join(", ")}.` }))
+        return Effect.fail(
+          new ToolProblem({
+            message: `No current project (all projects): pass one with project, or ask if ambiguous. Projects: ${keys.map((k) => k.name).join(", ")}.`,
+          }),
+        )
       }
       const match = findNamed("project", keys, key)
       return "found" in match ? Effect.succeed<ProjectRef>({ key: match.found.name }) : Effect.fail(new ToolProblem({ message: problemText(match.problem, null) }))
