@@ -102,4 +102,15 @@ export const explain = (error: unknown, where: Where): string => {
   return `Something went wrong: ${error instanceof Error ? error.message : String(error)}`
 }
 
+/**
+ * Why the board refused an upload (POST /uploads) with `status`. A server from before uploads (the desktop app's
+ * bundled one, an old box) has no such route and answers 404.
+ */
+export const uploadRefused = (endpoint: Endpoint, name: string, status: number, reason?: string): string => {
+  if (status === 404) return `The board's server at ${endpoint.httpUrl} is older than this cello and can't take uploads; update it.`
+  const refused = `The board at ${endpoint.httpUrl} refused ${name} (HTTP ${status})`
+  if (endpoint.kind === "remote" && (status === 401 || status === 403)) return `${refused}. Check the token: \`cello remote status\`.`
+  return `${refused}${reason === undefined ? "" : `: ${reason}`}.`
+}
+
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)

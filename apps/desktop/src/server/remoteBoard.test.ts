@@ -7,7 +7,8 @@ import { forgetRemote, openRemote, withToken } from "./remoteBoard.ts"
 
 const board = { kind: "remote" as const, httpUrl: "https://cello.box:8443", wsUrl: "wss://cello.box:8443/rpc", token: "box-token", ca: TEST_ROOT }
 
-type Listener = ((details: { url: string; requestHeaders: Record<string, string> }, callback: (response: { requestHeaders: Record<string, string> }) => void) => void) | null
+type Request = { url: string; resourceType: string; initiatorOrigin?: string }
+type Listener = ((details: Request & { requestHeaders: Record<string, string> }, callback: (response: { requestHeaders: Record<string, string> }) => void) => void) | null
 
 /** A session that keeps its verify proc, its header listener and its cookies, as Electron's would. */
 const fakeSession = (cookies: Array<{ name: string; domain: string; path: string; secure: boolean }> = []) => {
@@ -28,10 +29,10 @@ const fakeSession = (cookies: Array<{ name: string; domain: string; path: string
       },
     },
   }
-  /** The headers the listener sends for a request to `url`. */
-  const send = (url: string) => {
+  /** The headers the listener sends for a request to `url`, by default one the board's page made. */
+  const send = (url: string, request: Partial<Request> = { resourceType: "xhr", initiatorOrigin: board.httpUrl }) => {
     let sent: Record<string, string> = { Accept: "*/*" }
-    state.listener?.({ url, requestHeaders: { Accept: "*/*" } }, (response) => (sent = response.requestHeaders))
+    state.listener?.({ url, resourceType: "xhr", ...request, requestHeaders: { Accept: "*/*" } }, (response) => (sent = response.requestHeaders))
     return sent
   }
   return { session: session as never, state, send }
@@ -47,14 +48,34 @@ const answering = (status: number) => {
 }
 
 describe("withToken", () => {
+  const fromBoard = { resourceType: "xhr", initiatorOrigin: board.httpUrl }
+
   it("adds the token for the board's http and WebSocket origins only: never another port, host or scheme", () => {
     const token = withToken(board)
     expect(token.urls).toEqual(["https://cello.box:8443/*", "wss://cello.box:8443/*"])
     const bearer = { Authorization: "Bearer box-token" }
-    expect(token.headers("https://cello.box:8443/CEL/board", {})).toEqual(bearer)
-    expect(token.headers("wss://cello.box:8443/rpc", {})).toEqual(bearer)
+    expect(token.headers({ url: "https://cello.box:8443/CEL/board", ...fromBoard }, {})).toEqual(bearer)
+    expect(token.headers({ url: "wss://cello.box:8443/rpc", resourceType: "webSocket", initiatorOrigin: board.httpUrl }, {})).toEqual(bearer)
     for (const url of ["https://cello.box:9000/", "http://cello.box:8443/", "ws://cello.box:8443/rpc", "https://cello.box/", "https://cello.box:8443.evil.example/", "not a url"]) {
-      expect(token.headers(url, { Accept: "*/*" })).toEqual({ Accept: "*/*" })
+      expect(token.headers({ url, ...fromBoard }, { Accept: "*/*" })).toEqual({ Accept: "*/*" })
+    }
+  })
+
+  // A page on another site in the panel could frame the board, or post to it, and have the token sent for it.
+  it("adds it only for the board's own page, or a top-level load the app started (no initiator)", () => {
+    const token = withToken(board)
+    const url = "https://cello.box:8443/CEL/board"
+    expect(token.headers({ url, resourceType: "mainFrame" }, {})).toEqual({ Authorization: "Bearer box-token" })
+    for (const request of [
+      { resourceType: "subFrame", initiatorOrigin: "https://evil.example" },
+      { resourceType: "mainFrame", initiatorOrigin: "https://evil.example" },
+      { resourceType: "xhr", initiatorOrigin: "https://evil.example" },
+      { resourceType: "webSocket", initiatorOrigin: "https://cello.box:9000" },
+      { resourceType: "image", initiatorOrigin: "null" },
+      { resourceType: "subFrame" },
+      { resourceType: "xhr" },
+    ]) {
+      expect(token.headers({ url, ...request }, {})).toEqual({})
     }
   })
 })

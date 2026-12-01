@@ -37,7 +37,6 @@ import { findMilestone, progressText } from "@cello/domain/milestone"
 import { liveStatuses } from "@cello/domain/status"
 import { shortCommit } from "@cello/release/build"
 import { APP_VERSION } from "@cello/release/version"
-import { compareVersions } from "@cello/release/updates"
 import * as Console from "effect/Console"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
@@ -50,7 +49,7 @@ import * as Socket from "effect/socket/Socket"
 import { buildsText } from "./builds.ts"
 import { commentScreenshots, commentStart, commentText, type ScreenshotFile } from "./comments.ts"
 import { CliEnv, dataDirOf, flavorOf } from "./env.ts"
-import { CliFailure, explain } from "./errors.ts"
+import { CliFailure, explain, uploadRefused } from "./errors.ts"
 import { editFields, priorityOf } from "./edit.ts"
 import { ago, andList, author, columns, eventCells, localTime, type Names, plural } from "./format.ts"
 import { GUIDE } from "./guide.ts"
@@ -60,7 +59,7 @@ import { contextMilestones, milestoneHeader, milestoneLine, milestoneListText, p
 import { openTarget } from "./open.ts"
 import { pageFiles } from "./pageFiles.ts"
 import { relatedText } from "./related.ts"
-import { clearRemote, diskFiles, parseRemote, pinnedRootFor, remoteStatusText, saveRemote, tlsFor, webSocketWithTls } from "./remote.ts"
+import { boxVersionVerdict, clearRemote, diskFiles, parseRemote, pinnedRootFor, remoteStatusText, saveRemote, tlsFor, webSocketWithTls } from "./remote.ts"
 import { kindsOf, searchText } from "./search.ts"
 import { repoRootFor } from "./repo.ts"
 import { installService, restartService, serviceStatus, uninstallService } from "./launchd.ts"
@@ -76,10 +75,20 @@ const versionText = (build: CliEnv["Service"]["build"]) => build ? `${build.vers
 
 // ── running a call ──────────────────────────────────────────────────────────────────────────────
 
-/** The board this run talks to (@cello/host/endpoint's rules); a setting it can't use fails with its reason. */
+/**
+ * The board this run talks to (@cello/host/endpoint's rules); a setting it can't use fails with its reason, as
+ * does an https board nothing on this Mac can vouch for (tlsFor).
+ */
 const endpointOf = Effect.gen(function* () {
   const { env } = yield* CliEnv
-  return yield* Effect.try({ try: () => resolveEndpoint(env, readConfigFile), catch: (error) => new CliFailure({ message: (error as Error).message }) })
+  return yield* Effect.try({
+    try: () => {
+      const endpoint = resolveEndpoint(env, readConfigFile)
+      tlsFor(endpoint)
+      return endpoint
+    },
+    catch: (error) => new CliFailure({ message: (error as Error).message }),
+  })
 })
 
 /** The `Authorization` header a remote board needs; none for the local server. */
@@ -128,16 +137,15 @@ const connectTo = <A, E, B = never>(
     )
   })
 
-/** Refuses a box older than this CLI. */
+/** Refuses a box an older minor than this CLI, and warns about an older patch (boxVersionVerdict). */
 const boxVersionCheck = (client: CelloClient["Service"]) =>
   Effect.gen(function* () {
     const mine = (yield* CliEnv).build?.version ?? VERSION
     const { version } = yield* client["server.build"]({})
-    if (compareVersions(version, mine) >= 0) return
-    return yield* new CliFailure({
-      message: `The box runs ${version}, this cello is ${mine}. Update the box first: \`cello backup\`, then on the box ` +
-        "`docker compose build cello && docker compose up -d`.",
-    })
+    const verdict = boxVersionVerdict(version, mine)
+    if (verdict === null) return
+    if ("warn" in verdict) return yield* Console.error(verdict.warn)
+    return yield* new CliFailure({ message: verdict.refuse })
   })
 
 /** Runs `use` with a client connected to this run's board: connectTo with endpointOf. */
@@ -565,12 +573,7 @@ const uploader = Effect.gen(function* () {
         const response = await post(`/uploads?name=${encodeURIComponent(name)}`, { method: "POST", body: Bun.file(file) })
         const answer = await response.json().catch(() => ({})) as { id?: string; reason?: string }
         if (response.status === 201 && answer.id !== undefined) return { path: file, upload: answer.id }
-        const refused = `The board at ${endpoint.httpUrl} refused ${name} (HTTP ${response.status})`
-        throw new CliFailure({
-          message: endpoint.kind === "remote" && (response.status === 401 || response.status === 403)
-            ? `${refused}. Check the token: \`cello remote status\`.`
-            : `${refused}${answer.reason === undefined ? "" : `: ${answer.reason}`}.`,
-        })
+        throw new CliFailure({ message: uploadRefused(endpoint, name, response.status, answer.reason) })
       },
       catch: (error) =>
         error instanceof CliFailure
@@ -1528,7 +1531,7 @@ const remoteSet = Command.make("set", {
   url: Argument.String("url").pipe(Argument.withDescription("The board's address, e.g. https://cello.box.")),
   ca: Flag.String("ca").pipe(
     Flag.optional,
-    Flag.withDescription("A PEM file holding exactly one self-signed root CA to pin, instead of the root added on this Mac that signed the board's certificate."),
+    Flag.withDescription("A PEM file holding exactly one self-signed root CA to pin, instead of the root added on this Mac that signed the board's certificate; a public CA's root is taken too, since you named it."),
   ),
 }, (input) =>
   Effect.gen(function* () {
@@ -1556,8 +1559,11 @@ const remoteSet = Command.make("set", {
     ),
     Command.withShortDescription("Use the board on another machine; the token comes on stdin."),
     Command.withExamples([
-      { command: "cello remote set https://cello.box < token.txt", description: "Save the box's address and token, pinning its root CA" },
-      { command: "cello remote set https://cello.box --ca root.crt < token.txt", description: "Pin this root CA instead" },
+      {
+        command: `ssh box 'sed -n "s/^CELLO_SERVER_TOKEN=//p" ~/cello-docker/.env' | cello remote set https://cello.box --ca caddy-root.crt`,
+        description: "Save the box's address and token, piped from the box, and pin Caddy's root CA, copied from the box over SSH",
+      },
+      { command: "<command that prints the token> | cello remote set https://cello.box", description: "Pin the root added on this Mac that signed the board's certificate" },
     ]),
   )
 

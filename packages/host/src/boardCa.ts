@@ -111,6 +111,12 @@ export interface CaStores {
   readonly bundled: ReadonlyArray<string>
 }
 
+/** The roots added on this machine: in `system` but not in `bundled`, so never a public CA. PEM, as given. */
+export const privateRoots = (stores: CaStores): ReadonlyArray<string> => {
+  const isPublic = new Set(stores.bundled.map((pem) => new X509Certificate(pem).fingerprint256))
+  return stores.system.filter((pem) => !isPublic.has(new X509Certificate(pem).fingerprint256))
+}
+
 /**
  * Connects to the https board at `httpUrl` (the handshake checks the chain and the name) and returns, as PEM, the
  * root added on this machine that signed its chain: one in `system` but not in `bundled`. Rejects when only a
@@ -130,7 +136,6 @@ export const findBoardRoot = (httpUrl: string, stores: CaStores, timeoutMs = 10_
     const unreachable = (why: string) => fail(`Can't reach ${httpUrl} (${why}), so nothing was saved.`)
     const toCerts = (pems: ReadonlyArray<string>) => pems.map((pem) => new X509Certificate(pem))
     const system = toCerts(stores.system)
-    const isPublic = new Set(toCerts(stores.bundled).map((cert) => cert.fingerprint256))
     const socket = tls.connect({
       host,
       port: Number(url.port || 443),
@@ -139,7 +144,7 @@ export const findBoardRoot = (httpUrl: string, stores: CaStores, timeoutMs = 10_
       ca: [...stores.system, ...stores.bundled],
     }, () => {
       const chain = linkedChain(socket.getPeerCertificate(true), (cert) => cert.raw, (cert) => cert.issuerCertificate)
-      const root = rootOf(chain, system.filter((cert) => !isPublic.has(cert.fingerprint256)))
+      const root = rootOf(chain, toCerts(privateRoots(stores)))
       if (root !== undefined) {
         socket.end()
         return resolve(root.toString())

@@ -3,10 +3,10 @@ import * as os from "node:os"
 import * as path from "node:path"
 import { X509Certificate } from "node:crypto"
 import { parseCa } from "@cello/host/boardCa"
-import { type ConfigFile, configPath, localEndpoint, remoteEndpoint, resolveEndpoint } from "@cello/host/endpoint"
-import { TEST_INTERMEDIATE, TEST_ROOT } from "@cello/host/testing/tls"
+import { BOX_UPDATE_COMMANDS, type ConfigFile, configPath, localEndpoint, remoteEndpoint, resolveEndpoint } from "@cello/host/endpoint"
+import { TEST_INTERMEDIATE, TEST_OTHER_ROOT, TEST_ROOT } from "@cello/host/testing/tls"
 import { describe, expect, it } from "vitest"
-import { clearRemote, diskFiles, parseRemote, pinnedRootFor, type RemoteFiles, remoteStatusText, saveRemote, tlsFor, webSocketWithTls } from "./remote.ts"
+import { boxVersionVerdict, clearRemote, diskFiles, parseRemote, pinnedRootFor, type RemoteFiles, remoteStatusText, saveRemote, tlsFor, webSocketWithTls } from "./remote.ts"
 
 const PINNED = parseCa(TEST_ROOT)!
 
@@ -31,12 +31,15 @@ describe("parseRemote and saveRemote (cello remote set)", () => {
     expect(saveRemote(HOME, remote, io)).toEqual({ file: CONFIG, endpoint: remoteEndpoint("https://cello.box", "secret-token", PINNED) })
     expect(JSON.parse(files.get(CONFIG)!.text)).toEqual({ url: "https://cello.box", token: "secret-token", ca: PINNED })
     expect(resolveEndpoint({ HOME }, io.read)).toEqual(remoteEndpoint("https://cello.box", "secret-token", PINNED))
-    saveRemote(HOME, parseRemote("http://cello.box:8080", "t"), io)
-    expect(JSON.parse(files.get(CONFIG)!.text)).toEqual({ url: "http://cello.box:8080", token: "t" })
+    saveRemote(HOME, parseRemote("http://127.0.0.1:8080", "t"), io)
+    expect(JSON.parse(files.get(CONFIG)!.text)).toEqual({ url: "http://127.0.0.1:8080", token: "t" })
   })
 
-  it("refuses an address that isn't http or https, and an empty or malformed token", () => {
-    expect(() => parseRemote("cello.box", "t")).toThrow("Give the board's address with http:// or https://, like https://cello.box.")
+  it("refuses an address that isn't https (or http on this machine), and an empty or malformed token", () => {
+    const address = "Give the board's address: an https address, like https://cello.box (http only for this machine)."
+    expect(() => parseRemote("cello.box", "t")).toThrow(address)
+    // The token would cross the network in the clear.
+    expect(() => parseRemote("http://cello.box", "t")).toThrow(address)
     expect(() => parseRemote("https://cello.box", " \n")).toThrow("No token on stdin")
     for (const bad of ["two words\n", "bell\u0007\n", "tökén\n", "a,b"]) {
       expect(() => parseRemote("https://cello.box", bad)).toThrow(
@@ -54,7 +57,7 @@ describe("pinnedRootFor", () => {
 
   it("is the --ca root when given, nothing for http, and refuses a --ca that isn't one root CA", async () => {
     expect(await pinnedRootFor("https://cello.box", TEST_ROOT, noSystem)).toBe(PINNED)
-    expect(await pinnedRootFor("http://cello.box:8080", undefined, noSystem)).toBeUndefined()
+    expect(await pinnedRootFor("http://127.0.0.1:8080", undefined, noSystem)).toBeUndefined()
     await expect(pinnedRootFor("https://cello.box", "junk", noSystem)).rejects.toThrow("--ca must hold exactly one certificate, the root CA; this file has 0.")
     await expect(pinnedRootFor("https://cello.box", TEST_INTERMEDIATE, noSystem)).rejects.toThrow("--ca must be a root CA (self-signed, CA:TRUE)")
   })
@@ -83,7 +86,7 @@ describe("remoteStatusText (cello remote status)", () => {
     ].join("\n"))
     expect(remoteStatusText({ endpoint: remoteEndpoint("https://other.box", "t"), source: "CELLO_URL", server: "down", cli })).toBe([
       "Board     https://other.box (from CELLO_URL)",
-      "Pinned    nothing; trusts this Mac's certificates",
+      "Pinned    nothing; trusts the roots added on this Mac",
       "Server    down",
       "This CLI  Cello 0.8.0 (build c602f25)",
     ].join("\n"))
@@ -115,7 +118,8 @@ describe("diskFiles", () => {
 })
 
 describe("tlsFor", () => {
-  const systemCa = () => ["-----BEGIN CERTIFICATE-----\nCaddy\n-----END CERTIFICATE-----"]
+  // TEST_OTHER_ROOT stands for a public CA: it's in Bun's bundled set as well as the system's.
+  const stores = () => ({ system: [TEST_ROOT, TEST_OTHER_ROOT], bundled: [TEST_OTHER_ROOT] })
 
   it("trusts only the pinned root for a board that has one, never the system store", () => {
     const noSystem = () => {
@@ -124,13 +128,21 @@ describe("tlsFor", () => {
     expect(tlsFor(remoteEndpoint("https://cello.box", "t", PINNED), noSystem)).toEqual({ ca: [PINNED] })
   })
 
-  it("trusts this machine's certificate store for an https board with none pinned (CELLO_URL)", () => {
-    expect(tlsFor(remoteEndpoint("https://cello.box", "t"), systemCa)).toEqual({ ca: systemCa() })
+  // cello.box is a real public name: off the tailnet whoever owns it could hold a public certificate.
+  it("trusts only roots added on this machine for an https board with none pinned (CELLO_URL), never a public CA", () => {
+    expect(tlsFor(remoteEndpoint("https://cello.box", "t"), stores)).toEqual({ ca: [PINNED] })
+  })
+
+  // Bun takes an empty `ca` as no `ca` at all, its public roots.
+  it("refuses an unpinned https board when this machine added no root of its own", () => {
+    expect(() => tlsFor(remoteEndpoint("https://cello.box", "t"), () => ({ system: [TEST_OTHER_ROOT], bundled: [TEST_OTHER_ROOT] }))).toThrow(
+      "No root CA added on this Mac can vouch for https://cello.box: pin its root with `cello remote set`, or name it with CELLO_CA.",
+    )
   })
 
   it("leaves Bun's defaults alone for an http board and for the local server", () => {
-    expect(tlsFor(remoteEndpoint("http://127.0.0.1:4748", "t"), systemCa)).toBeUndefined()
-    expect(tlsFor(localEndpoint(4747), systemCa)).toBeUndefined()
+    expect(tlsFor(remoteEndpoint("http://127.0.0.1:4748", "t"), stores)).toBeUndefined()
+    expect(tlsFor(localEndpoint(4747), stores)).toBeUndefined()
   })
 })
 
@@ -151,5 +163,31 @@ describe("webSocketWithTls", () => {
       ["wss://cello.box/rpc", { protocols: ["a", "b"], tls: { ca: ["root"] } }],
       ["wss://cello.box/rpc", { protocols: undefined, tls: { ca: ["root"] } }],
     ])
+  })
+})
+
+describe("boxVersionVerdict", () => {
+  const update = "`cd ~/cello-docker && git -C src pull && CELLO_BUILD_COMMIT=$(git -C src rev-parse --short HEAD) docker compose build && docker compose up -d`"
+
+  it("is nothing for a box as new as this cello or newer", () => {
+    expect(boxVersionVerdict("0.6.0", "0.6.0")).toBeNull()
+    expect(boxVersionVerdict("0.7.0", "0.6.3")).toBeNull()
+  })
+
+  // A patch adds no fields an older box would drop; a minor may.
+  it("only warns for a box an older patch of the same minor", () => {
+    expect(boxVersionVerdict("0.6.0", "0.6.2")).toEqual({
+      warn: `Warning: the box runs 0.6.0, this cello is 0.6.2. Update the box when you can: on the box ${update}.`,
+    })
+    expect(boxVersionVerdict("0.6.0-beta.1", "0.6.0")).toMatchObject({ warn: expect.stringContaining("the box runs 0.6.0-beta.1") })
+  })
+
+  it("refuses a box an older minor or major, or one whose version doesn't parse, with the box's update commands", () => {
+    const refusal = (box: string, cli: string) =>
+      `The box runs ${box}, this cello is ${cli}. Update the box first: \`cello backup\`, then on the box ${update}.`
+    expect(boxVersionVerdict("0.5.9", "0.6.0")).toEqual({ refuse: refusal("0.5.9", "0.6.0") })
+    expect(boxVersionVerdict("0.9.0", "1.0.0")).toEqual({ refuse: refusal("0.9.0", "1.0.0") })
+    expect(boxVersionVerdict("dev", "0.6.0")).toEqual({ refuse: refusal("dev", "0.6.0") })
+    expect(update).toBe(`\`${BOX_UPDATE_COMMANDS.join(" && ")}\``)
   })
 })

@@ -227,18 +227,19 @@ cello service uninstall            # stop it and remove the plist; data and log 
 The board can run on another machine, such as a home server reached over Tailscale at \`https://cello.box\`. Every command then talks to it instead of this Mac's server. [self-hosting.md](self-hosting.md) sets one up in Docker behind Caddy.
 
 \`\`\`bash
-cello remote set https://cello.box < token.txt   # save the address, with the token from stdin, and pin its root CA
-cello remote status                              # which board, its pinned root, its version, this cello's version
-cello remote clear                               # back to this Mac's server
+ssh box 'sed -n "s/^CELLO_SERVER_TOKEN=//p" ~/cello-docker/.env' | cello remote set https://cello.box
+                          # save the address, with the token piped from the box (never a file), and pin its root CA
+cello remote status       # which board, its pinned root, its version, this cello's version
+cello remote clear        # back to this Mac's server
 \`\`\`
 
 - **The setting** lives in \`~/.config/cello/config.json\` as \`{ "url": …, "token": …, "ca": … }\`. It must be mode 600; \`cello remote set\` writes it that way.
-- **The root CA is pinned.** For an https board, \`cello remote set\` connects, checks the certificate, and saves the root that signed it as \`ca\`. Only a root added on this Mac (in the keychain, like Caddy's) is pinned this way, never a public CA: \`cello.box\` is a real public name, and off the tailnet whoever owns it could hold a public certificate. From then on the CLI trusts only that root for the board, never the system store, and the token goes out only over that connection. \`--ca <file>\` pins a root you give instead: the file must hold exactly one self-signed CA certificate. If no root qualifies, or the board doesn't answer within 10 seconds, nothing is saved. An https setting saved before pinning is refused until you run \`cello remote set\` again.
-- **\`CELLO_URL\` wins over the file**, with its token from \`CELLO_TOKEN\`, else from the file when the file's address has the same origin. Pinning applies only to \`cello remote set\`: for its own board, \`CELLO_URL\` uses the file's pinned root; for any other, the root in the PEM file \`CELLO_CA\` names, else the roots this Mac trusts. With both \`CELLO_URL\` and \`CELLO_TOKEN\` set, a config.json that can't be used counts as no pin. \`CELLO_PORT\` or \`CELLO_DATA_DIR\` makes a run ignore the file, so dev servers and tests stay local.
+- **The root CA is pinned.** For an https board, \`cello remote set\` connects, checks the certificate, and saves the root that signed it as \`ca\`. Only a root added on this Mac (in the keychain, like Caddy's) is pinned this way, never a public CA: \`cello.box\` is a real public name, and off the tailnet whoever owns it could hold a public certificate. From then on the CLI trusts only that root for the board, never the system store, and the token goes out only over that connection. \`--ca <file>\` pins a root you give instead: the file must hold exactly one self-signed CA certificate, and a public CA's root is taken too, since you named it. Copy it over SSH, never from a plain http page. If no root qualifies, or the board doesn't answer within 10 seconds, nothing is saved. An https setting saved before pinning is refused until you run \`cello remote set\` again.
+- **\`CELLO_URL\` wins over the file**, with its token from \`CELLO_TOKEN\`, else from the file when the file's address has the same origin. Pinning applies only to \`cello remote set\`: for its own board, \`CELLO_URL\` uses the file's pinned root; for any other, the root in the PEM file \`CELLO_CA\` names, else only the roots added on this Mac, never a public CA. So an unpinned https board must chain to a root added on this Mac; for a board with a public certificate (a \`*.ts.net\` name), pass its root with \`CELLO_CA\`, or \`--ca\` to \`cello remote set\`. With both \`CELLO_URL\` and \`CELLO_TOKEN\` set, a config.json that can't be used counts as no pin, unless it can't be read or may pin that same board: then the command fails rather than trust less. \`CELLO_PORT\` or \`CELLO_DATA_DIR\` makes a run ignore the file, so dev servers and tests stay local.
 - **Nothing falls back to this Mac.** With the board down, every command fails with \`Can't reach the board at <url>\`, \`cello backup\` included. Nothing is queued.
-- **The address is the bare origin**, \`https://host\` or \`https://host:port\`, with no path: page links already start with the project key.
+- **The address is the bare origin**, \`https://host\` or \`https://host:port\`, with no path: page links already start with the project key. Plain \`http://\` is refused unless the host is this machine (\`127.0.0.1\`, \`localhost\`, \`::1\`), so the token never crosses the network in the clear. The desktop app refuses the same.
 - **The token is trimmed**, and a blank one counts as missing. One with whitespace inside, a control or non-ASCII character, a quote, a comma, a semicolon or a backslash is refused, and the message never prints it.
-- **The board must be at least as new as this cello.** An older one is refused, since it would drop fields it doesn't know. \`cello backup\`, \`cello backup list\` and \`cello remote status\` skip the check, so you can back up before updating the box.
+- **The board must be on this cello's minor version or newer.** One an older minor (0.8 against a 0.9 cello) is refused, since it would drop fields it doesn't know; one only an older patch gets a warning on stderr. Both print the box's update commands ([self-hosting.md](self-hosting.md), "Update the box"). \`cello backup\`, \`cello backup list\` and \`cello remote status\` skip the check, so you can back up before updating the box.
 - **\`cello restore\` always restores this Mac's data folder** and never reads the setting, so the rollback works with it still in place. On the box: \`docker compose stop cello && docker compose run --rm cello restore <id> && docker compose up -d\`.
 - **Caddy's root must be trusted to pin it.** \`cello remote set\` finds it among the certificates this Mac trusts. If it fails with \`unable to get local issuer certificate\`, the root isn't in the keychain: add it there, or pass the exported root with \`--ca\`.
 
@@ -254,7 +255,7 @@ CELLO_HOST=0.0.0.0 CELLO_ALLOWED_HOSTS=cello.box CELLO_SERVER_TOKEN_FILE=/run/se
 - **Every request needs the token**: the CLI sends it as \`Authorization: Bearer <token>\`, and browsers as the \`cello_token\` cookie. A page load without it goes to \`/login\`, which asks for the token once and sets the cookie; anything else gets 401. Only \`GET\` and \`POST\` on exactly \`/login\` are open. There is no rate limit on guesses, since anyone on the tailnet could use one to lock you out; the token's length carries it.
 - **Pages from other sites still get 403**, checked before the token.
 - **With no token set nothing changes:** no \`/login\`, no token on any request.
-- **Files go up as uploads.** The server can't read the Mac's files, so \`cello doc publish\` and \`cello task comment --attach\` send each file to \`POST /uploads?name=<file>\` first (with the token), then name it by the id it gets back. It's the same on the Mac's own board. An upload may be up to 50 MB (the CLI checks that before sending), and the uploads not yet used may take 500 MB together (413 past either). One left unused is deleted a day later.
+- **Files go up as uploads.** The server can't read the Mac's files, so \`cello doc publish\` and \`cello task comment --attach\` send each file to \`POST /uploads?name=<file>\` first (with the token), then name it by the id it gets back. It's the same on the Mac's own board. An upload may be up to 50 MB (the CLI checks that before sending), and the uploads not yet used, the ones still arriving included, may take 500 MB together (413 past either). One left unused is deleted once it's a day old, at the next upload or the server's daily backup check. A server from before uploads (an old box, or the desktop app's bundled server) answers 404, and the CLI says the board's server is older than this cello and can't take uploads.
 
 ## Backups
 
@@ -301,7 +302,7 @@ Every \`cello\` command sends its source, read from the variables the calling to
 | --- | --- |
 | \`CELLO_PORT\` | The server's port, 4747 by default. Dev servers and tests use other ports. |
 | \`CELLO_URL\`, \`CELLO_TOKEN\` | A board on another machine and its token, instead of \`~/.config/cello/config.json\` (see "A board on another machine"). |
-| \`CELLO_CA\` | A PEM file with the root CA a \`CELLO_URL\` board's certificate must chain to, when the file pins none for it. Unset, the roots this Mac trusts. |
+| \`CELLO_CA\` | A PEM file with the root CA a \`CELLO_URL\` board's certificate must chain to, when the file pins none for it. Unset, only the roots added on this Mac, never a public CA. |
 | \`CELLO_DATA_DIR\` | \`cello start\`'s data folder, \`~/.cello\` by default. |
 | \`CELLO_WEB_DIR\` | A built web app for \`cello start\` to serve instead of its own. It serves every file in that folder, so point it only at a build. |
 | \`CELLO_BUILD_COMMIT\` | The commit a build records when it's made outside a git checkout. |
@@ -829,7 +830,7 @@ cello remote set [flags] <url>
 | | |
 | --- | --- |
 | \`url string\` | The board's address, e.g. https://cello.box. |
-| \`--ca string\` | A PEM file holding exactly one self-signed root CA to pin, instead of the root added on this Mac that signed the board's certificate. |
+| \`--ca string\` | A PEM file holding exactly one self-signed root CA to pin, instead of the root added on this Mac that signed the board's certificate; a public CA's root is taken too, since you named it. |
 
 ### cello remote clear
 

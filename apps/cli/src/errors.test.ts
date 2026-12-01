@@ -3,7 +3,7 @@ import { HumanOnly, KeyTaken, NotFound } from "@cello/contract/errors"
 import { BackupFailed, RestoreBlocked, RestoreFailed } from "@cello/server/backup/offline"
 import { localEndpoint, remoteEndpoint } from "@cello/host/endpoint"
 import { describe, expect, it } from "vitest"
-import { explain } from "./errors.ts"
+import { explain, uploadRefused } from "./errors.ts"
 
 const now = 1_800_000_000_000
 const where = { endpoint: localEndpoint(4747), now }
@@ -110,5 +110,21 @@ describe("explain", () => {
     expect(explain({ _tag: "RpcClientError", reason: { _tag: "SocketCloseError" } }, box)).toMatch(
       /^The board at https:\/\/cello\.box closed the connection before answering; it may have stopped or restarted\. /,
     )
+  })
+})
+
+describe("uploadRefused", () => {
+  it("says the board's server is too old for uploads when it has no /uploads (404)", () => {
+    for (const board of [where, box]) {
+      expect(uploadRefused(board.endpoint, "shot.png", 404)).toBe(
+        `The board's server at ${board.endpoint.httpUrl} is older than this cello and can't take uploads; update it.`,
+      )
+    }
+  })
+
+  it("points at the token for a remote board's 401 or 403, and gives the board's reason otherwise", () => {
+    expect(uploadRefused(box.endpoint, "shot.png", 401)).toBe("The board at https://cello.box refused shot.png (HTTP 401). Check the token: `cello remote status`.")
+    expect(uploadRefused(where.endpoint, "big.mp4", 413, "big.mp4 is over 50 MB")).toBe("The board at http://127.0.0.1:4747 refused big.mp4 (HTTP 413): big.mp4 is over 50 MB.")
+    expect(uploadRefused(where.endpoint, "a.png", 500)).toBe("The board at http://127.0.0.1:4747 refused a.png (HTTP 500).")
   })
 })

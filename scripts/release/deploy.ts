@@ -7,13 +7,16 @@
 //   1. cello backup, with the old cello, against the running server
 //   2. renames the staged build over apps/cli/dist/cello: one rename on one filesystem (both live in the
 //      checkout), so the live file is the old build or the new one, never half written
-//   3. cello service restart: the service runs the new build, and a migration runs then, after the backup
+//   3. cello service restart: the service runs the new build, and a migration runs then, after the backup.
+//      With a board on another machine (CEL-237; the CLI's config or CELLO_URL), the Mac has no service to
+//      restart: it says how to update the box instead, which happens by hand there.
 // Skipped in a dry run and with --no-deploy; tests never run it for real.
 //
 //   bun scripts/release/deploy.ts      deploy the staged build by hand (after --no-deploy, or a failed release)
 import { spawnSync } from "node:child_process"
 import * as fs from "node:fs"
 import * as path from "node:path"
+import { BOX_UPDATE_COMMANDS, type ConfigFile, readConfigFile, resolveEndpoint } from "../../packages/host/src/endpoint.ts"
 import { STAGED_CLI } from "./artifacts.ts"
 
 export type Binaries = {
@@ -34,7 +37,16 @@ export type StagedFacts = {
   readonly tagOnOrigin: boolean | null
 }
 
-export type DeployPlan = Binaries & StagedFacts
+export type DeployPlan = Binaries & StagedFacts & {
+  /** The board the CLI uses when it's on another machine (boardOf); null for this Mac's. */
+  readonly board: string | null
+}
+
+/** The board the CLI uses when it's on another machine, by the CLI's own rules; null for this Mac's. Throws for a config it can't use. */
+export const boardOf = (env: Readonly<Record<string, string | undefined>>, readFile: (file: string) => ConfigFile | undefined = readConfigFile): string | null => {
+  const endpoint = resolveEndpoint(env, readFile)
+  return endpoint.kind === "remote" ? endpoint.httpUrl : null
+}
 
 /** Runs `<binary> --version`; its output, or null when it didn't run. */
 export type Probe = (binary: string) => string | null
@@ -95,8 +107,9 @@ export type Run = (cmd: ReadonlyArray<string>) => number
 const inherit: Run = (cmd) => spawnSync(cmd[0]!, cmd.slice(1), { stdio: "inherit" }).status ?? 1
 
 /**
- * Checks the staged build is this release's, backs up, puts it live, restarts; nothing is touched until the
- * checks pass, and nothing goes live without a backup. Throws with what to do.
+ * Checks the staged build is this release's, backs up, puts it live, restarts (with a board elsewhere, says how to
+ * update it instead); nothing is touched until the checks pass, and nothing goes live without a backup. Returns
+ * the report's lines; throws with what to do.
  */
 export const deploy = (
   plan: DeployPlan,
@@ -104,7 +117,7 @@ export const deploy = (
   install = installStaged,
   probe: Probe = probeVersion,
   files: FileCheck = realFiles,
-): void => {
+): ReadonlyArray<string> => {
   const problem = liveBinaryProblem(plan) ?? stagedProblem(plan, probe, files)
   if (problem) throw new Error(problem)
   const backedUp = run(["cello", "backup"])
@@ -114,12 +127,20 @@ export const deploy = (
     )
   }
   install(plan.staged, plan.built)
+  if (plan.board !== null) {
+    return [
+      `This Mac's cello is live. The board is at ${plan.board}, so there's no service here to restart.`,
+      "Update the box before using this cello against it (docs/self-hosting.md, \"Update the box\"); on the box:",
+      ...BOX_UPDATE_COMMANDS.map((command) => `  ${command}`),
+    ]
+  }
   const restarted = run(["cello", "service", "restart"])
   if (restarted !== 0) {
     throw new Error(
       `cello service restart failed (exit ${restarted}). The release is out and its cello is in place; the live server isn't on it yet: cello service status says why.`,
     )
   }
+  return ["The staged cello is live and the service restarted on it."]
 }
 
 const realpath = (file: string): string | null => {
@@ -149,13 +170,13 @@ export const deployPlanOf = (root: string): DeployPlan => {
     version,
     head,
     tagOnOrigin: listed.status === 0 ? listed.stdout.trim() !== "" : null,
+    board: boardOf(process.env),
   }
 }
 
 if (import.meta.main) {
   try {
-    deploy(deployPlanOf(path.join(import.meta.dirname, "../..")))
-    console.log("Deployed: the staged cello is live and the service restarted on it.")
+    console.log(["Deployed.", ...deploy(deployPlanOf(path.join(import.meta.dirname, "../..")))].join("\n"))
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error))
     process.exit(1)

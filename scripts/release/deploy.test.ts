@@ -3,7 +3,8 @@ import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
 import { afterAll, describe, expect, it } from "vitest"
-import { deploy, installStaged, liveBinaryProblem, stagedProblem } from "./deploy.ts"
+import { BOX_UPDATE_COMMANDS } from "../../packages/host/src/endpoint.ts"
+import { boardOf, deploy, installStaged, liveBinaryProblem, stagedProblem } from "./deploy.ts"
 
 const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "cello-release-deploy-")))
 afterAll(() => fs.rmSync(base, { recursive: true, force: true }))
@@ -89,7 +90,7 @@ describe("stagedProblem", () => {
 })
 
 describe("deploy", () => {
-  const plan = { live: "/b/cello", built: "/b/cello", staged: "/s/cello", version: "0.3.1", head: "c28d394ffff", tagOnOrigin: true }
+  const plan = { live: "/b/cello", built: "/b/cello", staged: "/s/cello", version: "0.3.1", head: "c28d394ffff", tagOnOrigin: true, board: null }
   const recorder = (fail: (step: string) => number = () => 0) => {
     const ran: string[] = []
     return {
@@ -109,8 +110,19 @@ describe("deploy", () => {
 
   it("backs up with the old cello first, then puts the staged build live, then restarts the service", () => {
     const r = recorder()
-    deploy(plan, r.run, r.install, r.probe, okStaged)
+    expect(deploy(plan, r.run, r.install, r.probe, okStaged)).toEqual(["The staged cello is live and the service restarted on it."])
     expect(r.ran).toEqual(["cello backup", "install /s/cello -> /b/cello", "cello service restart"])
+  })
+
+  // After the move to the box the Mac's service is uninstalled, so a restart would fail; the box updates by hand.
+  it("with a board on another machine: backs up, puts this Mac's cello live, restarts nothing, and says how to update the box", () => {
+    const r = recorder()
+    expect(deploy({ ...plan, board: "https://cello.box" }, r.run, r.install, r.probe, okStaged)).toEqual([
+      "This Mac's cello is live. The board is at https://cello.box, so there's no service here to restart.",
+      "Update the box before using this cello against it (docs/self-hosting.md, \"Update the box\"); on the box:",
+      ...BOX_UPDATE_COMMANDS.map((command) => `  ${command}`),
+    ])
+    expect(r.ran).toEqual(["cello backup", "install /s/cello -> /b/cello"])
   })
 
   it("never puts the build live or restarts without a backup", () => {
@@ -140,5 +152,24 @@ describe("deploy", () => {
     const r = recorder()
     expect(() => deploy({ ...plan, live: "/x/cello" }, r.run, r.install, r.probe, okStaged)).toThrow(/isn't this checkout's build/)
     expect(r.ran).toEqual([])
+  })
+})
+
+describe("boardOf", () => {
+  const config = (url: string) => () => ({ text: JSON.stringify({ url, token: "t" }), mode: 0o100600 })
+
+  it("is the board the CLI uses when it's on another machine, by the CLI's own rules; null for this Mac's", () => {
+    expect(boardOf({ HOME: "/h" }, () => undefined)).toBeNull()
+    expect(boardOf({ HOME: "/h" }, config("http://127.0.0.1:4800"))).toBe("http://127.0.0.1:4800")
+    expect(boardOf({ HOME: "/h", CELLO_URL: "http://127.0.0.1:4801", CELLO_TOKEN: "t" }, () => undefined)).toBe("http://127.0.0.1:4801")
+    expect(boardOf({ HOME: "/h", CELLO_PORT: "4748" }, config("http://127.0.0.1:4800"))).toBeNull()
+  })
+})
+
+describe("BOX_UPDATE_COMMANDS", () => {
+  // The deploy and the CLI's version check print them; the doc must say the same.
+  it("are docs/self-hosting.md's update steps, in order", () => {
+    const doc = fs.readFileSync(path.join(import.meta.dirname, "../../docs/self-hosting.md"), "utf8")
+    expect(doc).toContain(BOX_UPDATE_COMMANDS.join("\n"))
   })
 })

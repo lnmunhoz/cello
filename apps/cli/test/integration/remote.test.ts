@@ -6,8 +6,9 @@ import * as path from "node:path"
 import * as BunSocket from "@effect/platform-bun/BunSocket"
 import { CelloClient, makeClientLayer, newCommandId } from "@cello/client/client"
 import { parseCa } from "@cello/host/boardCa"
-import { configPath } from "@cello/host/endpoint"
+import { BOX_UPDATE_COMMANDS, configPath } from "@cello/host/endpoint"
 import { TEST_INTERMEDIATE, TEST_LEAF, TEST_LEAF_KEY, TEST_OTHER_ROOT, TEST_ROOT } from "@cello/host/testing/tls"
+import { parseVersion } from "@cello/release/updates"
 import { APP_VERSION } from "@cello/release/version"
 import { writePng, writeText } from "@cello/server/testing/media"
 import { startServer, tempDataDir } from "@cello/server/testing/servers"
@@ -144,18 +145,21 @@ describe("restore", () => {
 })
 
 describe("the version check", () => {
-  it.live("refuses a box older than this cello, before the command runs, and lets an equal or newer one through", () =>
+  it.live("refuses a box an older minor than this cello, before the command runs, warns for an older patch, and lets an equal or newer one through", () =>
     Effect.gen(function* () {
       const { port, dir, env, url } = yield* setup
       const as = (version: string) =>
         cello({ port, cwd: dir, env: { ...env, CELLO_URL: url, CELLO_TOKEN: TOKEN }, build: { commit: null, version } })
+      const update = `on the box \`${BOX_UPDATE_COMMANDS.join(" && ")}\``
       const refused = yield* as("99.0.0")("task", "create", "Not made", "--project", "CEL")
-      expect(refused.failure).toBe(
-        `The box runs ${APP_VERSION}, this cello is 99.0.0. Update the box first: \`cello backup\`, then on the box ` +
-          "`docker compose build cello && docker compose up -d`.",
-      )
+      expect(refused.failure).toBe(`The box runs ${APP_VERSION}, this cello is 99.0.0. Update the box first: \`cello backup\`, then ${update}.`)
       expect((yield* as(APP_VERSION)("task", "list", "--project", "CEL")).out).not.toContain("Not made")
       expect((yield* as("0.0.1")("task", "list", "--project", "CEL")).failure).toBeNull()
+      const { major, minor, patch } = parseVersion(APP_VERSION)!
+      const nextPatch = `${major}.${minor}.${patch + 1}`
+      const warned = yield* as(nextPatch)("task", "list", "--project", "CEL")
+      expect(warned.failure).toBeNull()
+      expect(warned.err).toBe(`Warning: the box runs ${APP_VERSION}, this cello is ${nextPatch}. Update the box when you can: ${update}.`)
     }).pipe(Effect.scoped))
 
   it.live("lets backup, backup list and remote status through, since the refusal says to back up first", () =>
@@ -209,9 +213,11 @@ describe("cello remote", () => {
     Effect.gen(function* () {
       const { port, dir, env, url, home, stop } = yield* setup
       const run = (stdin: string) => cello({ port, cwd: dir, env, stdin })
-      expect((yield* run("")("remote", "set", url)).failure).toBe("No token on stdin. Pipe it in: `cello remote set https://cello.box < token.txt`.")
-      expect((yield* run("t")("remote", "set", "cello.box")).failure).toBe("Give the board's address with http:// or https://, like https://cello.box.")
-      expect((yield* run("t")("remote", "set", `${url}/cello`)).failure).toBe("Give the board's address with http:// or https://, like https://cello.box.")
+      expect((yield* run("")("remote", "set", url)).failure).toBe(
+        "No token on stdin. Pipe it in from where it's kept, never a file: `ssh box 'sed -n \"s/^CELLO_SERVER_TOKEN=//p\" ~/cello-docker/.env' | cello remote set https://cello.box`.",
+      )
+      expect((yield* run("t")("remote", "set", "cello.box")).failure).toBe("Give the board's address: an https address, like https://cello.box (http only for this machine).")
+      expect((yield* run("t")("remote", "set", `${url}/cello`)).failure).toBe("Give the board's address: an https address, like https://cello.box (http only for this machine).")
       const spaced = yield* run("sec ret\n")("remote", "set", url)
       expect(spaced.failure).toContain("The token on stdin has a character a token can't have")
       expect(spaced.failure).not.toContain("sec ret")

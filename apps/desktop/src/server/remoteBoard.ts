@@ -1,5 +1,6 @@
 // A board on another machine (CEL-237) in the app's sessions, the board's and the browser panel's. The token goes as
-// an Authorization header on requests to the board's own origins (its page and its WebSocket), never as a cookie: a
+// an Authorization header on requests the board's page makes to its own origins (the page and its WebSocket), and on
+// the app's own top-level loads of it, never as a cookie: a
 // cookie isn't scoped by port, and on an http board it isn't Secure, so it would reach every port on that host. Only
 // the root `cello remote set` pinned vouches for the board's host (boardCertificate.ts). A board that fails, or one
 // given up, leaves neither behind, so Try Again after `cello remote clear` or a new address starts clean.
@@ -10,14 +11,26 @@ import type { RemoteBoard } from "./plan.ts"
 type BoardSession = Pick<Electron.Session, "setCertificateVerifyProc" | "webRequest" | "cookies">
 type Headers = Record<string, string>
 
-/** The board's origins, http and WebSocket (`new URL(...).origin`), their URL patterns, and the headers for a request. */
+/** What the header listener knows of a request (Electron's details). */
+type Request = { readonly url: string; readonly resourceType: string; readonly initiatorOrigin?: string | undefined }
+
+/**
+ * The board's origins, http and WebSocket (`new URL(...).origin`), their URL patterns, and the headers for a request:
+ * the token goes to those origins only, and only when the board's own page asked (its WebSocket's initiator is the
+ * page too) or the app loaded the board top-level itself (no initiator). A page on another site in the panel that
+ * frames the board, or posts to it, gets nothing.
+ */
 export const withToken = (board: Pick<RemoteBoard, "httpUrl" | "wsUrl" | "token">) => {
   const origins = [new URL(board.httpUrl).origin, new URL(board.wsUrl).origin]
+  const page = new URL(board.httpUrl).origin
   return {
     urls: origins.map((origin) => `${origin}/*`),
     // The patterns filter already; the exact origin is checked again here, so nothing else ever gets the token.
-    headers: (url: string, headers: Headers): Headers =>
-      origins.includes(URL.parse(url)?.origin ?? "") ? { ...headers, Authorization: `Bearer ${board.token}` } : headers,
+    headers: (request: Request, headers: Headers): Headers =>
+      origins.includes(URL.parse(request.url)?.origin ?? "") &&
+        (request.initiatorOrigin === page || (request.initiatorOrigin === undefined && request.resourceType === "mainFrame"))
+        ? { ...headers, Authorization: `Bearer ${board.token}` }
+        : headers,
   }
 }
 
@@ -46,7 +59,7 @@ export const openRemote = async (
   const token = withToken(board)
   for (const target of sessions) {
     target.setCertificateVerifyProc((request, callback) => callback(check(request)))
-    target.webRequest.onBeforeSendHeaders({ urls: token.urls }, (details, callback) => callback({ requestHeaders: token.headers(details.url, details.requestHeaders) }))
+    target.webRequest.onBeforeSendHeaders({ urls: token.urls }, (details, callback) => callback({ requestHeaders: token.headers(details, details.requestHeaders) }))
   }
   const answer = await fetch(`${board.httpUrl}/auth/check`, {
     headers: { Authorization: `Bearer ${board.token}` },

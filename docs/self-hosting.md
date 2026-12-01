@@ -56,15 +56,6 @@ Caddy passes `Host: cello.box` through, which the server accepts because of `CEL
 
 If Caddy ever runs on a Docker network instead of the host's, put the service on that network, drop `ports:`, and use `reverse_proxy cello:4747`.
 
-## Point the Mac at it
-
-```bash
-cello remote set https://cello.box < token.txt   # reads the token from stdin, pins Caddy's root CA
-cello remote status
-```
-
-Caddy's root ("Caddy Local Authority", from `http://ca.box`) must be trusted in the Mac's keychain first, or pass it with `--ca`. [cli.md](cli.md) ("A board on another machine") has the details.
-
 ## Update the box
 
 Back up first, from the Mac: `cello backup` works against an older box, so it's safe before the update.
@@ -78,7 +69,8 @@ CELLO_BUILD_COMMIT=$(git -C src rev-parse --short HEAD) docker compose build
 docker compose up -d
 ```
 
-Update the box before the Mac's `cello`: a CLI newer than the board refuses to talk to it.
+- **Update the box together with the Mac's `cello`.** A CLI an older minor version than the board (0.8 against 0.9) is refused; one a patch behind only gets a warning. And `cello doc publish` and `cello task comment --attach` upload files (`POST /uploads`) since CEL-237: a `cello` from before that can't attach files to a newer box, and a newer one gets "older than this cello and can't take uploads" from an older box.
+- **A release with the board on the box** (`bun run release` on the Mac) puts the new `cello` live on the Mac, restarts no service (there is none after the move), and prints these commands for the box.
 
 ## Restore a backup
 
@@ -91,28 +83,48 @@ docker compose stop cello && docker compose run --rm cello restore <id> && docke
 
 ## Moving the Mac's board to the box
 
-Run it in order, once slices 1 to 5 of CEL-237 have shipped.
+Run it in order, once, after "Set it up on the box": that started an empty board, which the restore below replaces.
 
 1. Check that each project's repo path equals `git rev-parse --show-toplevel` of that path. List any that don't.
 2. Stop the local board: `cello service uninstall`, then quit the app. Check that `~/.cello/server.lock` is gone.
-3. Run `cello backup`. With the server down, it reads the database straight from disk and writes one consistent file (`VACUUM INTO`).
-4. rsync **that backup's** `cello.db` and its `assets/` to `box:~/cello-docker/data/`.
-5. On the box:
-   - run `sqlite3 cello.db 'PRAGMA integrity_check'`
-   - compare the highest `events.seq` and the asset count with the Mac's backup
-   - `sudo chown -R 1000:1000 data`
-   - then run `docker compose up -d`
-6. Run `cello remote set https://cello.box`, then check it with `cello remote status`, `cello context` and `cello task list`.
+3. Back up the Mac's board: `CELLO_DATA_DIR=~/.cello cello backup`. `CELLO_DATA_DIR` makes `cello` ignore a remote board set earlier, so this always backs up the Mac's own board. With its server down it reads the database straight from disk and writes one consistent copy (`VACUUM INTO`) to `~/.cello/backups/<id>`. Note the id it prints.
+4. On the box, stop the empty board: `cd ~/cello-docker && docker compose stop cello`.
+5. Copy the backup into the box's backups: `rsync -a ~/.cello/backups/<id> box:cello-docker/data/backups/`.
+6. On the box, restore it:
+   ```bash
+   sudo chown -R 1000:1000 data
+   docker compose run --rm cello restore <id>
+   docker compose up -d
+   ```
+   `restore` checks the database (`PRAGMA integrity_check`) before it swaps anything in, keeps a safety backup of the empty board, and reports the files it copied against the backup's count. Never copy a `cello.db` over `data/` by hand: SQLite would replay the old board's `-wal` file onto it.
+7. Point the Mac at the box (next section), then check with `cello remote status`, `cello context` and `cello task list`.
 
 `~/.cello` stays untouched for 2 weeks as the rollback copy.
 
 ### Rollback
 
 1. On the box, `docker compose stop cello`.
-2. Run `cello backup` in the container: `docker compose run --rm cello backup`.
-3. rsync that backup to the Mac and `cello restore` it.
+2. Back up the box's board in the container: `docker compose run --rm cello backup`. Note the id.
+3. Copy it to the Mac's backups: `rsync -a box:cello-docker/data/backups/<id> ~/.cello/backups/`, then `cello restore <id>` (it always restores the Mac's `~/.cello`).
 4. `cello remote clear`, then `cello service install`.
 
-## The accepted risk
+## Point the Mac at it
+
+Copy Caddy's root certificate from the box over SSH and pin it, with the token piped straight from the box's `.env`, so it never sits in a file on the Mac:
+
+```bash
+mkdir -p ~/.config/cello
+ssh box 'docker exec box-gateway-caddy-1 cat /data/caddy/pki/authorities/local/root.crt' > ~/.config/cello/caddy-root.crt
+ssh box 'sed -n "s/^CELLO_SERVER_TOKEN=//p" ~/cello-docker/.env' | cello remote set https://cello.box --ca ~/.config/cello/caddy-root.crt
+cello remote status                                  # Pinned: Caddy Local Authority - 2026 ECC Root (SHA-256 …)
+```
+
+- **The root comes over SSH**, which already proves it's the box. Don't fetch it from `http://ca.box` to trust or pin it: plain http can be answered by anyone between you and the box. `~/box-gateway/caddy-root.crt` on the box is the same file (same SHA-256), for devices that need it.
+- **Without `--ca`**, `cello remote set` pins the root added to the Mac's keychain that signed the board's certificate, if Caddy's root is there.
+- [cli.md](cli.md) ("A board on another machine") has the details.
+
+## The accepted risks
 
 Backups stay on the box, next to the board (`data/backups/`, 14 daily). Once the 2-week `~/.cello` copy on the Mac is gone, one dead disk on the box loses the board and all its backups. This was accepted (Dec 1, 2026). Copying `data/backups/` off the box now and then is the cheap fix.
+
+A phone browser can't pin a root the way the CLI and the app do: it trusts any public CA, and its `cello_token` cookie goes to whatever answers as `cello.box`. Off the tailnet that name is someone else's public domain, so a phone that opens it there could hand them the token. This was accepted with the name (Dec 1, 2026); open the board on the phone only with Tailscale on.

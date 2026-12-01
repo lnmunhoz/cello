@@ -54,6 +54,13 @@ describe("planBoard: a board on another machine (CEL-237)", () => {
     }
     expect(planBoard({ HOME }, unreadable)).toEqual({ kind: "problem", message: expect.stringContaining(`Can't read ${CONFIG}`) })
   })
+
+  // The token would cross the network in the clear.
+  it("is a problem for an http board on another machine; http on this machine opens", () => {
+    const http = (url: string) => reader({ [CONFIG]: { text: JSON.stringify({ url, token: "t" }), mode: 0o100600 } })
+    expect(planBoard({ HOME }, http("http://cello.box:4747"))).toEqual({ kind: "problem", message: expect.stringContaining("url must be an https address") })
+    expect(planBoard({ HOME }, http("http://127.0.0.1:4747"))).toMatchObject({ kind: "remote", httpUrl: "http://127.0.0.1:4747" })
+  })
 })
 
 describe("sidecarEnv", () => {

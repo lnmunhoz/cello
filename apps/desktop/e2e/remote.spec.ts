@@ -129,11 +129,14 @@ test("CEL-237: a board on another machine: the app starts no server, opens it wi
 })
 
 test("CEL-237: an https board's certificate must chain to the pinned root: the right one opens, another root's is refused before any request", async () => {
-  // Another port on the board's host, which the board's page loads an image from: it must never see the token.
-  const other = await httpsServer()
+  // Another port on the board's host, which the board's page loads an image from: it must never see the token. Its
+  // pages frame the board, as a site in the panel could.
+  let boardUrl = ""
+  const other = await httpsServer(() => `<!doctype html><title>Another site</title><iframe src="${boardUrl}/framed"></iframe>`)
   const pinned = await httpsServer((url) =>
     `<!doctype html><title>Pinned board</title><p>The pinned board</p><img src="${other.url}/pixel.png">` +
     `<script>new WebSocket("${url.replace("https:", "wss:")}/rpc")</script>`)
+  boardUrl = pinned.url
   const secret = token()
   const userData = tempDir("cello-desktop-user-")
 
@@ -147,6 +150,12 @@ test("CEL-237: an https board's certificate must chain to the pinned root: the r
   for (const request of pinned.requests) expect(request).toMatchObject({ authorization: `Bearer ${secret}`, cookie: "" })
   for (const request of other.requests) expect(request).toMatchObject({ authorization: "", cookie: "" })
   await screenshotWindow(trusted, path.join(SCREENSHOTS_DIR, "remote-board-pinned.png"))
+
+  // Another site in the panel frames the board: that request carries no token.
+  await board.evaluate((url) => window.celloDesktop!.openPanel(url, "Another site"), `${other.url}/framer`)
+  await pinned.arrived("/framed")
+  expect(other.requests.map((request) => request.path)).toContain("/framer")
+  expect(pinned.requests.find((request) => request.path === "/framed")).toEqual({ path: "/framed", authorization: "", cookie: "" })
   await trusted.close()
 
   // Another root with the same name pinned: the app refuses the certificate, so the board never sees a request.
