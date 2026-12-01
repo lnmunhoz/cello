@@ -5,7 +5,20 @@ import * as fs from "node:fs"
 import * as path from "node:path"
 import { expect, test, type Page } from "@playwright/test"
 import { recordWindow, screenshotWindow, type Recording } from "./recorder.ts"
-import { appPages, CELLO_BIN, cleanup, launchApp, SCREENSHOTS_DIR, sidebarSettings, slug, startCello, tempDir, VIDEOS_DIR } from "./support.ts"
+import {
+  appPages,
+  CELLO_BIN,
+  cleanup,
+  launchApp,
+  pressKey,
+  SCREENSHOTS_DIR,
+  sidebarSettings,
+  slug,
+  startCello,
+  tempDir,
+  VIDEOS_DIR,
+  VIEW,
+} from "./support.ts"
 
 let recording: Recording | null = null
 
@@ -84,4 +97,34 @@ test("CEL-153: Settings → Chat starts cello chat serve for the board, shows Cl
   await expect(chatSection(board).locator("[data-chat-status]")).toHaveText("Claude Code is signed out")
   expect(fs.readFileSync(envFile, "utf8").trim().split("\n")).toHaveLength(2)
   expect(JSON.parse(fs.readFileSync(path.join(userData, "chat.json"), "utf8"))).toEqual({ enabled: true })
+
+  await recording.caption("⌘E / Ctrl+E reaches the board in Electron and toggles the chat panel while ⌘L stays Open Location…")
+  await board.getByRole("button", { name: "New project" }).first().click()
+  const dialog = board.getByRole("dialog")
+  await dialog.getByLabel("Name").fill("Chat")
+  await dialog.getByLabel("Key").fill("CHAT")
+  await dialog.getByRole("button", { name: "Create project" }).click()
+  await board.waitForURL(`${server.url}/CHAT/issues`)
+
+  const menuItems = await app.evaluate(({ Menu }) => {
+    const all: Array<{ label: string; accelerator: string }> = []
+    const walk = (items: Electron.MenuItem[]) => {
+      for (const item of items) {
+        if (item.accelerator) all.push({ label: item.label, accelerator: item.accelerator })
+        if (item.submenu) walk(item.submenu.items)
+      }
+    }
+    walk(Menu.getApplicationMenu()?.items ?? [])
+    return all
+  })
+  expect(menuItems.filter((i) => /^(cmdorctrl|commandorcontrol|cmd|command|ctrl|control|super|meta)\+e$/i.test(i.accelerator.replace(/\s/g, "")))).toEqual([])
+  expect(menuItems.some((i) => i.label === "Open Location…" && /^cmdorctrl\+l$/i.test(i.accelerator.replace(/\s/g, "")))).toBe(true)
+
+  const mod = process.platform === "darwin" ? "meta" : "control"
+  await expect(board.locator("[data-chat-toggle]")).toContainText(process.platform === "darwin" ? "⌘E" : "Ctrl+E")
+  await expect(board.locator('[data-side-panel="chat"]')).toHaveCount(0)
+  await pressKey(app, VIEW.board, "e", [mod])
+  await expect(board.locator('[data-side-panel="chat"]')).toBeVisible()
+  await pressKey(app, VIEW.board, "e", [mod])
+  await expect(board.locator('[data-side-panel="chat"]')).toHaveCount(0)
 })
