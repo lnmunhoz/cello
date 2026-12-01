@@ -32,7 +32,10 @@ export function Settings() {
       <SettingsColumn>
         {/* First: which board this is. A switch lands here, on the board it switched to. */}
         {desktopBoard ? (
-          <Section title="Board" description="The data folder and port this app's server uses. Kept in the app, not in the board.">
+          <Section
+            title="Board"
+            description={desktopBoard.remote ? "The board this app opens." : "The data folder and port this app's server uses. Kept in the app, not in the board."}
+          >
             <BoardSettings key={`${desktopBoard.dataDir}:${desktopBoard.port}`} state={desktopBoard} />
           </Section>
         ) : null}

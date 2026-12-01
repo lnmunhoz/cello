@@ -3,6 +3,9 @@
 // and non-ASCII characters, quotes, commas, semicolons and backslashes.
 const TOKEN_TEXT = /^[\x21\x23-\x2b\x2d-\x3a\x3c-\x5b\x5d-\x7e]+$/
 
+/** The cookie that carries the token for browsers and the desktop app; the server reads it (rpc/Auth.ts). */
+export const AUTH_COOKIE = "cello_token"
+
 /** The characters a token can't have, for messages that must never quote the token itself. */
 export const TOKEN_CHARACTERS = "a space, a control or non-ASCII character, a quote, a comma, a semicolon or a backslash"
 

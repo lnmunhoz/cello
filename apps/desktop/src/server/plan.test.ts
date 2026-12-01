@@ -1,6 +1,73 @@
 import { describe, expect, it } from "vitest"
+import { parseCa } from "@cello/host/boardCa"
+import type { ConfigFile } from "@cello/host/endpoint"
 import { renderPlist } from "@cello/host/launchAgent"
-import { celloCommand, isAlreadyRunning, isBoardTooNew, parseBanner, planServer, serviceFor, serviceInstaller, takenPortMessage } from "./plan.ts"
+import { TEST_ROOT } from "@cello/host/testing/tls"
+import {
+  celloCommand,
+  isAlreadyRunning,
+  isBoardTooNew,
+  parseBanner,
+  planBoard,
+  planServer,
+  serviceFor,
+  serviceInstaller,
+  sidecarEnv,
+  takenPortMessage,
+} from "./plan.ts"
+
+describe("planBoard: a board on another machine (CEL-237)", () => {
+  const HOME = "/Users/me"
+  const CONFIG = "/Users/me/.config/cello/config.json"
+  /** A reader over `files` that never touches the disk, so no test reads the real ~/.config/cello. */
+  const reader = (files: Record<string, ConfigFile>) => (file: string) => files[file]
+  const box = { [CONFIG]: { text: JSON.stringify({ url: "https://cello.box", token: "box-token", ca: TEST_ROOT }), mode: 0o100600 } }
+
+  it("is remote when ~/.config/cello/config.json names a board: the app starts nothing and opens that one", () => {
+    expect(planBoard({ HOME }, reader(box))).toEqual({
+      kind: "remote",
+      httpUrl: "https://cello.box",
+      wsUrl: "wss://cello.box/rpc",
+      token: "box-token",
+      ca: parseCa(TEST_ROOT),
+    })
+  })
+
+  it("is the app's own local board with no config, and when CELLO_DATA_DIR or CELLO_PORT set the board (dev, e2e)", () => {
+    expect(planBoard({ HOME }, reader({}))).toEqual({ kind: "local" })
+    expect(planBoard({ HOME, CELLO_DATA_DIR: "/tmp/b" }, reader(box))).toEqual({ kind: "local" })
+    expect(planBoard({ HOME, CELLO_PORT: "4757" }, reader(box))).toEqual({ kind: "local" })
+  })
+
+  it("takes the board from the file only: CELLO_URL, CELLO_TOKEN and CELLO_CA in the app's environment don't change it", () => {
+    const env = { HOME, CELLO_URL: "https://elsewhere.example", CELLO_TOKEN: "t", CELLO_CA: "/ca.pem" }
+    expect(planBoard(env, reader({}))).toEqual({ kind: "local" })
+    expect(planBoard(env, reader(box))).toMatchObject({ kind: "remote", httpUrl: "https://cello.box", token: "box-token" })
+  })
+
+  it("is a problem, never the local board, when the config can't be used: the app mustn't quietly split the data", () => {
+    const open = { [CONFIG]: { ...box[CONFIG], mode: 0o100644 } }
+    expect(planBoard({ HOME }, reader(open))).toEqual({ kind: "problem", message: expect.stringContaining("config.json must be mode 600") })
+  })
+})
+
+describe("sidecarEnv", () => {
+  it("drops the remote board's settings and the server's network ones: the app's own server is local, on loopback, without a token", () => {
+    const env = {
+      HOME: "/Users/me",
+      PATH: "/usr/bin",
+      CELLO_WEB_DIR: "/w",
+      CELLO_URL: "https://cello.box",
+      CELLO_TOKEN: "t",
+      CELLO_CA: "/ca.pem",
+      CELLO_HOST: "0.0.0.0",
+      CELLO_ALLOWED_HOSTS: "cello.box",
+      CELLO_SERVER_TOKEN: "s",
+      CELLO_SERVER_TOKEN_FILE: "/s",
+    }
+    expect(sidecarEnv(env)).toEqual({ HOME: "/Users/me", PATH: "/usr/bin", CELLO_WEB_DIR: "/w" })
+  })
+})
 
 describe("planServer", () => {
   it("starts the bundled server when nothing answers and no live server holds the data folder", () => {

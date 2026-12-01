@@ -7,7 +7,7 @@ import * as path from "node:path"
 import { isAlive } from "@cello/server/process/isAlive"
 import { rotateLog } from "@cello/host/logRotation"
 import { lockPath, readLock, serverUrl } from "@cello/host/serverLock"
-import { isAlreadyRunning, parseBanner, planServer, type ServerSurvey, takenPortMessage } from "./plan.ts"
+import { isAlreadyRunning, parseBanner, planServer, type ServerSurvey, sidecarEnv, takenPortMessage } from "./plan.ts"
 
 export interface Server {
   readonly url: string
@@ -141,7 +141,7 @@ const startServer = (options: ConnectOptions, command: ReadonlyArray<string>): P
   new Promise((resolve) => {
     const [file, ...args] = command as [string, ...string[]]
     const child = spawn(file, [...args, "start"], {
-      env: { ...options.env, CELLO_PORT: String(options.port), CELLO_DATA_DIR: options.dataDir },
+      env: { ...sidecarEnv(options.env), CELLO_PORT: String(options.port), CELLO_DATA_DIR: options.dataDir },
       stdio: ["ignore", "pipe", "pipe"],
     })
     const log = options.log ?? (() => {})
@@ -192,7 +192,7 @@ export const startDetached = async (options: {
   const out = fs.openSync(options.logPath, "a")
   try {
     const child = spawn(file, [...args, "start"], {
-      env: { ...options.env, CELLO_PORT: new URL(options.url).port, CELLO_DATA_DIR: options.dataDir },
+      env: { ...sidecarEnv(options.env), CELLO_PORT: new URL(options.url).port, CELLO_DATA_DIR: options.dataDir },
       detached: true,
       stdio: ["ignore", out, out],
     })
@@ -216,7 +216,7 @@ export const installService = (options: {
 }): Promise<{ readonly ok: boolean; readonly output: string }> =>
   new Promise((resolve) => {
     const child = spawn(options.command, ["service", "install"], {
-      env: { ...options.env, CELLO_PORT: String(options.port), CELLO_DATA_DIR: options.dataDir },
+      env: { ...sidecarEnv(options.env), CELLO_PORT: String(options.port), CELLO_DATA_DIR: options.dataDir },
       stdio: ["ignore", "pipe", "pipe"],
     })
     let output = ""

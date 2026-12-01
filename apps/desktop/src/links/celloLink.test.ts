@@ -66,6 +66,16 @@ describe("routeCelloLink: where a link goes once the board is up (CEL-60)", () =
   it("a task still goes to the board at its path", () => {
     expect(routeCelloLink({ kind: "task", path: "/CEL/3" }, BOARD)).toEqual({ kind: "task", path: "/CEL/3" })
   })
+
+  it("CEL-237: a board on another machine matches by its own origin, so its pages open on the board and the local server's in the browser", () => {
+    const remote = "https://cello.box"
+    expect(routeCelloLink(parseCelloLink(`cello-dev://open?url=${encodeURIComponent("https://cello.box/CEL/pages/notes")}`, "dev")!, remote)).toEqual({
+      kind: "board",
+      url: "https://cello.box/CEL/pages/notes",
+    })
+    expect(routeCelloLink({ kind: "panel", url: "http://127.0.0.1:4747/CEL/pages/notes" }, remote)).toEqual({ kind: "panel", url: "http://127.0.0.1:4747/CEL/pages/notes" })
+    expect(routeCelloLink(parseCelloLink("cello-dev://CEL-3", "dev")!, remote)).toEqual({ kind: "task", path: "/CEL/3" })
+  })
 })
 
 describe("findCelloLink", () => {

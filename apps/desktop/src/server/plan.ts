@@ -5,8 +5,43 @@
 // its pid and port before opening the database (@cello/host/serverLock), so the app
 // never starts a second one against a folder a live server holds; it joins that server instead.
 import * as path from "node:path"
+import { type ConfigFile, type Endpoint, EndpointError, resolveEndpoint } from "@cello/host/endpoint"
 import { parsePlist } from "@cello/host/launchAgent"
 import { type LockInfo, serverUrl } from "@cello/host/serverLock"
+
+type Env = Readonly<Record<string, string | undefined>>
+
+/** A board on another machine (CEL-237): its address, token and pinned root, as @cello/host/endpoint resolves it. */
+export type RemoteBoard = Extract<Endpoint, { readonly kind: "remote" }>
+
+/** A board on another machine, for the CLI (@cello/host/endpoint); never the app's own server's. */
+const REMOTE_ENV = ["CELLO_URL", "CELLO_TOKEN", "CELLO_CA"]
+/** Serving other machines (@cello/server/server/listen): the app's own server stays on loopback, without a token. */
+const SERVER_NETWORK_ENV = ["CELLO_HOST", "CELLO_ALLOWED_HOSTS", "CELLO_SERVER_TOKEN", "CELLO_SERVER_TOKEN_FILE"]
+
+const withoutKeys = (env: Env, keys: ReadonlyArray<string>): Env => Object.fromEntries(Object.entries(env).filter(([name]) => !keys.includes(name)))
+
+/**
+ * The board the app opens. `remote`: ~/.config/cello/config.json names a board on another machine (`cello remote
+ * set`), so the app starts no server, takes no lock and leaves the background service alone. `local`: the app's own
+ * server, as sidecar.ts finds or starts it. `problem`: the file is there but can't be used; the app says so rather
+ * than open a local board, which would quietly split the data. The file is the only setting: CELLO_URL, CELLO_TOKEN
+ * and CELLO_CA in the app's environment are ignored, and CELLO_PORT or CELLO_DATA_DIR keep it local (dev, e2e).
+ */
+export type BoardPlan = { readonly kind: "local" } | RemoteBoard | { readonly kind: "problem"; readonly message: string }
+
+export const planBoard = (env: Env, readFile: (path: string) => ConfigFile | undefined): BoardPlan => {
+  try {
+    const endpoint = resolveEndpoint(withoutKeys(env, REMOTE_ENV), readFile)
+    return endpoint.kind === "remote" ? endpoint : { kind: "local" }
+  } catch (error) {
+    if (error instanceof EndpointError) return { kind: "problem", message: error.message }
+    throw error
+  }
+}
+
+/** The environment for a `cello` the app runs for its own board: its board stays this Mac's, on loopback. */
+export const sidecarEnv = (env: Env): Env => withoutKeys(env, [...REMOTE_ENV, ...SERVER_NETWORK_ENV])
 
 /** What a launch finds: does CELLO_PORT answer, and who holds the data folder's server lock. */
 export interface ServerSurvey {
@@ -61,8 +96,6 @@ export const isAlreadyRunning = (stderr: string): boolean => stderr.includes("Ce
 
 /** `cello start` refuses a board a newer Cello migrated (BoardTooNew, CEL-149): the app says it can't open it. */
 export const isBoardTooNew = (stderr: string): boolean => stderr.includes("was opened by a newer Cello")
-
-type Env = Readonly<Record<string, string | undefined>>
 
 /** The `cello` binary to start: CELLO_BIN, else the one bundled in the app, else the repo's build. */
 export const celloCommand = (options: {

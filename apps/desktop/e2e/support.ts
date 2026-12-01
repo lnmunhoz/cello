@@ -115,6 +115,8 @@ export interface StartOptions {
   readonly port?: number
   /** A web build to serve instead of the binary's own (CELLO_WEB_DIR). */
   readonly webDir?: string
+  /** The shared token the server asks every request for (CELLO_SERVER_TOKEN), as the box's does (CEL-237). */
+  readonly token?: string
 }
 
 /** `cello start` (the compiled binary) on a free port with a temp data folder, as Lucas's terminal would run it. */
@@ -128,6 +130,7 @@ export const startCello = async (
       CELLO_PORT: String(options.port ?? 0),
       CELLO_DATA_DIR: dataDir,
       ...(options.webDir ? { CELLO_WEB_DIR: options.webDir } : {}),
+      ...(options.token ? { CELLO_SERVER_TOKEN: options.token } : {}),
     },
     stdio: ["ignore", "pipe", "pipe"],
   })
@@ -191,8 +194,9 @@ export const testSite = async (): Promise<{ url: string }> => {
 }
 
 export interface AppEnv {
-  readonly CELLO_PORT: string
-  readonly CELLO_DATA_DIR: string
+  /** Without both, the app opens the board Settings saved or ~/.config/cello/config.json names (CEL-149, CEL-237). */
+  readonly CELLO_PORT?: string
+  readonly CELLO_DATA_DIR?: string
   readonly CELLO_DESKTOP_USER_DATA: string
   readonly CELLO_BIN?: string
   /** A temp HOME, for a test about ~/Library/LaunchAgents (CEL-81); the test's own HOME otherwise. */

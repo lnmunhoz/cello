@@ -126,6 +126,7 @@ export const boardState = (options: {
   readonly home: string
   readonly switching: boolean
   readonly error: string | null
+  readonly remote: string | null
 }): DesktopBoardState => {
   const fallback = defaultBoard(options.home)
   return {
@@ -137,5 +138,6 @@ export const boardState = (options: {
     setBy: [...options.setBy],
     switching: options.switching,
     error: options.error,
+    remote: options.remote,
   }
 }
