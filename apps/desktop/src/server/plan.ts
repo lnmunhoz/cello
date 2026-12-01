@@ -38,6 +38,17 @@ export const planBoard = (env: Env, readFile: (path: string) => ConfigFile | und
 /** The environment for a `cello` the app runs for its own board: its board stays this Mac's, on loopback. */
 export const sidecarEnv = (env: Env): Env => withoutRemoteEnv(env, SERVER_NETWORK_ENV)
 
+/**
+ * The environment for `cello chat serve` (CEL-153): this Mac's board by the port its server answers on (`url`) and its
+ * folder, as the sidecar starts it; for a board on another machine (null) none, so the child reads
+ * ~/.config/cello/config.json like every `cello`.
+ */
+export const chatEnv = (env: Env, local: { readonly url: string; readonly dataDir: string } | null, chatDir: string): Env => ({
+  ...sidecarEnv(env),
+  ...(local ? { CELLO_PORT: new URL(local.url).port, CELLO_DATA_DIR: local.dataDir } : {}),
+  CELLO_CHAT_DIR: chatDir,
+})
+
 /** What a launch finds: does CELLO_PORT answer, and who holds the data folder's server lock. */
 export interface ServerSurvey {
   readonly port: number

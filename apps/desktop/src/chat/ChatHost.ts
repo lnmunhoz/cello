@@ -1,0 +1,258 @@
+// Cello chat in the desktop app's main process (CEL-153). ChatHost runs `cello chat serve` (apps/cli/src/chat/serve.ts)
+// as a child and passes the board's ChatCommands to its stdin and its ChatEvents back to the window, one JSON per line.
+// It folds every event into the panel's state (applyChatEvent), which a reloaded page asks for, and an open approval
+// card resolves as "closed" when the window closes, the board changes, the app quits or the child exits. The child
+// starts with the first command (Settings → Chat or the panel asks for status) and stops when chat is turned off
+// (<userData>/chat.json), on a board switch and on quit: stdin closed, then killed by its pid if it hangs.
+import { spawn } from "node:child_process"
+import * as readline from "node:readline"
+import { applyChatEvent, type ChatCommand, type ChatEvent, type ChatState, initialChatState, parseChatEvent } from "@cello/domain/chat"
+
+/** The running `cello chat serve`, as ChatHost drives it. */
+export interface ChatChild {
+  write(line: string): void
+  /** Closes stdin: the child ends its query and exits with 0. */
+  end(): void
+  /** Kills it by its pid, unless it already exited. */
+  kill(): void
+}
+
+export interface ChildHandlers {
+  /** One line of its stdout. */
+  line(text: string): void
+  /** It exited (code null when it never ran); `problem`: why, from its stderr or the spawn error. */
+  exit(code: number | null, problem: string | null): void
+}
+
+/** What a reloaded page starts from: the state and the sequence number it was taken at. */
+export interface ChatSnapshot {
+  readonly seq: number
+  readonly state: ChatState
+}
+
+export interface ChatHostOptions {
+  /** Starts `cello chat serve`, or says why it can't (no cello binary, no board open yet). */
+  readonly start: (handlers: ChildHandlers) => ChatChild | string
+  /** <userData>/chat.json: `{ "enabled": boolean }`. */
+  readonly settings: { read(): string | null; write(text: string): void }
+  /** Each event, stamped with a strictly increasing `seq`, to the window. */
+  readonly emit: (event: ChatEvent, seq: number) => void
+}
+
+/** A child exits within about a second of stdin closing; one still running after this is killed. */
+const STOP_GRACE_MS = 3_000
+
+const OFF: ChatEvent = { kind: "status", status: "off", detail: null, claude: null }
+
+const ndjson = (command: ChatCommand) => `${JSON.stringify(command)}\n`
+
+/** On unless chat.json says `"enabled": false`; on for a file that's missing or unreadable. */
+const enabledIn = (text: string | null): boolean => {
+  try {
+    return (JSON.parse(text ?? "{}") as { enabled?: unknown } | null)?.enabled !== false
+  } catch {
+    return true
+  }
+}
+
+export class ChatHost {
+  readonly #options: ChatHostOptions
+  #enabled: boolean
+  #state: ChatState
+  /** Strictly increasing stamp on every emitted event; snapshots carry the seq they were taken at. */
+  #seq = 0
+  #child: ChatChild | null = null
+  /** The child has printed an event: an exit before that is a start that failed. */
+  #heard = false
+  /** A send the child hasn't answered yet: an exit now cut it off. */
+  #sendPending = false
+  /** The thread a new child was told to open (the one on screen), until it opens or fails. */
+  #resuming: string | null = null
+
+  constructor(options: ChatHostOptions) {
+    this.#options = options
+    this.#enabled = enabledIn(options.settings.read())
+    this.#state = this.#initial()
+  }
+
+  /** What a reloaded page starts from. */
+  get state(): ChatState {
+    return this.#state
+  }
+
+  /** What a reloaded page starts from, stamped with the event sequence number it includes. */
+  get snapshot(): ChatSnapshot {
+    return { seq: this.#seq, state: this.#state }
+  }
+
+  /** A command from the board, already checked by `parseChatCommand`. */
+  command(command: ChatCommand): void {
+    if (command.kind === "setEnabled") return this.#setEnabled(command.on)
+    if (!this.#enabled) return this.#emit(OFF)
+    const fresh = this.#child === null
+    const child = this.#ensure()
+    if (!child || (fresh && command.kind === "status")) return
+    child.write(ndjson(command))
+    if (command.kind === "send") this.#sendPending = true
+  }
+
+  /** The window closed: an open card resolves as deny. */
+  windowClosed(): void {
+    const card = this.#state.openCard
+    if (!card) return
+    this.#child?.write(ndjson({ kind: "decide", requestId: card.requestId, allow: false }))
+    this.#emit({ kind: "approvalResolved", requestId: card.requestId, outcome: "closed", kept: 0 })
+  }
+
+  /** Quitting, or a board switch: the child stops. A switch also forgets the old board's chat; the next command starts a child for the new one. */
+  stop(why: "quit" | "board"): void {
+    this.#halt()
+    if (why === "board") this.#emit({ kind: "snapshot", state: this.#initial() })
+    else if (this.#enabled) this.#emit(this.#stopped())
+  }
+
+  #initial(): ChatState {
+    return this.#enabled ? initialChatState : applyChatEvent(initialChatState, OFF)
+  }
+
+  #stopped(detail: string | null = null): ChatEvent {
+    return { kind: "status", status: "stopped", detail, claude: this.#state.status.claude }
+  }
+
+  /** The conversation gone from the screen; the threads and status stay. */
+  #cleared(): ChatState {
+    return { ...this.#state, sessionId: null, mode: "live", items: [], running: false, openCard: null, error: null }
+  }
+
+  #emit(event: ChatEvent): void {
+    this.#state = applyChatEvent(this.#state, event)
+    this.#options.emit(event, ++this.#seq)
+  }
+
+  #setEnabled(on: boolean): void {
+    this.#enabled = on
+    // Not saved, it still holds until the app quits.
+    try {
+      this.#options.settings.write(JSON.stringify({ enabled: on }))
+    } catch {}
+    if (on) return this.command({ kind: "status" })
+    this.#halt()
+    this.#emit(OFF)
+  }
+
+  /** The child, started (hearing `status` first) when there's none. */
+  #ensure(): ChatChild | null {
+    if (this.#child) return this.#child
+    let child: ChatChild | null = null
+    // A child that was stopped or replaced may still print or exit: only the current one counts.
+    const started = this.#options.start({
+      line: (text) => {
+        if (child !== null && child === this.#child) this.#line(text)
+      },
+      exit: (code, problem) => {
+        if (child !== null && child === this.#child) this.#exited(code, problem)
+      },
+    })
+    if (typeof started === "string") {
+      this.#emit({ kind: "status", status: "cannot-start", detail: started, claude: null })
+      return null
+    }
+    child = started
+    this.#child = started
+    this.#heard = false
+    this.#sendPending = false
+    this.#resuming = null
+    started.write(ndjson({ kind: "status" }))
+    // A new child starts a new session: the thread on screen is resumed, so claude has what the screen shows.
+    const { sessionId, items } = this.#state
+    if (sessionId !== null && items.length > 0) {
+      this.#resuming = sessionId
+      started.write(ndjson({ kind: "openThread", sessionId }))
+    } else if (sessionId !== null) {
+      this.#emit({ kind: "snapshot", state: this.#cleared() })
+    }
+    return started
+  }
+
+  #line(text: string): void {
+    let value: unknown
+    try {
+      value = JSON.parse(text)
+    } catch {
+      return
+    }
+    const event = parseChatEvent(value)
+    // A snapshot is ChatHost's own, to a reloaded page.
+    if (event === null || event.kind === "snapshot") return
+    this.#heard = true
+    if (this.#resuming !== null && (event.kind === "threadOpened" || event.kind === "error")) {
+      this.#resuming = null
+      // The thread can't be opened again: rather than a conversation claude no longer has, none.
+      if (event.kind === "error") return this.#emit({ kind: "snapshot", state: this.#cleared() })
+    }
+    // A send is answered by its message, or turned down (an error, claude not ready).
+    if (event.kind === "userMessage" || event.kind === "error" || (event.kind === "status" && event.status !== "ready")) this.#sendPending = false
+    this.#emit(event)
+  }
+
+  #exited(code: number | null, problem: string | null): void {
+    this.#child = null
+    this.#resuming = null
+    if (this.#state.running || this.#sendPending) {
+      this.#sendPending = false
+      const why = problem === null ? "" : ` (${problem})`
+      return this.#emit({ kind: "error", error: "child-exited", message: `Cello chat stopped before it finished replying${why}. Send your message again.`, resetsAt: null })
+    }
+    if (!this.#heard && code !== 0) {
+      return this.#emit({ kind: "status", status: "cannot-start", detail: problem ?? `cello chat serve exited with code ${code}.`, claude: null })
+    }
+    this.#emit(this.#stopped(code === 0 ? null : problem))
+  }
+
+  /** Stops the child: stdin closed, then its pid killed if it's still running. */
+  #halt(): void {
+    const child = this.#child
+    if (!child) return
+    this.#child = null
+    this.#sendPending = false
+    this.#resuming = null
+    child.end()
+    setTimeout(() => child.kill(), STOP_GRACE_MS).unref()
+  }
+}
+
+/** Runs `<command> chat serve` with `env`. Its stderr is free text: it goes to `log`, and the last of it explains an exit. */
+export const spawnServe = (
+  command: string,
+  env: Readonly<Record<string, string | undefined>>,
+  handlers: ChildHandlers,
+  log: (text: string) => void,
+): ChatChild => {
+  const child = spawn(command, ["chat", "serve"], { env, stdio: ["pipe", "pipe", "pipe"] })
+  let stderr = ""
+  let exited = false
+  const exit = (code: number | null, problem: string | null) => {
+    if (exited) return
+    exited = true
+    handlers.exit(code, problem)
+  }
+  readline.createInterface({ input: child.stdout! }).on("line", (text) => handlers.line(text))
+  child.stderr!.setEncoding("utf8").on("data", (chunk: string) => {
+    log(chunk)
+    stderr = (stderr + chunk).slice(-2_000)
+  })
+  // A write after it exited fails with EPIPE; its exit already says what happened.
+  child.stdin!.on("error", () => {})
+  child.on("error", (error) => exit(null, `Couldn't run ${command}: ${error.message}`))
+  child.on("close", (code) => exit(code, stderr.trim() || null))
+  return {
+    write: (line) => {
+      if (child.stdin!.writable) child.stdin!.write(line)
+    },
+    end: () => child.stdin!.end(),
+    // After it exited, its pid may belong to another process.
+    kill: () => {
+      if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL")
+    },
+  }
+}
