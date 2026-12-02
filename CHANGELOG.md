@@ -3,6 +3,12 @@
 Every release of Cello, newest first. `bun run release` writes each section from main's commits since the
 previous tag; how releases work is in [docs/releases.md](docs/releases.md).
 
+## [0.10.0](https://github.com/lnmunhoz/cello/compare/v0.9.0...v0.10.0) (2026-12-02)
+
+### Features
+
+- Cello chat in the desktop app: read and change the board through your Claude Code, with approval cards or Auto, a model and effort picker, and Chat home with the board docked beside it (CEL-153) ([d4431eb](https://github.com/lnmunhoz/cello/commit/d4431eb8de750066ec41bd05a26de3f689d4c9a4))
+
 ## [0.9.0](https://github.com/lnmunhoz/cello/compare/v0.8.0...v0.9.0) (2026-12-01)
 
 ### Features
