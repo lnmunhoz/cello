@@ -1,4 +1,4 @@
-import { type WidthRule } from "@cello/ui"
+import type { WidthRule } from "@cello/ui"
 
 // How an open task shows: the side panel beside the board (the default, no param) or a full page in the
 // main area (`/CEL/27?view=full`). It lives in the URL, so a reload and a link keep it.

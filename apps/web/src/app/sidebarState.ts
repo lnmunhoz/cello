@@ -1,6 +1,6 @@
 // The left sidebar: expanded (as wide as you dragged it), collapsed to a rail of icons, or hidden.
 // Remembered on this device. Pure, so the rules are tested once here; Sidebar.tsx renders them.
-import { type WidthRule } from "@cello/ui"
+import type { WidthRule } from "@cello/ui"
 import { CHAT_WIDTH } from "../chat/panelState.ts"
 
 export type SidebarMode = "expanded" | "rail" | "hidden"

@@ -6,7 +6,7 @@ import { attachmentIdOf, classify } from "@cello/text/attachment"
 import { shortUrl } from "@cello/text/linkify"
 import { parseTaskKey, parseTaskPath, taskPath } from "@cello/domain/taskKey"
 import { parseVersion } from "@cello/release/updates"
-import { type WidthRule } from "@cello/ui"
+import type { WidthRule } from "@cello/ui"
 import type { CelloDesktop } from "../lib/desktop.ts"
 
 /**
