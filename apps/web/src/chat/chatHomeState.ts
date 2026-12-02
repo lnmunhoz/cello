@@ -45,6 +45,7 @@ export const touchedActionLabel = (tool: string, summary: string): string => {
   switch (tool) {
     case "task_create":
       return "Created"
+    case "task_update":
     case "task_change":
       return /^Moved\b/i.test(summary) ? "Moved" : "Changed"
     case "task_comment":

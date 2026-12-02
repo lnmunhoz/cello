@@ -1,7 +1,7 @@
 // Cello's MCP tools (CEL-239): every board action the CLI has, as 20 tools. Each decodes its input (Effect Schema),
 // calls one TaskActions method or shared step (@cello/client/boardActions) or one RPC, and answers the text the CLI
 // prints plus the --json shape, with the cello:// links to put in replies. Failures are the CLI's sentences.
-import { batchResult, changeSummary, failureText, itemResultText } from "@cello/client/batch"
+import { type BatchResult, batchResult, changeSummary, failureText, itemResultText } from "@cello/client/batch"
 import {
   archiveLabel,
   createLabel,
@@ -25,7 +25,6 @@ import { commentedText, contextText, createdText, reactedText, taskDetailText, t
 import { type ChangeItem, commandIds, limitsFor, TaskActions } from "@cello/client/TaskActions"
 import { DocumentKind, LABEL_GROUPS, type ProjectRef } from "@cello/contract/entities"
 import type { UploadedFile } from "@cello/contract/rpcs"
-import type { ItemResult } from "@cello/domain/chat"
 import { cleanReaction } from "@cello/domain/reaction"
 import { celloOpenLink, celloTaskLink } from "@cello/release/celloLink"
 import { MAX_ATTACHMENT_BYTES } from "@cello/text/attachment"
@@ -37,13 +36,16 @@ import * as Option from "effect/Option"
 import * as Predicate from "effect/Predicate"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
-import { LocalFiles, McpBoard } from "./McpBoard.ts"
+import { LocalFiles, McpBoard, ToolCall } from "./McpBoard.ts"
 
 /** What a tool answers: the CLI's text, the --json shape (with `links`), and whether it's an error. */
 export interface Reply {
   readonly text: string
-  readonly data: object
+  /** None for a call that failed before it ran. */
+  readonly data?: object
   readonly isError?: boolean
+  /** A task batch's items and command ids, for Cello chat's row; never sent over MCP. */
+  readonly batch?: BatchResult
 }
 
 /**
@@ -82,7 +84,13 @@ export interface CelloTool {
   readonly decode: (payload: unknown) => Effect.Effect<Effect.Effect<Reply, unknown, ToolNeeds>, Schema.SchemaError>
 }
 
-const tool = <F extends { readonly [k: string]: Schema.Top & { readonly DecodingServices: never; readonly EncodingServices: never } }>(
+/** A call's input, decoded: an unknown field is refused, and every problem reported. */
+export const decodeInput = <S extends Schema.Top & { readonly DecodingServices: never }>(params: S, payload: unknown) =>
+  Schema.decodeUnknownEffect(params)(payload, { onExcessProperty: "error", errors: "all" })
+
+type Fields = { readonly [k: string]: Schema.Top & { readonly DecodingServices: never; readonly EncodingServices: never } }
+
+const tool = <F extends Fields>(
   name: string,
   kind: ToolKind,
   description: string,
@@ -90,8 +98,7 @@ const tool = <F extends { readonly [k: string]: Schema.Top & { readonly Decoding
   run: (input: Schema.Struct<F>["Type"]) => Effect.Effect<Reply, unknown, ToolNeeds>,
 ): CelloTool => {
   const params = Schema.Struct(fields)
-  const decode = Schema.decodeUnknownEffect(params)
-  return { name, kind, description, params, decode: (payload) => Effect.map(decode(payload, { onExcessProperty: "error", errors: "all" }), run) }
+  return { name, kind, description, params, decode: (payload) => Effect.map(decodeInput(params, payload), run) }
 }
 
 // ── inputs ─────────────────────────────────────────────────────────────────────────────────────
@@ -115,6 +122,42 @@ const FileInput = Schema.Struct({
   name: optional(Schema.NonEmptyString, "The file's name with its extension, e.g. shot.png; links in the markdown find it by this name."),
 })
 const files = optional(Schema.Array(FileInput), `Files to upload: path, or data and name. Up to ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MB each.`)
+
+/** The task writes' inputs, which Cello chat's cards read (chat/preview.ts). */
+export const TASK_INPUTS = {
+  task_create: Schema.Struct({
+    project,
+    items: batch(Schema.Struct({
+      title: Schema.NonEmptyString,
+      description: optional(Schema.String, "Markdown."),
+      column: optional(Schema.String, "A column by name. Left out: Backlog."),
+      priority: Schema.optionalKey(PRIORITIES),
+      labels: optional(names, "Label names; unknown ones are refused with close matches."),
+      milestone: optional(Schema.String, "An open milestone by name, or none."),
+      parent: optional(Schema.String, "The parent task's key."),
+      dueDate: optional(Day, "YYYY-MM-DD."),
+    })),
+  }),
+  task_update: Schema.Struct({
+    items: batch(Schema.Struct({
+      key,
+      version: optional(Schema.Int, "The task's version when you read it (task_get): a change since then is refused."),
+      title: Schema.optionalKey(Schema.NonEmptyString),
+      description: optional(Schema.String, "Replaces the whole description."),
+      priority: Schema.optionalKey(PRIORITIES),
+      dueDate: optional(Schema.NullOr(Day), "YYYY-MM-DD; null removes it."),
+      parent: optional(Schema.NullOr(Schema.String), "The parent's key; null takes it out of its parent."),
+      addLabels: Schema.optionalKey(names),
+      removeLabels: Schema.optionalKey(names),
+      milestone: optional(Schema.String, "A milestone by name, or none to take it out."),
+      column: optional(Schema.String, "Move it to this column, by name."),
+      before: optional(Schema.String, "Place it just above this task."),
+      after: optional(Schema.String, "Place it just below this task."),
+    })),
+  }),
+  task_comment: Schema.Struct({ key, body: optional(Schema.String, "The comment, in markdown."), files }),
+  task_archive: Schema.Struct({ keys: batch(key) }),
+}
 
 // ── helpers ────────────────────────────────────────────────────────────────────────────────────
 
@@ -149,8 +192,16 @@ const now = Clock.currentTimeMillis
 /** Where to look next, named as tools and fields. */
 const HINTS: Hints = { labelList: "label_list", color: "color", taskGet: (key) => `task_get ${key}` }
 
-/** Chat's limits, so a write whose answer is lost (the box restarting) is reported as may-or-may-not, with what went in before it. */
-const limits = limitsFor(undefined)
+/**
+ * A task write's command ids' base and limits: Cello chat's tool call (ToolCall) when there is one, else fresh. The
+ * limits are chat's, so a write whose answer is lost (the box restarting) is reported as may-or-may-not, with what
+ * went in before it.
+ */
+const callIds = Effect.map(Effect.serviceOption(ToolCall), (call) =>
+  Option.match(call, {
+    onNone: () => ({ base: newCommandId(), limits: limitsFor(undefined) }),
+    onSome: ({ baseId, signal }) => ({ base: baseId, limits: limitsFor(signal) }),
+  }))
 
 /** The `name` of a base64 file, refused when it would point outside the upload ("../x", "a/b"). */
 const fileName = (name: string) =>
@@ -191,9 +242,10 @@ export const upload = (inputs: ReadonlyArray<typeof FileInput.Type>) =>
   })
 
 /** A batch's reply: a line per item with its link, the failure, what never ran; an error when not all went in. */
-const batchReply = (result: { readonly ok: boolean; readonly items: ItemResult }): Reply => ({
+const batchReply = (result: BatchResult): Reply => ({
   text: itemResultText({ ...result.items, done: result.items.done.map((d) => ({ ...d, summary: `${d.summary}  ${d.link}` })) }),
   data: { ...result.items },
+  batch: result,
   ...(result.ok ? {} : { isError: true }),
 })
 
@@ -303,21 +355,9 @@ export const TOOLS: ReadonlyArray<CelloTool> = [
     "write",
     "Create tasks in one project, every task of one request in one call. Each goes to the first Backlog column unless column names another. " +
       "Stops at the first that fails and reports done, failed and not run.",
-    {
-      project,
-      items: batch(Schema.Struct({
-        title: Schema.NonEmptyString,
-        description: optional(Schema.String, "Markdown."),
-        column: optional(Schema.String, "A column by name. Left out: Backlog."),
-        priority: Schema.optionalKey(PRIORITIES),
-        labels: optional(names, "Label names; unknown ones are refused with close matches."),
-        milestone: optional(Schema.String, "An open milestone by name, or none."),
-        parent: optional(Schema.String, "The parent task's key."),
-        dueDate: optional(Day, "YYYY-MM-DD."),
-      })),
-    },
+    TASK_INPUTS.task_create.fields,
     Effect.fn("task_create")(function* (input) {
-      const base = newCommandId()
+      const { base, limits } = yield* callIds
       const ref = yield* projectOf(input.project)
       const outcome = yield* (yield* TaskActions).create(commandIds.fromBase(base), { project: ref, items: input.items, limits }).pipe(namesFailure())
       const done = outcome.result.map(({ result: t }) => ({ key: t.key, title: t.title, summary: createdText(outcome.context, t) }))
@@ -330,29 +370,13 @@ export const TOOLS: ReadonlyArray<CelloTool> = [
     "write",
     "Change tasks: title, description, priority, due date, parent, labels, milestone, column or place; one item per task, every task of one request " +
       "in one call. Give each item the version task_get showed, so a change someone made since is refused. Stops at the first that fails.",
-    {
-      items: batch(Schema.Struct({
-        key,
-        version: optional(Schema.Int, "The task's version when you read it (task_get): a change since then is refused."),
-        title: Schema.optionalKey(Schema.NonEmptyString),
-        description: optional(Schema.String, "Replaces the whole description."),
-        priority: Schema.optionalKey(PRIORITIES),
-        dueDate: optional(Schema.NullOr(Day), "YYYY-MM-DD; null removes it."),
-        parent: optional(Schema.NullOr(Schema.String), "The parent's key; null takes it out of its parent."),
-        addLabels: Schema.optionalKey(names),
-        removeLabels: Schema.optionalKey(names),
-        milestone: optional(Schema.String, "A milestone by name, or none to take it out."),
-        column: optional(Schema.String, "Move it to this column, by name."),
-        before: optional(Schema.String, "Place it just above this task."),
-        after: optional(Schema.String, "Place it just below this task."),
-      })),
-    },
+    TASK_INPUTS.task_update.fields,
     Effect.fn("task_update")(function* (input) {
       const items: ChangeItem[] = input.items.map(({ version: _, ...item }) => item)
       const changes = (item: ChangeItem) => Object.entries(item).filter(([field, value]) => field !== "key" && !(Array.isArray(value) && value.length === 0))
       if (items.some((item) => changes(item).length === 0)) return yield* new CliFailure({ message: "Each item changes something besides its key." })
       const expect = Object.fromEntries(input.items.flatMap((i) => (i.version === undefined ? [] : [[i.key, i.version]])))
-      const base = newCommandId()
+      const { base, limits } = yield* callIds
       const outcome = yield* (yield* TaskActions).change(commandIds.fromBase(base), { items, expect, limits }).pipe(namesFailure(true))
       const done = outcome.result.map((changed, i) => ({ key: changed.detail.task.key, title: changed.detail.task.title, ...changeSummary(items[i]!, changed) }))
       const board = yield* McpBoard
@@ -363,17 +387,24 @@ export const TOOLS: ReadonlyArray<CelloTool> = [
     "task_comment",
     "write",
     "Add a markdown comment to a task: progress, a question, an answer. Images in files show under it as thumbnails.",
-    { key, body: optional(Schema.String, "The comment, in markdown."), files },
+    TASK_INPUTS.task_comment.fields,
     Effect.fn("task_comment")(function* (input) {
       const actions = yield* TaskActions
       if (!input.body?.trim() && !input.files?.length) return yield* new CliFailure({ message: "Say something: give body, files, or both." })
       // The key first, so a bad one fails before any file goes up.
       if (input.files?.length) yield* actions.get(input.key)
       const sent = yield* upload(input.files ?? [])
-      const outcome = yield* actions.comment(commandIds.fresh, { key: input.key, body: input.body ?? "", files: sent, limits })
-      if (outcome.failed) return yield* new CliFailure({ message: failureText(outcome.task.key, outcome.failed, false, (yield* McpBoard).explain) })
-      const link = yield* taskLink(outcome.task.key)
-      return linked(commentedText(outcome.task.key, sent.length), outcome.result ?? {}, { [outcome.task.key]: link }, link)
+      const { base, limits } = yield* callIds
+      const outcome = yield* actions.comment(commandIds.fromBase(base), { key: input.key, body: input.body ?? "", files: sent, limits })
+      const board = yield* McpBoard
+      if (outcome.failed) return yield* new CliFailure({ message: failureText(outcome.task.key, outcome.failed, false, board.explain) })
+      const { task } = outcome
+      const link = yield* taskLink(task.key)
+      const done = [{ key: task.key, title: task.title, summary: `Commented on ${task.key}` }]
+      return {
+        ...linked(commentedText(task.key, sent.length), outcome.result ?? {}, { [task.key]: link }, link),
+        batch: batchResult([task.key], done, outcome, base, (k) => celloTaskLink(k, board.flavor), board.explain),
+      }
     }),
   ),
   tool(
@@ -397,9 +428,9 @@ export const TOOLS: ReadonlyArray<CelloTool> = [
     "task_archive",
     "destructive",
     "Archive tasks: they leave the board and lists, and can be brought back from the board. Stops at the first that fails.",
-    { keys: batch(key) },
+    TASK_INPUTS.task_archive.fields,
     Effect.fn("task_archive")(function* (input) {
-      const base = newCommandId()
+      const { base, limits } = yield* callIds
       const outcome = yield* (yield* TaskActions).archive(commandIds.fromBase(base), { keys: input.keys, limits })
       const done = outcome.result.map(({ result: t }) => ({ key: t.key, title: t.title, summary: `Archived ${t.key}` }))
       const board = yield* McpBoard

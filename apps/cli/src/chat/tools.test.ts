@@ -1,8 +1,10 @@
-import type { BoardState } from "@cello/client/sync/applyEvents"
-import * as Effect from "effect/Effect"
+import { isReadTool, READ_TOOLS } from "@cello/domain/chat"
+import { TOOLS } from "@cello/mcp/tools"
 import { describe, expect, it } from "vitest"
-import { cardInput, cut, externalError, externalSummary, oneLine, readTools, splitToolName, startSummary } from "./tools.ts"
-import { keptInput, parseWriteInput, writeRowSummary } from "./writeTools.ts"
+import { chatTools, writeRowSummary } from "./chatTools.ts"
+import { NOT_APPROVED } from "./policy.ts"
+import { keptInput } from "./preview.ts"
+import { cardInput, cut, externalError, externalSummary, oneLine, splitToolName, startSummary } from "./tools.ts"
 
 describe("cut: long board text for the model", () => {
   it("cuts by character, never through an emoji's two halves", () => {
@@ -43,62 +45,52 @@ describe("oneLine", () => {
   })
 })
 
-describe("readTools: all projects scope", () => {
-  it("names available projects and asks to pass one when project is omitted on all projects", async () => {
-    const board: BoardState = {
-      seq: 1,
-      actors: {},
-      workspaces: { w1: { id: "w1", name: "Lucas", position: "a0", createdAt: 1, updatedAt: 1, archivedAt: null } as never },
-      projects: {
-        p1: { id: "p1", workspaceId: "w1", name: "Cello", key: "CEL", color: "#999", description: "", repoPath: null, createdAt: 1, updatedAt: 1, archivedAt: null },
-        p2: { id: "p2", workspaceId: "w1", name: "ThaiLookup", key: "THAI", color: "#999", description: "", repoPath: null, createdAt: 1, updatedAt: 1, archivedAt: null },
-      },
-      statuses: {},
-      labels: {},
-      milestones: {},
-      tasks: {},
-      documents: {},
+describe("chatTools: the MCP tools, in-process (CEL-244)", () => {
+  const unused = () => {
+    throw new Error("nothing should run")
+  }
+
+  it("serves every MCP tool, with its kind and its input's JSON schema", () => {
+    const tools = chatTools({ run: unused, claim: () => null, finished: () => {} })
+    expect(tools.map((t) => [t.name, t.kind])).toEqual(TOOLS.map((t) => [t.name, t.kind]))
+    expect(tools.find((t) => t.name === "task_get")!.inputSchema).toMatchObject({ type: "object", properties: { key: expect.any(Object) }, required: ["key"] })
+  })
+
+  it("READ_TOOLS, which the panel folds into one line, are exactly the tools of kind read; task_change and search, old names, still read as before", () => {
+    expect([...READ_TOOLS].sort()).toEqual(TOOLS.filter((t) => t.kind === "read").map((t) => t.name).sort())
+    expect(isReadTool("search")).toBe(true)
+    expect(isReadTool("task_change")).toBe(false)
+  })
+
+  it("a write or destructive call with no approval is refused, and nothing runs", async () => {
+    const finished: string[] = []
+    const tools = chatTools({ run: unused, claim: () => null, finished: (_id, summary) => finished.push(summary) })
+    for (const name of ["milestone_save", "task_archive"]) {
+      const result = await tools.find((t) => t.name === name)!.handler({ name: "Beta", keys: ["CEL-1"] }, { _meta: { "claudecode/toolUseId": "tu1" } })
+      expect(result).toEqual({ isError: true, content: [{ type: "text", text: NOT_APPROVED }] })
     }
-    const summaries: string[] = []
-    const tools = readTools({
-      run: (effect) => Effect.runPromise(effect as Effect.Effect<never, never, never>),
-      board: () => board,
-      scope: () => ({ workspaceId: "w1", projectKey: null, taskKey: null }),
-      flavor: "release",
-      finished: (_id, summary) => summaries.push(summary),
-    })
-    const taskList = tools.find((t) => t.name === "task_list")!
-    const result = await taskList.handler({}, {})
-    expect(result.isError).toBe(true)
-    const text = (result.content[0] as { text: string }).text
-    expect(text).toContain("No current project (all projects)")
-    expect(text).toContain("pass one with project")
-    expect(text).toContain("CEL, THAI")
-    expect(summaries).toEqual([text])
+    expect(finished).toEqual([NOT_APPROVED, NOT_APPROVED])
   })
 })
 
-describe("write tools' pure parts", () => {
-  it("parseWriteInput refuses an item that changes nothing, in a sentence that names it", () => {
-    expect(parseWriteInput("task_change", { items: [{ key: "CEL-1" }] })).toEqual({ problem: expect.stringContaining("items.0: Each item changes something besides its key.") })
-    expect(parseWriteInput("task_archive", { keys: ["CEL-1"], extra: 1 })).toEqual({ input: { keys: ["CEL-1"] } })
-  })
-
+describe("write cards' pure parts", () => {
   it("keptInput keeps the checked rows of a batch; a comment is one row", () => {
     const input = { items: [{ key: "CEL-1", column: "Todo" }, { key: "CEL-2", column: "Todo" }, { key: "CEL-3", column: "Todo" }] }
-    expect(keptInput("task_change", input, [0, 2]).items.map((i) => i.key)).toEqual(["CEL-1", "CEL-3"])
+    expect(keptInput("task_update", input, [0, 2]).items.map((i) => i.key)).toEqual(["CEL-1", "CEL-3"])
     expect(keptInput("task_archive", { keys: ["A-1", "A-2"] }, [1])).toEqual({ keys: ["A-2"] })
     expect(keptInput("task_comment", { key: "A-1", body: "x" }, [0])).toEqual({ key: "A-1", body: "x" })
   })
 
-  it("writeRowSummary: the one item's line, all done, or how many of how many", () => {
+  it("writeRowSummary: the one item's line, all done, or how many of how many; task_change, an old thread's, reads as task_update", () => {
     const done = (key: string) => ({ key, title: "t", link: "l", summary: `Archived ${key}` })
     expect(writeRowSummary("task_archive", { done: [done("CEL-1")], failed: null, notRun: [] })).toBe("Archived CEL-1")
     expect(writeRowSummary("task_archive", { done: [done("CEL-1"), done("CEL-2")], failed: null, notRun: [] })).toBe("Archived 2 tasks")
     expect(writeRowSummary("task_archive", { done: [], failed: { key: "CEL-1", message: "m" }, notRun: [] })).toBe("0 of 1 task done")
     const moved = (key: string, to: string) => ({ key, title: "t", link: "l", summary: `Moved ${key} to ${to}`, movedTo: to })
-    expect(writeRowSummary("task_change", { done: [moved("CEL-1", "In Progress"), moved("CEL-2", "In Progress")], failed: null, notRun: [] })).toBe("Moved 2 tasks to In Progress")
-    expect(writeRowSummary("task_change", { done: [moved("CEL-1", "Todo"), moved("CEL-2", "Done")], failed: null, notRun: [] })).toBe("Changed 2 tasks")
+    for (const tool of ["task_update", "task_change"]) {
+      expect(writeRowSummary(tool, { done: [moved("CEL-1", "In Progress"), moved("CEL-2", "In Progress")], failed: null, notRun: [] })).toBe("Moved 2 tasks to In Progress")
+      expect(writeRowSummary(tool, { done: [moved("CEL-1", "Todo"), moved("CEL-2", "Done")], failed: null, notRun: [] })).toBe("Changed 2 tasks")
+    }
   })
 })
 
@@ -107,6 +99,13 @@ describe("startSummary: the line a tool call shows as it starts", () => {
     expect(startSummary("task_get", { key: "CEL-1" })).toBe("Reading CEL-1")
     expect(startSummary("task_get", { key: 12 })).toBe("Reading 12")
     expect(startSummary("task_get", {})).toBe("Reading undefined")
+  })
+
+  it("names a tool with no line of its own by its name; old threads' task_change and search keep theirs", () => {
+    expect(startSummary("milestone_save", { name: "Beta" })).toBe("Milestone save")
+    expect(startSummary("task_change", { items: [{}, {}] })).toBe("Changing 2 tasks")
+    expect(startSummary("task_update", { items: [{}] })).toBe("Changing 1 task")
+    expect(startSummary("search", { query: "x" })).toBe('Searching "x"')
   })
 })
 

@@ -4,6 +4,7 @@
 // One small turn on sonnet at low effort; the session is deleted after. It checks what the fake can't: only `cello`
 // loads, a handler finds its tool call in `_meta`, and `@file` in a message attaches nothing (verbatimPrompts).
 // Then one word on haiku: a model and effort picked between replies switch the live query, with no new claude.
+import { describeFailure } from "@cello/client/commands/describeError"
 import * as fs from "node:fs"
 import { CelloClient, newCommandId } from "@cello/client/client"
 import type { ChatEvent } from "@cello/domain/chat"
@@ -108,6 +109,8 @@ describe.skipIf(process.env.CELLO_CHAT_SMOKE !== "1")("Cello chat with the real 
           readMcpServers: async () => [],
           now: () => Date.now(),
           timeZone: "Asia/Bangkok",
+          explain: describeFailure,
+          upload: () => Effect.die("the smoke test sends no files"),
         }).pipe(
           Layer.provide(TaskActions.layer),
           Layer.provide(Layer.succeed(ClaudeQuery)(spy)),

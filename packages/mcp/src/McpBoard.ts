@@ -23,6 +23,15 @@ export class McpBoard extends Context.Service<McpBoard, {
   readonly upload: (name: string, bytes: Uint8Array) => Effect.Effect<string, CliFailure>
 }>()("cello/McpBoard") {}
 
+/**
+ * The approved tool call a write runs for: only Cello chat provides it. Task writes take their command ids from
+ * `baseId`, so a replay writes nothing twice, and stop at `signal` (Stop) before their next RPC.
+ */
+export class ToolCall extends Context.Service<ToolCall, {
+  readonly baseId: string
+  readonly signal: AbortSignal | undefined
+}>()("cello/ToolCall") {}
+
 /** Files on the caller's machine, for `path` uploads: only `cello mcp` over stdio provides it. */
 export class LocalFiles extends Context.Service<LocalFiles, {
   /** The file's absolute path and bytes; a missing file or one over the size cap fails with its sentence. */

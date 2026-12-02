@@ -206,7 +206,8 @@ export function ApprovalCard({
   )
 }
 
-function ChangeLine({
+/** One field's change: a column with its icons, a text with its body and links, or `field: from → to`. */
+export function ChangeLine({
   change,
   statuses,
   checked,

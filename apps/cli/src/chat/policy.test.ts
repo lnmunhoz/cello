@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import { TOOLS } from "@cello/mcp/tools"
 import { approvalBook, appliesAtOnce, type CardAnswer, cardQueue, runsAtOnce, toolPolicy } from "./policy.ts"
 
 describe("toolPolicy", () => {
@@ -8,10 +9,17 @@ describe("toolPolicy", () => {
     expect(toolPolicy("mcp__cello__task_list", cello)).toEqual({ behavior: "allow" })
   })
 
-  it("asks with a card for every write", () => {
-    for (const tool of ["task_create", "task_change", "task_comment", "task_archive"]) {
-      expect(toolPolicy(`mcp__cello__${tool}`, cello)).toEqual({ behavior: "card", tool })
+  it("runs every MCP tool of kind read, and asks with a card for every write and destructive call", () => {
+    for (const tool of TOOLS) {
+      const decision = toolPolicy(`mcp__cello__${tool.name}`, cello)
+      expect(decision).toEqual(tool.kind === "read" ? { behavior: "allow" } : { behavior: "card", tool })
     }
+    expect(toolPolicy("mcp__cello__milestone_save", cello)).toMatchObject({ behavior: "card", tool: { kind: "write" } })
+  })
+
+  it("denies task_change and search, the names before CEL-244", () => {
+    expect(toolPolicy("mcp__cello__task_change", cello)).toMatchObject({ behavior: "deny" })
+    expect(toolPolicy("mcp__cello__search", cello)).toMatchObject({ behavior: "deny" })
   })
 
   it("denies a tool from a server that isn't this process's own, whatever it is called", () => {
@@ -30,23 +38,19 @@ describe("toolPolicy", () => {
   })
 })
 
-describe("appliesAtOnce: which writes skip the card", () => {
+describe("appliesAtOnce: which calls skip the card, by the tool's kind", () => {
   it("in ask mode, none", () => {
-    for (const tool of ["task_create", "task_change", "task_comment", "task_archive"] as const) expect(appliesAtOnce("ask", tool)).toBe(false)
+    for (const kind of ["write", "destructive"] as const) expect(appliesAtOnce("ask", kind)).toBe(false)
   })
 
-  it("in auto mode, creates, changes and comments; an archive still asks", () => {
-    expect(["task_create", "task_change", "task_comment"].every((tool) => appliesAtOnce("auto", tool as never))).toBe(true)
-    expect(appliesAtOnce("auto", "task_archive")).toBe(false)
-  })
-
-  it("in auto mode, a write tool it doesn't list still asks: the list is what skips the card", () => {
-    expect(appliesAtOnce("auto", "task_delete" as never)).toBe(false)
+  it("in auto mode, a write; a destructive call (an archive) still asks", () => {
+    expect(appliesAtOnce("auto", "write")).toBe(true)
+    expect(appliesAtOnce("auto", "destructive")).toBe(false)
   })
 })
 
 describe("approvalBook", () => {
-  const approval = { tool: "task_archive" as const, input: { keys: ["CEL-1"] }, baseId: "chat:s:tu1", versions: {}, unchecked: [] }
+  const approval = { tool: "task_archive" as const, input: { keys: ["CEL-1"] }, baseId: "chat:s:tu1", unchecked: [] }
 
   it("with no record, the handler is refused", () => {
     expect(approvalBook().claim("task_archive", "tu1", { keys: ["CEL-1"] })).toBeNull()
@@ -77,7 +81,7 @@ describe("approvalBook", () => {
 
   it("without the id, claims the oldest unclaimed record of that tool with equal input, in any key order", () => {
     const book = approvalBook()
-    const change = { tool: "task_change" as const, versions: {}, unchecked: [] }
+    const change = { tool: "task_change" as const, unchecked: [] }
     book.record("tu1", { ...change, input: { items: [{ key: "CEL-1", column: "Todo" }] }, baseId: "b1" })
     book.record("tu2", { ...change, input: { items: [{ key: "CEL-1", column: "Todo" }] }, baseId: "b2" })
     expect(book.claim("task_change", null, { items: [{ column: "Todo", key: "CEL-1" }] })).toMatchObject({ baseId: "b1" })

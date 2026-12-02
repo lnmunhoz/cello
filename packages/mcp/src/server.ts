@@ -52,11 +52,11 @@ The full CLI guide, with every rule: the cello://guide resource.`
 export const callResult = (reply: Reply) =>
   new McpSchema.CallToolResult({
     content: [{ type: "text", text: reply.text }],
-    structuredContent: reply.data,
+    ...(reply.data === undefined ? {} : { structuredContent: reply.data }),
     isError: reply.isError === true,
   })
 
-const failed = (text: string) => new McpSchema.CallToolResult({ content: [{ type: "text", text }], isError: true })
+const failed = (text: string): Reply => ({ text, isError: true })
 
 const UNKNOWN_FIELD = "unknown field"
 const issues = SchemaIssue.makeFormatterStandardSchemaV1({
@@ -74,6 +74,10 @@ const inputProblems = (issue: SchemaIssue.Issue, fields: ReadonlyArray<string>) 
     return `${where === "" ? "there's no" : `${where} has no`} field "${name}"${hint}.`
   }).join(" ")
 
+/** The sentence for a call whose input doesn't fit its tool. */
+export const inputProblem = (tool: CelloTool, error: Schema.SchemaError) =>
+  `${tool.name}'s input doesn't fit: ${inputProblems(error.issue, fieldsIn(Tool.getJsonSchemaFromSchema(tool.params)))}`
+
 /**
  * Before a write: null when the board is as new as this client, else why not. A board passed once stays passed for
  * the server's life; a refusal asks again next time, so updating the board needs no restart here.
@@ -90,40 +94,40 @@ const versionGuard = Effect.sync(() => {
   })
 })
 
-type Guard = Effect.Success<typeof versionGuard>
+type Guard = Effect.Effect<string | null, unknown, ToolNeeds>
 
 /**
- * One tool on the server: find the caller's board, decode the input, run it, and answer every failure and defect in
- * the CLI's words as an error result.
+ * One call's answer: decode the input, run it, and answer every failure and defect in the CLI's words as an error.
+ * Both doors run it, and Cello chat, which checks the board's version on its card instead of `guard`.
  */
+export const callTool = (tool: CelloTool, payload: unknown, guard: Guard = Effect.succeed(null)): Effect.Effect<Reply, never, ToolNeeds> =>
+  tool.decode(payload ?? {}).pipe(
+    Effect.matchEffect({
+      onFailure: (error) => Effect.succeed(failed(inputProblem(tool, error))),
+      onSuccess: (run) =>
+        Effect.gen(function* () {
+          const older = tool.kind === "read" ? null : yield* guard
+          return older === null ? yield* run : failed(older)
+        }).pipe(
+          // A defect too: McpServer would answer it as a JSON-RPC internal error, which tells the model nothing.
+          // A defect or an error with no sentence reaches the agent as a plain sentence, its detail in the log only:
+          // stderr for `cello mcp`, the server's log for /mcp.
+          Effect.catchCause((cause) => {
+            if (Cause.hasInterrupts(cause)) return Effect.interrupt
+            const error = Cause.squash(cause)
+            return Cause.hasDies(cause) || !isBoardError(error)
+              ? Effect.as(Effect.logError(`${tool.name} failed`, cause), failed(UNEXPECTED_FOR_AGENT))
+              : Effect.map(McpBoard, (board) => failed(board.explain(error)))
+          }),
+        ),
+    }),
+  )
+
+/** One tool on the server: the caller's board, then callTool. */
 const register = Effect.fnUntraced(function* (tool: CelloTool, guard: Guard) {
   const server = yield* McpServer.McpServer
   const callers = yield* McpCallers
-  const jsonSchema = Tool.getJsonSchemaFromSchema(tool.params)
-  const fields = fieldsIn(jsonSchema)
-  const inputSchema = yield* Schema.decodeUnknownEffect(McpSchema.ToolJson)(jsonSchema).pipe(Effect.orDie)
-  const answer = (payload: unknown) =>
-    tool.decode(payload ?? {}).pipe(
-      Effect.matchEffect({
-        onFailure: (error) => Effect.succeed(failed(`${tool.name}'s input doesn't fit: ${inputProblems(error.issue, fields)}`)),
-        onSuccess: (run) =>
-          Effect.gen(function* () {
-            const older = tool.kind === "read" ? null : yield* guard
-            return older === null ? callResult(yield* run) : failed(older)
-          }).pipe(
-            // A defect too: McpServer would answer it as a JSON-RPC internal error, which tells the model nothing.
-            // A defect or an error with no sentence reaches the agent as a plain sentence, its detail in the log only:
-            // stderr for `cello mcp`, the server's log for /mcp.
-            Effect.catchCause((cause) => {
-              if (Cause.hasInterrupts(cause)) return Effect.interrupt
-              const error = Cause.squash(cause)
-              return Cause.hasDies(cause) || !isBoardError(error)
-                ? Effect.as(Effect.logError(`${tool.name} failed`, cause), failed(UNEXPECTED_FOR_AGENT))
-                : Effect.map(McpBoard, (board) => failed(board.explain(error)))
-            }),
-          ),
-      }),
-    )
+  const inputSchema = yield* Schema.decodeUnknownEffect(McpSchema.ToolJson)(Tool.getJsonSchemaFromSchema(tool.params)).pipe(Effect.orDie)
   yield* server.addTool({
     tool: new McpSchema.Tool({
       name: tool.name,
@@ -141,7 +145,7 @@ const register = Effect.fnUntraced(function* (tool: CelloTool, guard: Guard) {
     handle: (payload) =>
       Effect.gen(function* () {
         const { clientInfo } = yield* McpSchema.McpRequestContext
-        return yield* Effect.provideContext(answer(payload), yield* callers.servicesFor(clientInfo?.name))
+        return callResult(yield* Effect.provideContext(callTool(tool, payload, guard), yield* callers.servicesFor(clientInfo?.name)))
       }).pipe(Effect.scoped),
   })
 })

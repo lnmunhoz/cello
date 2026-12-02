@@ -25,6 +25,7 @@ function WriteIcon({ tool, summary }: { readonly tool: string; readonly summary:
       return <MessageSquareIcon aria-hidden className={cls} />
     case "task_archive":
       return <ArchiveIcon aria-hidden className={cls} />
+    case "task_update":
     case "task_change":
       return /^Moved\b/i.test(summary) ? <ArrowRightLeftIcon aria-hidden className={cls} /> : <PencilIcon aria-hidden className={cls} />
     default:

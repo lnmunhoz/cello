@@ -2,13 +2,11 @@
 // into one row, each decided approval card comes before its own write, and denials and the write
 // waiting on the open card stay out. A call to one of the user's MCP servers (CEL-241) is a row of its own, and its
 // card's outcome shows on that row, not as a card line.
-import { CARD_CLOSED, type ChatItem, EXTERNAL_DENIED, isWriteDenial, READ_TOOLS } from "@cello/domain/chat"
+import { CARD_CLOSED, type ChatItem, EXTERNAL_DENIED, isReadTool, isWriteDenial } from "@cello/domain/chat"
 import { plural } from "@cello/domain/words"
 
 export type ToolItem = Extract<ChatItem, { kind: "tool" }>
 export type CardItem = Extract<ChatItem, { kind: "card" }>
-
-const READS = new Set<string>(READ_TOOLS)
 
 export type ChatBlock =
   | { readonly kind: "user"; readonly key: string; readonly text: string }
@@ -72,7 +70,7 @@ export const groupItems = (items: ReadonlyArray<ChatItem>, openToolUseId: string
       continue
     }
     if (item.kind === "tool") {
-      if (READS.has(item.tool)) {
+      if (isReadTool(item.tool)) {
         flushWrites()
         cardWaiting = false
         if (!pendingReads) pendingReads = []
@@ -153,9 +151,11 @@ export const readsSummary = (tools: ReadonlyArray<ToolItem>): string => {
         tasks += 1
         break
       case "search":
+      case "cello_search":
         searches += 1
         break
       case "doc_get":
+      case "doc_list":
         docs += 1
         break
       case "activity_list":

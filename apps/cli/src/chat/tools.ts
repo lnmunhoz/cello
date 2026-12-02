@@ -1,51 +1,38 @@
-// Cello chat's tools (CEL-153): the in-process MCP server `cello` that the user's claude calls (the writes are in
-// writeTools.ts). The SDK's tool()
-// takes zod shapes, so zod lives here and nowhere else; when the board serves /mcp, chat connects to it and these
-// go. Each handler decodes (the SDK checks the shape), calls one TaskActions method or RPC and maps the result to
-// what the model reads: keys and names, never ids. Errors come back as one sentence that says how to fix the call.
+// Cello chat's tool helpers (CEL-153): what a tool row, a card and an error say. The tools themselves are the MCP
+// tools (@cello/mcp, CEL-244), served in-process as `cello` (chatTools.ts, ClaudeQuery.ts).
 import type { BatchResult } from "@cello/client/batch"
-import { CelloClient } from "@cello/client/client"
 import { describeFailure } from "@cello/client/commands/describeError"
-import { activityRows } from "@cello/client/activity"
 import type { BoardState } from "@cello/client/sync/applyEvents"
 import { projectsOf } from "@cello/client/sync/selectors"
-import type { Label, Milestone, ProjectRef, Status, Task } from "@cello/contract/entities"
+import type { ProjectRef } from "@cello/contract/entities"
 import type { NotFound } from "@cello/contract/errors"
 import { CARD_EDGE, MAX_SENT_INPUT } from "@cello/domain/chat"
-import { findNamed, type NameProblem, nameProblemText, nameOf, PRIORITY_LABELS } from "@cello/domain/names"
+import { findNamed, type NameProblem, nameProblemText } from "@cello/domain/names"
 import { showHidden } from "@cello/domain/origin"
 import { plural } from "@cello/domain/words"
-import { celloTaskLink } from "@cello/release/celloLink"
-import type { Flavor } from "@cello/release/flavor"
-import type { SdkMcpToolDefinition } from "@anthropic-ai/claude-agent-sdk"
-import * as Cause from "effect/Cause"
+import type { ToolKind } from "@cello/mcp/tools"
 import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
-import * as Exit from "effect/Exit"
 import * as Predicate from "effect/Predicate"
-import { z } from "zod"
-import { type NamesNotFound, TaskActions } from "@cello/client/TaskActions"
+import type * as Tool from "effect/ai/Tool"
+import type { NamesNotFound } from "@cello/client/TaskActions"
 import type { ChatScope } from "./boardContext.ts"
 
-/** One tool as the SDK's tool() takes it. */
+/** What a tool call answers the model, as an MCP tools/call result. */
+export interface ToolResult {
+  readonly content: ReadonlyArray<{ readonly type: "text"; readonly text: string }>
+  readonly structuredContent?: object
+  readonly isError?: boolean
+}
+
+/** One tool as chat serves it: the MCP tool's name, kind and description, its input's JSON schema, and its handler. */
 export interface ChatTool {
   readonly name: string
+  readonly kind: ToolKind
   readonly description: string
-  readonly shape: z.ZodRawShape
-  readonly handler: SdkMcpToolDefinition["handler"]
+  readonly inputSchema: ReturnType<typeof Tool.getJsonSchemaFromSchema>
+  readonly handler: (args: unknown, extra: unknown) => Promise<ToolResult>
 }
-
-/** What the tools need from the agent. */
-export interface ToolDeps {
-  /** Runs a board call with the agent's client. */
-  readonly run: <A>(effect: Effect.Effect<A, never, CelloClient | TaskActions>) => Promise<A>
-  readonly board: () => BoardState
-  readonly scope: () => ChatScope
-  readonly flavor: Flavor
-  /** The tool row's line for a call: what it found, or why it failed; a write's items too. */
-  readonly finished: (toolUseId: string | null, summary: string, write?: WriteResult) => void
-}
-
 /** What a write tool did, for its row: the items, and the command ids it sent and committed. */
 export type WriteResult = BatchResult
 
@@ -109,7 +96,7 @@ export const toolErrorText = (error: unknown): string => {
   if (isNamesNotFound(error)) return error.problems.map((p) => problemText(p, p.projectKey)).join(" ")
   if (isNotFound(error)) {
     const { entity, id } = error
-    return entity === "task" ? `No task ${id}. Find it with task_list or search.` : `No ${entity} "${id}".`
+    return entity === "task" ? `No task ${id}. Find it with task_list or cello_search.` : `No ${entity} "${id}".`
   }
   return describeFailure(error)
 }
@@ -157,23 +144,6 @@ export const externalError = (text: string) =>
     }
   }), " \t\n\r"), 300)
 
-/** task_get's longest subtask and doc lists. */
-const MAX_LISTED = 20
-
-type Names = { readonly statuses: ReadonlyArray<Status>; readonly labels: ReadonlyArray<Label>; readonly milestones: ReadonlyArray<Milestone> }
-
-const rowOf = (task: Task, names: Names, flavor: Flavor) => ({
-  key: task.key,
-  title: task.title,
-  column: nameOf(names.statuses, task.statusId),
-  priority: PRIORITY_LABELS[task.priority].toLowerCase(),
-  labels: task.labelIds.flatMap((id) => names.labels.find((l) => l.id === id)?.name ?? []),
-  milestone: nameOf(names.milestones, task.milestoneId, null),
-  link: celloTaskLink(task.key, flavor),
-})
-
-export const PRIORITIES = ["urgent", "high", "medium", "low", "none"] as const
-
 /** The row's line while a call runs, from its input (the SDK's, not yet checked). */
 export const startSummary = (tool: string, raw: unknown): string => {
   // As the model sent it, before its input is checked: a number prints as one, a missing field as "undefined".
@@ -186,13 +156,19 @@ export const startSummary = (tool: string, raw: unknown): string => {
     case "task_get":
       return `Reading ${text("key")}`
     case "search":
+    case "cello_search":
       return `Searching "${text("query")}"`
+    case "cello_context":
+      return "Reading the board"
+    case "cello_related":
+      return `Reading what's linked to ${text("key")}`
     case "activity_list":
       return "Reading activity"
     case "doc_get":
       return `Reading ${text("slug")}`
     case "task_create":
       return `Creating ${count(raw, "items")}`
+    case "task_update":
     case "task_change":
       return `Changing ${count(raw, "items")}`
     case "task_comment":
@@ -200,7 +176,8 @@ export const startSummary = (tool: string, raw: unknown): string => {
     case "task_archive":
       return `Archiving ${count(raw, "keys")}`
   }
-  return tool
+  // Every other tool: what it is, from its name ("milestone_save" reads "Milestone save").
+  return tool.charAt(0).toUpperCase() + tool.slice(1).replaceAll("_", " ")
 }
 
 /** A server's name in a tool's: no `_` at either end (mcpServers.ts), so `cello_` never reads as `cello`. */
@@ -236,160 +213,4 @@ export const stringField = (input: unknown, name: string): string | undefined =>
 const count = (input: unknown, name: string) => {
   const list = Predicate.hasProperty(input, name) ? input[name] : undefined
   return plural(Array.isArray(list) ? list.length : 0, "task")
-}
-
-export const readTools = (deps: ToolDeps): ReadonlyArray<ChatTool> => {
-  const define = <S extends z.ZodRawShape>(
-    name: string,
-    description: string,
-    shape: S,
-    run: (args: z.infer<ReturnType<typeof z.object<S>>>) => Effect.Effect<{ readonly summary: string; readonly body: unknown }, unknown, CelloClient | TaskActions>,
-  ): ChatTool => ({
-    name,
-    description,
-    shape,
-    handler: async (raw, extra) => {
-      // The SDK checked the call against the shape already; this gives it the shape's type.
-      const args = z.object(shape).safeParse(raw)
-      const exit = await deps.run(Effect.exit(Effect.suspend(() => (args.success ? run(args.data) : Effect.fail(new ToolProblem({ message: args.error.message }))))))
-      const id = toolUseIdOf(extra)
-      if (Exit.isSuccess(exit)) {
-        deps.finished(id, exit.value.summary)
-        return { content: [{ type: "text", text: JSON.stringify(exit.value.body) }] }
-      }
-      const message = toolErrorText(Cause.squash(exit.cause))
-      deps.finished(id, message)
-      return { isError: true, content: [{ type: "text", text: message }] }
-    },
-  })
-
-  const projectOf = (wanted: string | undefined) => Effect.suspend(() => projectRef(deps.board(), deps.scope(), wanted))
-
-  const project = z.string().optional().describe("A project key, in any case. Left out: the current project.")
-
-  /** A task key with the link that opens it, or null. */
-  const withLink = (key: string | null) => (key === null ? null : { key, link: celloTaskLink(key, deps.flavor) })
-
-  return [
-    define(
-      "task_list",
-      "List a project's tasks, filtered by column, label, milestone or priority. Without a column: the tasks in not-started and active columns.",
-      {
-        project,
-        column: z.string().optional().describe("A column name, e.g. In Progress."),
-        label: z.string().optional(),
-        milestone: z.string().optional().describe('A milestone name, or "none" for tasks without one.'),
-        priority: z.enum(PRIORITIES).optional(),
-        limit: z.number().int().min(1).max(50).optional().describe("Default 25."),
-      },
-      Effect.fn("tools.task_list")(function* (args) {
-        const ref = yield* projectOf(args.project)
-        const { list, tasks, total, truncated } = yield* (yield* TaskActions).list({
-          project: ref,
-          ...(args.column === undefined ? {} : { column: args.column }),
-          ...(args.label === undefined ? {} : { label: args.label }),
-          ...(args.milestone === undefined ? {} : { milestone: args.milestone }),
-          ...(args.priority === undefined ? {} : { priority: args.priority }),
-          limit: args.limit ?? 25,
-        })
-        return {
-          summary: `Looked at ${plural(tasks.length, "task")} in ${list.project.key}`,
-          body: { project: list.project.key, total, truncated, tasks: tasks.map((t) => rowOf(t, list, deps.flavor)) },
-        }
-      }),
-    ),
-    define(
-      "task_get",
-      "One task in full: its row, description, due date, parent, subtasks, newest comments and docs.",
-      { key: z.string().describe("A task key, e.g. CEL-12.") },
-      Effect.fn("tools.task_get")(function* (args) {
-        const { detail, related } = yield* (yield* TaskActions).get(args.key.trim().toUpperCase(), { related: true })
-        const { task } = detail
-        const node = (id: string) => related?.nodes.find((n) => n.id === id)
-        const subtasks = (related?.edges ?? []).filter((e) => e.kind === "subtask" && e.to === related?.root).flatMap((e) => {
-          const n = node(e.from)
-          return n?.key ? [{ key: n.key, title: n.title, column: n.status ?? "?", link: celloTaskLink(n.key, deps.flavor) }] : []
-        })
-        const parentKey = related?.edges.find((e) => e.kind === "subtask" && e.from === related.root)?.to
-        const comments = detail.comments.filter((c) => c.deletedAt === null).slice(-10).reverse().map((c) => ({
-          author: nameOf(detail.actors, c.actorId, "Someone"),
-          at: new Date(c.createdAt).toISOString(),
-          body: cut(c.body, 1024),
-        }))
-        return {
-          summary: `Read ${task.key}`,
-          body: {
-            ...rowOf(task, detail, deps.flavor),
-            description: cut(task.description, 8192),
-            dueDate: task.dueDate,
-            parent: withLink(parentKey === undefined ? null : node(parentKey)?.key ?? null),
-            subtasks: subtasks.slice(0, MAX_LISTED),
-            moreSubtasks: Math.max(0, subtasks.length - MAX_LISTED),
-            comments,
-            docs: detail.documents.slice(0, MAX_LISTED).map((d) => ({ slug: d.slug, title: d.title })),
-            moreDocs: Math.max(0, detail.documents.length - MAX_LISTED),
-          },
-        }
-      }),
-    ),
-    define(
-      "search",
-      "Search tasks, comments and docs by words, or find what mentions a task key.",
-      {
-        query: z.string().min(1).max(200),
-        project: z.string().optional().describe('A project key, or "all" for every project. Left out: the current project.'),
-        limit: z.number().int().min(1).max(50).optional().describe("Default 10."),
-      },
-      Effect.fn("tools.search")(function* (args) {
-        const scope = deps.scope()
-        const where = args.project?.toLowerCase() === "all" || (args.project === undefined && scope.projectKey === null)
-          ? { workspaceId: scope.workspaceId }
-          : { project: yield* projectOf(args.project) }
-        const limit = args.limit ?? 10
-        const results = yield* (yield* CelloClient)["search.query"]({ query: args.query, ...where, kinds: ["task", "comment", "document"], limit })
-        // `limit` is per kind, so every kind keeps its hits; a key's own task (jump) comes first.
-        const all = [...(results.jump ? [results.jump] : []), ...results.groups.flatMap((g) => g.hits).filter((h) => h.id !== results.jump?.id)]
-        const hits = all.map((h) => ({
-          kind: h.kind,
-          project: h.projectKey,
-          ...(h.taskKey === null ? {} : { key: h.taskKey }),
-          ...(h.slug === null ? {} : { slug: h.slug }),
-          title: h.title,
-          snippet: h.snippet,
-          ...(h.taskKey === null ? {} : { link: celloTaskLink(h.taskKey, deps.flavor) }),
-        }))
-        const truncated = results.groups.some((g) => g.total > g.hits.length)
-        return { summary: `${plural(hits.length, "result")} for "${args.query}"`, body: { hits, truncated } }
-      }),
-    ),
-    define(
-      "activity_list",
-      "A project's recent activity, newest first: who changed what.",
-      { project, limit: z.number().int().min(1).max(50).optional().describe("Default 25.") },
-      Effect.fn("tools.activity_list")(function* (args) {
-        const ref = yield* projectOf(args.project)
-        const page = yield* (yield* CelloClient)["activity.list"]({ project: ref, limit: args.limit ?? 25 })
-        const board = deps.board()
-        const items = activityRows(page.events, board).map((row) => {
-          const key = row.target.kind === "task" ? board.tasks[row.target.taskId]?.key ?? null : null
-          return { at: new Date(row.ts).toISOString(), who: board.actors[row.actorId]?.name ?? "Someone", what: row.text, key, ...(key === null ? {} : { link: celloTaskLink(key, deps.flavor) }) }
-        })
-        return { summary: `Read ${plural(items.length, "activity item")} in ${ref.key}`, body: { items } }
-      }),
-    ),
-    define(
-      "doc_get",
-      "A doc, spec or page by its slug, as task_get and search list them.",
-      { project, slug: z.string().min(1) },
-      Effect.fn("tools.doc_get")(function* (args) {
-        const ref = yield* projectOf(args.project)
-        const doc = yield* (yield* CelloClient)["document.get"]({ project: ref, slug: args.slug })
-        const body = cut(doc.body, 12_288)
-        return {
-          summary: `Read ${doc.title}`,
-          body: { title: doc.title, kind: doc.kind, body, truncated: body !== doc.body },
-        }
-      }),
-    ),
-  ]
 }
