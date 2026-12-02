@@ -33,7 +33,11 @@ const homeWith = (board: { url: string; token: string; ca?: string }) => {
   return home
 }
 
-/** A `cello` that records each run in `marker` before running the real one: the app must never run it here. */
+/**
+ * A `cello` that records each run's arguments in `marker` before running the real one. Here the app may run it only as
+ * `chat serve` (Cello chat, CEL-153, which Settings → Chat starts and which reads the same config.json): never to start
+ * a server.
+ */
 const watchedCello = () => {
   const dir = tempDir("cello-desktop-bin-")
   const marker = path.join(dir, "ran")
@@ -41,6 +45,10 @@ const watchedCello = () => {
   fs.writeFileSync(bin, `#!/bin/sh\necho "$@" >> "${marker}"\nexec "${CELLO_BIN}" "$@"\n`, { mode: 0o755 })
   return { bin, marker }
 }
+
+/** Every run in `marker` that wasn't Cello chat's `chat serve`. */
+const runsBesidesChat = (marker: string) =>
+  fs.existsSync(marker) ? fs.readFileSync(marker, "utf8").split("\n").filter((run) => run !== "" && run !== "chat serve") : []
 
 /** The board view while it shows a message (starting up, or why it couldn't open the board). */
 const messageView = async (app: ElectronApplication): Promise<Page> => {
@@ -117,15 +125,15 @@ test("CEL-237: a board on another machine: the app starts no server, opens it wi
   expect(await serverStatus(app)).toBe(`Board: ${remote.url}`)
   await screenshotWindow(app, path.join(SCREENSHOTS_DIR, "remote-board-settings.png"))
 
-  await recording.caption("No server of the app's own: its cello never ran, and there's no ~/.cello or lock")
-  expect(fs.existsSync(marker)).toBe(false)
+  await recording.caption("No server of the app's own: its cello ran only as chat serve, and there's no ~/.cello or lock")
+  expect(runsBesidesChat(marker)).toEqual([])
   expect(fs.existsSync(path.join(home, ".cello"))).toBe(false)
 
   await recording.stop()
   recording = null
   // A board the app didn't start is never stopped, and quitting asks nothing.
   await app.close()
-  expect(fs.existsSync(marker)).toBe(false)
+  expect(runsBesidesChat(marker)).toEqual([])
 })
 
 test("CEL-237: an https board's certificate must chain to the pinned root: the right one opens, another root's is refused before any request", async () => {
