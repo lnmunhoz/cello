@@ -423,10 +423,18 @@ describe("ChatHost", () => {
     expect(children.runs[0]!.written).toHaveLength(2)
   })
 
-  it("the window closing with no card open leaves a running reply alone", () => {
+  it("the window closing with a reply running and no card open stops the turn: in auto its writes would run unseen", () => {
+    const { host, children, say } = setup(JSON.stringify({ approvalMode: "auto" }))
+    host.command({ kind: "status" })
+    say({ kind: "userMessage", id: "u1", text: "file these" })
+    host.windowClosed()
+    expect(children.runs[0]!.written.at(-1)).toEqual({ kind: "stop" })
+  })
+
+  it("the window closing with nothing running sends nothing", () => {
     const { host, children, say } = setup()
     host.command({ kind: "status" })
-    say({ kind: "userMessage", id: "u1", text: "what's open?" })
+    say(READY)
     host.windowClosed()
     expect(children.runs[0]!.written).toEqual([{ kind: "status" }])
   })

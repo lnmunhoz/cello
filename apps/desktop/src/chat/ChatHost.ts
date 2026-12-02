@@ -1,10 +1,11 @@
 // Cello chat in the desktop app's main process (CEL-153). ChatHost runs `cello chat serve` (apps/cli/src/chat/serve.ts)
 // as a child and passes the board's ChatCommands to its stdin and its ChatEvents back to the window, one JSON per line.
-// It folds every event into the panel's state (applyChatEvent), which a reloaded page asks for, and an open approval
-// card resolves as "closed" when the window closes, the board changes, the app quits or the child exits. The child
-// starts with the first command (Settings → Chat or the panel asks for status) and stops when chat is turned off
-// (<userData>/chat.json), on a board switch and on quit: stdin closed, then killed by its pid if it hangs. The approval
-// mode, model and effort are saved there too, and ChatHost tells each new child the saved ones.
+// It folds every event into the panel's state (applyChatEvent), which a reloaded page asks for. A running turn stops
+// when the window closes, and an open approval card resolves as "closed" then, or when the board changes, the app
+// quits or the child exits. The child starts with the first command (Settings → Chat or the panel asks for status)
+// and stops when chat is turned off (<userData>/chat.json), on a board switch and on quit: stdin closed, then killed by
+// its pid if it hangs. The approval mode, model and effort are saved there too, and ChatHost tells each new child the
+// saved ones.
 import { spawn } from "node:child_process"
 import * as readline from "node:readline"
 import {
@@ -139,11 +140,11 @@ export class ChatHost {
   }
 
   /**
-   * The window closed with a card open: the turn stops, so the card closes (the model reads it as closed) and no
-   * write queued behind it opens a card with no window. A reply with no card open runs on.
+   * The window closed with a card open or a reply running: the turn stops, so an open card closes (the model reads it
+   * as closed), no write queued behind it opens a card with no window, and in auto no write runs unseen.
    */
   windowClosed(): void {
-    if (this.#state.openCard) this.#child?.write(ndjson({ kind: "stop" }))
+    if (this.#state.openCard || this.#state.running) this.#child?.write(ndjson({ kind: "stop" }))
   }
 
   /** An open card: the child is told to deny it, and the panel shows it closed. */
