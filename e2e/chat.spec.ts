@@ -1003,3 +1003,66 @@ test("approval mode: the Ask/Auto switch and Shift+Tab, an auto write applies wi
   await page.mouse.move(0, 0)
   await snapPair(page, "approval-auto")
 })
+
+test("model picker: Sonnet · Low by default, a Model group with hints and an Effort group, picks go to the host, on the panel and Chat home", async ({
+  page,
+  cello,
+}) => {
+  const key = uniqueKey("MODL")
+  await seedProject(cello, "ThaiLookup", key)
+  await installFakeChat(page, {
+    ...initialChatState,
+    status: { status: "ready", detail: null, claude: { path: "/Users/me/.local/bin/claude", version: "2.1.333" } },
+    sessionId: SESSION_1,
+    threads: [{ sessionId: SESSION_1, title: "Tidy ThaiLookup", updatedAt: Date.now() - 60_000 }],
+    items: [
+      { kind: "user", text: "What's in Todo?" },
+      { kind: "assistant", id: "m1", text: "Nothing yet." },
+    ],
+  })
+  await page.goto(`/${key}/issues`)
+  await page.keyboard.press(modE)
+  const panel = chatPanel(page)
+  await expect(panel).toBeVisible()
+  const picker = panel.locator("[data-chat-model-picker]")
+  const setModels = async () => (await sentCommands(page)).filter((c) => c.kind === "setModel")
+
+  await caption(page, "The composer says what the next message runs on: Sonnet · Low")
+  await expect(picker).toHaveText("Sonnet · Low")
+
+  await caption(page, "It opens a menu: the models, each with a line on what it's for, then the effort levels")
+  await picker.click()
+  const menu = page.getByRole("menu")
+  await expect(menu.getByRole("group", { name: "Model" })).toBeVisible()
+  await expect(menu.getByRole("group", { name: "Effort" })).toBeVisible()
+  await expect(menu.getByRole("menuitemradio", { name: /^Sonnet/ })).toHaveAttribute("aria-checked", "true")
+  await expect(menu.getByRole("menuitemradio", { name: /^Opus/ })).toContainText("Smartest, uses more of your Claude limit")
+  await expect(menu.getByRole("menuitemradio", { name: /^Haiku/ })).toContainText("Fastest")
+  await expect(menu.getByRole("menuitemradio")).toHaveText(["SonnetBalanced", "OpusSmartest, uses more of your Claude limit", "HaikuFastest", "Low", "Medium", "High", "Extra high", "Max"])
+  await snapPair(page, "model-menu")
+
+  await caption(page, "Picking a model and an effort sends each to the host; the menu stays open for the other")
+  await menu.getByRole("menuitemradio", { name: /^Opus/ }).click()
+  expect(await setModels()).toEqual([{ kind: "setModel", model: "opus", effort: "low" }])
+  await emit(page, { kind: "modelChanged", model: "opus", effort: "low" })
+  await expect(picker).toHaveText("Opus · Low")
+  await menu.getByRole("menuitemradio", { name: "High", exact: true }).click()
+  expect((await setModels()).at(-1)).toEqual({ kind: "setModel", model: "opus", effort: "high" })
+  await emit(page, { kind: "modelChanged", model: "opus", effort: "high" })
+  await expect(picker).toHaveText("Opus · High")
+  await page.keyboard.press("Escape")
+  await expect(menu).toHaveCount(0)
+  expect((await sentCommands(page)).filter((c) => c.kind === "stop")).toEqual([])
+
+  await caption(page, "Chat home's composer has the same picker, on the same choice")
+  await panel.getByRole("button", { name: "Open full" }).click()
+  await expect(page).toHaveURL(new RegExp(`/chat/${SESSION_1}`))
+  await expect(page.locator("[data-chat-model-picker]")).toHaveText("Opus · High")
+  await page.getByRole("link", { name: "Chat", exact: true }).click()
+  await expect(page.locator("[data-chat-home]")).toBeVisible()
+  const homePicker = page.locator("[data-chat-model-picker]")
+  await expect(homePicker).toHaveText("Opus · High")
+  await homePicker.click()
+  await page.getByRole("menu").getByRole("menuitemradio", { name: /^Haiku/ }).click()
+  expect((await setModels()).at(-1)).toEqual({ kind: "setModel", model: "haiku", effort: "high" })
+})
