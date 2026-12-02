@@ -143,7 +143,8 @@ export const PRIORITIES = ["urgent", "high", "medium", "low", "none"] as const
 
 /** The row's line while a call runs, from its input (the SDK's, not yet checked). */
 export const startSummary = (tool: string, raw: unknown): string => {
-  const text = (name: string) => String(stringField(raw, name))
+  // As the model sent it, before its input is checked: a number prints as one, a missing field as "undefined".
+  const text = (name: string) => String(Predicate.hasProperty(raw, name) ? raw[name] : undefined)
   switch (tool) {
     case "task_list": {
       const column = stringField(raw, "column")
