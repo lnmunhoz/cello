@@ -221,6 +221,8 @@ There are 20 tools: `cello_context`, `cello_search`, `cello_related`, `task_list
 
 The machine's own commands (`init`, `start`, `service`, `remote`, `backup`, `restore`, `builds`, `open`) stay in the CLI.
 
+The board's server also serves these tools over HTTP at `/mcp`, behind its token, for mcpproxy. Setup, who a change is credited to, and how that door differs: [docs/mcp.md](mcp.md).
+
 ## The background service
 
 On macOS the server can run as a launchd user agent, `dev.cello.server`. It starts at login and restarts when it stops, so the server doesn't depend on the desktop app or a terminal.

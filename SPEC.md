@@ -178,7 +178,7 @@ flowchart TD
     CLI["cello CLI (effect/cli)<br/>parse args, one RPC, format output"] --> K
     K -- "WebSocket" --> H
     H --> S["Services: all the logic"]
-    M["MCP tools (later, effect/ai Toolkit)<br/>served inside the server"] --> S
+    M["MCP tools (effect/ai McpServer)<br/>cello mcp, and /mcp in the server"] --> S
 ```
 
 **The contract (`packages/contract`)** holds only schemas, no runtime logic:
@@ -235,7 +235,7 @@ Who is calling (actor, agent session, project) comes from the connection's sessi
 - an output formatter per command: short text by default, `--json` for the raw result
 - one table that turns each tagged error into a "what to do next" message
 
-**MCP later** uses `effect/ai` (McpServer and Toolkit), served by the Cello server itself at `/mcp`. Tools are defined from the same schemas and call the same services, with a per-session caller context like T3 Code's. No new API is needed.
+**MCP** (CEL-239) uses `effect/ai` McpServer: `cello mcp` over stdio, and the Cello server itself at `/mcp`. The tools call the same RPCs as the CLI, and `/mcp` credits each session to its MCP client. No new API was needed. See [docs/mcp.md](docs/mcp.md).
 
 ## Agent CLI
 
@@ -525,7 +525,7 @@ Decided 2026-11-14: Effect 4, the same library line as T3 Code. Two differences 
 | HTTP | Effect's HTTP server (platform-bun) | Serves the web app and the RPC WebSocket. `Host`/`Origin` and token checks run as middleware. |
 | Database | **SQLite** (WAL) through **`@effect/sql-sqlite-bun`**, migrations in code | Typed queries inside services, one transaction per command. FTS5 for search. |
 | CLI | **`effect/cli`** | Commands, flags and help. A helper derives simple flags from the RPC payload schemas. |
-| MCP (later) | **`effect/ai`** McpServer and Toolkit | Tools from the same schemas, served by the server at `/mcp` with a per-session caller context. |
+| MCP | **`effect/ai`** McpServer | The same tools over stdio (`cello mcp`) and at `/mcp` on the server, with a per-session caller. |
 | Web app | **React + Vite + TypeScript**, React Compiler on | A single-page app. No server rendering needed. No `useMemo` or `useCallback` (T3 Code's rule). |
 | Routing | **TanStack Router** | Typed routes and typed search params, which hold the view state. T3 Code uses it too. |
 | Server data in the browser | **Effect atoms** (`@effect/atom-react`) + pure reducers | Subscription atoms fed by streaming RPCs; command atoms with optimistic patches. |
@@ -838,6 +838,7 @@ Proposed; Lucas to confirm. Updated 2026-11-30.
 ## Alternatives weighed
 
 - **An MCP server as the agent interface.** Not chosen for v1: tool descriptions cost context in every session, it needs a process per conversation for identity, and it only serves agents. The CLI covers every agent with a shell plus humans and hooks. MCP stays possible as a thin layer over the same services.
+  - Changed 2026-12-02 (CEL-239): MCP is now a second door, and the CLI stays the first. Agents without a shell, and agents behind mcpproxy, had no way to reach the board. mcpproxy also answers the context cost, because it lists no tool until an agent searches for one. 20 tools cover every board action the CLI has, through the same RPCs. `cello mcp` serves them over stdio with the CLI's identity. The board serves them at `/mcp` over HTTP, behind its token, and credits each session to its MCP client ("via mcpproxy"). See [docs/mcp.md](docs/mcp.md).
 - **Keep GitHub Issues and Projects.** Rejected by author: not live, slow to work with, and Lucas doesn't need GitHub tracking for most work. Commit links plus a later GitHub integration cover what's needed.
 - **Markdown files in each repo as storage.** Not chosen: a cross-project board would read many folders, branches can conflict, and there's no event history to replay. SQLite plus an event log gives all three.
 - **Next.js.** Not chosen: Cello is one long-lived local process with WebSockets, and server rendering adds nothing. Vite + a Bun server is simpler.
