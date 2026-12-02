@@ -24,17 +24,35 @@ describe("Button's tooltip", () => {
     expect(html).not.toContain("tooltip")
   })
 
+  // React keeps a DOM node, and its focus, only while the element types down to it stay the same.
+  const shape = (element: ReactElement): unknown[] => {
+    const { children } = element.props as { children?: unknown }
+    const first = Array.isArray(children) ? children[0] : children
+    return isValidElement(first) ? [element.type, ...shape(first)] : [element.type]
+  }
+
   it("keeps its element while a tooltip given as a prop comes and goes, so a focused button keeps focus", () => {
-    // React keeps a DOM node, and its focus, only while the element types down to it stay the same.
-    const shape = (element: ReactElement): unknown[] => {
-      const { children } = element.props as { children?: unknown }
-      const first = Array.isArray(children) ? children[0] : children
-      return isValidElement(first) ? [element.type, ...shape(first)] : [element.type]
-    }
     const on = Button({ tooltip: "Copies the first 50, as shown", children: "Copy" })
     const off = Button({ tooltip: undefined, children: "Copy" })
     expect(shape(off)).toEqual(shape(on))
     expect(renderToStaticMarkup(off)).not.toContain('role="tooltip"')
+  })
+
+  it("turns its tooltip off and closed while the button is disabled, and on again after", () => {
+    // A disabled button gets no pointerleave in Chromium, and the library's hover leave does nothing once the tooltip
+    // is disabled, so an open bubble would stay. A closed one is held closed while disabled, then left to hover again.
+    const tooltipOf = (element: ReactElement) => element.props as { disabled?: boolean; open?: boolean }
+    expect(tooltipOf(Button({ tooltip: "Send", disabled: true, children: "Send" }))).toMatchObject({ disabled: true, open: false })
+    expect(tooltipOf(Button({ tooltip: undefined, children: "Send" }))).toMatchObject({ disabled: true, open: false })
+    const enabled = tooltipOf(Button({ tooltip: "Send", children: "Send" }))
+    expect(enabled.disabled).toBe(false)
+    expect(enabled.open).toBeUndefined()
+  })
+
+  it("keeps its element while the button turns disabled and back", () => {
+    const enabled = Button({ tooltip: "Send", children: "Send" })
+    const disabled = Button({ tooltip: "Send", disabled: true, children: "Send" })
+    expect(shape(disabled)).toEqual(shape(enabled))
   })
 
   it("works on a ButtonLink too", () => {

@@ -71,11 +71,16 @@ interface TooltipProps {
 // The aria-label stays the name; the tooltip describes the button (Chromium drops a description equal to the name).
 // A control given the prop at all keeps the wrapper while it's empty, so the element (and its focus) survives the
 // tooltip coming and going; one never given it renders bare.
-const withTooltip = (control: ReactElement, props: TooltipProps) => {
+//
+// It is off while empty or while the button is disabled, and held closed then: a disabled button gets no pointerleave
+// in Chromium and the library's hover leave does nothing once off, so a bubble open at that moment would stay (and
+// show again, unhovered, when it's turned back on). Leaving `open` unset again hands it back to hover and focus.
+const withTooltip = (control: ReactElement, props: TooltipProps, disabled?: boolean) => {
   if (!("tooltip" in props)) return control
   const { tooltip, shortcut } = props
+  const off = !tooltip || Boolean(disabled)
   return (
-    <Tooltip shortcut={shortcut} disabled={!tooltip}>
+    <Tooltip shortcut={shortcut} disabled={off} open={off ? false : undefined}>
       <TooltipTrigger render={control} />
       {tooltip ? (
         <TooltipContent side="bottom">
@@ -95,7 +100,7 @@ export type ButtonProps = Omit<ComponentProps<typeof BaseButton>, "className" | 
  */
 export function Button({ variant, size, type = "button", ...rest }: ButtonProps) {
   const { tooltip: _, shortcut: __, ...props } = rest
-  return withTooltip(<BaseButton type={type} {...props} className={buttonLook({ variant, size })} />, rest)
+  return withTooltip(<BaseButton type={type} {...props} className={buttonLook({ variant, size })} />, rest, props.disabled)
 }
 
 export type ButtonLinkProps = Omit<ComponentProps<"a">, "className" | "style" | "title"> & VariantProps<typeof buttonLook> & TooltipProps
