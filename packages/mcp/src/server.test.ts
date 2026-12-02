@@ -77,7 +77,7 @@ describe("an error with no sentence", () => {
   it.effect("reaches the agent as a plain sentence, with its message in the log", () =>
     Effect.gen(function* () {
       const log = logs()
-      const call = yield* clientOn({ "label.list": () => Effect.fail(new Error("SQLITE_IOERR: disk I/O error at /srv/cello/cello.db")) })
+      const call = yield* clientOn({ "label.list": () => Effect.fail({ _tag: "SqlError", message: "SQLITE_IOERR: disk I/O error at /srv/cello/cello.db" }) })
         .pipe(Effect.provide(log.layer))
       expect(yield* call("label_list", { project: "CEL" })).toEqual({ isError: true, text: UNEXPECTED })
       expect(log.lines.join("\n")).toContain("/srv/cello/cello.db")
