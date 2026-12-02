@@ -1,5 +1,5 @@
 // The whole server as one layer: lock → database → migrations → seed → services → RPC over a
-// WebSocket at /rpc on 127.0.0.1 (or CELLO_HOST, with a token: server/listen.ts, rpc/Auth.ts), comment and page files at /attachments/<id> (in <dataDir>/assets),
+// WebSocket at /rpc on 127.0.0.1 (or CELLO_HOST, with a token: server/listen.ts, rpc/Auth.ts), comment and page files at /attachments/<id> (in <dataDir>/assets), the MCP tools at /mcp,
 // plus the built web app when given, and the daily backup into <dataDir>/backups. It knows its build
 // (version, commit, start time, the web app's stamp) for open tabs to compare with theirs (CEL-37), and
 // records it in the build history before it serves (CEL-50). main.ts and
@@ -32,6 +32,7 @@ import * as ServerLock from "./server/ServerLock.ts"
 import * as Services from "./services.ts"
 import * as Attachments from "./web/Attachments.ts"
 import * as Login from "./web/Login.ts"
+import * as Mcp from "./web/Mcp.ts"
 import * as Uploads from "./web/Uploads.ts"
 import * as WebFiles from "./web/WebFiles.ts"
 
@@ -110,7 +111,9 @@ export const layer = (options: ServerOptions) => {
   const origins = AllowedOrigins.layer(allowedHosts)
   // AllowedOrigins is added first, so it runs first: a foreign page gets 403 before the token is checked (401).
   const access = token === undefined ? origins : Layer.mergeAll(Auth.layer(token), Login.layer(token)).pipe(Layer.provideMerge(origins))
-  const api = Layer.mergeAll(rpc, Attachments.layer, Uploads.layer, access)
+  // The MCP tools over HTTP (CEL-239), on the same handlers and caller middleware as /rpc.
+  const mcp = Mcp.layer(allowedHosts).pipe(Layer.provide(Handlers.layer), Layer.provide(CallerMiddleware.layer))
+  const api = Layer.mergeAll(rpc, mcp, Attachments.layer, Uploads.layer, access)
   const routes = options.web === undefined ? api : Layer.mergeAll(api, WebFiles.layer(options.web))
   const dailyBackup = options.autoBackup === false ? Layer.empty : BackupSchedule.layer
   return Layer.mergeAll(HttpRouter.serve(routes, { disableLogger: true }), recordPort, dailyBackup).pipe(

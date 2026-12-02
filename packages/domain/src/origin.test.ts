@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { cleanSource, sourceOf, terminalName } from "./origin.ts"
+import { cleanSource, mcpSourceOf, sourceOf, terminalName } from "./origin.ts"
 
 describe("sourceOf: which tool ran the CLI, from its environment (CEL-232)", () => {
   it.each([
@@ -40,5 +40,19 @@ describe("terminalName", () => {
     expect(terminalName("iTerm.app")).toBe("iTerm")
     expect(terminalName("vscode")).toBe("VS Code")
     expect(terminalName("WezTerm")).toBe("WezTerm")
+  })
+})
+
+describe("mcpSourceOf: a client of the board's /mcp, by the name it gave at initialize (CEL-239)", () => {
+  it("names the client the call came through, mcpproxy by its usual name", () => {
+    expect(mcpSourceOf("mcpproxy-go")).toBe("via mcpproxy")
+    expect(mcpSourceOf("claude-code")).toBe("via claude-code")
+  })
+
+  it("cleans the name like a header's, and falls back to MCP without one", () => {
+    expect(mcpSourceOf(" agent\u0007 ")).toBe("via agent")
+    expect(mcpSourceOf("x".repeat(200))).toHaveLength(80)
+    expect(mcpSourceOf("  ")).toBe("via MCP")
+    expect(mcpSourceOf(undefined)).toBe("via MCP")
   })
 })

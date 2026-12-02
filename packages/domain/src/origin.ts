@@ -77,3 +77,12 @@ export const cleanSource = (value: string | null | undefined): string | null => 
   const text = value?.replaceAll(/\p{Cc}/gu, "").trim().slice(0, MAX_SOURCE).trim()
   return text ? text : null
 }
+
+/** MCP client names (`clientInfo.name`) with a better-known name; anything else reads as it is. */
+const MCP_CLIENTS: ReadonlyMap<string, string> = new Map([["mcpproxy-go", "mcpproxy"]])
+
+/** The source of a call to the board's /mcp (CEL-239): "via mcpproxy", by the name the client gave at initialize. */
+export const mcpSourceOf = (clientName: string | undefined): string => {
+  const name = cleanSource(clientName) ?? "MCP"
+  return `via ${MCP_CLIENTS.get(name) ?? name}`.slice(0, MAX_SOURCE).trimEnd()
+}

@@ -39,7 +39,7 @@ export const oneCaller = Layer.effect(McpCallers)(
 /** What a client shows its model before any call: the workflow in short; the whole guide is a resource. */
 export const INSTRUCTIONS = `Cello is the human's task board. Work starts as a task: find it (task_list, cello_search) or create it with the human's words.
 - Start with cello_context: the project, its columns, labels, open milestones and recent activity.
-- A call without project uses the project of the folder this server runs in; pass project (a key like CEL) for another.
+- A call without project uses the project of the folder cello mcp runs in (over the board's /mcp there is none); pass project (a key like CEL) for another.
 - Before you plan or build, read the task (task_get) and what is linked to it (cello_related).
 - Move a task as work goes (task_update with column), and comment progress (task_comment). The column is the task's only state.
 - Pass the version task_get showed to task_update, so a change someone made since is refused instead of overwritten.

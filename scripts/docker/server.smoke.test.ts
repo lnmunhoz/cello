@@ -1,5 +1,5 @@
 // The self-hosting image (docker/server.Dockerfile, CEL-237) as the box runs it: a token, a data folder of its
-// own, the board's banner, and the token checked on /rpc. It needs Docker and a built image, so it runs only
+// own, the board's banner, and the token checked on /rpc and /mcp (CEL-239). It needs Docker and a built image, so it runs only
 // from `bun run test:docker:server`, which builds the image for this machine and names it in
 // CELLO_SERVER_IMAGE; `bun run test` skips it.
 import { spawn, spawnSync } from "node:child_process"
@@ -67,6 +67,38 @@ describe.skipIf(!image)("the server image", () => {
   it("lets the token through on an allowed host", async () => {
     const response = await fetch(`${url}/rpc`, { headers: { host: "cello.box", authorization: `Bearer ${token}` } })
     expect([401, 403]).not.toContain(response.status)
+  })
+
+  /** A JSON-RPC POST to /mcp on the allowed host, as mcpproxy sends one. */
+  const mcp = (body: unknown, headers: Record<string, string> = {}) =>
+    fetch(`${url}/mcp`, {
+      method: "POST",
+      headers: { host: "cello.box", "content-type": "application/json", accept: "application/json, text/event-stream", ...headers },
+      body: JSON.stringify(body),
+    })
+
+  it("refuses /mcp without the token", async () => {
+    const response = await mcp({ jsonrpc: "2.0", id: 0, method: "initialize", params: {} })
+    expect(response.status).toBe(401)
+  })
+
+  it("lists the MCP tools with the token", async () => {
+    const protocolVersion = "2025-11-25"
+    const auth = { authorization: `Bearer ${token}` }
+    const started = await mcp({
+      jsonrpc: "2.0",
+      id: 0,
+      method: "initialize",
+      params: { protocolVersion, capabilities: {}, clientInfo: { name: "smoke", version: "1.0.0" } },
+    }, auth)
+    expect(started.status).toBe(200)
+    const headers = { ...auth, "mcp-session-id": started.headers.get("mcp-session-id") ?? "", "mcp-protocol-version": protocolVersion }
+    expect((await mcp({ jsonrpc: "2.0", method: "notifications/initialized" }, headers)).status).toBe(202)
+    const listed = await mcp({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }, headers)
+    const text = await listed.text()
+    // A JSON body, or an event stream whose data line is the answer.
+    const json = listed.headers.get("content-type")?.includes("event-stream") ? text.split("\n").find((l) => l.startsWith("data:"))!.slice(5) : text
+    expect((JSON.parse(json) as { result: { tools: unknown[] } }).result.tools).toHaveLength(20)
   })
 
   it("keeps the board in the data folder", () => {
