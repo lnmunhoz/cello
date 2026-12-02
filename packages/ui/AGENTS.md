@@ -12,7 +12,9 @@ Cello's design system: the UI primitives, the design tokens and the motion timin
 
 - **Import from `@cello/ui`**, plus `@cello/ui/motion` for timings in JS. The app imports `@cello/ui/tokens.css` once, in `apps/web/src/index.css`.
 - **Primitives own their look.** Pick a `variant` or `size`; their props leave out `className` and `style`. Margins, widths and grid placement go on the parent element.
-- **Use the primitive for the control:** `<Button>` for a button, `<Input>`, `<SearchInput>` or `<Textarea>` for a field, `<Dialog>` for a modal, and `Checkbox`, `Switch`, `Select`, `Menu`, `Popover`, `Tooltip` for theirs. Raw `<button>`, `<input>` and `<dialog>` in the app are the old way, kept only in files the allow-list names.
+- **Use the primitive for the control:** `<Button>` for a button, `<Input>`, `<SearchInput>` or `<Textarea>` for a field (inside a `<Field>` for its label, hint and error), `<Dialog>` for a modal, and `Checkbox`, `Switch`, `Select`, `Menu`, `Popover`, `Tooltip`, `Collapsible` and `ScrollArea` for theirs. A button that isn't button-shaped has its own: `RowButton` for a row of several pieces, `ImageButton` for a picture that opens large, `ChipButton` for a chip you press. Raw `<button>`, `<input>` and `<dialog>` in the app are the old way, kept only in files the allow-list names.
+- **Name a button on hover with its `tooltip` prop**, never a native `title`; `shortcut` adds its keys to the tooltip and `aria-keyshortcuts`. An icon button keeps its `aria-label` too.
+- **Keyboard shortcuts** come from here as well: `useShortcut`, `useShortcutHint` and `formatShortcut` are the library's, re-exported.
 - **Variant or new component:** the same control with another look (a tone, a density, a toolbar size) is a variant in its `variants()` table. Different behaviour, parts, role or props is a new component.
 - **Behaviour comes from `@ui-sdk/react`** (vercel-labs/ui). Before writing focus handling, dismissal, keyboard navigation, positioning or ARIA by hand, find the part in `node_modules/@ui-sdk/react/docs/llms.txt` (from this folder) and read its page in `docs/components/`. Wrap it here with our look.
 - **Tokens only.** Colours, shadows and the font are the utilities `src/tokens.css` defines (`bg-surface`, `text-muted`, `border-line`, `bg-accent`, `shadow-card`, `shadow-pop`). A new colour is a token in `:root`, `.dark` and `@theme inline`, never a hex in a class. Sizes and spacing use Tailwind's scale; an arbitrary value (`h-[52px]`) only where no step fits.
@@ -46,5 +48,5 @@ Tailwind finds the classes in this folder through the `@source` line in `src/tok
 
 ## What enforces this
 
-- `scripts/ui-rules.test.ts`: no `className` on a `@cello/ui` component in the app, no new raw `<button>`, no `@ui-sdk/*` import outside this package. Its allow-lists only shrink: convert a file, then delete its line.
+- `scripts/ui-rules.test.ts`: no `className` on a `@cello/ui` component in the app, no native `title` on a Button, no new raw `<button>`, no `@ui-sdk/*` import outside this package. Its allow-lists only shrink: convert a file, then delete its line.
 - `scripts/boundaries.test.ts`: what this package may import, and that only the web app imports it.
