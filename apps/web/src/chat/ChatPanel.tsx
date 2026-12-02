@@ -4,13 +4,14 @@
 import { projectsOf } from "@cello/client/sync/selectors"
 import { formatTaskKey } from "@cello/domain/taskKey"
 import { Button, ResizeHandle, type WidthRule } from "@cello/ui"
+import { useAtomMount } from "@effect/atom-react"
 import { useNavigate, useParams } from "@tanstack/react-router"
 import { Maximize2Icon, PanelLeftIcon, PanelRightIcon, SquarePenIcon, XIcon } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { useBoard, useWorkspaceId } from "../lib/hooks.ts"
 import { useViewerItem } from "../viewer/store.ts"
 import { viewerTaskOf } from "../viewer/viewer.ts"
-import { chatCommand, useDesktopChat } from "./chatAtom.ts"
+import { chatAtom, chatCommand, useDesktopChat } from "./chatAtom.ts"
 import { ChatComposer } from "./ChatComposer.tsx"
 import { ChatMark } from "./ChatMark.tsx"
 import {
@@ -31,7 +32,10 @@ import {
   syncPickedProject,
   type ChatSide,
 } from "./panelState.ts"
+import { panelThreadsAtom } from "./homeFlow.ts"
 import { ThreadsMenu } from "./ThreadsMenu.tsx"
+
+const panelThreads = panelThreadsAtom(chatAtom, chatCommand)
 
 export function ChatPanel({
   routeProjectKey,
@@ -59,6 +63,8 @@ export function ChatPanel({
   readonly onClose: () => void
 }) {
   const store = useDesktopChat()
+  // Refresh threads when the panel opens or becomes ready.
+  useAtomMount(panelThreads)
   const board = useBoard()
   const workspaceId = useWorkspaceId()
   const viewerItem = useViewerItem()
@@ -99,19 +105,16 @@ export function ChatPanel({
   const isInitialChecking = isChatInitialChecking(store)
   const isUnavailable = status === "off" || SETUP_STATUSES.has(status) || isInitialChecking
 
-  // Refresh threads when the panel opens or becomes ready.
-  useEffect(() => {
-    if (status === "ready") chatCommand({ kind: "listThreads" })
-  }, [status])
-
-  // Focus the composer when opening an empty ready thread or starting a new chat.
+  // Focus the composer when opening an empty ready thread or starting a new chat. An effect: focus is the DOM's, and
+  // the composer's textarea exists only once this has rendered.
   const emptyLive = !isUnavailable && status === "ready" && chat?.mode === "live" && chat.items.length === 0 && pendingSend === null
   useEffect(() => {
     if (emptyLive) textareaRef.current?.focus({ preventScroll: true })
   }, [emptyLive, chat?.sessionId])
 
   // Esc stops a running turn only when focus is inside the chat panel or on body with nothing else open.
-  // Bubble phase so viewer, dialogs, popups, open rows, task panel and keyboard card moves always win first.
+  // Bubble phase so viewer, dialogs, popups, open rows, task panel and keyboard card moves always win first. An effect:
+  // it listens on the window, for as long as a turn runs.
   useEffect(() => {
     if (!running) return
     const onKeyDown = (e: KeyboardEvent) => {
