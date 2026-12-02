@@ -531,7 +531,7 @@ Decided 2026-11-14: Effect 4, the same library line as T3 Code. Two differences 
 | Server data in the browser | **Effect atoms** (`@effect/atom-react`) + pure reducers | Subscription atoms fed by streaming RPCs; command atoms with optimistic patches. |
 | Screen-only state | **Zustand** | Presence, cursors, animation queues, selection. Readable outside React. |
 | UI behaviors | **UI SDK** (`@ui-sdk/react`, `@ui-sdk/core`) | Headless and accessible: drag and drop across lists (`createTransfer`), menus, command menu, combobox, date picker, popovers, toasts, tabs. Has a kanban example to start from. |
-| Styling | **Tailwind CSS** | UI SDK is unstyled; Tailwind styles it. Primitives in `components/ui` own their look through variants. Light and dark themes from the start. |
+| Styling | **Tailwind CSS** | UI SDK is unstyled; Tailwind styles it. Primitives in `packages/ui/src` own their look through variants. Light and dark themes from the start. |
 | Animation | **Motion** (motion.dev) | Layout animations for cards moving between columns, springs for the cursor. Only on events: an idle board runs no animation. |
 | Editor | Markdown textarea with preview at first | Simple, and easy to animate agent edits. Tiptap later (T3 Code uses it). |
 | Tests | **`@effect/vitest`** (`it.effect` with a test clock), Vitest browser mode, **Playwright** end to end with videos | No sleeps or timeouts in tests. |
@@ -545,10 +545,11 @@ cello/
 ├─ apps/
 │  ├─ server/        # the `cello` binary: services, RPC handlers, HTTP, event sink,
 │  │                 #   outbox worker, backups, persistence; src/cli/ holds the CLI
-│  └─ web/           # React app; components/ui primitives own their look
+│  └─ web/           # React app; its primitives (packages/ui) own their look
 ├─ packages/
 │  ├─ contract/      # Effect Schema: entities, events, RPC groups, errors, task keys. No runtime logic
 │  ├─ client/        # RPC client, session headers, snapshot + stream sync, reducers, command atoms
+│  ├─ ui/            # primitives over UI SDK; each owns its look through variants
 │  └─ shared/        # pure helpers used by more than one package, each with unit tests; subpath exports, no barrel
 ├─ docs/reference/   # reference screenshots
 ├─ docs/internals/   # decisions and cross-cutting constraints only
@@ -576,7 +577,7 @@ T3 Code (`~/projects/t3code`) is a local server with web, desktop and mobile cli
 
 **UI**
 
-- **Primitives own their look.** `components/ui` components take a `variant` or `size`; nobody restyles them with `className`. Layout classes go on the parent. Larger pieces compose small slots.
+- **Primitives own their look.** `packages/ui/src` components take a `variant` or `size`; nobody restyles them with `className`. Layout classes go on the parent. Larger pieces compose small slots.
 - **React Compiler on; no `useMemo` or `useCallback`.** Effects are only for syncing with something outside React.
 - **No animation that repaints all the time**, because it pegs the GPU on high-refresh screens. For Cello: cursors and card moves animate only when an event arrives, and an idle board runs no animation at all.
 
@@ -815,7 +816,7 @@ Proposed; Lucas to confirm. Updated 2026-11-30.
 
 ## Analysis: risks and trade-offs
 
-- **UI SDK is beta** (`0.1.0-beta.2`). Its API may change under us. Fix: pin the version, and wrap it in our own components (`apps/web/src/components/ui/*`) so a change touches one folder. Fallback for drag and drop: dnd-kit.
+- **UI SDK is beta** (`0.1.0-beta.2`). Its API may change under us. Fix: pin the version, and wrap it in our own components (`packages/ui/src/*`) so a change touches one folder. Fallback for drag and drop: dnd-kit.
 - **Effect has a learning curve.** Generators, services and layers take time for Lucas and for reviewing agent code. Fix: copy T3 Code's patterns and its AGENTS.md service rules, and keep Effect's LLM docs in the repo for agents (T3 Code keeps them in `.repos/effect/`).
 - **Effect 4 is new.** Most examples online are for v3. T3 Code runs the 4.1 line, and Cello pins the same line.
 - **Optimistic writes are hand-built.** The command atoms apply a patch, wait for the matching event and roll back on failure. T3 Code's command atoms are the model; M1 covers this with tests.
