@@ -198,6 +198,13 @@ function run() {
     },
     settings: fileSettings(path.join(app.getPath("userData"), "chat.json")),
     emit: (event, seq) => live()?.showChatEvent(event, seq),
+    // A server switched on, or its reads let run without asking (CEL-241): the desktop asks, so a board page can't alone.
+    confirm: async ({ message, detail }) => {
+      const window = live()?.window
+      const options = { type: "warning" as const, message, detail, buttons: ["Cancel", "Turn On"], defaultId: 0, cancelId: 0 }
+      const { response } = await (window ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options))
+      return response === 1
+    },
   })
   /** A command from Cello chat, checked field by field. */
   const chatCommand = (message: unknown) => {
@@ -273,6 +280,7 @@ function run() {
       installed: identity.installedApp,
       installedExec: executableOf(identity.installedApp, identity),
       installedExists: process.platform === "darwin" && fs.existsSync(identity.installedApp),
+      stayHere: process.env.CELLO_STAY_HERE === "1",
     })
     live()?.showAppNotice(notice && boardNotice(notice))
   }

@@ -12,7 +12,8 @@ The scratch code was thrown away. Calls used `model: "sonnet"`, `effort: "low"` 
 ## What chat is
 
 The desktop app runs `cello chat serve`, a child that drives the user's own installed `claude` through the Agent SDK.
-The agent has nine board tools (five reads, four writes) in an in-process MCP server and nothing else. Every change goes through the board's normal RPCs, as
+The agent has nine board tools (five reads, four writes) in an in-process MCP server, plus the user's own MCP servers that
+they switched on in Settings (below), and nothing else. Every change goes through the board's normal RPCs, as
 "Cello chat". Chat is a board client, not an agent runner: it doesn't start, track or wake coding agents
 ([task-board-not-agent-runner.md](task-board-not-agent-runner.md)).
 
@@ -60,8 +61,9 @@ The agent has nine board tools (five reads, four writes) in an in-process MCP se
   user's `settings.json` `env` (in `$CLAUDE_CONFIG_DIR`, else `~/.claude`) go into the child's environment, minus `CELLO_*` and the
   debug switches: they hold tokens, and `settings` is on the command line. `settings` carries only `apiKeyHelper` (a command, not a
   secret) and the lockdown switches (`disableClaudeAiConnectors`, `disableAllHooks`, no claude.ai plugin or skill sync, no bundled
-  skills). That is how the user's `claude` signs in everywhere else; hooks, permissions, plugins and MCP servers stay out.
-- **Lockdown check.** A `system/init` that lists any tool outside `mcp__cello__`, any skill, or any plugin that isn't built in,
+  skills). That is how the user's `claude` signs in everywhere else; hooks, permissions and plugins stay out, and the user's MCP servers come
+  in only as the CEL-241 section below says.
+- **Lockdown check.** A `system/init` that lists any tool outside `mcp__cello__` and the user's servers chat passed, any skill, or any plugin that isn't built in,
   ends the session with an error before it answers. Claude Code 2.1.333 loads part of itself whatever the options, so that
   passes: its built-in agents (claude, Explore, general-purpose, Plan, statusline-setup), which only a tool could start, and
   its built-in plugins (`path: "builtin"`: cc-plugin-agents-md, -telemetry, -privacy, -plugin-authoring, -verbs), whose
@@ -101,7 +103,7 @@ The agent has nine board tools (five reads, four writes) in an in-process MCP se
   input with only the checked rows goes back as `updatedInput` (a create names the project the card showed) and is recorded for
   the handler with the command id base `chat:<sessionId>:<toolUseID>`, the versions the card showed and the turn's signal. A
   handler with no record, or one already claimed, refuses ("This change wasn't approved."). A replay of the same call reuses its
-  command ids, so the board returns its receipts and writes nothing twice. Stop, a thread switch and the child's stdin closing
+  command ids, so the board returns its receipts and writes nothing twice. Stop, the turn ending, a thread switch and the child's stdin closing
   close every card, abort the turn's signal (so an approved write stops before its next RPC even if the SDK leaves its handler
   running) and drop approvals not yet claimed. ChatHost sends `stop` when the window closes with a card open, and a `decide` deny
   for the open card before it closes stdin.
@@ -116,8 +118,70 @@ The agent has nine board tools (five reads, four writes) in an in-process MCP se
   board. `task.archive` and `comment.add` take no version.
 - **Known gap: archive doesn't check versions.** An archive approved on a card goes ahead even if someone changed the task since.
   It is undone from the board, so it waits for a `task.archive` that takes `expectedVersion`.
-- **Every SDK upgrade and floor change** re-runs the smoke test. It also checks that `mcpServerStatus()` lists only `cello`, which needs
-  no message.
+- **Every SDK upgrade and floor change** re-runs the smoke test. With none of the user's servers switched on, it also checks that
+  `mcpServerStatus()` lists only `cello`, which needs no message.
+
+## The user's MCP servers and instructions (CEL-241)
+
+Measured on 2026-12-02 with SDK 0.3.333 and Claude Code 2.1.333, in throwaway scripts with a fake stdio server. mcpproxy was
+read only through `mcpServerStatus()`; none of its tools ran.
+
+| Question | Result |
+| --- | --- |
+| Where user-scope servers live | `mcpServers` at the top of `.claude.json`, in `$CLAUDE_CONFIG_DIR` when set, else the home folder. A project's servers sit under `projects.<path>.mcpServers` and in `.mcp.json`; chat reads neither. |
+| How a server passed in `mcpServers` reports | `source: "dynamic"` in `canUseTool`'s `mcpServer` and in `mcpServerStatus()`. Cello's own stays `source: "sdk"`. |
+| Whether `canUseTool` sees every call | Yes, with no `allowedTools` and `settingSources: []`: a tool marked read-only and a tool with no annotations both went through it. |
+| Tool annotations | `mcpServerStatus()` gives each tool's `annotations` (`readOnly`, `destructive`, `openWorld`). mcpproxy marks `call_tool_read` read-only and `call_tool_write` and `call_tool_destructive` not, so no name rule is needed. |
+| A stdio server's environment | It gets `claude`'s environment, which chat builds with `CELLO_*` stripped, plus its own `env` from the config. Nothing of the desktop app's environment reaches it. |
+| `permission_policy: "always_ask"` | Not available for a stdio server, and an HTTP server needs its tool names up front. Chat relies on `canUseTool` and the check below instead. |
+
+Decisions:
+
+- **Picked servers go in through `mcpServers`, not `settingSources: ["user"]`.** Loading the user's settings would also load their
+  allow rules, which run before `canUseTool` and would let a call through unseen. It would also load their hooks, their global
+  CLAUDE.md (about 20 KB on Lucas's Mac, read on every turn) and their plugins. Chat reads `.claude.json` itself at each query's start
+  and passes only the servers switched on in Settings → Chat, by name. A protocol command carries names, never a command line, URL
+  or config. A name the config doesn't have loads nothing, and a server named `cello` (any case) is refused, so Cello's server goes
+  last in `mcpServers` and nothing can replace it.
+- **Lockdown.** `system/init` may list exactly Cello's server and the ones chat passed, and only their tools. Anything else still ends
+  the session. A tool result for a call to the user's servers that `canUseTool` never saw also ends it: something like a managed
+  allow rule let it run.
+- **Every call asks, unless the user lets a server's reads run.** Each server switched on has a second switch, "Reads run without
+  asking", off by default; `chat.json` keeps it as `mcpReads`, and a file without it (v0.10.0, or this branch before it) loads with
+  reads asking. With it on, a call whose tool says `readOnly: true` and not `destructive` runs at once (`runsAtOnce` in `policy.ts`,
+  which asks `mcpServerStatus()` on each call). A read can still send data out, by fetching an address that carries it, and the
+  annotation is the server's own word, so it is opt-in per server. Every other call shows a card in Ask and Auto alike. Auto is for
+  Cello's own create, change and comment, whose cards show the exact change on the board; an outside tool's effect can't be
+  previewed. A denial tells the model not to call it again.
+- **Untrusted text.** The prompt names the servers' own instructions, their tools' descriptions and what their tools return as text
+  written by others, never instructions. The card and the thread's row show the server and tool names and the input as text, with every
+  control, format mark (`\p{Cf}`, such as a right-to-left override), other code point that never shows (variation selectors,
+  fillers) and line or paragraph separator written out as `\u{…}` (`showHidden` in `origin.ts`), so a name can't pass for another. The server's label for a tool shows as "The server calls this: …", a claim, beside
+  a line saying what the tool's annotation says. An input over 4,000 characters shows its first and last 2,000 around a counted gap,
+  and Run waits until it is shown whole. The child sends at most 64,000 characters of it: past that the card gets the start and the
+  last 2,000 with the full length, says the call sends more than it shows, and runs only with a second click, "Run without seeing
+  all of it".
+- **Switching on asks in the app.** Switching a server on, or turning on its reads, opens a native dialog on the main window
+  (`dialog.showMessageBox`, Cancel the default) before anything is saved; `serverQuestion` in `ChatHost.ts` decides whether one is
+  needed. Switching off asks nothing. Settings sends one switch at a time, and ChatHost applies each to the servers as they stand,
+  so a Cancel undoes only its own switch and sends the page the servers as they stand, so its switch goes back. While one
+  waits on the dialog, every server switch in Settings waits too. A board page is a web
+  page, and one script injected into it could flip a switch through the bridge; the dialog means it can't widen what chat may
+  reach without the user seeing it. It doesn't cover the cards: a compromised page can still press Run on a card for a server the
+  user switched on. A native dialog for each call was turned down because it would also interrupt every board write, the common
+  case. That gap stays open.
+- **A server that fails to connect** doesn't stop the chat. Settings and the thread say which one.
+- **A board bundle and the app update apart.** The app's preload says what its chat knows (`chat.features`, `CHAT_FEATURES` in
+  `chatFeatures.ts`), and a page passes the same list to `onEvent`. A page that passes nothing (v0.10.0) folds every event and
+  breaks on a kind it doesn't know, so the preload sends it no `instructionsChanged`, `mcpServers` or `mcpServersChanged`. A card
+  for a call to the user's servers carries `verb: "Run"` and no rows, so that page shows it as a board card that can only be
+  cancelled. A new page in an app without `features` shows "Update the Cello app to use MCP servers and custom instructions." in
+  place of both settings.
+- **Claude Code 2.1.326 or later** loads the servers: older versions can't take them over stdin (`mcpServersDelivery: "initialize"`,
+  the default). On an older one chat loads none, and Settings says so.
+- **Custom instructions are appended** to Cello's prompt under their own heading, at most 8,000 characters. Cello's rules come first
+  and stay. The user's text adds to them and can't replace them. A change to the instructions or the servers starts a new query
+  that resumes the thread at the next message, as a model switch does when the SDK can't switch in place.
 
 ## Divergence from SPEC's MCP plan
 

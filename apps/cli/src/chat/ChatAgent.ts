@@ -4,16 +4,32 @@
 // message carries a current `<board_context>`. Reads run; each write waits for Lucas to approve its card, unless
 // the approval mode is `auto` and the write isn't an archive (policy.ts). The model and effort picked in the panel
 // apply from the next message: the live query switches before it gets it, or, if it can't, a new one resumes the thread.
+// The MCP servers switched on in Settings and the user's own instructions (CEL-241) are fixed per query: a change
+// to either starts a new query that resumes the thread at the next message. A call to one of those servers runs at
+// once when its tool says it only reads, and shows a card otherwise, in either approval mode (policy.ts).
 //
 // Every SDK call can fail (a deleted transcript, a claude that exits): each becomes an `error` event with a short
 // sentence of ours, never claude's own error text, which can carry its stderr and an apiKeyHelper's output.
 import { messageOf } from "@cello/domain/error"
+import { createHash } from "node:crypto"
 import * as fs from "node:fs"
 import { CelloClient } from "@cello/client/client"
 import type { BoardState } from "@cello/client/sync/applyEvents"
 import { follow, sourceFromClient } from "@cello/client/sync/follow"
-import { type ApprovalMode, type ChatCommand, type ChatEffort, type ChatEvent, type ChatModel, DEFAULT_EFFORT, DEFAULT_MODEL } from "@cello/domain/chat"
-import { CLAUDE_FLOOR, type ClaudeProbe, type SignIn } from "@cello/host/claudeCode"
+import {
+  type ApprovalMode,
+  type ChatCommand,
+  type ChatEffort,
+  type ChatEvent,
+  type ChatModel,
+  DEFAULT_EFFORT,
+  DEFAULT_MODEL,
+  EXTERNAL_DENIED,
+  MCP_FLOOR,
+  type McpServerInfo,
+} from "@cello/domain/chat"
+import { showHidden } from "@cello/domain/origin"
+import { atLeast, CLAUDE_FLOOR, type ClaudeProbe, type SignIn } from "@cello/host/claudeCode"
 import type { Flavor } from "@cello/release/flavor"
 import { olderBoardText } from "@cello/release/updates"
 import * as Context from "effect/Context"
@@ -29,11 +45,12 @@ import { limitsFor, type TaskActions } from "@cello/client/TaskActions"
 import { boardContext, type ChatScope } from "./boardContext.ts"
 import { type CanUseTool, type ChatQuery, ClaudeQuery, type Options, type QueryOptions, type SDKMessage, type SDKUserMessage } from "./ClaudeQuery.ts"
 import { claudeEnv } from "./env.ts"
-import { appliesAtOnce, approvalBook, CANCELLED, cardQueue, CLOSED, toolPolicy, type WriteTool } from "./policy.ts"
+import { chosenServers, type FoundServer, type ServerConfig, serverList } from "./mcpServers.ts"
+import { appliesAtOnce, approvalBook, CANCELLED, cardQueue, CLOSED, runsAtOnce, toolPolicy, type WriteTool } from "./policy.ts"
 import { type Preview, previewOf } from "./preview.ts"
-import { SYSTEM_PROMPT } from "./prompt.ts"
+import { systemPrompt } from "./prompt.ts"
 import { chatFolder, itemsOf, seedText, threadsOf, threadTitle } from "./threads.ts"
-import { type ChatTool, readTools, startSummary, stringField, toolErrorText, ToolProblem, type WriteResult } from "./tools.ts"
+import { cardInput, type ChatTool, cut, externalError, externalSummary, readTools, splitToolName, startSummary, stringField, toolErrorText, ToolProblem, type WriteResult } from "./tools.ts"
 import { keptInput, parseWriteInput, type WriteInput, writeTools } from "./writeTools.ts"
 
 type Env = Readonly<Record<string, string | undefined>>
@@ -53,7 +70,10 @@ const BUILT_IN = [
   "ProposeGoal", "OfferChromeSetup",
 ]
 
-/** Every option that keeps chat's `claude` to Cello's tools: nothing from the user's setup but the sign-in. */
+/**
+ * Every option that keeps chat's `claude` to Cello's tools and the user's servers switched on: nothing else from
+ * the user's setup but the sign-in.
+ */
 export const queryOptions = (input: {
   readonly claude: Pick<Found, "path" | "PATH">
   readonly cwd: string
@@ -64,6 +84,9 @@ export const queryOptions = (input: {
   readonly canUseTool: CanUseTool
   readonly model: ChatModel
   readonly effort: ChatEffort
+  /** The user's servers to load, by name (mcpServers.ts). */
+  readonly servers: Readonly<Record<string, ServerConfig>>
+  readonly instructions: string
 }): QueryOptions => ({
   // Claude Code's aliases: each follows its current model of that kind.
   model: input.model,
@@ -87,6 +110,7 @@ export const queryOptions = (input: {
     disableBundledSkills: true,
   },
   celloTools: input.tools,
+  userServers: input.servers,
   permissionMode: "default",
   // No allowedTools: an entry there runs the tool before canUseTool can check which server it came from.
   canUseTool: input.canUseTool,
@@ -94,7 +118,7 @@ export const queryOptions = (input: {
   verbatimPrompts: true,
   extraArgs: { "disable-slash-commands": null },
   includePartialMessages: true,
-  systemPrompt: SYSTEM_PROMPT,
+  systemPrompt: systemPrompt(Object.keys(input.servers), input.instructions),
   cwd: input.cwd,
   // Counts per user message in streaming input; a trip ends that turn only.
   maxTurns: 15,
@@ -102,18 +126,22 @@ export const queryOptions = (input: {
 })
 
 /**
- * What a session loaded beyond Cello's tools, from its `system/init` message; null when nothing. The lockdown
- * rests on `tools: []` and `settingSources: []`: a claude that ignores them must not get a turn. Part of Claude Code
- * itself passes, as it loads whatever the options: its built-in agents (only a tool, refused here, can start one)
- * and its built-in plugins (path `builtin`; their hooks are off and their tools, skills and servers would show).
+ * What a session loaded beyond Cello's tools and the user's servers it was given (`servers`), from its `system/init`
+ * message; null when nothing. The lockdown rests on `tools: []` and `settingSources: []`: a claude that ignores them
+ * must not get a turn. Part of Claude Code itself passes, as it loads whatever the options: its built-in agents (only
+ * a tool, refused here, can start one) and its built-in plugins (path `builtin`; their hooks are off and their tools,
+ * skills and servers would show).
  */
 export const lockdownBreach = (init: {
   readonly tools: ReadonlyArray<string>
+  readonly mcp_servers?: ReadonlyArray<{ readonly name: string }>
   readonly skills?: ReadonlyArray<string>
   readonly plugins?: ReadonlyArray<{ readonly name: string; readonly path?: string }>
-}): string | null => {
+}, servers: ReadonlyArray<string> = []): string | null => {
+  const allowed = ["cello", ...servers]
   const extra = [
-    ...init.tools.filter((t) => !t.startsWith("mcp__cello__")),
+    ...init.tools.filter((t) => !allowed.some((name) => t.startsWith(`mcp__${name}__`))),
+    ...(init.mcp_servers ?? []).filter((s) => !allowed.includes(s.name)).map((s) => `server ${s.name}`),
     ...(init.skills ?? []).map((s) => `skill ${s}`),
     ...(init.plugins ?? []).filter((p) => p.path !== "builtin").map((p) => `plugin ${p.name}`),
   ]
@@ -140,6 +168,8 @@ export interface ChatConfig {
   readonly emit: (event: ChatEvent) => void
   readonly findClaude: () => Promise<ClaudeProbe>
   readonly signIn: () => SignIn
+  /** The MCP servers in the user's Claude Code config (mcpServers.ts `serverReader`), read at each message. */
+  readonly readMcpServers: () => Promise<ReadonlyArray<FoundServer>>
   readonly now: () => number
   readonly timeZone: string
 }
@@ -190,6 +220,14 @@ interface Live {
   /** What its next message runs on. */
   model: ChatModel
   effort: ChatEffort
+  /** The user's servers it loaded. */
+  readonly servers: ReadonlyArray<string>
+  /** Every server in the config when it started, for Settings' list once claude says how each connected. */
+  readonly found: ReadonlyArray<FoundServer>
+  /** What it started with (fixedOf): a change to any of it needs a new query. */
+  readonly fixed: string
+  /** Calls to the user's servers canUseTool saw: one that ran without it ends the session. */
+  readonly asked: Set<string>
 }
 
 /** Ends a query and its `claude`; its messages are ignored from here on. */
@@ -219,6 +257,18 @@ const STATUS_TEXT = {
 
 const otherError = (message: string): ChatEvent => ({ kind: "error", error: "other", message, resetsAt: null })
 
+/**
+ * What a query is fixed to, to tell when it changed: the instructions, each server's config as loaded (a fixed URL,
+ * a new token, `claude mcp add`) and whether claude could take them (`claude update`). A hash, so the configs'
+ * secrets sit in no field of ours.
+ */
+const fixedOf = (instructions: string, servers: Readonly<Record<string, ServerConfig>>, canLoad: boolean) =>
+  createHash("sha256").update(JSON.stringify([instructions, Object.entries(servers).sort(([a], [b]) => a.localeCompare(b)), canLoad])).digest("hex")
+
+/** Claude Code's word for a server's state, as Settings shows it. */
+const serverStatus = (status: string): McpServerInfo["status"] =>
+  status === "connected" || status === "pending" || status === "needs-auth" ? status : "failed"
+
 const textOf = (content: unknown): string =>
   typeof content === "string" ? content : Array.isArray(content) ? content.map((b) => stringField(b, "text") ?? "").join("") : ""
 
@@ -229,6 +279,9 @@ export class ChatAgent extends Context.Service<ChatAgent, {
   readonly decide: (command: Extract<ChatCommand, { kind: "decide" }>) => Effect.Effect<void>
   readonly setApprovalMode: (mode: ApprovalMode) => Effect.Effect<void>
   readonly setModel: (model: ChatModel, effort: ChatEffort) => Effect.Effect<void>
+  readonly setInstructions: (text: string) => Effect.Effect<void>
+  readonly setMcpServers: (names: ReadonlyArray<string>, reads: ReadonlyArray<string>) => Effect.Effect<void>
+  readonly refreshMcpServers: () => Effect.Effect<void>
   readonly newChat: (seed: string | undefined) => Effect.Effect<void>
   readonly listThreads: () => Effect.Effect<void>
   readonly openThread: (sessionId: string) => Effect.Effect<void>
@@ -262,6 +315,14 @@ export class ChatAgent extends Context.Service<ChatAgent, {
       /** Read as each message is sent: a switch never changes a reply already running. */
       let model: ChatModel = DEFAULT_MODEL
       let effort: ChatEffort = DEFAULT_EFFORT
+      /** Added after Cello's prompt; read as each query starts. */
+      let instructions = ""
+      /** The user's servers switched on, by name; read as each query starts. */
+      let serverNames: ReadonlyArray<string> = []
+      /** The servers whose reads run without asking: read at each call, so a change needs no new query. */
+      let serverReads: ReadonlyArray<string> = []
+      /** What the last query's claude said of each server switched on. */
+      const serverStatuses = new Map<string, McpServerInfo["status"]>()
       /** A title given before the thread's first message: it starts with it. */
       let pendingTitle: string | null = null
       /** An old thread's summary, sent with each message until one turn succeeds. */
@@ -271,8 +332,8 @@ export class ChatAgent extends Context.Service<ChatAgent, {
       let chatScope: ChatScope = { workspaceId: "", projectKey: null, taskKey: null }
       let board: { readonly workspaceId: string; state: BoardState; connection: "live" | "reconnecting" } | null = null
       let boardFiber: Fiber.Fiber<void, unknown> | null = null
-      /** Each tool row's line: its start, then what the handler found, and a write's items. */
-      const results = new Map<string, { readonly summary: string; readonly write?: WriteResult }>()
+      /** Each tool row's line: its start, then what the handler found, and a write's items; `server`: one of the user's. */
+      const results = new Map<string, { readonly summary: string; readonly write?: WriteResult; readonly server?: string }>()
       /** Tool calls whose row already has its result: a write that finishes later (after Stop) reports again. */
       const resultSent = new Set<string>()
       const toolFinished = (toolUseId: string, ok: boolean, summary: string, write: WriteResult | undefined) =>
@@ -324,10 +385,13 @@ export class ChatAgent extends Context.Service<ChatAgent, {
        * it is when the card reaches the front) the card approves itself with every row, on the same path, so the
        * handler's checks and the queue's order hold.
        */
-      const approve = async (tool: WriteTool, raw: unknown, toolUseId: string, signal: AbortSignal) => {
+      const approve = async (tool: WriteTool, raw: unknown, toolUseId: string, sdkSignal: AbortSignal) => {
         const parsed = parseWriteInput(tool, raw)
         if ("problem" in parsed) return { behavior: "deny" as const, message: parsed.problem }
         const turnSignal = turn?.aborts.signal
+        // A call after its turn ended has no card to wait on.
+        if (turnSignal === undefined) return { behavior: "deny" as const, message: CLOSED }
+        const signal = AbortSignal.any([sdkSignal, turnSignal])
         let preview: Preview | null = null
         const answer = await cards.ask(async () => {
           const read = await Effect.runPromiseWith(services)(Effect.exit(cardOf(tool, parsed.input, signal)))
@@ -340,18 +404,77 @@ export class ChatAgent extends Context.Service<ChatAgent, {
         const { rows, versions } = preview as Preview
         const input = keptInput(tool, (preview as Preview).input, answer.kept)
         const unchecked = rows.filter((r) => !answer.kept.includes(r.index)).map((r) => r.key ?? r.title)
-        book.record(toolUseId, { tool, input, baseId: `chat:${sessionId}:${toolUseId}`, versions, unchecked, ...(turnSignal ? { signal: turnSignal } : {}) })
+        book.record(toolUseId, { tool, input, baseId: `chat:${sessionId}:${toolUseId}`, versions, unchecked, signal: turnSignal })
         return { behavior: "allow" as const, updatedInput: input }
       }
 
-      const canUseTool: CanUseTool = async (toolName, input, options) => {
-        const decision = toolPolicy(toolName, options.mcpServer)
+      /**
+       * A call to one of the user's servers: it runs when the user let that server's reads run without asking and its
+       * tool says, now, that it only reads (asked each call, so a server that reconnected with other tools is read
+       * again); anything else waits for a card, in either mode.
+       */
+      const external = async (handle: Live, server: string, tool: string, input: Parameters<CanUseTool>[1], options: Parameters<CanUseTool>[2]) => {
+        handle.asked.add(options.toolUseID)
+        const turnSignal = turn?.aborts.signal
+        const status = await handle.query.mcpServerStatus().catch(() => [])
+        // Closed or its turn over while it was read (a thread switch, the lockdown, Stop, a result): its card would
+        // land on whatever comes next.
+        if (handle.closed || turnSignal === undefined || turnSignal.aborted) return { behavior: "deny" as const, message: CLOSED }
+        const annotations = status.find((s) => s.name === server && s.source !== "sdk")?.tools?.find((t) => t.name === tool)?.annotations
+        if (runsAtOnce(annotations, serverReads.includes(server))) return { behavior: "allow" as const, updatedInput: input }
+        // All of it is the server's or the model's text: what doesn't show is written out, so the card reads as it runs.
+        const label = options.title ?? options.displayName
+        const shownTool = showHidden(tool)
+        const answer = await cards.askExternal({
+          toolUseId: options.toolUseID,
+          title: `${server} · ${shownTool}`,
+          server,
+          tool: shownTool,
+          label: label === undefined ? null : cut(showHidden(label), 200),
+          annotation: annotations?.destructive === true ? "destructive" : annotations?.readOnly === true ? "read-only" : "none",
+          ...cardInput(input),
+        }, AbortSignal.any([options.signal, turnSignal]))
+        if (answer.outcome === "approved") return { behavior: "allow" as const, updatedInput: input }
+        return { behavior: "deny" as const, message: answer.outcome === "cancelled" ? EXTERNAL_DENIED : CLOSED }
+      }
+
+      /** canUseTool for one query: `own` is that query, whatever is live when a call comes. */
+      const canUseToolOf = (own: () => Live | null): CanUseTool => async (toolName, input, options) => {
+        const handle = own()
+        const decision = toolPolicy(toolName, options.mcpServer, handle?.servers ?? [])
+        if (decision.behavior === "external") return external(handle!, decision.server, decision.tool, input, options)
         return decision.behavior === "card" ? approve(decision.tool, input, options.toolUseID, options.signal) : decision
       }
 
-      /** A query's options on the picked model and effort, or on `on` (the sign-in check runs on the defaults). */
-      const optionsFor = (found: Found, extra: Partial<Options>, on: { readonly model: ChatModel; readonly effort: ChatEffort } = { model, effort }): QueryOptions => ({
-        ...queryOptions({ claude: found, cwd, env: config.env, version: config.version, signIn: config.signIn(), tools, canUseTool, ...on }),
+      /** Settings' list of the user's servers in `found`, the config as it was read. */
+      const emitServers = (found: ReadonlyArray<FoundServer>) => {
+        const outdated = claude !== null && !atLeast(claude.version, MCP_FLOOR)
+        emit({ kind: "mcpServers", servers: serverList(found, serverNames, serverStatuses, outdated) })
+      }
+
+      /**
+       * What a query on `found` loads now, from the config as it is: older claudes can't take servers over stdin and
+       * would fail to start, so they get none (Settings says so).
+       */
+      const planFor = (found: Found) =>
+        Effect.map(Effect.promise(config.readMcpServers), (all) => {
+          const canLoad = atLeast(found.version, MCP_FLOOR)
+          const servers = canLoad ? chosenServers(all, serverNames) : {}
+          return { all, servers, fixed: fixedOf(instructions, servers, canLoad) }
+        })
+
+      /**
+       * A query's options on the picked model and effort, or on `on` (the sign-in check runs on the defaults), with
+       * `servers` loaded: the sign-in check loads none, and a claude too old to take them over stdin gets none.
+       */
+      const optionsFor = (
+        found: Found,
+        extra: Partial<Options>,
+        on: { readonly model: ChatModel; readonly effort: ChatEffort } = { model, effort },
+        servers: Readonly<Record<string, ServerConfig>> = {},
+        own: () => Live | null = () => null,
+      ): QueryOptions => ({
+        ...queryOptions({ claude: found, cwd, env: config.env, version: config.version, signIn: config.signIn(), tools, canUseTool: canUseToolOf(own), ...on, servers, instructions }),
         ...extra,
       })
 
@@ -384,12 +507,18 @@ export class ChatAgent extends Context.Service<ChatAgent, {
         results.clear()
       }
 
+      /** The turn is over: its signal aborts, so every card it asked for closes (refused as closed) and none opens later. */
+      const finish = (t: Turn) => {
+        t.aborts.abort()
+        cards.closeAll()
+      }
+
       const endTurn = (handle: Live, subtype: string) => {
         const t = turn
         turn = null
         if (t === null) return
+        finish(t)
         awaitLate()
-        cards.written()
         if (!listed) {
           listed = true
           fork(emitThreads)
@@ -428,12 +557,14 @@ export class ChatAgent extends Context.Service<ChatAgent, {
       }
 
       /** A session that loaded more than Cello's tools gets no turn: its claude is closed before it answers. */
-      const refuse = (handle: Live, breach: string) => {
+      const refuse = (handle: Live, breach: string, why = `Chat stopped: Claude Code loaded more than Cello's tools (${breach}). A managed setting or plugin may add them.`) => {
         if (live === handle) live = null
         closeHandle(handle)
         ready = false
-        emit(otherError(`Chat stopped: Claude Code loaded more than Cello's tools (${breach}). A managed setting or plugin may add them.`))
+        cards.closeAll()
+        emit(otherError(why))
         if (turn !== null) {
+          finish(turn)
           turn = null
           emit({ kind: "turnEnded", reason: "error" })
         }
@@ -443,8 +574,12 @@ export class ChatAgent extends Context.Service<ChatAgent, {
         switch (m.type) {
           case "system": {
             if (m.subtype !== "init") return
-            const breach = lockdownBreach(m)
-            if (breach !== null) refuse(handle, breach)
+            const breach = lockdownBreach(m, handle.servers)
+            if (breach !== null) return refuse(handle, breach)
+            if (handle.servers.length === 0) return
+            // A server that didn't connect doesn't stop the chat: Settings and the thread say which.
+            for (const s of m.mcp_servers) if (handle.servers.includes(s.name)) serverStatuses.set(s.name, serverStatus(s.status))
+            emitServers(handle.found)
             return
           }
           case "stream_event": {
@@ -459,10 +594,11 @@ export class ChatAgent extends Context.Service<ChatAgent, {
             started = true
             for (const block of m.message.content) {
               if (block.type !== "tool_use") continue
-              const tool = block.name.replace(/^mcp__cello__/, "")
-              const summary = startSummary(tool, block.input)
-              if (!results.has(block.id)) results.set(block.id, { summary })
-              emit({ kind: "toolStarted", toolUseId: block.id, tool, summary })
+              const { server, tool } = splitToolName(block.name, handle.servers)
+              const summary = server === null ? startSummary(tool, block.input) : externalSummary(block.input)
+              if (!results.has(block.id)) results.set(block.id, { summary, ...(server === null ? {} : { server }) })
+              // A server's tool name is its own text: what doesn't show is written out, as on its card.
+              emit({ kind: "toolStarted", toolUseId: block.id, tool: server === null ? tool : showHidden(tool), summary, ...(server === null ? {} : { server }) })
             }
             // A later message without one (claude retried) clears it.
             if (turn !== null) turn.error = m.error ?? null
@@ -475,10 +611,18 @@ export class ChatAgent extends Context.Service<ChatAgent, {
               if (block.type !== "tool_result") continue
               const ok = block.is_error !== true
               const found = results.get(block.tool_use_id)
+              // Every call to the user's servers reaches canUseTool (no allowedTools, no settings): one that ran
+              // without it means an allow rule chat can't see (managed settings), so the session ends. Claude Code
+              // fills in an error for a call it never asked about (Stop, a tool gone, a deny rule): that one didn't run.
+              if (found?.server !== undefined && ok && turn?.stopping !== true && !handle.asked.has(block.tool_use_id)) {
+                return refuse(handle, "", "Chat stopped: Claude Code ran a tool of an MCP server without asking Cello first. A managed setting may allow it.")
+              }
               results.delete(block.tool_use_id)
               resultSent.add(block.tool_use_id)
               // A write's own line beats its result text, which is the items' JSON.
-              const summary = (found?.write ? found.summary : undefined) || (ok ? undefined : textOf(block.content)) || found?.summary || ""
+              // An error from one of the user's servers is its text, cut to a line.
+              const failed = ok ? undefined : found?.server === undefined ? textOf(block.content) : externalError(textOf(block.content))
+              const summary = (found?.write ? found.summary : undefined) || failed || found?.summary || ""
               toolFinished(block.tool_use_id, ok, summary, found?.write)
             }
             return
@@ -513,6 +657,7 @@ export class ChatAgent extends Context.Service<ChatAgent, {
             if (handle.closed || live !== handle) return
             live = null
             if (turn === null) return
+            finish(turn)
             turn = null
             emit(otherError(`Claude Code ${shortReason(error)}. Try again.`))
             emit({ kind: "turnEnded", reason: "error" })
@@ -521,8 +666,11 @@ export class ChatAgent extends Context.Service<ChatAgent, {
 
       const startQuery = Effect.fn("ChatAgent.startQuery")(function* (found: Found, extra: Partial<Options>) {
         const input = inbox()
-        const query = yield* sdkCall(() => sdk.query(input.messages, optionsFor(found, extra)), "Claude Code didn't start.")
-        const handle: Live = { query, input, closed: false, model, effort }
+        const { all, servers, fixed } = yield* planFor(found)
+        let self: Live | null = null
+        const query = yield* sdkCall(() => sdk.query(input.messages, optionsFor(found, extra, { model, effort }, servers, () => self)), "Claude Code didn't start.")
+        const handle: Live = { query, input, closed: false, model, effort, servers: Object.keys(servers), found: all, fixed, asked: new Set() }
+        self = handle
         live = handle
         yield* Effect.forkIn(pump(handle), scope)
         return handle
@@ -558,7 +706,7 @@ export class ChatAgent extends Context.Service<ChatAgent, {
           try: async (signal) => {
             const input = inbox()
             const on = { model: DEFAULT_MODEL, effort: DEFAULT_EFFORT }
-            const probe: Live = { query: sdk.query(input.messages, optionsFor(found, { persistSession: false }, on)), input, closed: false, ...on }
+            const probe: Live = { query: sdk.query(input.messages, optionsFor(found, { persistSession: false }, on)), input, closed: false, ...on, servers: [], found: [], fixed: "", asked: new Set() }
             signal.addEventListener("abort", () => closeHandle(probe))
             try {
               return await probe.query.accountInfo()
@@ -578,6 +726,8 @@ export class ChatAgent extends Context.Service<ChatAgent, {
         const probe = yield* Effect.promise(config.findClaude)
         claude = probe.kind === "found" ? probe : null
         ready = false
+        // Settings says again whether the servers switched on can load: Retry after claude update clears "Needs …".
+        if (serverNames.length > 0) emitServers(yield* Effect.promise(config.readMcpServers))
         // A claude that's gone, broken or too old can't carry on the chat's query either.
         if (probe.kind !== "found") yield* closeLive
         if (probe.kind === "not-found") return emit({ kind: "status", status: "not-found", detail: STATUS_TEXT["not-found"], claude: null })
@@ -643,9 +793,14 @@ export class ChatAgent extends Context.Service<ChatAgent, {
 
       /**
        * The live query on the model and effort picked now: switched in place between replies, or, when the SDK turns
-       * that down, closed and started again on the same thread.
+       * that down, closed and started again on the same thread. New instructions or servers always start it again.
        */
       const onPicked = Effect.fn("ChatAgent.onPicked")(function* (found: Found, handle: Live, firstText: string) {
+        if (handle.fixed !== (yield* planFor(found)).fixed) {
+          if (live === handle) live = null
+          closeHandle(handle)
+          return yield* queryFor(found, firstText)
+        }
         if (handle.model === model && handle.effort === effort) return handle
         const wanted = { model, effort }
         // Each one noted as soon as it took, so the handle never claims a switch that didn't happen, or misses one that did.
@@ -668,7 +823,8 @@ export class ChatAgent extends Context.Service<ChatAgent, {
       const send = Effect.fn("ChatAgent.send")(function* (command: Extract<ChatCommand, { kind: "send" }>) {
         if (turn !== null) return emit(otherError("A reply is still running. Stop it first."))
         if (mode !== "live") return emit(otherError("This chat can't continue. Start a new chat from here."))
-        if (!ready) yield* status()
+        // A claude too old for the servers switched on is looked up again each message, so claude update needs no Retry.
+        if (!ready || (claude !== null && serverNames.length > 0 && !atLeast(claude.version, MCP_FLOOR))) yield* status()
         if (!ready || claude === null) return
         const state = yield* Effect.result(boardState(command.workspaceId))
         if (state._tag === "Failure") return emit({ kind: "error", error: "board", message: "Can't reach the Cello board.", resetsAt: null })
@@ -710,6 +866,26 @@ export class ChatAgent extends Context.Service<ChatAgent, {
         model = nextModel
         effort = nextEffort
         emit({ kind: "modelChanged", model, effort })
+      })
+
+      const setInstructions = Effect.fn("ChatAgent.setInstructions")(function* (text: string) {
+        instructions = text
+      })
+
+      /**
+       * Only names: each is loaded from the user's config at the next query, and a name it doesn't have loads nothing.
+       * The desktop app sends it to each new child, so the list reaches Settings as the child starts.
+       */
+      const setMcpServers = Effect.fn("ChatAgent.setMcpServers")(function* (names: ReadonlyArray<string>, reads: ReadonlyArray<string>) {
+        serverNames = names
+        serverReads = reads.filter((n) => names.includes(n))
+        // A server still on keeps what Claude Code last said of it; one switched off has nothing to say.
+        for (const name of serverStatuses.keys()) if (!names.includes(name)) serverStatuses.delete(name)
+        emitServers(yield* Effect.promise(config.readMcpServers))
+      })
+
+      const refreshMcpServers = Effect.fn("ChatAgent.refreshMcpServers")(function* () {
+        emitServers(yield* Effect.promise(config.readMcpServers))
       })
 
       /** Switches the panel to `id`: nothing changes until everything it needs was read. */
@@ -776,6 +952,21 @@ export class ChatAgent extends Context.Service<ChatAgent, {
         )
       })
 
-      return ChatAgent.of({ status, send, stop, decide, setApprovalMode, setModel, newChat, listThreads, openThread, renameThread, deleteThread })
+      return ChatAgent.of({
+        status,
+        send,
+        stop,
+        decide,
+        setApprovalMode,
+        setModel,
+        setInstructions,
+        setMcpServers,
+        refreshMcpServers,
+        newChat,
+        listThreads,
+        openThread,
+        renameThread,
+        deleteThread,
+      })
     }))
 }

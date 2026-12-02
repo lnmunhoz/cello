@@ -20,6 +20,15 @@ describe("lockdownBreach: what a claude loaded beyond Cello's tools", () => {
   })
 })
 
+describe("lockdownBreach with the user's servers switched on (CEL-241)", () => {
+  it("allows exactly their tools and servers; any other server or tool still breaches", () => {
+    const init = { tools: ["mcp__cello__task_list", "mcp__proxy__call_tool_read"], mcp_servers: [{ name: "cello" }, { name: "proxy" }] }
+    expect(lockdownBreach(init, ["proxy"])).toBeNull()
+    expect(lockdownBreach(init)).toBe("mcp__proxy__call_tool_read, server proxy")
+    expect(lockdownBreach({ tools: ["mcp__proxy2__x", "mcp__prox__y"], mcp_servers: [{ name: "proxy2" }] }, ["proxy"])).toBe("mcp__proxy2__x, mcp__prox__y, server proxy2")
+  })
+})
+
 describe("causeLine: what the log says about an SDK failure", () => {
   it("names the error and its exit code, never its text, which can carry an apiKeyHelper's output or the env", () => {
     const leaky = new Error("Claude Code process exited with code 1\nANTHROPIC_AUTH_TOKEN=sk-ant-secret0123456789abcdef")

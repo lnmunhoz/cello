@@ -6,7 +6,7 @@ import * as path from "node:path"
 import { type ChatItem, isWriteDenial, MAX_TITLE, parseItemResult, WRITE_TOOLS } from "@cello/domain/chat"
 import * as Predicate from "effect/Predicate"
 import { plain } from "./boardContext.ts"
-import { startSummary, stringField } from "./tools.ts"
+import { externalError, externalSummary, oneLine, splitToolName, startSummary, stringField } from "./tools.ts"
 import { writeRowSummary } from "./writeTools.ts"
 
 /** The board's origin as a folder name: `127.0.0.1-4747`, `cello.box`. localhost is 127.0.0.1. */
@@ -25,8 +25,8 @@ export const chatFolder = (chatDir: string, httpUrl: string): string => {
   return folder
 }
 
-/** A new thread's title: the user's first message on one line, cut to 60 characters. */
-export const threadTitle = (text: string): string => text.trim().replaceAll(/\s+/g, " ").slice(0, MAX_TITLE)
+/** A new thread's title: the user's first message on one line, at most 60 characters. */
+export const threadTitle = (text: string): string => oneLine(text, MAX_TITLE - 1)
 
 /** The thread list: newest first, 50 shown. */
 export const threadsOf = (sessions: ReadonlyArray<{ readonly sessionId: string; readonly summary: string; readonly lastModified: number }>) =>
@@ -70,8 +70,13 @@ export const itemsOf = (messages: ReadonlyArray<{ readonly type: string; readonl
         if (row?.kind !== "tool") continue
         // A write's result is its items: the row gets them back, with the line the panel showed. A denied write
         // (cancelled, closed, not approved) gets its sentence, as live, so the panel hides it the same way.
-        const isWrite = (WRITE_TOOLS as ReadonlyArray<string>).includes(row.tool)
+        const isWrite = row.server === undefined && (WRITE_TOOLS as ReadonlyArray<string>).includes(row.tool)
         const text = blocksOf(block.content).map((b) => b.text ?? "").join("")
+        // A failed call to one of the user's servers says why, as live.
+        if (row.server !== undefined && block.is_error === true) {
+          items[at] = { ...row, ok: false, summary: externalError(text) || row.summary }
+          continue
+        }
         const written = isWrite ? parseItemResult(text) : null
         items[at] = written !== null
           ? { ...row, ok: written.failed === null && written.notRun.length === 0, summary: writeRowSummary(row.tool, written), items: written }
@@ -84,8 +89,10 @@ export const itemsOf = (messages: ReadonlyArray<{ readonly type: string; readonl
         if (last?.kind === "assistant" && last.id === messageId) items[items.length - 1] = { ...last, text: last.text + block.text }
         else items.push({ kind: "assistant", id: messageId, text: block.text })
       } else if (type === "assistant" && block.type === "tool_use" && block.id !== undefined) {
-        const tool = (block.name ?? "").replace(/^mcp__cello__/, "")
-        items.push({ kind: "tool", toolUseId: block.id, tool, summary: startSummary(tool, block.input), ok: null, items: null })
+        const { server, tool } = splitToolName(block.name ?? "")
+        items.push(server === null
+          ? { kind: "tool", toolUseId: block.id, tool, summary: startSummary(tool, block.input), ok: null, items: null }
+          : { kind: "tool", toolUseId: block.id, tool, server, summary: externalSummary(block.input), ok: null, items: null })
       }
     }
   }

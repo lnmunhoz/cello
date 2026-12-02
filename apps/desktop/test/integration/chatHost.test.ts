@@ -47,6 +47,7 @@ const hostOn = (bin: string) => {
   const host = new ChatHost({
     start: (handlers) => spawnServe(bin, { PATH: process.env.PATH, CELLO_CHAT_DIR: "/u/chat" }, handlers, () => {}),
     settings: { read: () => null, write: () => {} },
+    confirm: async () => false,
     emit: (event) => {
       const index = waiting.findIndex((w) => w.kind === event.kind)
       if (index >= 0) waiting.splice(index, 1)[0]!.resolve(event)

@@ -16,6 +16,7 @@ import { CliEnv, flavorOf, stderrLogger } from "../env.ts"
 import { CliFailure } from "../errors.ts"
 import { ChatAgent } from "./ChatAgent.ts"
 import { ClaudeQuery } from "./ClaudeQuery.ts"
+import { serverReader } from "./mcpServers.ts"
 import { jsonLines, ndjsonLine, TOO_LONG } from "./ndjson.ts"
 
 /** One command to the agent method that answers it. */
@@ -43,8 +44,15 @@ export const dispatch = (agent: ChatAgent["Service"], command: ChatCommand): Eff
       return agent.setApprovalMode(command.mode)
     case "setModel":
       return agent.setModel(command.model, command.effort)
-    // setEnabled is ChatHost's own.
+    case "setInstructions":
+      return agent.setInstructions(command.text)
+    case "setMcpServers":
+      return agent.setMcpServers(command.names, command.reads)
+    case "refreshMcpServers":
+      return agent.refreshMcpServers()
+    // setEnabled and switchMcpServer are ChatHost's own.
     case "setEnabled":
+    case "switchMcpServer":
       return Effect.void
   }
 }
@@ -94,6 +102,7 @@ export const serve = Effect.gen(function* () {
     emit,
     findClaude: () => findClaude(env),
     signIn: () => signInSettings(env),
+    readMcpServers: serverReader(env),
     now,
     timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
   }).pipe(Layer.provide(TaskActions.layer), Layer.provide(ClaudeQuery.layer))

@@ -1,7 +1,8 @@
 // Groups chat items into render blocks for the stream (CEL-153): consecutive read lookups fold
 // into one row, each decided approval card comes before its own write, and denials and the write
-// waiting on the open card stay out.
-import { type ChatItem, isWriteDenial, READ_TOOLS } from "@cello/domain/chat"
+// waiting on the open card stay out. A call to one of the user's MCP servers (CEL-241) is a row of its own, and its
+// card's outcome shows on that row, not as a card line.
+import { CARD_CLOSED, type ChatItem, EXTERNAL_DENIED, isWriteDenial, READ_TOOLS } from "@cello/domain/chat"
 import { plural } from "@cello/domain/words"
 
 export type ToolItem = Extract<ChatItem, { kind: "tool" }>
@@ -22,6 +23,7 @@ export type ChatBlock =
       readonly auto: boolean
     }
   | { readonly kind: "write"; readonly key: string; readonly tool: ToolItem }
+  | { readonly kind: "external"; readonly key: string; readonly tool: ToolItem }
 
 /** A denial is the card's to show; the write waiting on the open card shows once it's decided. Every other write shows. */
 const shouldShowWrite = (item: ToolItem, openToolUseId: string | null): boolean => {
@@ -61,6 +63,14 @@ export const groupItems = (items: ReadonlyArray<ChatItem>, openToolUseId: string
 
   for (let i = 0; i < items.length; i++) {
     const item = items[i]!
+    if (item.kind === "card" && item.external === true) continue
+    if (item.kind === "tool" && item.server !== undefined) {
+      // Its card is its own: the board writes around it keep waiting for theirs.
+      flushReads()
+      // Hidden while its card is open, like a board write.
+      if (item.toolUseId !== openToolUseId || item.ok !== null) blocks.push({ kind: "external", key: `external-${item.toolUseId}`, tool: item })
+      continue
+    }
     if (item.kind === "tool") {
       if (READS.has(item.tool)) {
         flushWrites()
@@ -98,6 +108,23 @@ export const groupItems = (items: ReadonlyArray<ChatItem>, openToolUseId: string
   flushReads()
   flushWrites()
   return blocks
+}
+
+export interface ExternalOutcome {
+  readonly state: "running" | "done" | "denied" | "failed"
+  readonly text: string
+}
+
+/**
+ * How a call to one of the user's servers ended, as its row says it (CEL-241): a denial or a card closed in a word,
+ * as the model's own sentence for them isn't for Lucas; a failure in the server's words.
+ */
+export const externalOutcome = (tool: ToolItem): ExternalOutcome => {
+  if (tool.ok === null) return { state: "running", text: tool.summary }
+  if (tool.ok) return { state: "done", text: tool.summary }
+  if (tool.summary === EXTERNAL_DENIED) return { state: "denied", text: "Denied" }
+  if (tool.summary === CARD_CLOSED) return { state: "denied", text: "Closed" }
+  return { state: "failed", text: tool.summary }
 }
 
 /** Concise one-line label for a folded group of read tool calls, e.g. "Looked at 12 tasks, 1 search". */

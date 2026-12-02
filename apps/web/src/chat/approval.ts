@@ -1,5 +1,5 @@
 // Pure formatting helpers for Cello chat approval cards and write rows (CEL-153).
-import type { ApprovalMode, ApprovalRequested, ChatItem } from "@cello/domain/chat"
+import { type ApprovalMode, type BoardApproval, CARD_EDGE, type ChatItem, type ExternalApproval, MAX_CARD_INPUT } from "@cello/domain/chat"
 import { parseTaskKey, PROJECT_KEY_PATTERN } from "@cello/domain/taskKey"
 import { plural } from "@cello/domain/words"
 
@@ -27,7 +27,7 @@ export const APPROVAL_MODES: Readonly<
  * Primary Approve button label: the card's verb plus what stays checked, e.g.
  * "Move 3 tasks", "Move THAI-44", "Comment on CEL-3", "Create 2 tasks", "Move 0 tasks".
  */
-export const formatApproveLabel = (card: ApprovalRequested, checkedIndexes: ReadonlyArray<number>): string => {
+export const formatApproveLabel = (card: BoardApproval, checkedIndexes: ReadonlyArray<number>): string => {
   const checked = card.rows.filter((row) => checkedIndexes.includes(row.index))
   if (checked.length === 1 && checked[0]!.key !== null) return `${card.verb} ${checked[0]!.key}`
   if (checked.length === 0 && card.rows.length === 1 && card.rows[0]!.key !== null) {
@@ -43,7 +43,7 @@ export const singleLineText = (text: string): string =>
 const CREATE_TITLE_PROJECT = new RegExp(`\\bin (${PROJECT_KEY_PATTERN})$`)
 
 /** The single project key a card targets (from its row keys, or a create card's title), or null when mixed/unknown. */
-export const cardProjectKey = (card: ApprovalRequested): string | null => {
+export const cardProjectKey = (card: BoardApproval): string | null => {
   const keys = new Set<string>()
   for (const row of card.rows) {
     if (row.key === null) continue
@@ -54,4 +54,28 @@ export const cardProjectKey = (card: ApprovalRequested): string | null => {
   if (keys.size > 1) return null
   const match = CREATE_TITLE_PROJECT.exec(card.title)
   return match ? match[1]!.toUpperCase() : null
+}
+
+/** An input as the card shows it: its start, how many characters are left out, and its end. */
+export interface InputView {
+  readonly start: string
+  readonly hidden: number
+  readonly end: string
+}
+
+/**
+ * What an MCP call's card shows of its input (CEL-241): all of it up to MAX_CARD_INPUT; past that, its start and its
+ * end around a gap of `hidden` characters until opened; opened, all the card was sent, with the gap it never had.
+ */
+export const externalInputView = (
+  card: Pick<ExternalApproval, "input" | "tail" | "length">,
+  open: boolean,
+): InputView => {
+  if (card.length <= MAX_CARD_INPUT || (open && card.tail === null)) return { start: card.input, hidden: 0, end: "" }
+  // oxlint-disable-next-line typescript/no-misused-spread -- code points on purpose: an edge never splits a surrogate pair
+  const head = [...card.input]
+  // oxlint-disable-next-line typescript/no-misused-spread -- as above
+  const tail = card.tail === null ? head : [...card.tail]
+  if (open) return { start: card.input, hidden: card.length - head.length - tail.length, end: card.tail ?? "" }
+  return { start: head.slice(0, CARD_EDGE).join(""), hidden: card.length - 2 * CARD_EDGE, end: tail.slice(-CARD_EDGE).join("") }
 }

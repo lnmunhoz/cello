@@ -78,9 +78,22 @@ const MAX_SOURCE = 80
  * empty is none.
  */
 export const cleanSource = (value: string | null | undefined): string | null => {
-  const text = value?.replaceAll(/[\p{Cc}\p{Cf}]/gu, "").trim().slice(0, MAX_SOURCE).trim()
+  const text = value?.replaceAll(HIDDEN, "").trim().slice(0, MAX_SOURCE).trim()
   return text ? text : null
 }
+
+/** What doesn't show, or changes how the text around it shows: controls, format marks (zero-width, bidi), line and paragraph separators. */
+const HIDDEN = /[\p{Cc}\p{Cf}\u2028\u2029]/gu
+
+/** HIDDEN, and every other code point that never shows: variation selectors, fillers, tags. */
+const NEVER_SHOWN = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029]/gu
+
+/**
+ * Text that must read as it is (CEL-241: an MCP call on its card and its row), with each character that doesn't show
+ * written out as `\u{…}`, except those in `keep`. An emoji's presentation selector is written out too.
+ */
+export const showHidden = (text: string, keep = ""): string =>
+  text.replaceAll(NEVER_SHOWN, (c) => (keep.includes(c) ? c : `\\u{${c.codePointAt(0)!.toString(16)}}`))
 
 /** MCP client names (`clientInfo.name`) with a better-known name; anything else reads as it is. */
 const MCP_CLIENTS: ReadonlyMap<string, string> = new Map([["mcpproxy-go", "mcpproxy"]])

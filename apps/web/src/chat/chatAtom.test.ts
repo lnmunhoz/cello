@@ -2,6 +2,7 @@ import { initialChatState, type ChatCommand, type ChatEvent, type ChatState } fr
 import * as AtomRegistry from "effect/reactivity/AtomRegistry"
 import { describe, expect, it } from "vitest"
 import type { DesktopChat, DesktopChatEvent, DesktopChatSnapshot } from "../lib/desktop.ts"
+import { CHAT_FEATURES } from "@cello/domain/chatFeatures"
 import { createChatStore } from "./chatAtom.ts"
 
 const SESSION = "6f1c2a52-3b5e-4c43-9d8e-1a2b3c4d5e6f"
@@ -9,6 +10,7 @@ const SESSION = "6f1c2a52-3b5e-4c43-9d8e-1a2b3c4d5e6f"
 const fakeBridge = (initial: ChatState = initialChatState, initialSeq = 0) => {
   const listeners = new Set<(entry: DesktopChatEvent) => void>()
   const commands: ChatCommand[] = []
+  const said: unknown[] = []
   let seq = initialSeq
   let resolveSnapshot!: (snap: DesktopChatSnapshot | null) => void
   let rejectSnapshot!: (error: unknown) => void
@@ -17,7 +19,8 @@ const fakeBridge = (initial: ChatState = initialChatState, initialSeq = 0) => {
     rejectSnapshot = reject
   })
   const bridge: DesktopChat = {
-    onEvent(listener) {
+    onEvent(listener, features) {
+      said.push(features)
       listeners.add(listener)
       return () => listeners.delete(listener)
     },
@@ -32,6 +35,7 @@ const fakeBridge = (initial: ChatState = initialChatState, initialSeq = 0) => {
     bridge,
     commands,
     listeners,
+    said,
     emit(event: ChatEvent, customSeq?: number) {
       const nextSeq = customSeq ?? ++seq
       if (nextSeq > seq) seq = nextSeq
@@ -57,6 +61,14 @@ describe("createChatStore: shared desktop chat atom (CEL-153)", () => {
     const registry = AtomRegistry.make()
     const store = createChatStore(() => undefined)
     expect(registry.get(store.atom)).toBeNull()
+  })
+
+  it("tells the app what this page knows as it listens, so a newer app sends it MCP events (CEL-241)", () => {
+    const fake = fakeBridge()
+    const registry = AtomRegistry.make()
+    const store = createChatStore(() => fake.bridge)
+    registry.mount(store.atom)
+    expect(fake.said).toEqual([CHAT_FEATURES])
   })
 
   it("a desktop app older than this page (no approval mode, model or effort) or newer (ones this page doesn't know) reads as ask, sonnet and low", async () => {

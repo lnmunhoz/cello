@@ -39,6 +39,8 @@ export interface UpdateFacts {
   /** Its executable (`executableOf`): Contents/MacOS/Cello, or Cello Dev. */
   readonly installedExec: string
   readonly installedExists: boolean
+  /** Started with CELLO_STAY_HERE=1: a copy run on purpose beside the installed one (a trial of an unreleased build). */
+  readonly stayHere?: boolean
 }
 
 export type AppNotice =
@@ -57,7 +59,7 @@ export type BoardNotice = DesktopAppNotice
  */
 export const appNotice = (facts: UpdateFacts): AppNotice | null => {
   const installedExec = facts.installedExec
-  const elsewhere = facts.bundle !== null && facts.bundle !== facts.installed && facts.installedExists
+  const elsewhere = facts.bundle !== null && facts.bundle !== facts.installed && facts.installedExists && facts.stayHere !== true
   const restartInto = elsewhere ? installedExec : facts.execPath
   if (facts.loaded !== null && facts.onDisk !== null && facts.onDisk !== facts.loaded) {
     return { kind: "updated", key: `updated:${facts.onDisk}`, restartInto }

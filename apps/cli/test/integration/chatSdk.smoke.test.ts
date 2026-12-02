@@ -104,6 +104,8 @@ describe.skipIf(process.env.CELLO_CHAT_SMOKE !== "1")("Cello chat with the real 
           },
           findClaude: () => findClaude(process.env),
           signIn: () => signInSettings(process.env),
+          // The user's servers stay out of the smoke test: it checks Cello's own lockdown.
+          readMcpServers: async () => [],
           now: () => Date.now(),
           timeZone: "Asia/Bangkok",
         }).pipe(

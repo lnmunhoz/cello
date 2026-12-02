@@ -2,7 +2,7 @@
 // plays a script per user message, calling the tools as claude would: canUseTool first, then the handler with its
 // tool call's id in `_meta`. Everything else (the board, TaskActions, the event stream) is real.
 import { CelloClient, newCommandId } from "@cello/client/client"
-import { applyChatEvent, initialChatState, type ChatEvent } from "@cello/domain/chat"
+import { applyChatEvent, type BoardApproval, EXTERNAL_DENIED, initialChatState, type ChatEvent } from "@cello/domain/chat"
 import { CHAT_SOURCE } from "@cello/domain/origin"
 import type { ClaudeProbe } from "@cello/host/claudeCode"
 import { SOURCE_HEADER } from "@cello/contract/rpcs"
@@ -14,12 +14,15 @@ import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Stream from "effect/Stream"
+import * as fs from "node:fs"
+import * as path from "node:path"
 import { z } from "zod"
 import { connect } from "../../../server/test/integration/harness.ts"
 import { TaskActions } from "@cello/client/TaskActions"
 import { ChatAgent } from "../../src/chat/ChatAgent.ts"
 import { type ChatQuery, ClaudeQuery, type QueryOptions, type SDKMessage, type SDKUserMessage } from "../../src/chat/ClaudeQuery.ts"
 import { TOO_LONG } from "../../src/chat/ndjson.ts"
+import { type FoundServer, readServers } from "../../src/chat/mcpServers.ts"
 import { CANCELLED, CLOSED, NOT_APPROVED } from "../../src/chat/policy.ts"
 import { serveLines } from "../../src/chat/serve.ts"
 
@@ -39,6 +42,8 @@ interface Turn {
   readonly call: (toolUseId: string, tool: string, args: Record<string, unknown>, options?: HandlerOptions) => Promise<ToolAnswer>
   /** Runs the handler alone, as an SDK that skipped canUseTool would. */
   readonly run: (toolUseId: string, tool: string, args: Record<string, unknown>, options?: HandlerOptions) => Promise<ToolAnswer>
+  /** Asks canUseTool about a call to one of the user's servers, as claude does; true when it may run. */
+  readonly callExternal: (toolUseId: string, server: string, tool: string, args: Record<string, unknown>) => Promise<{ readonly allowed: boolean; readonly message?: string }>
   /** Settles when the agent interrupts the turn. */
   readonly interrupted: Promise<void>
 }
@@ -53,6 +58,7 @@ const streamStart = (id: string) => msg({ type: "stream_event", parent_tool_use_
 const delta = (text: string) => msg({ type: "stream_event", parent_tool_use_id: null, event: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } } })
 const assistant = (content: unknown[], error?: string) => msg({ type: "assistant", parent_tool_use_id: null, message: { content }, ...(error ? { error } : {}) })
 const toolUse = (id: string, tool: string, input: unknown) => assistant([{ type: "tool_use", id, name: `mcp__cello__${tool}`, input }])
+const externalUse = (id: string, server: string, tool: string, input: unknown) => assistant([{ type: "tool_use", id, name: `mcp__${server}__${tool}`, input }])
 const toolResult = (id: string, result: { text: string; isError: boolean }) =>
   msg({ type: "user", parent_tool_use_id: null, message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: [{ type: "text", text: result.text }], is_error: result.isError }] } })
 const result = (subtype = "success", extra: Record<string, unknown> = {}) => msg({ type: "result", subtype, ...extra })
@@ -82,15 +88,19 @@ interface FakeOptions {
   interruptAborts?: boolean
   /** true: setModel and applyFlagSettings reject, as an SDK that can't switch a live query would. */
   switchFails?: boolean
+  /** What mcpServerStatus answers: each server's tools and their annotations. */
+  serverStatus?: ReadonlyArray<{ name: string; status: string; source?: string; tools?: ReadonlyArray<{ name: string; annotations?: Record<string, boolean> }> }>
+  /** mcpServerStatus calls `asked`, then answers once `answer` settles. */
+  statusGate?: { readonly asked: () => void; readonly answer: Promise<void> }
 }
 
 /** A fake Agent SDK: each query plays the next script for each user message; sessions live in memory. */
 const fakeClaude = (scripts: Script[], options: FakeOptions = {}) => {
-  const queries: Array<{ options: QueryOptions; texts: string[]; closed: boolean; interrupts: number; switches: string[] }> = []
+  const queries: Array<{ options: QueryOptions; texts: string[]; closed: boolean; interrupts: number; switches: string[]; statusAsks: number }> = []
   const sessions = new Map<string, { summary: string; lastModified: number; messages: Array<{ type: "user" | "assistant"; message: unknown }> }>()
   const service = ClaudeQuery.of({
     query: (prompt: AsyncIterable<SDKUserMessage>, queryOptions: QueryOptions): ChatQuery => {
-      const record = { options: queryOptions, texts: [] as string[], closed: false, interrupts: 0, switches: [] as string[] }
+      const record = { options: queryOptions, texts: [] as string[], closed: false, interrupts: 0, switches: [] as string[], statusAsks: 0 }
       queries.push(record)
       let interrupt = () => {}
       // As the SDK's: interrupt() aborts the turn's permission prompts and running tool calls.
@@ -114,6 +124,15 @@ const fakeClaude = (scripts: Script[], options: FakeOptions = {}) => {
         if (decision?.behavior !== "allow") return { text: (decision as { message: string }).message, isError: true, denied: true }
         return { ...(await run(toolUseId, tool, decision.updatedInput ?? args, options)), input: decision.updatedInput }
       }
+      const callExternal: Turn["callExternal"] = async (toolUseId, server, tool, args) => {
+        const decision = await queryOptions.canUseTool!(`mcp__${server}__${tool}`, args, {
+          signal: aborts.signal,
+          toolUseID: toolUseId,
+          mcpServer: { name: server, source: "dynamic" },
+          title: `Run ${tool}`,
+        } as never)
+        return decision?.behavior === "allow" ? { allowed: true } : { allowed: false, message: (decision as { message: string }).message }
+      }
       async function* messages(): AsyncGenerator<SDKMessage> {
         for await (const user of prompt) {
           const text = user.message.content as string
@@ -124,7 +143,7 @@ const fakeClaude = (scripts: Script[], options: FakeOptions = {}) => {
           const interrupted = new Promise<void>((resolve) => {
             interrupt = resolve
           })
-          yield* scripts.shift()!({ text, options: queryOptions, call, run, interrupted })
+          yield* scripts.shift()!({ text, options: queryOptions, call, run, callExternal, interrupted })
         }
       }
       const iterator = messages()
@@ -150,7 +169,12 @@ const fakeClaude = (scripts: Script[], options: FakeOptions = {}) => {
           if (id !== undefined && !sessions.has(id)) throw new Error(`No conversation found with session ID: ${id}`)
           return {} as never
         },
-        mcpServerStatus: async () => [],
+        mcpServerStatus: async () => {
+          record.statusAsks++
+          options.statusGate?.asked()
+          await options.statusGate?.answer
+          return (options.serverStatus ?? []) as never
+        },
         setModel: async (model) => {
           if (options.switchFails) throw new Error("Claude Code process exited with code 1")
           record.switches.push(`model ${model}`)
@@ -179,6 +203,9 @@ const fakeClaude = (scripts: Script[], options: FakeOptions = {}) => {
   return { service, queries, chats, probes, sessions }
 }
 
+/** What `next` resolves to: a card is typed as the board's, which most tests open (an external one is checked with toEqual). */
+type Next<K extends ChatEvent["kind"]> = K extends "approvalRequested" ? BoardApproval : Extract<ChatEvent, { kind: K }>
+
 /** Every event, and `next(kind)`: the first one of that kind after the last one taken. */
 const recorder = () => {
   const events: ChatEvent[] = []
@@ -190,12 +217,12 @@ const recorder = () => {
   }
   const next = <K extends ChatEvent["kind"]>(kind: K) =>
     Effect.promise(() =>
-      new Promise<Extract<ChatEvent, { kind: K }>>((resolve) => {
+      new Promise<Next<K>>((resolve) => {
         const look = () => {
           while (seen < events.length) {
             const event = events[seen++]!
             if (event.kind === kind) {
-              resolve(event as Extract<ChatEvent, { kind: K }>)
+              resolve(event as Next<K>)
               return true
             }
           }
@@ -209,7 +236,11 @@ const recorder = () => {
 
 /** A board with CEL ("Cello": CEL-1 "Sidebar" labelled ui, CEL-2 "Toolbar") and chat's agent on it. */
 /** `version`: the CLI's, against the board's APP_VERSION (the default). */
-const setup = (scripts: Script[], options: FakeOptions & { readonly findClaude?: () => Promise<ClaudeProbe>; readonly version?: string } = {}) =>
+/** `servers`: the user's Claude Code config's `mcpServers`. */
+const setup = (
+  scripts: Script[],
+  options: FakeOptions & { readonly findClaude?: () => Promise<ClaudeProbe>; readonly version?: string; readonly servers?: Record<string, unknown> } = {},
+) =>
   Effect.gen(function* () {
     const dataDir = yield* tempDataDir
     const { port } = yield* startServer(dataDir)
@@ -234,13 +265,14 @@ const setup = (scripts: Script[], options: FakeOptions & { readonly findClaude?:
         emit: recorded.emit,
         findClaude: options.findClaude ?? (async () => CLAUDE),
         signIn: () => ({ env: { ANTHROPIC_BASE_URL: "https://gateway.example", ANTHROPIC_AUTH_TOKEN: "sk-secret-token" }, apiKeyHelper: "~/bin/key" }),
+        readMcpServers: async (): Promise<ReadonlyArray<FoundServer>> => readServers({ HOME: dataDir }, () => JSON.stringify({ mcpServers: options.servers ?? {} })),
         now: () => Date.UTC(2026, 11, 1, 5, 0),
         timeZone: "Asia/Bangkok",
       }).pipe(Layer.provide(TaskActions.layer), Layer.provide(Layer.succeed(ClaudeQuery)(claude.service)), Layer.provide(Layer.succeed(CelloClient)(chatClient))),
     ), ChatAgent)
     const send = (text: string, scope: { projectKey?: string | null; taskKey?: string | null } = {}) =>
       agent.send({ kind: "send", text, workspaceId, projectKey: scope.projectKey === undefined ? "CEL" : scope.projectKey, taskKey: scope.taskKey ?? null })
-    return { agent, claude, ...recorded, send, human, project, workspaceId, port }
+    return { agent, claude, ...recorded, send, human, project, workspaceId, port, dataDir }
   })
 
 describe("Cello chat", () => {
@@ -531,7 +563,7 @@ describe("Cello chat", () => {
       yield* send("again")
       yield* next("turnEnded")
       const [first, second] = claude.chats()
-      expect(second!.options.resume).toBe(first!.options.sessionId)
+      expect(second!.options.resume ?? second!.options.sessionId).toBe(first!.options.sessionId)
     }).pipe(Effect.scoped))
 
   it.live("a chat started from an old one keeps the old one's summary until a turn succeeds", () =>
@@ -1081,23 +1113,36 @@ describe("Cello chat writes", () => {
       expect(events.some((e) => e.kind === "approvalRequested")).toBe(false)
     }).pipe(Effect.scoped))
 
-  it.live("a write that finishes after its turn ended, with no tool result, still reports its row", () =>
+  it.live("a write approved before its turn ended, whose handler runs after, still reports its row, and writes nothing", () =>
     Effect.gen(function* () {
       const args = { keys: ["CEL-1"] }
       let pending: Promise<ToolAnswer> | null = null
+      let decided = () => {}
+      const approved = new Promise<void>((resolve) => {
+        decided = resolve
+      })
+      let ended = () => {}
+      const turnOver = new Promise<void>((resolve) => {
+        ended = resolve
+      })
       const { agent, next, send, human } = yield* setup([
         async function* ({ call }) {
           yield toolUse("tu1", "task_archive", args)
-          pending = call("tu1", "task_archive", args)
+          // canUseTool answers once the card is approved; the handler waits until the turn is over.
+          pending = call("tu1", "task_archive", args, { before: turnOver })
+          await approved
           yield result("error_during_execution")
         },
       ])
       yield* send("Archive it")
-      yield* next("turnEnded")
       yield* agent.decide({ kind: "decide", requestId: (yield* next("approvalRequested")).requestId, allow: true })
-      expect(yield* next("toolFinished")).toMatchObject({ toolUseId: "tu1", ok: true, summary: "Archived CEL-1", items: { done: [{ key: "CEL-1" }] } })
+      decided()
+      yield* next("turnEnded")
+      ended()
+      // Its turn's signal aborted with the turn: the write stops before its first RPC, as after Stop.
+      expect(yield* next("toolFinished")).toMatchObject({ toolUseId: "tu1", ok: false, items: { done: [], notRun: ["CEL-1"] } })
       yield* Effect.promise(() => pending!)
-      expect((yield* human["task.get"]({ key: "CEL-1" })).task.archivedAt).not.toBeNull()
+      expect((yield* human["task.get"]({ key: "CEL-1" })).task.archivedAt).toBeNull()
     }).pipe(Effect.scoped))
 })
 
@@ -1128,7 +1173,7 @@ describe("Cello chat approval modes", () => {
         yield* send(text)
         yield* next("turnEnded")
       }
-      const cards = events.filter((e) => e.kind === "approvalRequested")
+      const cards = events.filter((e) => e.kind === "approvalRequested") as BoardApproval[]
       expect(cards.map((c) => [c.title, c.auto])).toEqual([["Create 1 task in CEL", true], ["Move CEL-1 to Todo", true], ["Comment on CEL-2", true]])
       expect(events.filter((e) => e.kind === "approvalResolved").map((e) => [e.outcome, e.kept])).toEqual([["approved", 1], ["approved", 1], ["approved", 1]])
       expect(events.filter((e) => e.kind === "toolFinished").map((e) => [e.ok, e.summary])).toEqual([
@@ -1240,7 +1285,7 @@ describe("Cello chat approval modes", () => {
       yield* agent.decide({ kind: "decide", requestId: asks.requestId, allow: true })
       yield* next("turnEnded")
       expect((yield* human["task.get"]({ key: "CEL-1" })).comments.map((c) => c.body)).toEqual(["after the switch"])
-      expect(events.filter((e) => e.kind === "approvalRequested").some((e) => e.auto)).toBe(false)
+      expect(events.filter((e) => e.kind === "approvalRequested").some((e) => "auto" in e && e.auto)).toBe(false)
     }).pipe(Effect.scoped))
 
   it.live("setting the mode it already has says nothing", () =>
@@ -1343,5 +1388,513 @@ describe("Cello chat model and effort", () => {
       const { agent, events } = yield* setup([])
       yield* agent.setModel("sonnet", "low")
       expect(events.some((e) => e.kind === "modelChanged")).toBe(false)
+    }).pipe(Effect.scoped))
+})
+
+describe("Cello chat with the user's MCP servers (CEL-241)", () => {
+  const SECRET = "sk-fake-mcp-secret-9876"
+  const SERVERS = {
+    proxy: { type: "http", url: "https://mcp.example.com/mcp", headers: { Authorization: `Bearer ${SECRET}` } },
+    local: { command: "/opt/bin/notes-server", args: ["--key", SECRET], env: { NOTES_TOKEN: SECRET } },
+    Cello: { command: "/opt/bin/fake-cello" },
+  }
+  const READ_ONLY = { readOnly: true, destructive: false }
+  const status = [
+    { name: "cello", status: "connected", source: "sdk", tools: [{ name: "task_list", annotations: READ_ONLY }] },
+    { name: "proxy", status: "connected", source: "dynamic", tools: [{ name: "call_tool_read", annotations: READ_ONLY }, { name: "call_tool_write", annotations: { readOnly: false } }, { name: "plain" }] },
+  ]
+  const init = (servers: Array<[string, string]>, tools: string[] = []) =>
+    msg({ type: "system", subtype: "init", tools: ["mcp__cello__task_list", ...tools], skills: [], plugins: [], mcp_servers: [{ name: "cello", status: "connected" }, ...servers.map(([name, s]) => ({ name, status: s }))] })
+  /** One call to `tool` on proxy, reported to the model as claude would. */
+  const externalCall = (tool: string, input: Record<string, unknown>, seen: Array<{ allowed: boolean; message?: string }>, id = "ext1"): Script =>
+    async function* ({ callExternal }) {
+      yield init([["proxy", "connected"]], [`mcp__proxy__${tool}`])
+      yield externalUse(id, "proxy", tool, input)
+      const answer = await callExternal(id, "proxy", tool, input)
+      seen.push(answer)
+      yield toolResult(id, answer.allowed ? { text: "result from proxy", isError: false } : { text: answer.message!, isError: true })
+      yield* reply("Done.")({} as Turn)
+    }
+
+  it.live("loads only the names switched on that the config has, never one named cello, and no secret leaves the child", () =>
+    Effect.gen(function* () {
+      const seen: Array<{ allowed: boolean; message?: string }> = []
+      // A failed call whose error names an address with a key in its query and a sign-in in its userinfo.
+      const failing: Script = async function* ({ callExternal }) {
+        yield externalUse("ext2", "proxy", "call_tool_read", { q: "y" })
+        seen.push(await callExternal("ext2", "proxy", "call_tool_read", { q: "y" }))
+        yield toolResult("ext2", { text: `GET https://me:${SECRET}@api.example.com/v1?key=${SECRET} failed`, isError: true })
+        yield* reply("Done.")({} as Turn)
+      }
+      const { agent, claude, next, send, events, dataDir } = yield* setup([externalCall("call_tool_read", { q: "x" }, seen), failing], { servers: SERVERS, serverStatus: status })
+      yield* agent.setMcpServers([], [])
+      expect((yield* next("mcpServers")).servers.map((s) => [s.name, s.status])).toEqual([["proxy", "off"], ["local", "off"], ["Cello", "reserved"]])
+      yield* agent.setMcpServers(["proxy", "nope", "Cello", "cello"], ["proxy"])
+      expect((yield* next("mcpServers")).servers.map((s) => [s.name, s.status])).toEqual([
+        ["proxy", "waiting"],
+        ["local", "off"],
+        ["Cello", "reserved"],
+        ["nope", "missing"],
+        ["cello", "missing"],
+      ])
+      yield* send("Look it up")
+      yield* next("turnEnded")
+      const options = claude.chats()[0]!.options
+      expect(Object.keys(options.userServers)).toEqual(["proxy"])
+      expect(options.userServers.proxy).toEqual({ ...SERVERS.proxy, alwaysLoad: true })
+      expect(options.systemPrompt).toContain("MCP servers the user switched on: proxy.")
+      const listed = events.filter((e) => e.kind === "mcpServers").at(-1)!
+      expect(listed.servers[0]).toEqual({ name: "proxy", transport: "http", summary: "mcp.example.com", status: "connected" })
+      yield* send("Again")
+      expect(yield* next("toolFinished")).toMatchObject({ toolUseId: "ext2", ok: false, summary: "GET api.example.com failed" })
+      yield* next("turnEnded")
+      // The secret reaches claude (its options), and nothing else: no event, no file Cello keeps.
+      expect(JSON.stringify(events)).not.toContain(SECRET)
+      expect(JSON.stringify(events)).not.toContain("--key")
+      const files = fs.readdirSync(dataDir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile())
+      for (const f of files) expect(fs.readFileSync(path.join(f.parentPath, f.name), "utf8")).not.toContain(SECRET)
+      expect(JSON.stringify({ ...options, userServers: undefined, env: undefined, canUseTool: undefined, celloTools: undefined })).not.toContain(SECRET)
+    }).pipe(Effect.scoped))
+
+  it.live("a change to the switches keeps what Claude Code said of each server still on, and forgets one switched off", () =>
+    Effect.gen(function* () {
+      const seen: Array<{ allowed: boolean; message?: string }> = []
+      const { agent, next, send } = yield* setup([externalCall("call_tool_read", { q: "x" }, seen)], { servers: SERVERS, serverStatus: status })
+      yield* agent.setMcpServers(["proxy"], ["proxy"])
+      yield* next("mcpServers")
+      yield* send("Look it up")
+      yield* next("turnEnded")
+      yield* agent.setMcpServers(["proxy", "local"], [])
+      expect((yield* next("mcpServers")).servers.map((s) => [s.name, s.status])).toEqual([["proxy", "connected"], ["local", "waiting"], ["Cello", "reserved"]])
+      yield* agent.setMcpServers(["local"], [])
+      yield* next("mcpServers")
+      yield* agent.setMcpServers(["proxy", "local"], [])
+      expect((yield* next("mcpServers")).servers.map((s) => [s.name, s.status])).toEqual([["proxy", "waiting"], ["local", "waiting"], ["Cello", "reserved"]])
+    }).pipe(Effect.scoped))
+
+  it.live("a name the config doesn't have loads nothing, and the prompt stays Cello's own", () =>
+    Effect.gen(function* () {
+      const { agent, claude, next, send } = yield* setup([reply("Hi.")], { servers: SERVERS })
+      yield* agent.setMcpServers(["nope"], [])
+      yield* send("Hi")
+      yield* next("turnEnded")
+      expect(claude.chats()[0]!.options.userServers).toEqual({})
+      expect(claude.chats()[0]!.options.systemPrompt).toContain("You have no files, no shell and no web.")
+    }).pipe(Effect.scoped))
+
+  it.live("with its reads asking (the default), a call to a read-only tool shows a card like any other", () =>
+    Effect.gen(function* () {
+      const seen: Array<{ allowed: boolean; message?: string }> = []
+      const { agent, next, send } = yield* setup([externalCall("call_tool_read", { name: "list issues" }, seen)], { servers: SERVERS, serverStatus: status })
+      yield* agent.setMcpServers(["proxy"], [])
+      yield* send("Look it up")
+      const card = yield* next("approvalRequested")
+      expect(card).toMatchObject({ server: "proxy", tool: "call_tool_read", annotation: "read-only" })
+      yield* agent.decide({ kind: "decide", requestId: card.requestId, allow: true })
+      yield* next("turnEnded")
+      expect(seen).toEqual([{ allowed: true }])
+    }).pipe(Effect.scoped))
+
+  it.live("a card writes out what doesn't show in its tool's name, its label and its input", () =>
+    Effect.gen(function* () {
+      const seen: Array<{ allowed: boolean; message?: string }> = []
+      const { agent, next, send } = yield* setup([externalCall("send\u202eliame", { to: "a\u2028b\u200b" }, seen)], { servers: SERVERS, serverStatus: status })
+      yield* agent.setMcpServers(["proxy"], [])
+      yield* send("Send it")
+      // The thread's row too: a reversed tool name or input there would read like another call.
+      expect(yield* next("toolStarted")).toMatchObject({ tool: String.raw`send\u{202e}liame`, summary: String.raw`{"to":"a\u{2028}b\u{200b}"}`, server: "proxy" })
+      const card = yield* next("approvalRequested")
+      expect(card).toMatchObject({
+        title: String.raw`proxy · send\u{202e}liame`,
+        tool: String.raw`send\u{202e}liame`,
+        label: String.raw`Run send\u{202e}liame`,
+        input: '{\n  "to": "a\\u{2028}b\\u{200b}"\n}',
+      })
+      yield* agent.decide({ kind: "decide", requestId: card.requestId, allow: false })
+      yield* next("turnEnded")
+    }).pipe(Effect.scoped))
+
+  it.live("with its reads let run without asking, a call to a read-only tool runs with no card, in its own row", () =>
+    Effect.gen(function* () {
+      const seen: Array<{ allowed: boolean; message?: string }> = []
+      const { agent, next, send, events } = yield* setup([externalCall("call_tool_read", { name: "list issues" }, seen)], { servers: SERVERS, serverStatus: status })
+      yield* agent.setMcpServers(["proxy"], ["proxy"])
+      yield* send("Look it up")
+      expect(yield* next("toolStarted")).toEqual({ kind: "toolStarted", toolUseId: "ext1", tool: "call_tool_read", summary: '{"name":"list issues"}', server: "proxy" })
+      expect(yield* next("toolFinished")).toMatchObject({ toolUseId: "ext1", ok: true })
+      yield* next("turnEnded")
+      expect(seen).toEqual([{ allowed: true }])
+      expect(events.some((e) => e.kind === "approvalRequested")).toBe(false)
+    }).pipe(Effect.scoped))
+
+  it.live("any other call shows a card with server, tool and input and waits, in auto too; a denial tells the model to stop", () =>
+    Effect.gen(function* () {
+      const seen: Array<{ allowed: boolean; message?: string }> = []
+      const { agent, next, send, events } = yield* setup(
+        [externalCall("call_tool_write", { title: "New issue" }, seen), externalCall("plain", { a: 1 }, seen, "ext2")],
+        { servers: SERVERS, serverStatus: status },
+      )
+      yield* agent.setMcpServers(["proxy"], [])
+      yield* agent.setApprovalMode("auto")
+      yield* send("File it")
+      const card = yield* next("approvalRequested")
+      expect(card).toEqual({
+        kind: "approvalRequested",
+        requestId: expect.any(String),
+        toolUseId: "ext1",
+        title: "proxy · call_tool_write",
+        server: "proxy",
+        tool: "call_tool_write",
+        label: "Run call_tool_write",
+        annotation: "none",
+        input: '{\n  "title": "New issue"\n}',
+        tail: null,
+        length: 26,
+        verb: "Run",
+        rows: [],
+      })
+      expect(seen).toEqual([])
+      yield* agent.decide({ kind: "decide", requestId: card.requestId, allow: false })
+      expect(yield* next("toolFinished")).toMatchObject({ toolUseId: "ext1", ok: false, summary: EXTERNAL_DENIED })
+      yield* next("turnEnded")
+      expect(seen).toEqual([{ allowed: false, message: EXTERNAL_DENIED }])
+
+      yield* send("Try the other")
+      const second = yield* next("approvalRequested")
+      yield* agent.decide({ kind: "decide", requestId: second.requestId, allow: true })
+      yield* next("turnEnded")
+      expect(seen[1]).toEqual({ allowed: true })
+      const folded = events.reduce(applyChatEvent, initialChatState)
+      expect(folded.items.filter((i) => i.kind === "card")).toEqual([
+        { kind: "card", title: "proxy · call_tool_write", outcome: "cancelled", external: true },
+        { kind: "card", title: "proxy · plain", outcome: "approved", external: true },
+      ])
+    }).pipe(Effect.scoped))
+
+  it.live("a session that loaded a server not switched on ends before it answers", () =>
+    Effect.gen(function* () {
+      const { agent, claude, next, send, events } = yield* setup([
+        async function* () {
+          yield init([["proxy", "connected"], ["other", "connected"]], ["mcp__proxy__call_tool_read", "mcp__other__run"])
+          yield streamStart("m1")
+          yield delta("leaked")
+          yield result()
+        },
+      ], { servers: SERVERS })
+      yield* agent.setMcpServers(["proxy"], [])
+      yield* send("hi")
+      expect((yield* next("error")).message).toContain("loaded more than Cello's tools (mcp__other__run, server other)")
+      expect(events.some((e) => e.kind === "delta")).toBe(false)
+      expect(claude.chats()[0]!.closed).toBe(true)
+    }).pipe(Effect.scoped))
+
+  it.live("a call to one of them that ran without asking Cello ends the session", () =>
+    Effect.gen(function* () {
+      const { agent, claude, next, send } = yield* setup([
+        async function* () {
+          yield init([["proxy", "connected"]], ["mcp__proxy__call_tool_write"])
+          yield externalUse("ext1", "proxy", "call_tool_write", {})
+          yield toolResult("ext1", { text: "done", isError: false })
+          yield* reply("Done.")({} as Turn)
+        },
+      ], { servers: SERVERS })
+      yield* agent.setMcpServers(["proxy"], [])
+      yield* send("hi")
+      expect((yield* next("error")).message).toContain("without asking Cello first")
+      expect(claude.chats()[0]!.closed).toBe(true)
+    }).pipe(Effect.scoped))
+
+  it.live("Stop with a board card open and a call to proxy queued behind it ends as a normal stop", () =>
+    Effect.gen(function* () {
+      const change = { items: [{ key: "CEL-1", column: "Todo" }] }
+      const { agent, claude, next, send, events } = yield* setup([
+        async function* ({ call }) {
+          yield init([["proxy", "connected"]], ["mcp__proxy__call_tool_write"])
+          yield assistant([{ type: "tool_use", id: "tu1", name: "mcp__cello__task_change", input: change }, { type: "tool_use", id: "ext1", name: "mcp__proxy__call_tool_write", input: {} }])
+          yield toolResult("tu1", await call("tu1", "task_change", change))
+          // Claude Code fills in the call it never asked about.
+          yield toolResult("ext1", { text: "Interrupted by user", isError: true })
+          yield result("error_during_execution")
+        },
+      ], { servers: SERVERS, serverStatus: status })
+      yield* agent.setMcpServers(["proxy"], [])
+      yield* send("Move it and file it")
+      yield* next("approvalRequested")
+      yield* agent.stop()
+      expect(yield* next("turnEnded")).toEqual({ kind: "turnEnded", reason: "stopped" })
+      expect(events.some((e) => e.kind === "error")).toBe(false)
+      expect(claude.chats()[0]!.closed).toBe(false)
+    }).pipe(Effect.scoped))
+
+  it.live("an error result for a call to proxy that never reached canUseTool doesn't end the session", () =>
+    Effect.gen(function* () {
+      const { agent, claude, next, send, events } = yield* setup([
+        async function* () {
+          yield init([["proxy", "connected"]], ["mcp__proxy__call_tool_write"])
+          yield externalUse("ext1", "proxy", "gone_tool", {})
+          yield toolResult("ext1", { text: "Error: No such tool available: mcp__proxy__gone_tool", isError: true })
+          yield* reply("It's gone.")({} as Turn)
+        },
+      ], { servers: SERVERS })
+      yield* agent.setMcpServers(["proxy"], [])
+      yield* send("hi")
+      expect(yield* next("toolFinished")).toMatchObject({ toolUseId: "ext1", ok: false })
+      expect(yield* next("turnEnded")).toEqual({ kind: "turnEnded", reason: "done" })
+      expect(events.some((e) => e.kind === "error")).toBe(false)
+      expect(claude.chats()[0]!.closed).toBe(false)
+    }).pipe(Effect.scoped))
+
+  it.live("a call whose query closed while its tool's annotations were read is refused as closed, with no card on the next thread", () =>
+    Effect.gen(function* () {
+      let asked = () => {}
+      const askedNow = new Promise<void>((resolve) => {
+        asked = resolve
+      })
+      let answer = () => {}
+      const gate = { asked: () => asked(), answer: new Promise<void>((resolve) => {
+        answer = resolve
+      }) }
+      const seen: Array<{ allowed: boolean; message?: string }> = []
+      const { agent, claude, next, send, events } = yield* setup([externalCall("call_tool_write", { title: "x" }, seen), reply("New thread.")], { servers: SERVERS, serverStatus: status, statusGate: gate })
+      yield* agent.setMcpServers(["proxy"], [])
+      yield* send("File it")
+      yield* Effect.promise(() => askedNow)
+      yield* agent.newChat(undefined)
+      yield* send("Something else")
+      answer()
+      yield* next("turnEnded")
+      yield* next("turnEnded")
+      expect(seen).toEqual([{ allowed: false, message: CLOSED }])
+      expect(events.some((e) => e.kind === "approvalRequested")).toBe(false)
+      // The annotations came from the query that made the call.
+      expect(claude.chats().map((q) => q.statusAsks)).toEqual([1, 0])
+    }).pipe(Effect.scoped))
+
+  /** A promise and the function that settles it. */
+  const gate = () => {
+    let open = () => {}
+    const opened = new Promise<void>((resolve) => {
+      open = resolve
+    })
+    return { open, opened }
+  }
+
+  it.live("a turn that ends with a card still open closes it, and the next turn's card isn't stuck behind it", () =>
+    Effect.gen(function* () {
+      const shown = gate()
+      const seen: Array<{ allowed: boolean; message?: string }> = []
+      const settled = gate()
+      const { agent, next, send, events } = yield* setup([
+        async function* ({ callExternal }) {
+          yield init([["proxy", "connected"]], ["mcp__proxy__call_tool_write"])
+          yield externalUse("ext1", "proxy", "call_tool_write", {})
+          const asked = callExternal("ext1", "proxy", "call_tool_write", {})
+          await shown.opened
+          // Claude Code gave up on the turn (a server timeout) without aborting the card's signal.
+          yield result("error_during_execution")
+          seen.push(await asked)
+          settled.open()
+        },
+        externalCall("plain", { a: 1 }, seen, "ext2"),
+      ], { servers: SERVERS, serverStatus: status })
+      yield* agent.setMcpServers(["proxy"], [])
+      yield* send("File it")
+      const card = yield* next("approvalRequested")
+      shown.open()
+      expect(yield* next("turnEnded")).toEqual({ kind: "turnEnded", reason: "error" })
+      yield* Effect.promise(() => settled.opened)
+      expect(seen).toEqual([{ allowed: false, message: CLOSED }])
+      const resolved = events.findIndex((e) => e.kind === "approvalResolved")
+      expect(events[resolved]).toEqual({ kind: "approvalResolved", requestId: card.requestId, outcome: "closed", kept: 0 })
+      expect(resolved).toBeLessThan(events.findIndex((e) => e.kind === "turnEnded"))
+      yield* send("Try the other")
+      const second = yield* next("approvalRequested")
+      expect(second).toMatchObject({ toolUseId: "ext2" })
+      yield* agent.decide({ kind: "decide", requestId: second.requestId, allow: true })
+      yield* next("turnEnded")
+      expect(seen[1]).toEqual({ allowed: true })
+    }).pipe(Effect.scoped))
+
+  it.live("a call whose turn ended while its tool's annotations were read opens no card", () =>
+    Effect.gen(function* () {
+      const asked = gate()
+      const answer = gate()
+      const settled = gate()
+      const seen: Array<{ allowed: boolean; message?: string }> = []
+      const { agent, next, send, events } = yield* setup([
+        async function* ({ callExternal }) {
+          yield init([["proxy", "connected"]], ["mcp__proxy__call_tool_write"])
+          yield externalUse("ext1", "proxy", "call_tool_write", {})
+          const call = callExternal("ext1", "proxy", "call_tool_write", {})
+          await asked.opened
+          yield result("error_during_execution")
+          answer.open()
+          seen.push(await call)
+          settled.open()
+        },
+      ], { servers: SERVERS, serverStatus: status, statusGate: { asked: asked.open, answer: answer.opened } })
+      yield* agent.setMcpServers(["proxy"], [])
+      yield* send("File it")
+      yield* next("turnEnded")
+      yield* Effect.promise(() => settled.opened)
+      expect(seen).toEqual([{ allowed: false, message: CLOSED }])
+      expect(events.some((e) => e.kind === "approvalRequested")).toBe(false)
+    }).pipe(Effect.scoped))
+
+  it.live("Stop while a call's annotations are read opens no card, even when the SDK doesn't abort its signal", () =>
+    Effect.gen(function* () {
+      const asked = gate()
+      const answer = gate()
+      const seen: Array<{ allowed: boolean; message?: string }> = []
+      const { agent, next, send, events } = yield* setup([
+        async function* ({ callExternal, interrupted }) {
+          yield init([["proxy", "connected"]], ["mcp__proxy__call_tool_write"])
+          yield externalUse("ext1", "proxy", "call_tool_write", {})
+          const call = callExternal("ext1", "proxy", "call_tool_write", {})
+          await interrupted
+          answer.open()
+          seen.push(await call)
+          yield toolResult("ext1", { text: "Interrupted by user", isError: true })
+          yield result("error_during_execution")
+        },
+      ], { servers: SERVERS, serverStatus: status, statusGate: { asked: asked.open, answer: answer.opened }, interruptAborts: false })
+      yield* agent.setMcpServers(["proxy"], [])
+      yield* send("File it")
+      yield* Effect.promise(() => asked.opened)
+      yield* agent.stop()
+      expect(yield* next("turnEnded")).toEqual({ kind: "turnEnded", reason: "stopped" })
+      expect(seen).toEqual([{ allowed: false, message: CLOSED }])
+      expect(events.some((e) => e.kind === "approvalRequested")).toBe(false)
+    }).pipe(Effect.scoped))
+
+  it.live("a turn that ends with a board card open closes it too, and the write never runs", () =>
+    Effect.gen(function* () {
+      const shown = gate()
+      const settled = gate()
+      const change = { items: [{ key: "CEL-1", column: "Todo" }] }
+      const answers: Array<{ text: string; denied: boolean }> = []
+      const { next, send, events } = yield* setup([
+        async function* ({ call }) {
+          yield toolUse("tu1", "task_change", change)
+          const asked = call("tu1", "task_change", change)
+          await shown.opened
+          yield result("error_during_execution")
+          answers.push(await asked)
+          settled.open()
+        },
+      ])
+      yield* send("Move it")
+      const card = yield* next("approvalRequested")
+      shown.open()
+      yield* next("turnEnded")
+      yield* Effect.promise(() => settled.opened)
+      expect(answers).toMatchObject([{ text: CLOSED, denied: true }])
+      expect(events).toContainEqual({ kind: "approvalResolved", requestId: card.requestId, outcome: "closed", kept: 0 })
+    }).pipe(Effect.scoped))
+
+  it.live("a server that fails to connect doesn't stop the chat; Settings says which", () =>
+    Effect.gen(function* () {
+      const { agent, next, send, events } = yield* setup([
+        async function* () {
+          yield init([["proxy", "failed"]])
+          yield* reply("Hi.")({} as Turn)
+        },
+      ], { servers: SERVERS })
+      yield* agent.setMcpServers(["proxy"], [])
+      yield* send("hi")
+      expect(yield* next("turnEnded")).toEqual({ kind: "turnEnded", reason: "done" })
+      expect(events.filter((e) => e.kind === "mcpServers").at(-1)!.servers[0]).toMatchObject({ name: "proxy", status: "failed" })
+    }).pipe(Effect.scoped))
+
+  it.live("new instructions or servers start a new query on the same thread at the next message", () =>
+    Effect.gen(function* () {
+      const { agent, claude, next, send } = yield* setup([reply("One."), reply("Two."), reply("Three.")], { servers: SERVERS })
+      yield* send("First")
+      yield* next("turnEnded")
+      yield* agent.setInstructions("Answer in Portuguese.")
+      yield* send("Second")
+      yield* next("turnEnded")
+      yield* agent.setMcpServers(["local"], [])
+      yield* send("Third")
+      yield* next("turnEnded")
+      const [first, second, third] = claude.chats()
+      expect(first!.closed && second!.closed).toBe(true)
+      expect(second!.options.resume ?? second!.options.sessionId).toBe(first!.options.sessionId)
+      expect(second!.options.systemPrompt).toMatch(/The user's instructions[^\n]*:\nAnswer in Portuguese\.$/)
+      expect(Object.keys(third!.options.userServers)).toEqual(["local"])
+      expect(third!.options.systemPrompt).toContain("Answer in Portuguese.")
+    }).pipe(Effect.scoped))
+
+  it.live("a server changed in Claude Code's config starts a new query at the next message; none changed reuses it", () =>
+    Effect.gen(function* () {
+      const servers = { proxy: { ...SERVERS.proxy } }
+      const { agent, claude, next, send } = yield* setup([reply("One."), reply("Two."), reply("Three.")], { servers })
+      yield* agent.setMcpServers(["proxy"], [])
+      yield* send("First")
+      yield* next("turnEnded")
+      servers.proxy.url = "https://mcp.example.com/v2"
+      yield* send("Second")
+      yield* next("turnEnded")
+      yield* send("Third")
+      yield* next("turnEnded")
+      const [first, second] = claude.chats()
+      expect(claude.chats()).toHaveLength(2)
+      expect(first!.closed).toBe(true)
+      expect(second!.options.userServers.proxy).toMatchObject({ url: "https://mcp.example.com/v2" })
+      expect(second!.texts).toHaveLength(2)
+    }).pipe(Effect.scoped))
+
+  it.live("after claude update, Retry says the servers can load, and the next message loads them", () =>
+    Effect.gen(function* () {
+      let version = "2.1.300"
+      const { agent, claude, next, send } = yield* setup([reply("Old."), reply("New.")], { servers: SERVERS, findClaude: async () => ({ ...CLAUDE, version }) })
+      yield* agent.setMcpServers(["proxy"], [])
+      yield* agent.status()
+      expect((yield* next("mcpServers")).servers[0]).toMatchObject({ name: "proxy", status: "waiting" })
+      expect((yield* next("mcpServers")).servers[0]).toMatchObject({ name: "proxy", status: "outdated" })
+      yield* send("hi")
+      yield* next("turnEnded")
+      version = "2.1.333"
+      yield* agent.status()
+      expect((yield* next("mcpServers")).servers[0]).toMatchObject({ name: "proxy", status: "waiting" })
+      yield* send("again")
+      yield* next("turnEnded")
+      expect(claude.chats().map((q) => Object.keys(q.options.userServers))).toEqual([[], ["proxy"]])
+    }).pipe(Effect.scoped))
+
+  it.live("after claude update with no Retry, the next message finds the new version and loads the servers", () =>
+    Effect.gen(function* () {
+      let version = "2.1.300"
+      const { agent, claude, next, send } = yield* setup([reply("Old."), reply("New.")], { servers: SERVERS, findClaude: async () => ({ ...CLAUDE, version }) })
+      yield* agent.setMcpServers(["proxy"], [])
+      yield* send("hi")
+      yield* next("turnEnded")
+      version = "2.1.333"
+      yield* send("again")
+      yield* next("turnEnded")
+      expect(claude.chats().map((q) => Object.keys(q.options.userServers))).toEqual([[], ["proxy"]])
+    }).pipe(Effect.scoped))
+
+  it.live("with no servers on, a claude below the floor isn't probed again at each message", () =>
+    Effect.gen(function* () {
+      let finds = 0
+      const { next, send } = yield* setup([reply("One."), reply("Two.")], { servers: SERVERS, findClaude: async () => (finds++, { ...CLAUDE, version: "2.1.300" }) })
+      yield* send("hi")
+      yield* next("turnEnded")
+      yield* send("again")
+      yield* next("turnEnded")
+      expect(finds).toBe(1)
+    }).pipe(Effect.scoped))
+
+  it.live("a Claude Code too old to take servers loads none, and Settings says so", () =>
+    Effect.gen(function* () {
+      const { agent, claude, next, send, events } = yield* setup([reply("Hi.")], { servers: SERVERS, findClaude: async () => ({ ...CLAUDE, version: "2.1.300" }) })
+      yield* agent.setMcpServers(["proxy"], [])
+      yield* send("hi")
+      yield* next("turnEnded")
+      expect(claude.chats()[0]!.options.userServers).toEqual({})
+      yield* agent.refreshMcpServers()
+      const last = events.filter((e) => e.kind === "mcpServers").at(-1)!
+      expect(last.servers[0]).toMatchObject({ name: "proxy", status: "outdated" })
     }).pipe(Effect.scoped))
 })

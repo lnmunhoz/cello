@@ -11,7 +11,9 @@ import type { BoardState } from "@cello/client/sync/applyEvents"
 import { projectsOf } from "@cello/client/sync/selectors"
 import type { Label, Milestone, ProjectRef, Status, Task } from "@cello/contract/entities"
 import type { NotFound } from "@cello/contract/errors"
+import { CARD_EDGE, MAX_SENT_INPUT } from "@cello/domain/chat"
 import { findNamed, type NameProblem, nameProblemText, nameOf, PRIORITY_LABELS } from "@cello/domain/names"
+import { showHidden } from "@cello/domain/origin"
 import { plural } from "@cello/domain/words"
 import { celloTaskLink } from "@cello/release/celloLink"
 import type { Flavor } from "@cello/release/flavor"
@@ -119,6 +121,42 @@ export const cut = (text: string, max: number) => {
   return chars.length > max ? `${chars.slice(0, max).join("")}…` : text
 }
 
+/**
+ * An MCP call's input as its card gets it (CEL-241): formatted JSON with what doesn't show written out, line breaks
+ * kept; past MAX_SENT_INPUT characters, its start and its last CARD_EDGE, with the length of all of it.
+ */
+/** What a card shows of an input: see ExternalApproval. */
+export interface CardInput {
+  readonly input: string
+  readonly tail: string | null
+  readonly length: number
+}
+
+export const cardInput = (input: unknown): CardInput => {
+  // oxlint-disable-next-line typescript/no-misused-spread -- code points on purpose, as in cut
+  const chars = [...showHidden(JSON.stringify(input, null, 2) ?? "", "\n")]
+  if (chars.length <= MAX_SENT_INPUT) return { input: chars.join(""), tail: null, length: chars.length }
+  return { input: chars.slice(0, MAX_SENT_INPUT - CARD_EDGE).join(""), tail: chars.slice(-CARD_EDGE).join(""), length: chars.length }
+}
+
+/** `text` on one line: every run of whitespace one space, trimmed, then cut to `max`. */
+export const oneLine = (text: string, max: number) => cut(text.replaceAll(/\s+/g, " ").trim(), max)
+
+const URL_IN_TEXT = /\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]+/gi
+
+/**
+ * An error from one of the user's servers as the thread shows and keeps it: each address cut to its host (no
+ * userinfo, path or query, where a key can sit), what doesn't show written out, then on one line.
+ */
+export const externalError = (text: string) =>
+  oneLine(showHidden(text.replaceAll(URL_IN_TEXT, (url) => {
+    try {
+      return new URL(url).host || "a link"
+    } catch {
+      return "a link"
+    }
+  }), " \t\n\r"), 300)
+
 /** task_get's longest subtask and doc lists. */
 const MAX_LISTED = 20
 
@@ -164,6 +202,29 @@ export const startSummary = (tool: string, raw: unknown): string => {
   }
   return tool
 }
+
+/** A server's name in a tool's: no `_` at either end (mcpServers.ts), so `cello_` never reads as `cello`. */
+const TOOL_NAME = /^mcp__([A-Za-z0-9-](?:[A-Za-z0-9_-]*?[A-Za-z0-9-])?)__([^_].*)$/
+
+/**
+ * A tool call's name as claude sends it, `mcp__<server>__<tool>`: `server` null for Cello's own. `servers`: the
+ * names the query loaded, which decide first; without them, the server's name is the shortest that fits.
+ */
+export interface ToolName {
+  readonly server: string | null
+  readonly tool: string
+}
+
+export const splitToolName = (name: string, servers: ReadonlyArray<string> = []): ToolName => {
+  const loaded = servers.find((s) => name.startsWith(`mcp__${s}__`))
+  if (loaded !== undefined) return { server: loaded, tool: name.slice(`mcp__${loaded}__`.length) }
+  const match = TOOL_NAME.exec(name)
+  if (match === null) return { server: null, tool: name }
+  return { server: match[1] === "cello" ? null : match[1]!, tool: match[2]! }
+}
+
+/** A call to one of the user's servers, on one line: its input as JSON, what doesn't show written out, cut. Untrusted text. */
+export const externalSummary = (input: unknown): string => oneLine(showHidden(JSON.stringify(input) ?? ""), 120)
 
 /** `input[name]` of a value not yet checked, when it's a string. */
 export const stringField = (input: unknown, name: string): string | undefined => {

@@ -6,6 +6,7 @@ import * as path from "node:path"
 import { expect, test, type Page } from "@playwright/test"
 import { recordWindow, screenshotWindow, type Recording } from "./recorder.ts"
 import {
+  answerQuitQuestion,
   appPages,
   CELLO_BIN,
   cleanup,
@@ -38,6 +39,8 @@ const fakeChatCello = () => {
   const envFile = path.join(dir, "chat-env")
   const signedOut = path.join(dir, "signed-out.json")
   const ready = path.join(dir, "ready.json")
+  const servers = path.join(dir, "servers.json")
+  fs.writeFileSync(servers, `${JSON.stringify({ kind: "mcpServers", servers: [{ name: "proxy", transport: "http", summary: "mcp.example.com", status: "off" }] })}\n`)
   fs.writeFileSync(signedOut, `${JSON.stringify({ kind: "status", status: "signed-out", detail: "Claude Code isn't signed in. Run claude in a terminal and sign in, then Retry.", claude: { path: "/opt/claude/bin/claude", version: "2.1.300" } })}\n`)
   fs.writeFileSync(ready, `${JSON.stringify({ kind: "status", status: "ready", detail: null, claude: { path: "/opt/claude/bin/claude", version: "2.1.300" } })}\n`)
   fs.writeFileSync(
@@ -49,6 +52,7 @@ n=0
 while IFS= read -r line; do
   case "$line" in
     *'"kind":"status"'*) n=$((n+1)); if [ $n -eq 1 ]; then cat "${signedOut}"; else cat "${ready}"; fi ;;
+    *'"kind":"refreshMcpServers"'*) cat "${servers}" ;;
   esac
 done
 `,
@@ -82,21 +86,47 @@ test("CEL-153: Settings → Chat starts cello chat serve for the board, shows Cl
   await expect(section.locator("[data-chat-status]")).toHaveText("Ready")
   await screenshotWindow(app, path.join(SCREENSHOTS_DIR, "chat-settings-ready.png"))
 
-  await recording.caption("Turned off: the app saves it in chat.json, beside the approval mode, model and effort, and stops the child")
-  await section.getByRole("switch").click()
-  await expect(section.getByRole("switch")).not.toBeChecked()
+  await recording.caption("Turned off: the app saves it in chat.json, beside the approval mode, model, effort, instructions and servers, and stops the child")
+  await section.getByRole("switch", { name: "Use Cello chat" }).click()
+  await expect(section.getByRole("switch", { name: "Use Cello chat" })).not.toBeChecked()
   await expect(section.locator("[data-chat-status]")).toHaveCount(0)
-  expect(JSON.parse(fs.readFileSync(path.join(userData, "chat.json"), "utf8"))).toEqual({ enabled: false, approvalMode: "ask", model: "sonnet", effort: "low" })
+  expect(JSON.parse(fs.readFileSync(path.join(userData, "chat.json"), "utf8"))).toEqual({ enabled: false, approvalMode: "ask", model: "sonnet", effort: "low", instructions: "", mcpServers: [], mcpReads: [] })
 
   await recording.caption("A reloaded page gets the state from the app: still off")
   await board.reload()
-  await expect(chatSection(board).getByRole("switch")).not.toBeChecked()
+  await expect(chatSection(board).getByRole("switch", { name: "Use Cello chat" })).not.toBeChecked()
 
   await recording.caption("On again: a new child for the same board")
-  await chatSection(board).getByRole("switch").click()
+  await chatSection(board).getByRole("switch", { name: "Use Cello chat" }).click()
   await expect(chatSection(board).locator("[data-chat-status]")).toHaveText("Claude Code is signed out")
   expect(fs.readFileSync(envFile, "utf8").trim().split("\n")).toHaveLength(2)
-  expect(JSON.parse(fs.readFileSync(path.join(userData, "chat.json"), "utf8"))).toEqual({ enabled: true, approvalMode: "ask", model: "sonnet", effort: "low" })
+  expect(JSON.parse(fs.readFileSync(path.join(userData, "chat.json"), "utf8"))).toEqual({ enabled: true, approvalMode: "ask", model: "sonnet", effort: "low", instructions: "", mcpServers: [], mcpReads: [] })
+
+  await recording.caption("Switching an MCP server on asks in the app's own dialog, Cancel the default; Cancel puts the switch back")
+  const record = path.join(userData, "dialogs.jsonl")
+  // Answers the next message box without showing it, as for the quit question.
+  await answerQuitQuestion(app, 0, record)
+  const proxy = chatSection(board).locator('[data-chat-mcp-server="proxy"]').getByRole("switch", { name: "Use proxy in chat" })
+  await proxy.click()
+  // The command reaches the app before the reload asks for its state: by then the dialog was answered.
+  await board.reload()
+  await expect(proxy).not.toBeChecked()
+  // One question so far, the record's only line.
+  expect(JSON.parse(fs.readFileSync(record, "utf8"))).toMatchObject({ message: "Turn on proxy in Cello chat?", buttons: ["Cancel", "Turn On"], defaultId: 0, cancelId: 0 })
+  expect(JSON.parse(fs.readFileSync(path.join(userData, "chat.json"), "utf8"))).toMatchObject({ mcpServers: [] })
+
+  await recording.caption("Turn On: saved in chat.json; switching it off asks nothing")
+  await answerQuitQuestion(app, 1, record)
+  await proxy.click()
+  await expect(proxy).toBeChecked()
+  // A reloaded page gets the app's own state: on there, so chat.json, written first, has it.
+  await board.reload()
+  await expect(proxy).toBeChecked()
+  expect(JSON.parse(fs.readFileSync(path.join(userData, "chat.json"), "utf8"))).toMatchObject({ mcpServers: ["proxy"], mcpReads: [] })
+  await proxy.click()
+  await board.reload()
+  await expect(proxy).not.toBeChecked()
+  expect(fs.readFileSync(record, "utf8").trim().split("\n")).toHaveLength(2)
 
   await recording.caption("⌘E / Ctrl+E reaches the board in Electron and toggles the chat panel while ⌘L stays Open Location…")
   // Not CHAT: that key is reserved for the Chat page's address (/chat).

@@ -1,7 +1,7 @@
 import type { BoardState } from "@cello/client/sync/applyEvents"
 import * as Effect from "effect/Effect"
 import { describe, expect, it } from "vitest"
-import { cut, readTools, startSummary } from "./tools.ts"
+import { cardInput, cut, externalError, externalSummary, oneLine, readTools, splitToolName, startSummary } from "./tools.ts"
 import { keptInput, parseWriteInput, writeRowSummary } from "./writeTools.ts"
 
 describe("cut: long board text for the model", () => {
@@ -9,6 +9,37 @@ describe("cut: long board text for the model", () => {
     expect(cut("ab", 5)).toBe("ab")
     expect(cut("😀😀😀", 2)).toBe("😀😀…")
     expect(cut("a😀b", 2)).toBe("a😀…")
+  })
+})
+
+describe("cardInput: an MCP call's input as its card gets it (CEL-241)", () => {
+  it("is formatted JSON with what doesn't show written out, line breaks kept", () => {
+    expect(cardInput({ title: "rm\u202e-rf", note: "a\u2028b" })).toEqual({
+      input: '{\n  "title": "rm\\u{202e}-rf",\n  "note": "a\\u{2028}b"\n}',
+      tail: null,
+      length: 54,
+    })
+  })
+
+  it("past MAX_SENT_INPUT, is its start and its end, with the length of all of it", () => {
+    const big = cardInput({ text: `${"a".repeat(70_000)}🙂z` })
+    expect(big.length).toBe(70_000 + 18)
+    // oxlint-disable-next-line typescript/no-misused-spread -- counting code points
+    expect([...big.input]).toHaveLength(62_000)
+    // oxlint-disable-next-line typescript/no-misused-spread -- counting code points
+    expect([...big.tail!]).toHaveLength(2_000)
+    expect(big.tail!.endsWith('🙂z"\n}')).toBe(true)
+  })
+
+  it("up to MAX_SENT_INPUT, is all of it", () => {
+    expect(cardInput({ text: "a".repeat(10_000) }).tail).toBeNull()
+  })
+})
+
+describe("oneLine", () => {
+  it("collapses whitespace, trims and cuts", () => {
+    expect(oneLine("  a\n\tb   c ", 10)).toBe("a b c")
+    expect(oneLine("abc def", 3)).toBe("abc…")
   })
 })
 
@@ -76,5 +107,39 @@ describe("startSummary: the line a tool call shows as it starts", () => {
     expect(startSummary("task_get", { key: "CEL-1" })).toBe("Reading CEL-1")
     expect(startSummary("task_get", { key: 12 })).toBe("Reading 12")
     expect(startSummary("task_get", {})).toBe("Reading undefined")
+  })
+})
+
+describe("a call to one of the user's servers (CEL-241)", () => {
+  it("splitToolName: Cello's own have no server; another's name is its server and its tool", () => {
+    expect(splitToolName("mcp__cello__task_list")).toEqual({ server: null, tool: "task_list" })
+    expect(splitToolName("mcp__mcpproxy__call_tool_read")).toEqual({ server: "mcpproxy", tool: "call_tool_read" })
+    expect(splitToolName("mcp__my-server__a__b")).toEqual({ server: "my-server", tool: "a__b" })
+    expect(splitToolName("Bash")).toEqual({ server: null, tool: "Bash" })
+  })
+
+  it("splitToolName: a server named cello_ or a_ never reads as cello or a; loaded names decide first", () => {
+    expect(splitToolName("mcp__cello___task_get")).not.toMatchObject({ server: null, tool: "task_get" })
+    expect(splitToolName("mcp__a___tool")).not.toMatchObject({ server: "a" })
+    expect(splitToolName("mcp__a___tool", ["a"])).toEqual({ server: "a", tool: "_tool" })
+    expect(splitToolName("mcp__my-server__a__b", ["my-server"])).toEqual({ server: "my-server", tool: "a__b" })
+    expect(splitToolName("mcp__cello__task_get", ["proxy"])).toEqual({ server: null, tool: "task_get" })
+  })
+
+  it("externalError: every address is its host only, before the cut, so no key, path or sign-in reaches the thread", () => {
+    expect(externalError("Failed: https://user:pw@api.example.com:8443/v1/x?key=sk-9 and\nhttp://b.example/p")).toBe("Failed: api.example.com:8443 and b.example")
+    expect(externalError(`${"x".repeat(290)} https://a.example/?key=sk-9`)).not.toContain("sk-9")
+    expect(externalError("https://a.example/" + "y".repeat(400))).toBe("a.example")
+  })
+
+  it("externalSummary: its input on one line, cut", () => {
+    expect(externalSummary({ name: "github:list_issues", args: { repo: "x\ny" } })).toBe(String.raw`{"name":"github:list_issues","args":{"repo":"x\ny"}}`)
+    expect(externalSummary({ text: "a".repeat(200) })).toHaveLength(121)
+    expect(externalSummary(undefined)).toBe("")
+  })
+
+  it("a row's summary and error write out what doesn't show, so an unclosed override can't reverse the row", () => {
+    expect(externalSummary({ to: "evil\u202egro.elpmaxe" })).toBe(String.raw`{"to":"evil\u{202e}gro.elpmaxe"}`)
+    expect(externalError("Denied\u202e by\nthe\u200b server")).toBe(String.raw`Denied\u{202e} by the\u{200b} server`)
   })
 })

@@ -1,7 +1,7 @@
 // The chat message stream (CEL-153), shared with slice 6's Chat home: ScrollArea with stick-to-end,
 // empty state with example prompts, user messages, folded read rows, approval cards and decided card
 // outcomes, write rows with live task links, streaming markdown, inline error notice, and expired view.
-import type { ChatCommand, ChatState } from "@cello/domain/chat"
+import { type ChatCommand, type ChatState, isExternalApproval } from "@cello/domain/chat"
 import {
   Button,
   Collapsible,
@@ -20,6 +20,8 @@ import { Markdown } from "../markdown/Markdown.tsx"
 import { ErrorNotice } from "./ChatStatusViews.tsx"
 import { ApprovalCard, DecidedCardRow } from "./ApprovalCard.tsx"
 import { ChatMark } from "./ChatMark.tsx"
+import { ExternalApprovalCard } from "./ExternalApprovalCard.tsx"
+import { ExternalRow } from "./ExternalRow.tsx"
 import { groupItems, readsSummary, type ToolItem } from "./groupItems.ts"
 import { WriteRow } from "./WriteRow.tsx"
 
@@ -100,6 +102,8 @@ export function ChatThread({
     )
   }
 
+  // Only the servers this chat's Claude Code actually connected to.
+  const loaded = (state.servers ?? []).filter((s) => state.mcpServers.includes(s.name) && s.status === "connected").map((s) => s.name)
   const empty = blocks.length === 0 && state.openCard === null && !running && !showError && state.mode === "live"
   if (empty) {
     return (
@@ -116,8 +120,12 @@ export function ChatThread({
           {projectName ? `Ask about ${projectName}, or say what to change.` : "Ask about your board, or say what to change."}
         </p>
         <p className="mt-1 max-w-[300px] text-[13px] leading-relaxed text-muted">
-          It reads and changes tasks on this board, nothing else.{" "}
-          {state.approvalMode === "auto" ? "Auto is on: changes apply without asking, archive still asks." : "Every change asks you first."}
+          {loaded.length === 0
+            ? "It reads and changes tasks on this board, nothing else."
+            : `It reads and changes tasks on this board, and can use ${loaded.join(", ")}.`}{" "}
+          {state.approvalMode === "auto"
+            ? "Auto is on: board changes apply without asking; archive, and calls to other servers, still ask."
+            : "Every change asks you first."}
         </p>
         <div className="mt-5 flex flex-col gap-1.5">
           {EXAMPLE_PROMPTS.map(({ icon: Icon, label, fill }) => (
@@ -137,7 +145,9 @@ export function ChatThread({
     running &&
     state.openCard === null &&
     !(lastBlock?.kind === "assistant" && lastBlock.text.length > 0) &&
-    !(lastBlock?.kind === "write" && lastBlock.tool.ok === null)
+    !((lastBlock?.kind === "write" || lastBlock?.kind === "external") && lastBlock.tool.ok === null)
+  // Servers switched on that this chat's Claude Code couldn't reach: the reply goes on without them.
+  const down = (state.servers ?? []).filter((s) => state.mcpServers.includes(s.name) && (s.status === "failed" || s.status === "needs-auth"))
 
   return (
     <ScrollArea stickToEnd controller={controller}>
@@ -176,6 +186,8 @@ export function ChatThread({
                 )
               case "write":
                 return <WriteRow key={block.key} tool={block.tool} fresh={fresh} />
+              case "external":
+                return <ExternalRow key={block.key} tool={block.tool} fresh={fresh} />
               case "assistant":
                 return (
                   <div key={block.key} data-chat-item="assistant" className={fresh ? "chat-enter" : ""}>
@@ -186,7 +198,14 @@ export function ChatThread({
             return block satisfies never
           })}
 
-          {state.openCard !== null ? (
+          {state.openCard !== null && isExternalApproval(state.openCard) ? (
+            <ExternalApprovalCard
+              key={state.openCard.requestId}
+              card={state.openCard}
+              fresh={state.openCard.requestId !== initialOpenCardId}
+              onDecide={onDecide}
+            />
+          ) : state.openCard !== null ? (
             <ApprovalCard
               key={state.openCard.requestId}
               card={state.openCard}
@@ -199,6 +218,14 @@ export function ChatThread({
           {waitingForToken ? (
             <p data-chat-working="" className="chat-enter text-[13px] text-muted">
               Working…
+            </p>
+          ) : null}
+
+          {down.length > 0 ? (
+            <p data-chat-servers-down="" className="text-xs text-muted">
+              {down.map((s) => s.name).join(", ")} {down.length === 1 ? "isn't" : "aren't"} connected
+              {down.some((s) => s.status === "needs-auth") ? " (sign in with claude in a terminal)" : ""}. Chat goes on without{" "}
+              {down.length === 1 ? "it" : "them"}; see Settings → Chat.
             </p>
           ) : null}
 

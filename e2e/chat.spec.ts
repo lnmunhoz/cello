@@ -3,79 +3,17 @@
 // keyboard shortcuts (⌘E / Ctrl+E, Esc), resize/open persistence, and light/dark visual screenshots.
 import * as fs from "node:fs"
 import * as path from "node:path"
-import type { ChatCommand, ChatEvent, ChatState } from "../packages/domain/src/chat.ts"
+import type { ChatState } from "../packages/domain/src/chat.ts"
 import { initialChatState } from "../packages/domain/src/chat.ts"
 import { addTasks, animationsSettled, caption, expect, seedProject, test, uniqueKey } from "./fixtures.ts"
 import type { Page } from "@playwright/test"
+import { emit, installFakeChat, sentCommands, setNextSnapshot } from "./fakeChat.ts"
 
 const SHOTS_DIR = path.resolve(import.meta.dirname, "videos/evidence")
 const SESSION_1 = "6f1c2a52-3b5e-4c43-9d8e-1a2b3c4d5e6f"
 const SESSION_2 = "0b9e6a1c-8d7f-4e3a-b2c1-a1b2c3d4e5f6"
 const SESSION_3 = "9c4d2e1f-5a6b-4d7e-8f9a-0b1c2d3e4f5a"
 
-declare global {
-  interface Window {
-    __fakeChat?: {
-      emit: (event: ChatEvent) => void
-      setNextSnapshot: (next: ChatState | null) => void
-      commands: ChatCommand[]
-    }
-  }
-}
-
-/** Injects a scripted `window.celloDesktop.chat` bridge before the page boots. */
-const installFakeChat = async (page: Page, initial: ChatState = initialChatState) => {
-  await page.addInitScript((snap: ChatState) => {
-    const STORAGE_KEY = "__fakeChatSnapshot"
-    let currentSnap = snap
-    try {
-      const raw = sessionStorage.getItem(STORAGE_KEY)
-      if (raw) currentSnap = JSON.parse(raw) as ChatState
-    } catch {
-      // Storage can be blocked or hold something else; start from the given snapshot.
-    }
-    const listeners = new Set<(entry: { seq: number; event: ChatEvent }) => void>()
-    const commands: ChatCommand[] = []
-    let seq = 0
-    window.__fakeChat = {
-      commands,
-      emit(event: ChatEvent) {
-        const entry = { seq: ++seq, event }
-        for (const l of listeners) l(entry)
-      },
-      setNextSnapshot(next: ChatState | null) {
-        try {
-          if (next === null) sessionStorage.removeItem(STORAGE_KEY)
-          else sessionStorage.setItem(STORAGE_KEY, JSON.stringify(next))
-        } catch {
-          // Storage can be blocked; the next snapshot is then only kept in memory.
-        }
-      },
-    }
-    window.celloDesktop = {
-      isDesktop: true,
-      openPanel() {},
-      closePanel() {},
-      chat: {
-        onEvent(listener) {
-          listeners.add(listener)
-          return () => listeners.delete(listener)
-        },
-        snapshot() {
-          return Promise.resolve({ seq, state: currentSnap })
-        },
-        command(cmd) {
-          commands.push(cmd)
-        },
-      },
-    }
-  }, initial)
-}
-
-const emit = (page: Page, event: ChatEvent) => page.evaluate((ev) => window.__fakeChat?.emit(ev), event)
-const setNextSnapshot = (page: Page, next: ChatState | null) =>
-  page.evaluate((snap) => window.__fakeChat?.setNextSnapshot(snap), next)
-const sentCommands = (page: Page) => page.evaluate(() => window.__fakeChat?.commands ?? [])
 
 const setTheme = async (page: Page, dark: boolean) => {
   await page.evaluate((isDark) => {

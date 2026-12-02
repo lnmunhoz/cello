@@ -6,7 +6,7 @@ import type { BoardState } from "@cello/client/sync/applyEvents"
 import type { ListGroup } from "@cello/client/sync/list"
 import { boardColumns } from "@cello/client/sync/selectors"
 import type { Status } from "@cello/contract/entities"
-import type { ApprovalRequested, ChatItem } from "@cello/domain/chat"
+import { type ApprovalRequested, type ChatItem, isExternalApproval } from "@cello/domain/chat"
 import { formatTaskKey, isValidProjectKey, parseTaskKey } from "@cello/domain/taskKey"
 import type { WidthRule } from "@cello/ui"
 import type { SearchParams } from "../lib/searchParams.ts"
@@ -163,7 +163,7 @@ export const resolveDockedProject = ({
     const found = byUpper.get(latestWrite.projectKey.toUpperCase())
     if (found) return found
   }
-  if (openCard !== null) {
+  if (openCard !== null && !isExternalApproval(openCard)) {
     for (const row of openCard.rows) {
       if (row.key === null) continue
       const parsed = parseTaskKey(row.key)
@@ -216,7 +216,7 @@ export const hiddenTouchedSummary = (
 /** Target column names for tasks referenced in an open approval card (uppercase task key -> destination column). */
 export const pendingColumnTargetsOf = (openCard: ApprovalRequested | null): Map<string, string> => {
   const targets = new Map<string, string>()
-  if (openCard === null) return targets
+  if (openCard === null || isExternalApproval(openCard)) return targets
   for (const row of openCard.rows) {
     if (row.key === null) continue
     const move = row.changes.find((c) => c.field === "column" && c.to !== null)

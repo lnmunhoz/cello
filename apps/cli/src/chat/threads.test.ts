@@ -54,6 +54,22 @@ describe("itemsOf: a past thread's messages for the panel", () => {
     ])).toEqual([{ kind: "tool", toolUseId: "tu1", tool: "task_change", summary: denial, ok: false, items: null }])
   })
 
+  it("a call to one of the user's servers comes back as its own row, never as a board write, with a failure's reason (CEL-241)", () => {
+    expect(itemsOf([
+      assistant("m1", [
+        { type: "tool_use", id: "tu1", name: "mcp__proxy__task_change", input: { q: "x" } },
+        { type: "tool_use", id: "tu2", name: "mcp__proxy__call_tool_write", input: { a: 1 } },
+      ]),
+      user([
+        { type: "tool_result", tool_use_id: "tu1", content: [{ type: "text", text: "{}" }] },
+        { type: "tool_result", tool_use_id: "tu2", is_error: true, content: [{ type: "text", text: "Denied by Lucas.\n Don't call it again." }] },
+      ]),
+    ])).toEqual([
+      { kind: "tool", toolUseId: "tu1", tool: "task_change", server: "proxy", summary: '{"q":"x"}', ok: true, items: null },
+      { kind: "tool", toolUseId: "tu2", tool: "call_tool_write", server: "proxy", summary: "Denied by Lucas. Don't call it again.", ok: false, items: null },
+    ])
+  })
+
   it("a tool call with no result (chat closed mid-card) didn't finish: it never shows as running", () => {
     expect(itemsOf([assistant("m1", [{ type: "tool_use", id: "tu1", name: "mcp__cello__task_archive", input: { keys: ["CEL-1"] } }])])).toEqual([
       { kind: "tool", toolUseId: "tu1", tool: "task_archive", summary: "Didn't finish", ok: false, items: null },

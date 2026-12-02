@@ -1,15 +1,16 @@
-import type { ApprovalRequested } from "@cello/domain/chat"
+import type { BoardApproval } from "@cello/domain/chat"
 import { describe, expect, it } from "vitest"
 import {
   APPROVAL_MODES,
   cardOutcomeLabel,
   cardProjectKey,
+  externalInputView,
   formatApproveLabel,
   OUTCOME_LABEL,
   singleLineText,
 } from "./approval.ts"
 
-const makeCard = (overrides: Partial<ApprovalRequested> = {}): ApprovalRequested => ({
+const makeCard = (overrides: Partial<BoardApproval> = {}): BoardApproval => ({
   kind: "approvalRequested",
   requestId: "r1",
   toolUseId: "tu1",
@@ -117,5 +118,25 @@ describe("approval mode", () => {
       hint: "Auto: changes apply without asking; archive still asks",
       next: "ask",
     })
+  })
+})
+
+describe("externalInputView: what an MCP call's card shows of its input (CEL-241)", () => {
+  const text = (n: number, c = "a") => c.repeat(n)
+
+  it("up to MAX_CARD_INPUT, all of it", () => {
+    expect(externalInputView({ input: text(4_000), tail: null, length: 4_000 }, false)).toEqual({ start: text(4_000), hidden: 0, end: "" })
+  })
+
+  it("longer, its start and its end around a gap, until opened", () => {
+    const input = `${text(2_000)}${text(1_000, "b")}${text(2_000, "c")}`
+    expect(externalInputView({ input, tail: null, length: 5_000 }, false)).toEqual({ start: text(2_000), hidden: 1_000, end: text(2_000, "c") })
+    expect(externalInputView({ input, tail: null, length: 5_000 }, true)).toEqual({ start: input, hidden: 0, end: "" })
+  })
+
+  it("past what a card is sent, the gap stays even opened: the card never had that part", () => {
+    const card = { input: text(62_000), tail: text(2_000, "z"), length: 90_000 }
+    expect(externalInputView(card, false)).toEqual({ start: text(2_000), hidden: 86_000, end: text(2_000, "z") })
+    expect(externalInputView(card, true)).toEqual({ start: text(62_000), hidden: 26_000, end: text(2_000, "z") })
   })
 })
