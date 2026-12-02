@@ -1,6 +1,6 @@
-import { CARD_CANCELLED, CARD_CLOSED, type ChatItem, type ItemResult, NOT_APPROVED } from "@cello/domain/chat"
+import { CARD_CANCELLED, CARD_CLOSED, type ChatItem, EXTERNAL_DENIED, type ItemResult, NOT_APPROVED } from "@cello/domain/chat"
 import { describe, expect, it } from "vitest"
-import { groupItems, readsSummary } from "./groupItems.ts"
+import { externalOutcome, groupItems, readsSummary } from "./groupItems.ts"
 
 const tool = (
   toolUseId: string,
@@ -43,6 +43,33 @@ describe("groupItems: folds consecutive read lookups and keeps cards and write r
       ["write", "write-t2"],
     ])
     expect(groupItems(items).at(-1)).toMatchObject({ kind: "external", key: "external-e3" })
+  })
+
+  it("a call to one of the user's servers between two board writes leaves each write with its own card (CEL-241)", () => {
+    const items: ChatItem[] = [
+      tool("w1", "task_change", "Moving", true, movedResult),
+      { ...tool("e1", "call_tool_write", "{}", true), server: "proxy" },
+      tool("w2", "task_create", "Creating", true, movedResult),
+      { kind: "card", title: "Move CEL-2", outcome: "approved" },
+      { kind: "card", title: "proxy · call_tool_write", outcome: "approved", external: true },
+      { kind: "card", title: "Create a task", outcome: "approved" },
+    ]
+    expect(groupItems(items).map((b) => [b.kind, b.key])).toEqual([
+      ["external", "external-e1"],
+      ["card", "card-3"],
+      ["write", "write-w1"],
+      ["card", "card-5"],
+      ["write", "write-w2"],
+    ])
+  })
+
+  it("an MCP call's row says how it ended: a denial or a closed card in a word, a failure in the server's words (CEL-241)", () => {
+    const external = (ok: boolean | null, summary: string) => ({ ...tool("e1", "call_tool_write", summary, ok), server: "proxy" })
+    expect(externalOutcome(external(null, "{}"))).toEqual({ state: "running", text: "{}" })
+    expect(externalOutcome(external(true, "{}"))).toEqual({ state: "done", text: "{}" })
+    expect(externalOutcome(external(false, EXTERNAL_DENIED))).toEqual({ state: "denied", text: "Denied" })
+    expect(externalOutcome(external(false, CARD_CLOSED))).toEqual({ state: "denied", text: "Closed" })
+    expect(externalOutcome(external(false, "GET api.example.com failed"))).toEqual({ state: "failed", text: "GET api.example.com failed" })
   })
 
   it("folds consecutive read tools into one reads group while keeping user, assistant, card and write items", () => {
