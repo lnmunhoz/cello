@@ -1,6 +1,7 @@
 // What both approval cards share (CEL-153, CEL-241): the frame, the focus a card takes as it opens, one answer sent,
 // and the line saying when that answer couldn't be sent.
 import type { ChatCommand } from "@cello/domain/chat"
+import { Button } from "@cello/ui"
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react"
 
 type Decide = (command: Extract<ChatCommand, { kind: "decide" }>) => boolean
@@ -40,6 +41,43 @@ export function useCardAnswer(requestId: string, onDecide: Decide): CardAnswer {
   }
 
   return { submitted, sendFailed, decide, sectionRef, focusRef }
+}
+
+/**
+ * A card's two buttons: the one that says no (Deny, or Cancel on a task card), then the one that runs it.
+ * `onApprove` sends something other than a plain yes (the rows kept, a second click); `approveDisabled` adds to
+ * the lock an answer already sent puts on both.
+ */
+export function CardActions({
+  answer,
+  requestId,
+  denyLabel = "Deny",
+  approveLabel,
+  approveDisabled = false,
+  onApprove,
+}: {
+  readonly answer: CardAnswer
+  readonly requestId: string
+  readonly denyLabel?: string
+  readonly approveLabel: ReactNode
+  readonly approveDisabled?: boolean
+  readonly onApprove?: () => void
+}) {
+  return (
+    <>
+      <Button variant="secondary" size="md" disabled={answer.submitted} onClick={() => answer.decide({ kind: "decide", requestId, allow: false })}>
+        {denyLabel}
+      </Button>
+      <Button
+        variant="primary"
+        size="md"
+        disabled={answer.submitted || approveDisabled}
+        onClick={onApprove ?? (() => answer.decide({ kind: "decide", requestId, allow: true }))}
+      >
+        {approveLabel}
+      </Button>
+    </>
+  )
 }
 
 export function CardFrame({

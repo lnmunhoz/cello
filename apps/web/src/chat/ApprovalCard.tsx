@@ -5,7 +5,7 @@ import type { BoardApproval, ChatCommand } from "@cello/domain/chat"
 import { sameName } from "@cello/domain/names"
 import { plural } from "@cello/domain/words"
 import { urlParts } from "@cello/text/linkify"
-import { Button, Checkbox } from "@cello/ui"
+import { Checkbox } from "@cello/ui"
 import {
   ArchiveIcon,
   ArrowRightIcon,
@@ -29,7 +29,7 @@ import {
   singleLineText,
 } from "./approval.ts"
 import { isElement } from "../lib/dom.ts"
-import { CardFrame, useCardAnswer } from "./CardFrame.tsx"
+import { CardActions, CardFrame, useCardAnswer } from "./CardFrame.tsx"
 
 function CardVerbIcon({ verb }: { readonly verb: string }) {
   const cls = "mt-0.5 size-3.5 shrink-0 text-accent"
@@ -95,11 +95,6 @@ export function ApprovalCard({
     decide({ kind: "decide", requestId: card.requestId, allow: true, items: [...checkedIndexes] })
   }
 
-  const handleCancel = () => {
-    if (submitted) return
-    decide({ kind: "decide", requestId: card.requestId, allow: false })
-  }
-
   return (
     <CardFrame
       answer={answer}
@@ -120,14 +115,14 @@ export function ApprovalCard({
         ) : undefined
       }
       actions={
-        <>
-          <Button variant="secondary" size="md" disabled={submitted} onClick={handleCancel}>
-            Cancel
-          </Button>
-          <Button variant="primary" size="md" disabled={submitted || checkedCount === 0} onClick={handleApprove}>
-            {approveLabel}
-          </Button>
-        </>
+        <CardActions
+          answer={answer}
+          requestId={card.requestId}
+          denyLabel="Cancel"
+          approveLabel={approveLabel}
+          approveDisabled={checkedCount === 0}
+          onApprove={handleApprove}
+        />
       }
     >
 
