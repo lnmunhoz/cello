@@ -110,7 +110,7 @@ export type CardAnswer =
   | { readonly outcome: "refused"; readonly message: string }
 
 type Card = Omit<BoardApproval, "kind" | "requestId">
-export type ExternalCard = Omit<ExternalApproval, "kind" | "requestId">
+export type ExternalCard = Omit<ExternalApproval, "kind" | "requestId" | "verb" | "rows">
 
 /** A card from the board as it is when the call reaches the front, or why the call is refused. */
 export type Prepare = () => Promise<{ readonly card: Card } | { readonly deny: string }>
@@ -148,7 +148,7 @@ export const cardQueue = (emit: (event: ApprovalRequested | { readonly kind: "ap
     if (entry === undefined || entry.preparing || writing) return
     entry.preparing = true
     if (entry.kind === "external") {
-      entry.event = { kind: "approvalRequested", requestId: crypto.randomUUID(), ...entry.card }
+      entry.event = { kind: "approvalRequested", requestId: crypto.randomUUID(), ...entry.card, verb: "Run", rows: [] }
       return emit(entry.event)
     }
     const prepared = await entry.prepare().catch(() => ({ deny: "Can't reach the Cello board." }))
@@ -193,7 +193,7 @@ export const cardQueue = (emit: (event: ApprovalRequested | { readonly kind: "ap
     decide: (requestId: string, allow: boolean, items: ReadonlyArray<number> | undefined) => {
       const front = waiting[0]
       if (front?.event?.requestId !== requestId) return
-      if (!("rows" in front.event)) return settle(front, allow ? { outcome: "approved", kept: [] } : { outcome: "cancelled" })
+      if (front.kind === "external") return settle(front, allow ? { outcome: "approved", kept: [] } : { outcome: "cancelled" })
       const rows = front.event.rows.map((r) => r.index)
       const kept = items === undefined ? rows : rows.filter((i) => items.includes(i))
       settle(front, allow && kept.length > 0 ? { outcome: "approved", kept } : { outcome: "cancelled" })

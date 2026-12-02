@@ -1,5 +1,5 @@
 // Pure formatting helpers for Cello chat approval cards and write rows (CEL-153).
-import type { ApprovalMode, BoardApproval, ChatItem } from "@cello/domain/chat"
+import { type ApprovalMode, type BoardApproval, CARD_EDGE, type ChatItem, type ExternalApproval, MAX_CARD_INPUT } from "@cello/domain/chat"
 import { parseTaskKey, PROJECT_KEY_PATTERN } from "@cello/domain/taskKey"
 import { plural } from "@cello/domain/words"
 
@@ -54,4 +54,28 @@ export const cardProjectKey = (card: BoardApproval): string | null => {
   if (keys.size > 1) return null
   const match = CREATE_TITLE_PROJECT.exec(card.title)
   return match ? match[1]!.toUpperCase() : null
+}
+
+/** An input as the card shows it: its start, how many characters are left out, and its end. */
+export interface InputView {
+  readonly start: string
+  readonly hidden: number
+  readonly end: string
+}
+
+/**
+ * What an MCP call's card shows of its input (CEL-241): all of it up to MAX_CARD_INPUT; past that, its start and its
+ * end around a gap of `hidden` characters until opened; opened, all the card was sent, with the gap it never had.
+ */
+export const externalInputView = (
+  card: Pick<ExternalApproval, "input" | "tail" | "length">,
+  open: boolean,
+): InputView => {
+  if (card.length <= MAX_CARD_INPUT || (open && card.tail === null)) return { start: card.input, hidden: 0, end: "" }
+  // oxlint-disable-next-line typescript/no-misused-spread -- code points on purpose: an edge never splits a surrogate pair
+  const head = [...card.input]
+  // oxlint-disable-next-line typescript/no-misused-spread -- as above
+  const tail = card.tail === null ? head : [...card.tail]
+  if (open) return { start: card.input, hidden: card.length - head.length - tail.length, end: card.tail ?? "" }
+  return { start: head.slice(0, CARD_EDGE).join(""), hidden: card.length - 2 * CARD_EDGE, end: tail.slice(-CARD_EDGE).join("") }
 }

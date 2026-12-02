@@ -1,7 +1,7 @@
 import type { BoardState } from "@cello/client/sync/applyEvents"
 import * as Effect from "effect/Effect"
 import { describe, expect, it } from "vitest"
-import { cut, externalError, externalSummary, oneLine, readTools, splitToolName, startSummary } from "./tools.ts"
+import { cardInput, cut, externalError, externalSummary, oneLine, readTools, splitToolName, startSummary } from "./tools.ts"
 import { keptInput, parseWriteInput, writeRowSummary } from "./writeTools.ts"
 
 describe("cut: long board text for the model", () => {
@@ -9,6 +9,30 @@ describe("cut: long board text for the model", () => {
     expect(cut("ab", 5)).toBe("ab")
     expect(cut("😀😀😀", 2)).toBe("😀😀…")
     expect(cut("a😀b", 2)).toBe("a😀…")
+  })
+})
+
+describe("cardInput: an MCP call's input as its card gets it (CEL-241)", () => {
+  it("is formatted JSON with what doesn't show written out, line breaks kept", () => {
+    expect(cardInput({ title: "rm\u202e-rf", note: "a\u2028b" })).toEqual({
+      input: '{\n  "title": "rm\\u{202e}-rf",\n  "note": "a\\u{2028}b"\n}',
+      tail: null,
+      length: 54,
+    })
+  })
+
+  it("past MAX_SENT_INPUT, is its start and its end, with the length of all of it", () => {
+    const big = cardInput({ text: `${"a".repeat(70_000)}🙂z` })
+    expect(big.length).toBe(70_000 + 18)
+    // oxlint-disable-next-line typescript/no-misused-spread -- counting code points
+    expect([...big.input]).toHaveLength(62_000)
+    // oxlint-disable-next-line typescript/no-misused-spread -- counting code points
+    expect([...big.tail!]).toHaveLength(2_000)
+    expect(big.tail!.endsWith('🙂z"\n}')).toBe(true)
+  })
+
+  it("up to MAX_SENT_INPUT, is all of it", () => {
+    expect(cardInput({ text: "a".repeat(10_000) }).tail).toBeNull()
   })
 })
 

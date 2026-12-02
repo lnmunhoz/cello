@@ -11,7 +11,9 @@ import type { BoardState } from "@cello/client/sync/applyEvents"
 import { projectsOf } from "@cello/client/sync/selectors"
 import type { Label, Milestone, ProjectRef, Status, Task } from "@cello/contract/entities"
 import type { NotFound } from "@cello/contract/errors"
+import { CARD_EDGE, MAX_SENT_INPUT } from "@cello/domain/chat"
 import { findNamed, type NameProblem, nameProblemText, nameOf, PRIORITY_LABELS } from "@cello/domain/names"
+import { showHidden } from "@cello/domain/origin"
 import { plural } from "@cello/domain/words"
 import { celloTaskLink } from "@cello/release/celloLink"
 import type { Flavor } from "@cello/release/flavor"
@@ -117,6 +119,24 @@ export const cut = (text: string, max: number) => {
   // oxlint-disable-next-line typescript/no-misused-spread -- code points on purpose: the cut never splits a surrogate pair (tools.test.ts)
   const chars = [...text]
   return chars.length > max ? `${chars.slice(0, max).join("")}…` : text
+}
+
+/**
+ * An MCP call's input as its card gets it (CEL-241): formatted JSON with what doesn't show written out, line breaks
+ * kept; past MAX_SENT_INPUT characters, its start and its last CARD_EDGE, with the length of all of it.
+ */
+/** What a card shows of an input: see ExternalApproval. */
+export interface CardInput {
+  readonly input: string
+  readonly tail: string | null
+  readonly length: number
+}
+
+export const cardInput = (input: unknown): CardInput => {
+  // oxlint-disable-next-line typescript/no-misused-spread -- code points on purpose, as in cut
+  const chars = [...showHidden(JSON.stringify(input, null, 2) ?? "", "\n")]
+  if (chars.length <= MAX_SENT_INPUT) return { input: chars.join(""), tail: null, length: chars.length }
+  return { input: chars.slice(0, MAX_SENT_INPUT - CARD_EDGE).join(""), tail: chars.slice(-CARD_EDGE).join(""), length: chars.length }
 }
 
 /** `text` on one line: every run of whitespace one space, trimmed, then cut to `max`. */

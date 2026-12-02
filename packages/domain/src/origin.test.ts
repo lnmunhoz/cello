@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { cleanSource, mcpSourceOf, sourceOf, terminalName } from "./origin.ts"
+import { cleanSource, mcpSourceOf, showHidden, sourceOf, terminalName } from "./origin.ts"
 
 describe("sourceOf: which tool ran the CLI, from its environment (CEL-232)", () => {
   it.each([
@@ -40,6 +40,17 @@ describe("cleanSource: a source from a request header, as the server keeps it", 
     expect(cleanSource("\u202eCodex\u200d\ufeff")).toBe("Codex")
     expect(cleanSource("\u200b")).toBeNull()
     expect(mcpSourceOf("mcpproxy-go\u2060")).toBe("via mcpproxy")
+    expect(cleanSource("Co\u2028dex")).toBe("Codex")
+  })
+})
+
+describe("showHidden: text that must read as it is, with what doesn't show written out (CEL-241)", () => {
+  it("writes controls, format marks and line or paragraph separators as escapes, and keeps what it's told to", () => {
+    expect(showHidden("rm\u202e-rf\u200b")).toBe(String.raw`rm\u{202e}-rf\u{200b}`)
+    expect(showHidden("a\u2028b\u2029c\u0007")).toBe(String.raw`a\u{2028}b\u{2029}c\u{7}`)
+    expect(showHidden("one\ntwo")).toBe(String.raw`one\u{a}two`)
+    expect(showHidden("one\ntwo", "\n")).toBe("one\ntwo")
+    expect(showHidden("plain · text 🙂")).toBe("plain · text 🙂")
   })
 })
 

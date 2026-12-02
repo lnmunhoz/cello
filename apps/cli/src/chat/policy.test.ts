@@ -313,7 +313,7 @@ describe("the user's MCP servers (CEL-241)", () => {
 })
 
 describe("cardQueue: a call to one of the user's servers (CEL-241)", () => {
-  const external = { toolUseId: "tu9", title: "mcpproxy · call_tool_write", server: "mcpproxy", tool: "call_tool_write", label: null, input: "{}", truncated: false }
+  const external = { toolUseId: "tu9", title: "mcpproxy · call_tool_write", server: "mcpproxy", tool: "call_tool_write", label: null, annotation: "none" as const, input: "{}", tail: null, length: 2 }
   const board = { toolUseId: "b", title: "board", verb: "Move", rows: [{ index: 0, key: "CEL-1", title: "T", changes: [] }] }
   const setup = () => {
     const events: Array<Record<string, unknown>> = []
@@ -325,7 +325,8 @@ describe("cardQueue: a call to one of the user's servers (CEL-241)", () => {
     const { events, queue } = setup()
     const answer = queue.askExternal(external, new AbortController().signal)
     await Promise.resolve()
-    expect(events).toEqual([{ kind: "approvalRequested", requestId: expect.any(String), ...external }])
+    // With no rows and a verb, so a page built before these cards reads one as a board card it can't approve.
+    expect(events).toEqual([{ kind: "approvalRequested", requestId: expect.any(String), ...external, verb: "Run", rows: [] }])
     expect(events[0]).not.toHaveProperty("auto")
     queue.decide(events[0]!.requestId as string, true, undefined)
     expect(await answer).toEqual({ outcome: "approved", kept: [] })

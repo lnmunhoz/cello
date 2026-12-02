@@ -1476,10 +1476,27 @@ describe("Cello chat with the user's MCP servers (CEL-241)", () => {
       yield* agent.setMcpServers(["proxy"], [])
       yield* send("Look it up")
       const card = yield* next("approvalRequested")
-      expect(card).toMatchObject({ server: "proxy", tool: "call_tool_read" })
+      expect(card).toMatchObject({ server: "proxy", tool: "call_tool_read", annotation: "read-only" })
       yield* agent.decide({ kind: "decide", requestId: card.requestId, allow: true })
       yield* next("turnEnded")
       expect(seen).toEqual([{ allowed: true }])
+    }).pipe(Effect.scoped))
+
+  it.live("a card writes out what doesn't show in its tool's name, its label and its input", () =>
+    Effect.gen(function* () {
+      const seen: Array<{ allowed: boolean; message?: string }> = []
+      const { agent, next, send } = yield* setup([externalCall("send\u202eliame", { to: "a\u2028b\u200b" }, seen)], { servers: SERVERS, serverStatus: status })
+      yield* agent.setMcpServers(["proxy"], [])
+      yield* send("Send it")
+      const card = yield* next("approvalRequested")
+      expect(card).toMatchObject({
+        title: String.raw`proxy · send\u{202e}liame`,
+        tool: String.raw`send\u{202e}liame`,
+        label: String.raw`Run send\u{202e}liame`,
+        input: '{\n  "to": "a\\u{2028}b\\u{200b}"\n}',
+      })
+      yield* agent.decide({ kind: "decide", requestId: card.requestId, allow: false })
+      yield* next("turnEnded")
     }).pipe(Effect.scoped))
 
   it.live("with its reads let run without asking, a call to a read-only tool runs with no card, in its own row", () =>
@@ -1514,8 +1531,12 @@ describe("Cello chat with the user's MCP servers (CEL-241)", () => {
         server: "proxy",
         tool: "call_tool_write",
         label: "Run call_tool_write",
+        annotation: "none",
         input: '{\n  "title": "New issue"\n}',
-        truncated: false,
+        tail: null,
+        length: 26,
+        verb: "Run",
+        rows: [],
       })
       expect(seen).toEqual([])
       yield* agent.decide({ kind: "decide", requestId: card.requestId, allow: false })

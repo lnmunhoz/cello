@@ -25,10 +25,10 @@ import {
   DEFAULT_EFFORT,
   DEFAULT_MODEL,
   EXTERNAL_DENIED,
-  MAX_CARD_INPUT,
   MCP_FLOOR,
   type McpServerInfo,
 } from "@cello/domain/chat"
+import { showHidden } from "@cello/domain/origin"
 import { atLeast, CLAUDE_FLOOR, type ClaudeProbe, type SignIn } from "@cello/host/claudeCode"
 import type { Flavor } from "@cello/release/flavor"
 import { olderBoardText } from "@cello/release/updates"
@@ -50,7 +50,7 @@ import { appliesAtOnce, approvalBook, CANCELLED, cardQueue, CLOSED, runsAtOnce, 
 import { type Preview, previewOf } from "./preview.ts"
 import { systemPrompt } from "./prompt.ts"
 import { chatFolder, itemsOf, seedText, threadsOf, threadTitle } from "./threads.ts"
-import { type ChatTool, cut, externalError, externalSummary, readTools, splitToolName, startSummary, stringField, toolErrorText, ToolProblem, type WriteResult } from "./tools.ts"
+import { cardInput, type ChatTool, cut, externalError, externalSummary, readTools, splitToolName, startSummary, stringField, toolErrorText, ToolProblem, type WriteResult } from "./tools.ts"
 import { keptInput, parseWriteInput, type WriteInput, writeTools } from "./writeTools.ts"
 
 type Env = Readonly<Record<string, string | undefined>>
@@ -417,17 +417,17 @@ export class ChatAgent extends Context.Service<ChatAgent, {
         if (handle.closed) return { behavior: "deny" as const, message: CLOSED }
         const annotations = status.find((s) => s.name === server && s.source !== "sdk")?.tools?.find((t) => t.name === tool)?.annotations
         if (runsAtOnce(annotations, serverReads.includes(server))) return { behavior: "allow" as const, updatedInput: input }
-        const json = JSON.stringify(input, null, 2) ?? ""
-        const shown = cut(json, MAX_CARD_INPUT)
+        // All of it is the server's or the model's text: what doesn't show is written out, so the card reads as it runs.
         const label = options.title ?? options.displayName
+        const shownTool = showHidden(tool)
         const answer = await cards.askExternal({
           toolUseId: options.toolUseID,
-          title: `${server} · ${tool}`,
+          title: `${server} · ${shownTool}`,
           server,
-          tool,
-          label: label === undefined ? null : cut(label, 200),
-          input: shown,
-          truncated: shown !== json,
+          tool: shownTool,
+          label: label === undefined ? null : cut(showHidden(label), 200),
+          annotation: annotations?.destructive === true ? "destructive" : annotations?.readOnly === true ? "read-only" : "none",
+          ...cardInput(input),
         }, options.signal)
         if (answer.outcome === "approved") return { behavior: "allow" as const, updatedInput: input }
         return { behavior: "deny" as const, message: answer.outcome === "cancelled" ? EXTERNAL_DENIED : CLOSED }

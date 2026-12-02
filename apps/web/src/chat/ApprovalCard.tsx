@@ -17,7 +17,7 @@ import {
   PencilIcon,
   PlusIcon,
 } from "lucide-react"
-import { Fragment, useEffect, useRef, useState } from "react"
+import { Fragment, useState } from "react"
 import { StatusIcon } from "../components/StatusIcon.tsx"
 import { useBoard, useWorkspaceId } from "../lib/hooks.ts"
 import { TaskLink } from "../task/TaskKey.tsx"
@@ -29,6 +29,7 @@ import {
   singleLineText,
 } from "./approval.ts"
 import { isElement } from "../lib/dom.ts"
+import { CardFrame, useCardAnswer } from "./CardFrame.tsx"
 
 function CardVerbIcon({ verb }: { readonly verb: string }) {
   const cls = "mt-0.5 size-3.5 shrink-0 text-accent"
@@ -67,18 +68,9 @@ export function ApprovalCard({
   const workspaceId = useWorkspaceId()
   const statuses = board && workspaceId ? statusesOf(board, workspaceId) : []
   const [checkedIndexes, setCheckedIndexes] = useState<ReadonlyArray<number>>(() => card.rows.map((r) => r.index))
-  const [submitted, setSubmitted] = useState(false)
-  const sectionRef = useRef<HTMLElement>(null)
-  const firstBoxRef = useRef<HTMLButtonElement>(null)
-
-  // A card opening takes focus from the composer (or from nowhere), never from the board: its first checkbox,
-  // where Enter does nothing, so a key meant for the composer can't approve. A card with no rows focuses
-  // itself; Tab reaches Cancel and the approve button.
-  useEffect(() => {
-    const active = document.activeElement
-    if (active !== null && active !== document.body && active.closest("[data-chat-composer]") === null) return
-    ;(firstBoxRef.current ?? sectionRef.current)?.focus({ preventScroll: true })
-  }, [card.requestId])
+  // Focus goes to its first checkbox; a card with no rows focuses itself, and Tab reaches Cancel and approve.
+  const answer = useCardAnswer(card.requestId, onDecide)
+  const { submitted, decide } = answer
 
   const targetKey = cardProjectKey(card)
   const targetProject = board && targetKey ? projectByKey(board, targetKey) : undefined
@@ -98,16 +90,6 @@ export function ApprovalCard({
     )
   }
 
-  const [sendFailed, setSendFailed] = useState(false)
-
-  const decide = (command: Extract<ChatCommand, { kind: "decide" }>) => {
-    setSubmitted(true)
-    setSendFailed(false)
-    if (onDecide(command)) return
-    setSubmitted(false)
-    setSendFailed(true)
-  }
-
   const handleApprove = () => {
     if (submitted || checkedCount === 0) return
     decide({ kind: "decide", requestId: card.requestId, allow: true, items: [...checkedIndexes] })
@@ -119,18 +101,35 @@ export function ApprovalCard({
   }
 
   return (
-    <section
-      ref={sectionRef}
-      tabIndex={-1}
-      aria-label={card.title}
-      data-chat-approval-card={card.requestId}
-      className={`overflow-hidden rounded-lg border border-line-strong bg-raised shadow-card outline-none ${fresh ? "chat-enter" : ""}`}
+    <CardFrame
+      answer={answer}
+      requestId={card.requestId}
+      title={card.title}
+      fresh={fresh}
+      icon={<CardVerbIcon verb={card.verb} />}
+      subtitle={subtitle}
+      status={
+        card.rows.length > 1 ? (
+          <span data-chat-approval-count="" className="mr-auto text-xs text-muted tabular-nums">
+            {checkedCount} of {card.rows.length} selected
+          </span>
+        ) : checkedCount === 0 ? (
+          <span data-chat-approval-count="" className="mr-auto text-xs text-muted">
+            None selected
+          </span>
+        ) : undefined
+      }
+      actions={
+        <>
+          <Button variant="secondary" size="md" disabled={submitted} onClick={handleCancel}>
+            Cancel
+          </Button>
+          <Button variant="primary" size="md" disabled={submitted || checkedCount === 0} onClick={handleApprove}>
+            {approveLabel}
+          </Button>
+        </>
+      }
     >
-      <header className="grid grid-cols-[16px_1fr] gap-x-2 border-b border-line px-3 py-2.5">
-        <CardVerbIcon verb={card.verb} />
-        <p className="min-w-0 text-[13px] leading-snug font-semibold text-ink">{card.title}</p>
-        <p className="col-start-2 mt-0.5 text-xs text-muted">{subtitle}</p>
-      </header>
 
       <div className="max-h-80 divide-y divide-line overflow-y-auto">
         {card.rows.map((row) => {
@@ -150,7 +149,7 @@ export function ApprovalCard({
             >
               <span className="mt-0.5 inline-flex">
                 <Checkbox
-                  ref={row.index === card.rows[0]?.index ? firstBoxRef : undefined}
+                  ref={row.index === card.rows[0]?.index ? answer.focusRef : undefined}
                   checked={checked}
                   disabled={submitted}
                   aria-label={checkboxLabel}
@@ -203,31 +202,7 @@ export function ApprovalCard({
           )
         })}
       </div>
-
-      <footer className="flex items-center gap-2 border-t border-line bg-sunken px-3 py-2.5 dark:bg-surface">
-        {sendFailed ? (
-          <span role="alert" data-chat-approval-error="" className="mr-auto text-xs text-danger">
-            Couldn&apos;t send your answer. Try again.
-          </span>
-        ) : card.rows.length > 1 ? (
-          <span data-chat-approval-count="" className="mr-auto text-xs text-muted tabular-nums">
-            {checkedCount} of {card.rows.length} selected
-          </span>
-        ) : checkedCount === 0 ? (
-          <span data-chat-approval-count="" className="mr-auto text-xs text-muted">
-            None selected
-          </span>
-        ) : (
-          <span className="mr-auto" />
-        )}
-        <Button variant="secondary" size="md" disabled={submitted} onClick={handleCancel}>
-          Cancel
-        </Button>
-        <Button variant="primary" size="md" disabled={submitted || checkedCount === 0} onClick={handleApprove}>
-          {approveLabel}
-        </Button>
-      </footer>
-    </section>
+    </CardFrame>
   )
 }
 

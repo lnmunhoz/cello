@@ -1,9 +1,23 @@
-// The card for a call to one of the user's MCP servers that doesn't only read (CEL-241): the server, the tool and the
-// input as it will be sent, as text. It asks in either approval mode.
+// The card for a call to one of the user's MCP servers (CEL-241): the server, the tool and the input as it will be
+// sent, as text, with what doesn't show written out by the child. It asks in either approval mode. A long input shows
+// its start and its end until opened, and runs only once opened; one longer than the card was sent runs only with a
+// second click that says so.
 import type { ChatCommand, ExternalApproval } from "@cello/domain/chat"
+import { MAX_CARD_INPUT } from "@cello/domain/chat"
 import { Button } from "@cello/ui"
 import { PlugIcon } from "lucide-react"
-import { useEffect, useRef, useState } from "react"
+import { useState } from "react"
+import { externalInputView } from "./approval.ts"
+import { CardFrame, useCardAnswer } from "./CardFrame.tsx"
+
+/** What the tool says of itself, as the card's line under its title. */
+const MARKED: Readonly<Record<ExternalApproval["annotation"], string>> = {
+  "read-only": "The server marks it read-only",
+  destructive: "The server marks it destructive",
+  none: "Not marked read-only",
+}
+
+const count = (n: number) => n.toLocaleString("en-US")
 
 export function ExternalApprovalCard({
   card,
@@ -15,70 +29,74 @@ export function ExternalApprovalCard({
   /** False when the answer couldn't be sent: the card unlocks and says so. */
   readonly onDecide: (command: Extract<ChatCommand, { kind: "decide" }>) => boolean
 }) {
-  const [submitted, setSubmitted] = useState(false)
-  const [sendFailed, setSendFailed] = useState(false)
-  const sectionRef = useRef<HTMLElement>(null)
-
-  // As the board's card: it takes focus from the composer or from nowhere, onto itself, where Enter does nothing.
-  useEffect(() => {
-    const active = document.activeElement
-    if (active !== null && active !== document.body && active.closest("[data-chat-composer]") === null) return
-    sectionRef.current?.focus({ preventScroll: true })
-  }, [card.requestId])
-
-  const decide = (allow: boolean) => {
-    if (submitted) return
-    setSubmitted(true)
-    setSendFailed(false)
-    if (onDecide({ kind: "decide", requestId: card.requestId, allow })) return
-    setSubmitted(false)
-    setSendFailed(true)
+  const answer = useCardAnswer(card.requestId, onDecide)
+  const [open, setOpen] = useState(false)
+  const [sure, setSure] = useState(false)
+  const whole = card.tail === null
+  const long = card.length > MAX_CARD_INPUT
+  const view = externalInputView(card, open)
+  // All of it has to be read before it runs; past what the card got, a second click says it runs unseen.
+  const runnable = !long || !whole || open
+  const run = () => {
+    if (!whole && !sure) return setSure(true)
+    answer.decide({ kind: "decide", requestId: card.requestId, allow: true })
   }
 
   return (
-    <section
-      ref={sectionRef}
-      tabIndex={-1}
-      aria-label={card.title}
-      data-chat-approval-card={card.requestId}
-      data-chat-external-card=""
-      className={`overflow-hidden rounded-lg border border-line-strong bg-raised shadow-card outline-none ${fresh ? "chat-enter" : ""}`}
+    <CardFrame
+      answer={answer}
+      requestId={card.requestId}
+      title={card.title}
+      fresh={fresh}
+      external
+      icon={<PlugIcon aria-hidden className="mt-0.5 size-3.5 shrink-0 text-accent" />}
+      subtitle={`${MARKED[card.annotation]} · nothing runs until you choose`}
+      actions={
+        <>
+          <Button variant="secondary" size="md" disabled={answer.submitted} onClick={() => answer.decide({ kind: "decide", requestId: card.requestId, allow: false })}>
+            Deny
+          </Button>
+          <Button variant="primary" size="md" disabled={answer.submitted || !runnable} onClick={run}>
+            {sure ? "Run without seeing all of it" : `Run ${card.tool}`}
+          </Button>
+        </>
+      }
     >
-      <header className="grid grid-cols-[16px_1fr] gap-x-2 border-b border-line px-3 py-2.5">
-        <PlugIcon aria-hidden className="mt-0.5 size-3.5 shrink-0 text-accent" />
-        <p className="min-w-0 text-[13px] leading-snug font-semibold break-words text-ink">{card.title}</p>
-        <p className="col-start-2 mt-0.5 text-xs text-muted">
-          {card.label !== null ? `${card.label} · ` : ""}Not marked read-only · nothing runs until you choose
-        </p>
-      </header>
       <div className="px-3 py-2.5">
+        {card.label !== null ? (
+          <p data-chat-external-label="" className="mb-1.5 text-xs break-words text-muted">
+            The server calls this: {card.label}
+          </p>
+        ) : null}
         <pre
           data-chat-external-input=""
           className="max-h-60 overflow-auto rounded border border-line bg-sunken px-2 py-1.5 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap text-ink dark:bg-surface"
         >
-          {card.input}
+          {view.start}
+          {view.hidden > 0 ? (
+            <span data-chat-external-gap="" className="text-muted">
+              {`\n⋯ ${count(view.hidden)} more characters ⋯\n`}
+            </span>
+          ) : null}
+          {view.end}
         </pre>
-        {card.truncated ? (
-          <p data-chat-external-truncated="" className="mt-1.5 text-xs text-muted">
-            Cut short here; the call sends all of it.
-          </p>
+        {long ? (
+          <div data-chat-external-size="" className="mt-1.5 flex items-center gap-2 text-xs text-muted">
+            <p className="min-w-0 flex-1">
+              {!whole
+                ? `${count(card.length)} characters. The card got only their start and their end; the call sends all of them.`
+                : open
+                  ? `${count(card.length)} characters.`
+                  : `${count(card.length)} characters. Show all of them to run it.`}
+            </p>
+            {open ? null : (
+              <Button variant="secondary" size="sm" onClick={() => setOpen(true)}>
+                {whole ? "Show all" : "Show more"}
+              </Button>
+            )}
+          </div>
         ) : null}
       </div>
-      <footer className="flex items-center gap-2 border-t border-line bg-sunken px-3 py-2.5 dark:bg-surface">
-        {sendFailed ? (
-          <span role="alert" data-chat-approval-error="" className="mr-auto text-xs text-danger">
-            Couldn&apos;t send your answer. Try again.
-          </span>
-        ) : (
-          <span className="mr-auto" />
-        )}
-        <Button variant="secondary" size="md" disabled={submitted} onClick={() => decide(false)}>
-          Deny
-        </Button>
-        <Button variant="primary" size="md" disabled={submitted} onClick={() => decide(true)}>
-          Run {card.tool}
-        </Button>
-      </footer>
-    </section>
+    </CardFrame>
   )
 }

@@ -211,13 +211,19 @@ export const BoardApproval = Schema.Struct({
 })
 export type BoardApproval = typeof BoardApproval.Type
 
-/** How much of an external call's input a card shows. */
+/** How much of an external call's input a card shows before it has to be opened in full to run. */
 export const MAX_CARD_INPUT = 4_000
+/** How much of it a card is sent; past this, its start and its last CARD_EDGE characters. */
+export const MAX_SENT_INPUT = 64_000
+/** How much of each end of a long input a card shows. */
+export const CARD_EDGE = 2_000
 
 /**
  * A call to one of the user's MCP servers waiting for approval (CEL-241): its server, its tool, the SDK's label for
- * it when there is one, and its input as formatted JSON, cut to MAX_CARD_INPUT (`truncated`). All of it is
- * untrusted text: the card shows it as text. It has no rows and is never approved by approval mode `auto`.
+ * it when there is one (the server's own words), what its tool says of itself, and its input as formatted JSON with
+ * hidden characters written out (`showHidden`). All of it is untrusted text: the card shows it as text. It is never
+ * approved by approval mode `auto`. `verb` and the empty `rows` are for a page built before these cards: it reads one
+ * as a board card, which with no rows can't be approved, only cancelled.
  */
 export const ExternalApproval = Schema.Struct({
   kind: Schema.Literal("approvalRequested"),
@@ -228,12 +234,20 @@ export const ExternalApproval = Schema.Struct({
   server: Schema.String,
   tool: Schema.String,
   label: Schema.NullOr(Schema.String),
+  /** `read-only`: the tool says it only reads, and asks because its server's reads ask. `none`: it doesn't say so. */
+  annotation: Schema.Literals(["read-only", "destructive", "none"]),
+  /** All of the input, or its start when it's longer than MAX_SENT_INPUT. */
   input: Schema.String,
-  truncated: Schema.Boolean,
+  /** The input's end when `input` is only its start. */
+  tail: Schema.NullOr(Schema.String),
+  /** All of the input's length, in characters. */
+  length: Schema.Number,
+  verb: Schema.Literal("Run"),
+  rows: Schema.Array(Schema.Never),
 })
 export type ExternalApproval = typeof ExternalApproval.Type
 
-export const ApprovalRequested = Schema.Union([BoardApproval, ExternalApproval])
+export const ApprovalRequested = Schema.Union([ExternalApproval, BoardApproval])
 export type ApprovalRequested = typeof ApprovalRequested.Type
 
 /** Whether a card is for a call to one of the user's MCP servers. */
@@ -301,8 +315,9 @@ export const ChatEvent = Schema.Union([
     committed: Schema.Array(Schema.String),
     items: Schema.NullOr(ItemResult),
   }),
-  BoardApproval,
+  // External first: it would also read as a board card with no rows.
   ExternalApproval,
+  BoardApproval,
   Schema.Struct({
     kind: Schema.Literal("approvalResolved"),
     requestId: Schema.String,

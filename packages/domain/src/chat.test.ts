@@ -316,8 +316,12 @@ describe("the user's MCP servers and custom instructions (CEL-241)", () => {
     server: "mcpproxy",
     tool: "call_tool_write",
     label: null,
+    annotation: "none",
     input: '{\n  "name": "github:create_issue"\n}',
-    truncated: false,
+    tail: null,
+    length: 33,
+    verb: "Run",
+    rows: [],
   }
 
   it("takes the new commands: instructions up to 8,000 characters, server names only, and a refresh", () => {
@@ -346,6 +350,9 @@ describe("the user's MCP servers and custom instructions (CEL-241)", () => {
 
   it("reads an external card as its own kind, and a board card as before", () => {
     expect(parseChatEvent(external)).toEqual(external)
+    expect(parseChatEvent({ ...external, annotation: "destructive", tail: "end", length: 70_000 })).toMatchObject({ server: "mcpproxy", tail: "end" })
+    // One this build can't read is a board card with no rows, which can't be approved: as on a page built before them.
+    expect(parseChatEvent({ ...external, annotation: "safe" })).not.toHaveProperty("server")
     expect(parseChatEvent(card)).toEqual(card)
     expect(isExternalApproval(external)).toBe(true)
     expect(isExternalApproval(card)).toBe(false)

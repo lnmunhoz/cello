@@ -1,8 +1,8 @@
 // Cello chat with the user's MCP servers and custom instructions (CEL-241): Settings → Chat lists the servers the
 // chat child found in Claude Code's config, each with a switch, and saves the instructions; in the thread, a call to
-// one of those servers has its own row, and one that doesn't only read waits on a card showing its input as text.
-import type { ChatState } from "../packages/domain/src/chat.ts"
-import { initialChatState } from "../packages/domain/src/chat.ts"
+// one of those servers has its own row, and one that doesn't run at once waits on a card showing its input as text.
+import type { ChatState, ExternalApproval } from "../packages/domain/src/chat.ts"
+import { EXTERNAL_DENIED, initialChatState } from "../packages/domain/src/chat.ts"
 import { caption, expect, seedProject, test, uniqueKey } from "./fixtures.ts"
 import { emit, installFakeChat, sentCommands } from "./fakeChat.ts"
 
@@ -100,7 +100,7 @@ test("thread: a read runs in its own row, a write waits on a card with its input
   const panel = page.locator('[data-side-panel="chat"]')
   await expect(panel).toBeVisible()
 
-  await caption(page, "A read-only call runs at once: one line with the server, the tool and its input")
+  await caption(page, "A read-only call of a server whose reads run without asking: one line with the server, the tool and its input")
   await emit(page, { kind: "userMessage", id: "u1", text: "Find the open issues about search" })
   await emit(page, { kind: "toolStarted", toolUseId: "e1", tool: "call_tool_read", server: "mcpproxy", summary: '{"name":"github:list_issues"}' })
   await expect(panel.locator('[data-chat-external="e1"]')).toHaveAttribute("data-chat-external-state", "running")
@@ -109,41 +109,71 @@ test("thread: a read runs in its own row, a write waits on a card with its input
   await expect(panel.locator('[data-chat-external="e1"]')).toHaveAttribute("data-chat-external-state", "done")
   await expect(panel.locator("[data-chat-write-running]")).toHaveCount(0)
 
-  await caption(page, "Any other call shows a card: server, tool, and the input as plain text")
-  await emit(page, { kind: "toolStarted", toolUseId: "e2", tool: "call_tool_write", server: "mcpproxy", summary: '{"title":"<img src=x onerror=alert(1)>"}' })
-  await emit(page, {
+  await caption(page, "Any other call shows a card: server, tool, what the tool says of itself, the server's label as its claim, and the input as plain text")
+  const card = (requestId: string, toolUseId: string, tool: string, rest: Partial<ExternalApproval> = {}): ExternalApproval => ({
     kind: "approvalRequested",
-    requestId: "req-e2",
-    toolUseId: "e2",
-    title: "mcpproxy · call_tool_write",
+    requestId,
+    toolUseId,
+    title: `mcpproxy · ${tool}`,
     server: "mcpproxy",
-    tool: "call_tool_write",
-    label: "Create issue",
-    input: '{\n  "title": "<img src=x onerror=alert(1)>"\n}',
-    truncated: true,
+    tool,
+    label: null,
+    annotation: "none",
+    input: "{}",
+    tail: null,
+    length: 2,
+    verb: "Run",
+    rows: [],
+    ...rest,
   })
-  const card = panel.locator('[data-chat-approval-card="req-e2"]')
-  await expect(card).toBeVisible()
-  await expect(card).toContainText("mcpproxy · call_tool_write")
-  await expect(card.locator("[data-chat-external-input]")).toHaveText('{\n  "title": "<img src=x onerror=alert(1)>"\n}')
-  await expect(card.locator("img")).toHaveCount(0)
-  await expect(card.locator("[data-chat-external-truncated]")).toBeVisible()
+  const input = '{\n  "title": "<img src=x onerror=alert(1)>"\n}'
+  await emit(page, { kind: "toolStarted", toolUseId: "e2", tool: "call_tool_read", server: "mcpproxy", summary: '{"title":"<img src=x onerror=alert(1)>"}' })
+  await emit(page, card("req-e2", "e2", "call_tool_read", { label: "Create issue", annotation: "read-only", input, length: input.length }))
+  const first = panel.locator('[data-chat-approval-card="req-e2"]')
+  await expect(first).toBeVisible()
+  await expect(first).toContainText("mcpproxy · call_tool_read")
+  await expect(first).toContainText("The server marks it read-only · nothing runs until you choose")
+  await expect(first.locator("[data-chat-external-label]")).toHaveText("The server calls this: Create issue")
+  await expect(first.locator("[data-chat-external-input]")).toHaveText(input)
+  await expect(first.locator("img")).toHaveCount(0)
+  await expect(first.locator("[data-chat-external-size]")).toHaveCount(0)
   await expect(panel.locator('[data-chat-external="e2"]')).toHaveCount(0)
 
-  await caption(page, "Deny tells the chat no; the row says why")
-  await card.getByRole("button", { name: "Deny" }).click()
+  await caption(page, "Deny tells the chat no; the row says Denied")
+  await first.getByRole("button", { name: "Deny" }).click()
   expect((await sentCommands(page)).filter((c) => c.kind === "decide").at(-1)).toEqual({ kind: "decide", requestId: "req-e2", allow: false })
   await emit(page, { kind: "approvalResolved", requestId: "req-e2", outcome: "cancelled", kept: 0 })
-  await emit(page, { kind: "toolFinished", toolUseId: "e2", ok: false, summary: "Denied by Lucas. Don't call it again; ask what he wants instead.", commandIds: [], committed: [], items: null })
-  await expect(panel.locator('[data-chat-external="e2"]')).toHaveAttribute("data-chat-external-state", "failed")
+  await emit(page, { kind: "toolFinished", toolUseId: "e2", ok: false, summary: EXTERNAL_DENIED, commandIds: [], committed: [], items: null })
+  await expect(panel.locator('[data-chat-external="e2"]')).toHaveAttribute("data-chat-external-state", "denied")
+  await expect(panel.locator('[data-chat-external="e2"]')).toContainText("mcpproxy · call_tool_read Denied")
   await expect(panel.locator("[data-chat-card-outcome]")).toHaveCount(0)
 
-  await caption(page, "Run approves the next one, in Auto too")
+  await caption(page, "A long input, in Auto too: its start and its end around a gap; Run waits until all of it is shown")
   await emit(page, { kind: "approvalModeChanged", mode: "auto" })
+  const long = `${"a".repeat(2_000)}${"b".repeat(1_000)}${"c".repeat(2_000)}`
   await emit(page, { kind: "toolStarted", toolUseId: "e3", tool: "plain", server: "mcpproxy", summary: "{}" })
-  await emit(page, { kind: "approvalRequested", requestId: "req-e3", toolUseId: "e3", title: "mcpproxy · plain", server: "mcpproxy", tool: "plain", label: null, input: "{}", truncated: false })
-  await panel.locator('[data-chat-approval-card="req-e3"]').getByRole("button", { name: "Run plain" }).click()
+  await emit(page, card("req-e3", "e3", "plain", { input: long, length: long.length }))
+  const second = panel.locator('[data-chat-approval-card="req-e3"]')
+  await expect(second.locator("[data-chat-external-gap]")).toHaveText("⋯ 1,000 more characters ⋯")
+  await expect(second.locator("[data-chat-external-input]")).not.toContainText("b")
+  await expect(second.locator("[data-chat-external-size]")).toContainText("5,000 characters. Show all of them to run it.")
+  await expect(second.getByRole("button", { name: "Run plain" })).toBeDisabled()
+  await second.getByRole("button", { name: "Show all" }).click()
+  await expect(second.locator("[data-chat-external-input]")).toHaveText(long)
+  await second.getByRole("button", { name: "Run plain" }).click()
   expect((await sentCommands(page)).filter((c) => c.kind === "decide").at(-1)).toEqual({ kind: "decide", requestId: "req-e3", allow: true })
+  await emit(page, { kind: "approvalResolved", requestId: "req-e3", outcome: "approved", kept: 0 })
+
+  await caption(page, "Longer than a card is sent: it says so, and runs only with a second click that says it runs unseen")
+  await emit(page, { kind: "toolStarted", toolUseId: "e4", tool: "upload", server: "mcpproxy", summary: "{}" })
+  await emit(page, card("req-e4", "e4", "upload", { input: "a".repeat(62_000), tail: "z".repeat(2_000), length: 90_000 }))
+  const third = panel.locator('[data-chat-approval-card="req-e4"]')
+  await expect(third.locator("[data-chat-external-size]")).toContainText("90,000 characters. The card got only their start and their end; the call sends all of them.")
+  await expect(third.locator("[data-chat-external-gap]")).toHaveText("⋯ 86,000 more characters ⋯")
+  await third.getByRole("button", { name: "Run upload" }).click()
+  expect((await sentCommands(page)).filter((c) => c.kind === "decide").at(-1)).toMatchObject({ requestId: "req-e3" })
+  await third.getByRole("button", { name: "Run without seeing all of it" }).click()
+  expect((await sentCommands(page)).filter((c) => c.kind === "decide").at(-1)).toEqual({ kind: "decide", requestId: "req-e4", allow: true })
 
   await caption(page, "A server that didn't connect: the thread says so, and goes on")
   await emit(page, { kind: "mcpServers", servers: [{ name: "mcpproxy", transport: "http", summary: "mcp.example.com", status: "failed" }] })
