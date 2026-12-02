@@ -88,24 +88,22 @@ export function MilestoneDialog({ open, onOpenChange, board, mode }: { open: boo
           </DialogDescription>
         </div>
         <form onSubmit={submit} className="flex flex-col gap-4">
-          <Field label="Name" htmlFor="milestone-name" error={error}>
+          <Field label="Name" error={error}>
             <Input
-              id="milestone-name"
               autoFocus
               value={name}
               placeholder="M4"
-              aria-invalid={error ? true : undefined}
               onChange={(e) => {
                 setName(e.currentTarget.value)
                 setError(null)
               }}
             />
           </Field>
-          <Field label="Goal (optional)" htmlFor="milestone-goal">
-            <Input id="milestone-goal" value={goal} placeholder="What it's for, in one line" onChange={(e) => setGoal(e.currentTarget.value)} />
+          <Field label="Goal (optional)">
+            <Input value={goal} placeholder="What it's for, in one line" onChange={(e) => setGoal(e.currentTarget.value)} />
           </Field>
-          <Field label="Target date (optional)" htmlFor="milestone-date">
-            <Input id="milestone-date" type="date" value={date} onChange={(e) => setDate(e.currentTarget.value)} />
+          <Field label="Target date (optional)">
+            <Input type="date" value={date} onChange={(e) => setDate(e.currentTarget.value)} />
           </Field>
           <div className="flex justify-end gap-2">
             <DialogClose>Cancel</DialogClose>

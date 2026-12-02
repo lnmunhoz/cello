@@ -16,8 +16,8 @@ Import everything from `@cello/ui`. Read [AGENTS.md](AGENTS.md) before adding to
 
 | Export | Variants and sizes | Built on | When to use |
 | --- | --- | --- | --- |
-| `CheckboxMark` | size: sm, md | own | The box itself, drawn: accent with a tick when checked. |
-| `Checkbox` | size: sm, md | own | A native checkbox drawn as `CheckboxMark`. |
+| `CheckboxMark` | size: sm, md | `@ui-sdk/react/checkbox` | The box drawn inside a checkbox whose root is something bigger (a filter row): accent with a tick while the root is checked. |
+| `Checkbox` | size: sm, md | `@ui-sdk/react/checkbox` | A checkbox on its own, drawn as `CheckboxMark`. |
 
 ## Chip.tsx
 
@@ -72,13 +72,13 @@ Import everything from `@cello/ui`. Read [AGENTS.md](AGENTS.md) before adding to
 
 | Export | Variants and sizes | Built on | When to use |
 | --- | --- | --- | --- |
-| `FacetOption` |  | own, on CheckboxMark | A filter value row that toggles as a checkbox, with its icon and match count (the filter panel). |
+| `FacetOption` |  | `@ui-sdk/react/checkbox` | A filter value row that toggles as a checkbox, with its icon and match count (the filter panel). |
 
 ## Field.tsx
 
 | Export | Variants and sizes | Built on | When to use |
 | --- | --- | --- | --- |
-| `Field` |  | own | A labelled form row with an optional hint or error under it. |
+| `Field` |  | `@ui-sdk/react/field` | A labelled form row with an optional hint or error under it. |
 
 ## HoverCard.tsx
 
@@ -147,8 +147,8 @@ Import everything from `@cello/ui`. Read [AGENTS.md](AGENTS.md) before adding to
 
 | Export | Variants and sizes | Built on | When to use |
 | --- | --- | --- | --- |
-| `ReactionChip` |  | `@ui-sdk/react/button` | An emoji reaction under a comment (CEL-77): the emoji and how many reacted with it. |
-| `EmojiPick` | size: quick, grid | `@ui-sdk/react/button` | One emoji to react with, in the picker. |
+| `ReactionChip` |  | `@ui-sdk/react/toggle` | An emoji reaction under a comment (CEL-77): the emoji and how many reacted with it. |
+| `EmojiPick` | size: quick, grid | `@ui-sdk/react/toggle` | One emoji to react with, in the picker. |
 
 ## ResizeHandle.tsx
 

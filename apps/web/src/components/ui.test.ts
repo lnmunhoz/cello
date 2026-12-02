@@ -1,6 +1,6 @@
 // What @cello/ui adds on top of the library, rendered to markup. It lives here because packages/ui may import
 // only React, @ui-sdk/react and lucide-react, and rendering needs react-dom (scripts/boundaries.ts).
-import { Button, ButtonLink, Collapsible, CollapsibleChevron, CollapsiblePanel, CollapsibleTrigger } from "@cello/ui"
+import { Button, ButtonLink, Checkbox, Collapsible, CollapsibleChevron, CollapsiblePanel, CollapsibleTrigger, FacetOption, Field, Input } from "@cello/ui"
 import { createElement as h } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it } from "vitest"
@@ -52,5 +52,37 @@ describe("Collapsible", () => {
     expect(html).toContain('aria-expanded="true"')
     expect(html).toContain("Its changes")
     expect(html).toMatch(/<svg[^>]*group-data-open\/collapsible:rotate-90/)
+  })
+})
+
+describe("Field", () => {
+  it("names its control by the label and describes it with the hint, with no id from the caller", () => {
+    const html = renderToStaticMarkup(h(Field, { label: "Key", hint: "Used in task keys", children: h(Input) }))
+    const label = /<label[^>]*id="([^"]+)"[^>]*for="([^"]+)"/.exec(html)
+    expect(label).not.toBeNull()
+    expect(html).toContain(`id="${label![2]}"`)
+    expect(html).toContain(`aria-labelledby="${label![1]}"`)
+    expect(html).toMatch(/aria-describedby="[^"]+"/)
+    expect(html).not.toContain("aria-invalid")
+  })
+
+  it("marks the control invalid and shows the error as an alert in place of the hint", () => {
+    const html = renderToStaticMarkup(h(Field, { label: "Key", hint: "Used in task keys", error: "Taken", children: h(Input) }))
+    expect(html).toContain('aria-invalid="true"')
+    expect(html).toMatch(/role="alert"[^>]*>Taken</)
+    expect(html).not.toContain("Used in task keys")
+  })
+})
+
+describe("Checkbox", () => {
+  it("is the library's checkbox, with the tick only while checked", () => {
+    expect(renderToStaticMarkup(h(Checkbox, { checked: true, "aria-label": "CEL-1" }))).toMatch(/role="checkbox"[^>]*aria-checked="true"[\s\S]*<svg/)
+    expect(renderToStaticMarkup(h(Checkbox, { checked: false, "aria-label": "CEL-1" }))).not.toContain("<svg")
+  })
+
+  it("makes a filter row the checkbox itself", () => {
+    const html = renderToStaticMarkup(h(FacetOption, { id: "label-bug", name: "bug", checked: "on", count: 3, onToggle: () => {} }))
+    expect(html).toMatch(/<button[^>]*role="checkbox"[^>]*aria-checked="true"|<button[^>]*aria-checked="true"[^>]*role="checkbox"/)
+    expect(html).toContain('data-facet-option="label-bug"')
   })
 })

@@ -76,8 +76,8 @@ export function NewProjectDialog({ open, onOpenChange, workspaceId }: { open: bo
         <form onSubmit={submit} className="flex flex-col gap-4">
           <div className="flex items-end gap-2">
             <div className="flex-1">
-              <Field label="Name" htmlFor="project-name" error={submitted && name.trim() === "" ? "Give it a name" : undefined}>
-                <Input id="project-name" autoFocus value={name} onChange={(e) => setName(e.currentTarget.value)} placeholder="ThaiLookup" />
+              <Field label="Name" error={submitted && name.trim() === "" ? "Give it a name" : undefined}>
+                <Input autoFocus value={name} onChange={(e) => setName(e.currentTarget.value)} placeholder="ThaiLookup" />
               </Field>
             </div>
             <div className="pb-1">
@@ -86,12 +86,10 @@ export function NewProjectDialog({ open, onOpenChange, workspaceId }: { open: bo
           </div>
           <Field
             label="Key"
-            htmlFor="project-key"
             hint={shownKey ? `Tasks will be ${shownKey}-1, ${shownKey}-2…` : "Used in task keys, like THAI-12"}
             error={serverError ?? problem}
           >
             <Input
-              id="project-key"
               value={shownKey}
               onChange={(e) => {
                 setKeyEdited(true)
@@ -99,11 +97,10 @@ export function NewProjectDialog({ open, onOpenChange, workspaceId }: { open: bo
                 setKey(e.currentTarget.value.toUpperCase().replaceAll(/[^A-Z0-9]/g, "").slice(0, 10))
               }}
               placeholder="THAI"
-              aria-invalid={problem || serverError ? true : undefined}
             />
           </Field>
-          <Field label="Repository path (optional)" htmlFor="project-repo">
-            <Input id="project-repo" value={repoPath} onChange={(e) => setRepoPath(e.currentTarget.value)} placeholder="~/projects/thailookup" />
+          <Field label="Repository path (optional)">
+            <Input value={repoPath} onChange={(e) => setRepoPath(e.currentTarget.value)} placeholder="~/projects/thailookup" />
           </Field>
           <div className="flex justify-end gap-2">
             <DialogClose>Cancel</DialogClose>

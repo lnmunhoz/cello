@@ -68,7 +68,7 @@ export function ApprovalCard({
   const [checkedIndexes, setCheckedIndexes] = useState<ReadonlyArray<number>>(() => card.rows.map((r) => r.index))
   const [submitted, setSubmitted] = useState(false)
   const sectionRef = useRef<HTMLElement>(null)
-  const firstBoxRef = useRef<HTMLInputElement>(null)
+  const firstBoxRef = useRef<HTMLButtonElement>(null)
 
   // A card opening takes focus from the composer (or from nowhere), never from the board: its first checkbox,
   // where Enter does nothing, so a key meant for the composer can't approve. A card with no rows focuses
@@ -153,7 +153,7 @@ export function ApprovalCard({
                   checked={checked}
                   disabled={submitted}
                   aria-label={checkboxLabel}
-                  onChange={() => toggleRow(row.index)}
+                  onCheckedChange={() => toggleRow(row.index)}
                 />
               </span>
 

@@ -43,7 +43,7 @@ export function Reactions({ board, comment }: { board: BoardState; comment: Comm
             mine={chip.mine}
             aria-label={`${chip.emoji} ${chip.count}: ${names}${chip.mine ? ". Click to take yours back" : ". Click to react too"}`}
             title={`${names} reacted with ${chip.emoji}`}
-            onClick={() => toggle(chip.emoji)}
+            onPressedChange={() => toggle(chip.emoji)}
           />
         )
       })}
@@ -55,7 +55,7 @@ export function Reactions({ board, comment }: { board: BoardState; comment: Comm
           <div className="flex w-72 max-w-[calc(100vw-2rem)] flex-col gap-2" aria-label="Pick a reaction" role="group">
             <div className="flex items-center justify-between gap-1" role="group" aria-label="Quick reactions">
               {QUICK_REACTIONS.map((emoji) => (
-                <EmojiPick key={emoji} size="quick" aria-label={`React ${emoji}`} title={REACTION_PICKS.find((p) => p.emoji === emoji)?.name} aria-pressed={mine.has(emoji)} onClick={() => choose(emoji)}>
+                <EmojiPick key={emoji} size="quick" aria-label={`React ${emoji}`} title={REACTION_PICKS.find((p) => p.emoji === emoji)?.name} pressed={mine.has(emoji)} onPressedChange={() => choose(emoji)}>
                   {emoji}
                 </EmojiPick>
               ))}
@@ -64,7 +64,7 @@ export function Reactions({ board, comment }: { board: BoardState; comment: Comm
             {picks.length > 0 ? (
               <div className="grid grid-cols-8 gap-0.5" role="group" aria-label="More reactions">
                 {picks.map((p) => (
-                  <EmojiPick key={p.emoji} aria-label={`React ${p.emoji}`} title={p.name} aria-pressed={mine.has(p.emoji)} onClick={() => choose(p.emoji)}>
+                  <EmojiPick key={p.emoji} aria-label={`React ${p.emoji}`} title={p.name} pressed={mine.has(p.emoji)} onPressedChange={() => choose(p.emoji)}>
                     {p.emoji}
                   </EmojiPick>
                 ))}
