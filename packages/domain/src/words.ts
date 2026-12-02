@@ -29,13 +29,12 @@ export const closeMatches = (name: string, names: ReadonlyArray<string>): Readon
   const wanted = name.toLowerCase()
   const allowed = Math.max(1, Math.floor(wanted.length / 3))
   return names
-    .map((candidate) => {
+    .flatMap((candidate) => {
       const lower = candidate.toLowerCase()
       const contains = Math.min(lower.length, wanted.length) >= 3 && (lower.includes(wanted) || wanted.includes(lower))
       const score = contains ? Math.abs(lower.length - wanted.length) / 10 : distance(wanted, lower)
-      return { candidate, score, close: contains || distance(wanted, lower) <= allowed }
+      return contains || distance(wanted, lower) <= allowed ? [{ candidate, score }] : []
     })
-    .filter((m) => m.close)
     .sort((a, b) => a.score - b.score)
     .slice(0, 3)
     .map((m) => m.candidate)

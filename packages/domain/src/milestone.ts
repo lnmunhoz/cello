@@ -141,8 +141,13 @@ export const localDay = (ms: number): string => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
 }
 
+export interface DueText {
+  readonly text: string
+  readonly late: boolean
+}
+
 /** "3 days left", "due today" or "4 days late" (`late`, shown in red), from `today` to the target date. */
-export const dueText = (targetDate: string, today: string): { readonly text: string; readonly late: boolean } => {
+export const dueText = (targetDate: string, today: string): DueText => {
   const days = dayNumber(targetDate) - dayNumber(today)
   if (days === 0) return { text: "due today", late: false }
   const n = Math.abs(days)

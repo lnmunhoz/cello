@@ -11,17 +11,17 @@
 export type Env = Readonly<Record<string, string | undefined>>
 
 /** TERM_PROGRAM values with a better-known name; anything else reads as it is. */
-const TERMINALS: Readonly<Record<string, string>> = {
-  "iTerm.app": "iTerm",
-  Apple_Terminal: "macOS Terminal",
-  vscode: "VS Code",
-  ghostty: "Ghostty",
-  WarpTerminal: "Warp",
-  zed: "Zed",
-}
+const TERMINALS: ReadonlyMap<string, string> = new Map([
+  ["iTerm.app", "iTerm"],
+  ["Apple_Terminal", "macOS Terminal"],
+  ["vscode", "VS Code"],
+  ["ghostty", "Ghostty"],
+  ["WarpTerminal", "Warp"],
+  ["zed", "Zed"],
+])
 
 /** "WezTerm", "iTerm", "VS Code": a terminal app from its TERM_PROGRAM. */
-export const terminalName = (value: string): string => (Object.hasOwn(TERMINALS, value) ? TERMINALS[value]! : value)
+export const terminalName = (value: string): string => (TERMINALS.get(value) ?? value)
 
 const IDES: ReadonlyArray<readonly [RegExp, string]> = [
   [/vscode/i, "VS Code"],
@@ -74,6 +74,6 @@ const MAX_SOURCE = 80
 
 /** A source from a request header as the server keeps it: no control characters, trimmed, capped; empty is none. */
 export const cleanSource = (value: string | null | undefined): string | null => {
-  const text = value?.replaceAll(/[\u0000-\u001f\u007f-\u009f]/g, "").trim().slice(0, MAX_SOURCE).trim()
+  const text = value?.replaceAll(/\p{Cc}/gu, "").trim().slice(0, MAX_SOURCE).trim()
   return text ? text : null
 }

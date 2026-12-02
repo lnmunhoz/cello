@@ -79,7 +79,8 @@ const isTag = (cp: number) => cp >= 0xe0020 && cp <= 0xe007f
 const isSkinTone = (cp: number) => cp >= 0x1f3fb && cp <= 0x1f3ff
 const isPictograph = (cp: number) => !isSkinTone(cp) && /\p{Extended_Pictographic}/u.test(String.fromCodePoint(cp))
 const showsAsEmoji = (cp: number) => /\p{Emoji_Presentation}/u.test(String.fromCodePoint(cp))
-const codePoints = (text: string) => [...text].map((c) => c.codePointAt(0)!)
+// Array.from walks a string by code point, which is what a reaction needs (an emoji is one or more of them).
+const codePoints = (text: string) => Array.from(text, (c) => c.codePointAt(0)!)
 
 /** One element of a joined emoji: a pictograph, then at most an emoji selector and a skin tone. */
 const isElement = (cps: ReadonlyArray<number>) => {
@@ -117,8 +118,8 @@ export const cleanReaction = (value: string): string => {
   const emoji = value.trim()
   const cps = codePoints(emoji)
   const bare = cps.filter((cp) => cp !== VS16)
-  if (bare.length !== 1 || !isPictograph(bare[0]!) || cps.length - bare.length > 2) return emoji
-  const [cp] = bare as [number]
+  const [cp, ...others] = bare
+  if (cp === undefined || others.length > 0 || !isPictograph(cp) || cps.length - bare.length > 2) return emoji
   if (TEXT_UNLESS_SELECTED.has(cp) && cps.length === 1) return emoji
   return showsAsEmoji(cp) ? String.fromCodePoint(cp) : String.fromCodePoint(cp, VS16)
 }
