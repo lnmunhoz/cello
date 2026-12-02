@@ -7,6 +7,7 @@ import type { ChatCommand, ChatEvent, ChatState } from "@cello/domain/chat"
 import type { DesktopBoardCommand, DesktopBoardState } from "@cello/domain/desktopBoard"
 import { parseTaskKey } from "@cello/domain/taskKey"
 import type { UpdateCommand, UpdateState } from "@cello/release/updates"
+import * as Atom from "effect/reactivity/Atom"
 import { openImageModal } from "../viewer/imageModal.ts"
 import { showInViewer } from "../viewer/store.ts"
 import { openTarget, taskRoute, type OpenTarget, type OpenTaskMessage, type ViewerItem } from "../viewer/viewer.ts"
@@ -91,6 +92,24 @@ declare global {
     celloDesktop?: CelloDesktop
   }
 }
+
+/**
+ * A value the desktop app pushes through one of its bridge's `on…(listener)`, as an atom: null outside the app and
+ * until it sends one. Its readers share one listener, which ends when the last of them goes.
+ */
+export const bridgeAtom = <A>(listen: (listener: (value: A) => void) => (() => void) | undefined): Atom.Atom<A | null> =>
+  Atom.make<A | null>((get) => {
+    // The bridge may answer at once, while this builds; that answer is the first value.
+    let building = true
+    let first: A | null = null
+    const off = listen((value) => {
+      if (building) first = value
+      else get.setSelf(value)
+    })
+    building = false
+    if (off) get.addFinalizer(off)
+    return first
+  })
 
 /**
  * What asks the board's window to open something there: a Cello page framed in the side panel, and

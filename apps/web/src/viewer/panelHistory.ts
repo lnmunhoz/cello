@@ -72,6 +72,16 @@ export type Hops = Readonly<Record<string, Spot>>
 
 export const MAX_HOPS = 100
 
+/** How many history entries keep their side panel's scroll: the newest written, so a long session can't grow it. */
+export const MAX_SCROLLS = 50
+
+/** Records `top` for `key` as the newest entry, dropping the one written longest ago past MAX_SCROLLS. */
+export const rememberScroll = (scrolls: Map<string, number>, key: string, top: number): void => {
+  scrolls.delete(key)
+  scrolls.set(key, top)
+  if (scrolls.size > MAX_SCROLLS) scrolls.delete(scrolls.keys().next().value!)
+}
+
 export interface Move {
   readonly type: "PUSH" | "REPLACE" | "BACK" | "FORWARD" | "GO"
   readonly from: { readonly key: string; readonly spot: Spot }

@@ -4,14 +4,14 @@
 // choice (board.json in its own state folder) and does the switch; this shows it and asks.
 import type { DesktopBoardState } from "@cello/domain/desktopBoard"
 import { Button, Input } from "@cello/ui"
-import { useEffect, useState } from "react"
+import { useAtomValue } from "@effect/atom-react"
+import { useState } from "react"
+import { bridgeAtom } from "../lib/desktop.ts"
 
 /** The app's board, live; null outside the desktop app, or in one from before CEL-149. */
-export const useDesktopBoard = (): DesktopBoardState | null => {
-  const [state, setState] = useState<DesktopBoardState | null>(null)
-  useEffect(() => window.celloDesktop?.board?.onState(setState), [])
-  return state
-}
+const desktopBoardAtom = bridgeAtom<DesktopBoardState>((listener) => window.celloDesktop?.board?.onState(listener))
+
+export const useDesktopBoard = (): DesktopBoardState | null => useAtomValue(desktopBoardAtom)
 
 const switchBoard = (dataDir: string, port: number) => window.celloDesktop?.board?.command({ kind: "switch", dataDir, port })
 

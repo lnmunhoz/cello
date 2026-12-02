@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { isBackPanelTarget } from "./panelBack.ts"
-import { backOf, closeMove, isHop, MAX_HOPS, recordMove, sameSpot, sideOf, type Hops, type Spot } from "./panelHistory.ts"
+import { backOf, closeMove, isHop, MAX_HOPS, MAX_SCROLLS, recordMove, rememberScroll, sameSpot, sideOf, type Hops, type Spot } from "./panelHistory.ts"
 
 const board: Spot = { pathname: "/FE/issues", search: {} }
 const task = (n: number, search: Record<string, unknown> = {}): Spot => ({ pathname: `/FE/${n}`, search })
@@ -161,5 +161,18 @@ describe("isBackPanelTarget: clicks inside chat do not count as panel hops (CEL-
     expect(isBackPanelTarget(inside("chat"))).toBe(false)
     expect(isBackPanelTarget(inside(null))).toBe(false)
     expect(isBackPanelTarget(null)).toBe(false)
+  })
+})
+
+describe("rememberScroll", () => {
+  it("keeps the newest MAX_SCROLLS entries' scroll, dropping the one written longest ago", () => {
+    const scrolls = new Map<string, number>()
+    for (let i = 0; i < MAX_SCROLLS; i++) rememberScroll(scrolls, `k${i}`, i)
+    rememberScroll(scrolls, "k0", 500)
+    rememberScroll(scrolls, "new", 7)
+    expect(scrolls.size).toBe(MAX_SCROLLS)
+    expect(scrolls.has("k1")).toBe(false)
+    expect(scrolls.get("k0")).toBe(500)
+    expect(scrolls.get("new")).toBe(7)
   })
 })

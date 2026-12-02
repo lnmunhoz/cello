@@ -4,7 +4,7 @@
 // where you were reading.
 import { useRouter, useRouterState, type AnyRouter } from "@tanstack/react-router"
 import { useLayoutEffect, useSyncExternalStore, type RefObject } from "react"
-import { backOf, closeMove, recordMove, type Hops, type Move, type Spot } from "./panelHistory.ts"
+import { backOf, closeMove, recordMove, rememberScroll, type Hops, type Move, type Spot } from "./panelHistory.ts"
 import { viewerItemOf, viewerSearchOf, withoutViewer, type ViewerSearch } from "./search.ts"
 import type { ViewerDriver } from "./store.ts"
 
@@ -42,7 +42,7 @@ const sideScroller = (): HTMLElement | null =>
   document.querySelector<HTMLElement>('[data-side-panel="viewer"] [data-side-scroll]') ??
   document.querySelector<HTMLElement>('[data-side-panel="task"][data-placement="side"] [data-side-scroll]')
 
-/** Per history entry, how far its side panel was scrolled when it was left. */
+/** Per history entry, how far its side panel was scrolled when it was left (the newest MAX_SCROLLS). */
 const scrolls = new Map<string, number>()
 let restore: { readonly key: string; readonly top: number } | null = null
 
@@ -77,7 +77,7 @@ export const installPanelHistory = (router: AnyRouter): (() => void) => {
     fromPanel = false
   }
   const onScroll = (e: Event) => {
-    if (last.key !== undefined && e.target instanceof HTMLElement && e.target === sideScroller()) scrolls.set(last.key, e.target.scrollTop)
+    if (last.key !== undefined && e.target instanceof HTMLElement && e.target === sideScroller()) rememberScroll(scrolls, last.key, e.target.scrollTop)
   }
   document.addEventListener("click", onClick, true)
   document.addEventListener("keydown", onKeyDown, true)
