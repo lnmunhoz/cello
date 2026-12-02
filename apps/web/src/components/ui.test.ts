@@ -1,6 +1,6 @@
 // What @cello/ui adds on top of the library, rendered to markup. It lives here because packages/ui may import
 // only React, @ui-sdk/react and lucide-react, and rendering needs react-dom (scripts/boundaries.ts).
-import { Button, ButtonLink, Checkbox, Collapsible, CollapsibleChevron, CollapsiblePanel, CollapsibleTrigger, FacetOption, Field, Input } from "@cello/ui"
+import { Button, ButtonLink, Checkbox, Collapsible, CollapsibleChevron, CollapsiblePanel, CollapsibleTrigger, FacetOption, Field, Input, Switch } from "@cello/ui"
 import { createElement as h, isValidElement, type ReactElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it } from "vitest"
@@ -97,5 +97,20 @@ describe("Checkbox", () => {
     const html = renderToStaticMarkup(h(FacetOption, { id: "label-bug", name: "bug", checked: "on", count: 3, onToggle: () => {} }))
     expect(html).toMatch(/<button[^>]*role="checkbox"[^>]*aria-checked="true"|<button[^>]*aria-checked="true"[^>]*role="checkbox"/)
     expect(html).toContain('data-facet-option="label-bug"')
+  })
+})
+
+describe("a control with the library's hidden form input", () => {
+  // The library puts an absolutely positioned input beside the control. Without a positioned box of our own around
+  // both, it is placed against some ancestor outside the scrolling panel the control sits in, and stretches the page
+  // past it (CEL-25: the filter panel in a short window).
+  it.each([
+    ["Checkbox", () => h(Checkbox, { checked: true, "aria-label": "CEL-1" })],
+    ["FacetOption", () => h(FacetOption, { id: "label-bug", name: "bug", checked: "on", count: 3, onToggle: () => {} })],
+    ["Switch", () => h(Switch, { checked: true, "aria-label": "Show agent cursors" })],
+  ])("%s keeps it inside a positioned box", (_, element) => {
+    const html = renderToStaticMarkup(element())
+    expect(html).toMatch(/<input[^>]*aria-hidden="true"/)
+    expect(html).toMatch(/^<(span|div) class="relative[ "][^>]*>[\s\S]*<input[^>]*>[\s\S]*<\/\1>$/)
   })
 })

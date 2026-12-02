@@ -1,5 +1,9 @@
 // The app's checkbox, on the library's: a drawn box with a tick when checked. The library's root is a button with
 // role="checkbox" and a hidden input for forms; Space toggles it and Enter doesn't.
+//
+// That input is absolutely positioned and sits beside the root, so each control here wraps both in a `relative`
+// box. Without it the input is placed against an ancestor outside the scrolling panel the control
+// is in, and stretches the page past that panel (CEL-25). Switch does the same.
 import { Checkbox as BaseCheckbox, CheckboxIndicator } from "@ui-sdk/react/checkbox"
 import { CheckIcon } from "lucide-react"
 import type { ComponentProps } from "react"
@@ -37,8 +41,10 @@ export function Checkbox({
   ...props
 }: { readonly checked: boolean } & Omit<ComponentProps<typeof BaseCheckbox>, "checked" | "className" | "style" | "children"> & VariantProps<typeof boxLook>) {
   return (
-    <BaseCheckbox {...props} className={boxLook({ size })}>
-      <CheckboxMark size={size ?? "md"} />
-    </BaseCheckbox>
+    <span className="relative inline-flex shrink-0">
+      <BaseCheckbox {...props} className={boxLook({ size })}>
+        <CheckboxMark size={size ?? "md"} />
+      </BaseCheckbox>
+    </span>
   )
 }
