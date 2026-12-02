@@ -39,21 +39,26 @@ export const readLocalFile = (cwd: string) => (file: string) =>
           message: `\`cello mcp\` runs in ${cwd}, which holds your home folder: it sends no file by path from there. Start it in a project folder, or send the file as data (base64) with its name.`,
         })
       }
+      // `from`: the file's path from the folder. Checked as asked, then again with links followed, and as asked
+      // before looking at the disk, so a path outside is refused the same whether a file is there or not.
+      const allowed = (from: string) => {
+        if (outside(from)) {
+          throw new CliFailure({
+            message: `${file} isn't under ${cwd}, the folder \`cello mcp\` runs in: only files there go up by path. Send another as data (base64) with its name.`,
+          })
+        }
+        if (from.split(path.sep).some((segment) => segment.startsWith("."))) {
+          throw new CliFailure({
+            message: `${file} is a dotfile or in a dot-folder, which \`cello mcp\` never sends by path. Send it as data (base64) with its name.`,
+          })
+        }
+      }
       const wanted = path.resolve(cwd, file)
+      allowed(path.relative(path.resolve(cwd), wanted))
       const missing = () => new CliFailure({ message: `There's no file at ${wanted}.` })
       if (!fs.existsSync(wanted)) throw missing()
       const full = fs.realpathSync(wanted)
-      const from = path.relative(root, full)
-      if (outside(from)) {
-        throw new CliFailure({
-          message: `${file} isn't under ${cwd}, the folder \`cello mcp\` runs in: only files there go up by path. Send another as data (base64) with its name.`,
-        })
-      }
-      if ([path.relative(path.resolve(cwd), wanted), from].some((p) => p.split(path.sep).some((segment) => segment.startsWith(".")))) {
-        throw new CliFailure({
-          message: `${file} is a dotfile or in a dot-folder, which \`cello mcp\` never sends by path. Send it as data (base64) with its name.`,
-        })
-      }
+      allowed(path.relative(root, full))
       const fd = fs.openSync(full, "r")
       try {
         if (!fs.fstatSync(fd).isFile()) throw missing()

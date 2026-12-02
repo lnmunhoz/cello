@@ -41,6 +41,15 @@ describe("readLocalFile", () => {
       expect(yield* refusal(read("shots/link.json"))).toBe(outside("shots/link.json", cwd))
     }))
 
+  // "There's no file" for a missing file outside would tell an agent whether ../../.ssh/id_ed25519 exists.
+  it.effect("refuses a path outside the folder the same way whether a file is there or not", () =>
+    Effect.gen(function* () {
+      const { top, cwd, read } = setup()
+      for (const file of ["../secret.json", "../nope.json", path.join(top, "secret.json"), path.join(top, "nope.json")]) {
+        expect(yield* refusal(read(file))).toBe(outside(file, cwd))
+      }
+    }))
+
   it.effect("refuses a file over the cap, and says when there's no file", () =>
     Effect.gen(function* () {
       const { cwd, read } = setup()
