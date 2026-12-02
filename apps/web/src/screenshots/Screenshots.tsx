@@ -4,7 +4,7 @@
 // show a sent comment's or answer's screenshots.
 import { attachmentPath } from "@cello/text/attachment"
 import type { Attachment } from "@cello/contract/entities"
-import { Button, Textarea } from "@cello/ui"
+import { Button, ImageButton, Textarea } from "@cello/ui"
 import { ImagePlusIcon, XIcon } from "lucide-react"
 import { useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from "react"
 import { SAVES_ON_BLUR } from "../lib/editing.ts"
@@ -20,8 +20,6 @@ interface ThumbsProps {
   readonly onRemove?: ((attachmentId: string) => void) | undefined
 }
 
-const THUMB = { sm: "h-14 w-20", md: "h-16 w-24" } as const
-
 /** Screenshots as thumbnails that open full size, in order, in the image modal. */
 export function ScreenshotThumbs({ shots, size, label, onRemove }: ThumbsProps) {
   if (shots.length === 0) return null
@@ -29,11 +27,11 @@ export function ScreenshotThumbs({ shots, size, label, onRemove }: ThumbsProps) 
     <ul aria-label={label} className="flex flex-wrap gap-2">
       {shots.map((shot, i) => (
         <li key={shot.id} className="relative">
-          <button
-            type="button"
+          <ImageButton
+            variant="thumb"
+            size={size}
             aria-label={`Open ${shot.name}`}
             onClick={(e) => openImageModal(shots.map((s) => ({ url: attachmentPath(s.id), title: s.name })), i, e.currentTarget)}
-            className={`block ${THUMB[size]} cursor-zoom-in overflow-hidden rounded border border-line bg-sunken outline-none hover:border-line-strong focus-visible:ring-2 focus-visible:ring-ring`}
           >
             <img
               data-screenshot=""
@@ -43,7 +41,7 @@ export function ScreenshotThumbs({ shots, size, label, onRemove }: ThumbsProps) 
               loading="lazy"
               className="size-full object-cover object-top"
             />
-          </button>
+          </ImageButton>
           {onRemove ? (
             <span className="absolute -top-1.5 -right-1.5">
               <Button variant="secondary" size="icon" aria-label={`Remove ${shot.name}`} onClick={() => onRemove(shot.id)}>

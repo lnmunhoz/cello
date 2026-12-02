@@ -9,18 +9,11 @@ const repoRoot = path.resolve(import.meta.dirname, "..")
 
 // Entries may only be removed: convert the file's raw <button>s to Button (or another primitive), then delete its line.
 const RAW_BUTTON_ALLOWED = new Set([
-  "apps/web/src/app/Sidebar.tsx",
-  "apps/web/src/board/BoardPage.tsx",
-  "apps/web/src/chat/ChatComposer.tsx",
+  // A task card that opens the task: the board's card look (board/Card.tsx), shared with the kanban's draggable cards,
+  // with a live chat tint through `style`, which primitives don't take.
   "apps/web/src/chat/DockedBoard.tsx",
-  "apps/web/src/chat/ThreadRow.tsx",
-  "apps/web/src/docs/Mermaid.tsx",
+  // Markdown's image, drawn by the page stylesheet (index.css `.page-image`) with the rest of the rendered page.
   "apps/web/src/docs/Prose.tsx",
-  "apps/web/src/issues/FilterRail.tsx",
-  "apps/web/src/screenshots/Screenshots.tsx",
-  "apps/web/src/search/CommandBar.tsx",
-  "apps/web/src/task/TaskPanel.tsx",
-  "apps/web/src/viewer/ViewerPanel.tsx",
 ])
 
 // Entries may only be removed: wrap what the file uses from @ui-sdk in a @cello/ui export, then delete its line.

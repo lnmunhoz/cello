@@ -2,7 +2,7 @@ import { documentBySlug } from "@cello/client/sync/documents"
 import { projectByKey } from "@cello/client/sync/selectors"
 import { embedUrl } from "@cello/text/embed"
 import { formatTaskKey } from "@cello/domain/taskKey"
-import { Button, ButtonLink, readWidth, ResizeHandle, useShortcut, widthLimits, withSibling } from "@cello/ui"
+import { Button, ButtonLink, ImageButton, readWidth, ResizeHandle, useShortcut, widthLimits, withSibling } from "@cello/ui"
 import { useNavigate, useRouter } from "@tanstack/react-router"
 import {
   ArrowLeftIcon,
@@ -286,8 +286,8 @@ function ImageView({ item }: { item: ViewerItem }) {
 
   return (
     <div ref={scroller} className="flex min-h-0 flex-1 overflow-auto bg-sunken">
-      <button
-        type="button"
+      <ImageButton
+        variant={zoom ? "full" : "fit"}
         aria-label={zoom ? "Fit to panel" : "Zoom to full size"}
         aria-pressed={zoom !== null}
         onClick={(e) => {
@@ -299,11 +299,6 @@ function ImageView({ item }: { item: ViewerItem }) {
           const y = e.detail === 0 ? box.top + box.height / 2 : e.clientY
           setZoom({ fx: (x - box.left) / box.width, fy: (y - box.top) / box.height, px: x - area.left, py: y - area.top })
         }}
-        className={
-          zoom
-            ? "m-auto shrink-0 cursor-zoom-out outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-            : "flex size-full cursor-zoom-in items-center justify-center p-4 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-        }
       >
         <img
           data-viewer-image
@@ -311,7 +306,7 @@ function ImageView({ item }: { item: ViewerItem }) {
           alt={item.title}
           className={zoom ? "max-w-none" : "max-h-full max-w-full rounded-md border border-line object-contain shadow-card"}
         />
-      </button>
+      </ImageButton>
     </div>
   )
 }

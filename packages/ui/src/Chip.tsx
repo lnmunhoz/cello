@@ -1,4 +1,5 @@
-import type { ReactNode } from "react"
+import { Button as BaseButton } from "@ui-sdk/react/button"
+import type { ComponentProps, ReactNode } from "react"
 import { variants, type VariantProps } from "./variants.ts"
 
 const chip = variants(
@@ -27,5 +28,14 @@ export function Chip({
       {color ? <i className="size-2 shrink-0 rounded-full" style={{ background: color }} /> : icon}
       <span className="truncate">{children}</span>
     </span>
+  )
+}
+
+/** A chip you press, like the page chip in the command bar that goes back to search. Name it with `aria-label` when its text doesn't say what it does. */
+export function ChipButton({ size, tone, children, type = "button", ...props }: Omit<ComponentProps<typeof BaseButton>, "className" | "style" | "title" | "children"> & VariantProps<typeof chip> & { children: ReactNode }) {
+  return (
+    <BaseButton type={type} {...props} className={`${chip({ size, tone })} shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-ring`}>
+      <span className="truncate">{children}</span>
+    </BaseButton>
   )
 }

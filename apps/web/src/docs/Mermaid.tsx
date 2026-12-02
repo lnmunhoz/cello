@@ -3,6 +3,7 @@
 // rest of the config is in mermaidConfig.ts. A diagram renders again only when its source or the
 // theme changes. A rendered diagram is a button that opens it in the image modal (`useDiagram` draws
 // the modal's copy), with the other images and diagrams of its page or packet.
+import { ImageButton } from "@cello/ui"
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react"
 import { openGallery, zoomable } from "../viewer/gallery.ts"
 import { diagramTitle } from "./diagram.ts"
@@ -101,16 +102,15 @@ export function Mermaid({ source }: { source: string }) {
     <figure ref={figure} className="page-diagram" data-mermaid="" data-theme={rendered?.theme} aria-busy={rendered === null}>
       {rendered !== null && "svg" in rendered ? (
         // Click or Enter: the image modal, fitted, with the page's or packet's other images and diagrams.
-        <button
-          type="button"
+        <ImageButton
+          variant="diagram"
           aria-label={`Open ${rendered.title}`}
           title="Open the diagram large"
           {...zoomable({ kind: "diagram", source, title: rendered.title })}
           onClick={(e) => openGallery(e.currentTarget)}
-          className="block w-full cursor-zoom-in rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <span className="block" dangerouslySetInnerHTML={{ __html: rendered.svg }} />
-        </button>
+        </ImageButton>
       ) : null}
       {rendered !== null && "error" in rendered ? (
         <>

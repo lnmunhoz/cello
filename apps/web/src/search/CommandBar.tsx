@@ -7,7 +7,7 @@ import { byPosition, projectsOf, taskOfKey } from "@cello/client/sync/selectors"
 import type { SearchHit, SearchResults } from "@cello/contract/search"
 import { matchesAll, searchTerms, wordPrefixRanges } from "@cello/text/search"
 import { formatTaskKey, parseTaskQuery } from "@cello/domain/taskKey"
-import { Chip, Command, CommandEmpty, CommandGroup, CommandGroupLabel, CommandInput, CommandItem, CommandList, CommandShortcut, Dialog, DialogContent, DialogTitle, formatShortcut, Kbd, ProjectDot, SegmentedControl, SegmentedControlItem, Tabs, TabsList, TabsTab } from "@cello/ui"
+import { ChipButton, Command, CommandEmpty, CommandGroup, CommandGroupLabel, CommandInput, CommandItem, CommandList, CommandShortcut, Dialog, DialogContent, DialogTitle, formatShortcut, Kbd, ProjectDot, SegmentedControl, SegmentedControlItem, Tabs, TabsList, TabsTab } from "@cello/ui"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { useNavigate, useRouter } from "@tanstack/react-router"
 import * as AsyncResult from "effect/reactivity/AsyncResult"
@@ -278,9 +278,9 @@ function Bar({ chosen, layout, onClose, onToggleSidebar }: { chosen: BarLayout; 
       <div className="flex items-center gap-2.5 border-b border-line px-4">
         <SearchIcon aria-hidden className="size-4 shrink-0 text-faint" />
         {page ? (
-          <button type="button" onClick={() => setPage(null)} className="shrink-0" aria-label="Back to search">
-            <Chip size="sm">{page === "projects" ? "Switch project" : page === "workspaces" ? "Switch workspace" : "Create task"}</Chip>
-          </button>
+          <ChipButton size="sm" onClick={() => setPage(null)} aria-label="Back to search">
+            {page === "projects" ? "Switch project" : page === "workspaces" ? "Switch workspace" : "Create task"}
+          </ChipButton>
         ) : null}
         <CommandInput
           aria-label="Search Cello"

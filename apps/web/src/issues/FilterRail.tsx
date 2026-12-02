@@ -63,9 +63,6 @@ const SECTIONS: ReadonlyArray<{ field: FilterField; name: string; icon: ReactNod
   { field: "updated", name: "Updated", icon: <ClockIcon aria-hidden className="size-4" /> },
 ]
 
-const item =
-  "relative flex size-7 shrink-0 items-center justify-center rounded-md text-muted outline-none hover:bg-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-ring data-[active]:text-ink"
-
 /** The folded panel: open it, how many filters are on, then one icon per section (a dot when it filters). */
 export function FilterRail({ filter, count }: { filter: TaskFilter; count: number }) {
   // The rail's items share one tooltip, as the sidebar's rail does.
@@ -104,7 +101,7 @@ export function FilterRail({ filter, count }: { filter: TaskFilter; count: numbe
       )}
       {tip(
         counted,
-        <button type="button" aria-label={counted} data-active={count > 0 ? "" : undefined} className={item} onClick={() => setOpen(true)}>
+        <Button variant="rail" size="iconMd" aria-label={counted} data-active={count > 0 ? "" : undefined} onClick={() => setOpen(true)}>
           <ListFilterIcon aria-hidden className="size-4" />
           {count > 0 ? (
             <span
@@ -114,7 +111,7 @@ export function FilterRail({ filter, count }: { filter: TaskFilter; count: numbe
               {count}
             </span>
           ) : null}
-        </button>,
+        </Button>,
       )}
       <span aria-hidden className="my-1 h-px w-5 bg-line" />
       {SECTIONS.map((s) => {
@@ -123,10 +120,10 @@ export function FilterRail({ filter, count }: { filter: TaskFilter; count: numbe
           <span key={s.field} className="contents">
             {tip(
               s.name,
-              <button type="button" aria-label={s.name} data-rail-facet={s.field} data-active={active ? "" : undefined} className={item} onClick={() => setOpen(true)}>
+              <Button variant="rail" size="iconMd" aria-label={s.name} data-rail-facet={s.field} data-active={active ? "" : undefined} onClick={() => setOpen(true)}>
                 {s.icon}
                 {active ? <i aria-hidden className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-accent ring-2 ring-canvas" /> : null}
-              </button>,
+              </Button>,
             )}
           </span>
         )

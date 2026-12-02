@@ -5,7 +5,7 @@ import { progressOf } from "@cello/client/sync/milestones"
 import type { Milestone, Project, Status, Task } from "@cello/contract/entities"
 import { plainText } from "@cello/text/document"
 import { milestoneLanes, type MilestoneLane } from "@cello/domain/milestone"
-import { Chip, createTooltipController, toast, Tooltip, TooltipContent } from "@cello/ui"
+import { Chip, createTooltipController, RowButton, toast, Tooltip, TooltipContent } from "@cello/ui"
 import { layoutTransition } from "@cello/ui/motion"
 import { useAtomSet } from "@effect/atom-react"
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router"
@@ -283,16 +283,11 @@ function Board({
                 Hidden columns
               </p>
               {folded.map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => setUnfolded([...unfolded, s.id])}
-                  className="flex h-9 items-center gap-2 rounded-lg bg-sunken px-3 text-left text-[13px] outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring"
-                >
+                <RowButton key={s.id} variant="folded" onClick={() => setUnfolded([...unfolded, s.id])}>
                   <StatusIcon category={s.category} color={s.color} />
                   <span className="flex-1 truncate">{s.name}</span>
                   <span className="tabular-nums text-muted">{keep(columns.tasks[s.id] ?? []).length}</span>
-                </button>
+                </RowButton>
               ))}
             </aside>
           ) : null}

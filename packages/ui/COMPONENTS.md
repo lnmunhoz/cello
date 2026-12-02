@@ -9,8 +9,8 @@ Import everything from `@cello/ui`. Read [AGENTS.md](AGENTS.md) before adding to
 | Export | Variants and sizes | Built on | When to use |
 | --- | --- | --- | --- |
 | `buttonLook` |  | own | The button look, for an app wrapper that renders some other element as a button (a router link). |
-| `Button` | variant: primary, secondary, ghost, row, prompt, promptChip, scrollToEnd, more, danger, overlay, floating; size: sm, md, row, prompt, chip, icon, iconMd, iconLg, iconPill | `@ui-sdk/react/button` | Any clickable action that isn't a link: toolbar icons, form submits, menu-like rows, prompts. |
-| `ButtonLink` | variant: primary, secondary, ghost, row, prompt, promptChip, scrollToEnd, more, danger, overlay, floating; size: sm, md, row, prompt, chip, icon, iconMd, iconLg, iconPill | own | A link that looks like a button: for evidence and other things that open in a new tab. |
+| `Button` | variant: primary, secondary, ghost, row, prompt, promptChip, scrollToEnd, more, danger, overlay, floating, nav, navQuiet, rail, dismiss, text; size: sm, md, row, prompt, chip, icon, iconMd, iconLg, iconPill, iconXs, text | `@ui-sdk/react/button` | Any clickable action that isn't a link: toolbar icons, form submits, menu-like rows, prompts. |
+| `ButtonLink` | variant: primary, secondary, ghost, row, prompt, promptChip, scrollToEnd, more, danger, overlay, floating, nav, navQuiet, rail, dismiss, text; size: sm, md, row, prompt, chip, icon, iconMd, iconLg, iconPill, iconXs, text | own | A link that looks like a button: for evidence and other things that open in a new tab. |
 
 ## Checkbox.tsx
 
@@ -24,6 +24,7 @@ Import everything from `@cello/ui`. Read [AGENTS.md](AGENTS.md) before adding to
 | Export | Variants and sizes | Built on | When to use |
 | --- | --- | --- | --- |
 | `Chip` | size: sm, md; tone: neutral, accent | own | A label or property shown as a pill, with an optional colored dot. |
+| `ChipButton` | size: sm, md; tone: neutral, accent | `@ui-sdk/react/button` | A chip you press, like the page chip in the command bar that goes back to search. |
 
 ## Collapsible.tsx
 
@@ -87,6 +88,12 @@ Import everything from `@cello/ui`. Read [AGENTS.md](AGENTS.md) before adding to
 | `HoverCard` |  | `@ui-sdk/react/hover-card` | A preview of what a link points to (a task, CEL-142), shown when the pointer rests on the link or keyboard focus stays on it, and kept open while the pointer is over the card, so its own links work. |
 | `HoverCardTrigger` |  | `@ui-sdk/react/hover-card` | Renders the link it previews (`render`), which keeps its own look. |
 | `HoverCardContent` |  | `@ui-sdk/react/hover-card` | The card, below the link and lined up with its start, flipping above when there's no room. |
+
+## ImageButton.tsx
+
+| Export | Variants and sizes | Built on | When to use |
+| --- | --- | --- | --- |
+| `ImageButton` | variant: thumb, diagram, fit, full; size: auto, sm, md | `@ui-sdk/react/button` | A picture you press to see it larger: a screenshot's thumbnail, a diagram, the viewer's image. |
 
 ## Input.tsx
 
@@ -155,6 +162,12 @@ Import everything from `@cello/ui`. Read [AGENTS.md](AGENTS.md) before adding to
 | Export | Variants and sizes | Built on | When to use |
 | --- | --- | --- | --- |
 | `ResizeHandle` |  | own | The edge of a panel you drag, or move with ← and →, to resize it: the viewer's left edge, the sidebar's right one. |
+
+## RowButton.tsx
+
+| Export | Variants and sizes | Built on | When to use |
+| --- | --- | --- | --- |
+| `RowButton` | variant: thread, threadCompact, folded | `@ui-sdk/react/button` | A list row that is one button holding several pieces laid out left to right (a chat thread, a hidden column). |
 
 ## ScrollArea.tsx
 

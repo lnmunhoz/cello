@@ -240,15 +240,9 @@ export function ChatComposer({
               className="inline-flex h-[22px] min-w-0 shrink items-center gap-1 rounded-full border border-line pr-1 pl-2 text-xs whitespace-nowrap text-muted tabular-nums"
             >
               <span className="truncate">{taskKey}</span>
-              <button
-                type="button"
-                aria-label={`Remove ${taskKey} from context`}
-                onClick={onDismissTask}
-                disabled={disabled}
-                className="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-faint outline-none hover:bg-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
-              >
+              <Button variant="dismiss" size="iconXs" aria-label={`Remove ${taskKey} from context`} onClick={onDismissTask} disabled={disabled}>
                 <XIcon aria-hidden className="size-3" />
-              </button>
+              </Button>
             </span>
           ) : null}
 

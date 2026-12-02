@@ -1,7 +1,7 @@
 import type { BoardState } from "@cello/client/sync/applyEvents"
 import { boardColumns, placement, projectByKey, statusesOf, taskByKey } from "@cello/client/sync/selectors"
 import type { Priority, Project, Task } from "@cello/contract/entities"
-import { Button, Input, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, ResizeHandle, Select, Tabs, TabsList, TabsPanel, TabsTab, Textarea, useShortcut, useShortcutHint, type WidthRule } from "@cello/ui"
+import { Button, Input, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, ResizeHandle, Select, Tabs, TabsList, TabsPanel, TabsTab, Textarea, useShortcut, type WidthRule } from "@cello/ui"
 import { exitMotion } from "@cello/ui/motion"
 import { useAtomSet } from "@effect/atom-react"
 import { useMatch, useNavigate, useParams, useSearch } from "@tanstack/react-router"
@@ -126,7 +126,6 @@ export function TaskPanel({
   }
   useShortcut(task ? TASK_VIEW_SHORTCUT : null, toggle, { description: "Expand the task to a full page, or back to the panel" })
   useShortcut(full ? "escape" : null, toggle, { when: () => !viewerOpen, description: "Back to the board with the side panel" })
-  const copyHint = useShortcutHint(COPY_KEY_SHORTCUT)
   useShortcut(task ? COPY_KEY_SHORTCUT : null, () => task && copyKey(task), { description: "Copy the open task's key" })
   return (
     <aside
@@ -163,16 +162,9 @@ export function TaskPanel({
             </>
           ) : null}
           {task ? (
-            <button
-              type="button"
-              aria-label={`Copy key ${task.key}`}
-              aria-keyshortcuts={copyHint.ariaKeyshortcuts}
-              title={`Copy key (${copyHint.text})`}
-              onClick={() => copyKey(task)}
-              className="-mx-1 shrink-0 cursor-pointer rounded-sm px-1 outline-none hover:bg-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
-            >
+            <Button variant="text" size="text" aria-label={`Copy key ${task.key}`} tooltip="Copy key" shortcut={COPY_KEY_SHORTCUT} onClick={() => copyKey(task)}>
               {task.key}
-            </button>
+            </Button>
           ) : (
             <span className="shrink-0">{`${project.key}-${number}`}</span>
           )}

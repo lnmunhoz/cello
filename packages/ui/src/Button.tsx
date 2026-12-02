@@ -27,6 +27,16 @@ export const buttonLook = variants(
       overlay: "text-white/75 hover:bg-white/12 hover:text-white aria-pressed:bg-white/16 aria-pressed:text-white disabled:hover:bg-transparent",
       /** Floating over the image itself (the modal's ← and →), readable on a light screenshot too. */
       floating: "bg-black/60 text-white/90 shadow-pop hover:bg-black/80 hover:text-white disabled:hover:bg-black/60",
+      /** A sidebar row that opens a page; selected while it's the current page (`data-status="active"`) or pressed. */
+      nav: "justify-start gap-2 text-ink hover:bg-hover aria-pressed:bg-selected data-[status=active]:bg-selected",
+      /** A sidebar row that does something rather than open a page (Search, New project). */
+      navQuiet: "justify-start gap-2 text-muted hover:bg-hover hover:text-ink",
+      /** An icon in a rail (the folded sidebar, the folded filter panel): selected like `nav`, and in ink while `data-active`. */
+      rail: "relative text-muted hover:bg-hover hover:text-ink aria-pressed:bg-selected aria-pressed:text-ink data-[status=active]:bg-selected data-[status=active]:text-ink data-active:text-ink",
+      /** The × that takes a chip away. */
+      dismiss: "text-faint hover:bg-hover hover:text-ink",
+      /** Text in a line that does something when pressed (the task key that copies itself). */
+      text: "cursor-pointer hover:bg-hover hover:text-ink",
     },
     size: {
       sm: "h-6 rounded-md px-2 text-xs",
@@ -42,6 +52,10 @@ export const buttonLook = variants(
       iconLg: "size-9 rounded-md",
       /** Circular floating scroll-to-latest icon button. */
       iconPill: "size-7 rounded-full",
+      /** A small round icon inside a chip. */
+      iconXs: "size-4 rounded-full",
+      /** No box of its own: as tall as the text around it, with a little room to show its hover. */
+      text: "-mx-1 rounded-sm px-1",
     },
   },
   { variant: "secondary", size: "md" },
