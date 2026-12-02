@@ -9,7 +9,7 @@
 import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
-import { errnoCode } from "@cello/server/process/errnoCode"
+import { errorCode } from "@cello/host/field"
 import { isAlive } from "@cello/server/process/isAlive"
 import { DEFAULT_PORT, homeOf, type LockInfo, lockPath, readLock } from "@cello/host/serverLock"
 import {
@@ -174,7 +174,7 @@ const stopServer = (pid: number) =>
     try {
       process.kill(pid, "SIGTERM")
     } catch (error) {
-      const code = errnoCode(error)
+      const code = errorCode(error)
       return yield* fail(
         code === "EPERM"
           ? `Not allowed to stop pid ${pid} (it belongs to another user). Stop it yourself, then install again.`

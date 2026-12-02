@@ -12,7 +12,7 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
 import { DB_FILE, type LockInfo, lockPath, readLock } from "@cello/host/serverLock"
-import { errnoCode } from "../process/errnoCode.ts"
+import { errorCode } from "@cello/host/field"
 import { isAlive } from "../process/isAlive.ts"
 
 export class ServerAlreadyRunning extends Schema.TaggedError<ServerAlreadyRunning>()("ServerAlreadyRunning", {
@@ -60,7 +60,7 @@ const tryAcquire = (dataDir: string, file: string, port: number): Effect.Effect<
         held.add(file)
         return Effect.void
       } catch (error) {
-        if (errnoCode(error) !== "EEXIST") throw error
+        if (errorCode(error) !== "EEXIST") throw error
         const holder = readLock(file)
         if (holder && !isStale(holder, { hostname: os.hostname(), pid: process.pid, held: held.has(file), isAlive })) {
           return Effect.fail(new ServerAlreadyRunning({ dataDir, pid: holder.pid, port: holder.port }))

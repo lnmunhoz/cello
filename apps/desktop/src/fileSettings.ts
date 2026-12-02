@@ -1,7 +1,7 @@
 // A settings file in the app's state folder (board.json, updates.json, chat.json): read as text, written whole.
 import * as fs from "node:fs"
 import * as path from "node:path"
-import { errnoCode } from "./errnoCode.ts"
+import { errorCode } from "@cello/host/field"
 
 export interface FileSettings {
   /** The file's text; null when it isn't there, "" when it's there but can't be read. */
@@ -18,7 +18,7 @@ export const fileSettings = (file: string): FileSettings => ({
     try {
       return fs.readFileSync(file, "utf8")
     } catch (error) {
-      return errnoCode(error) === "ENOENT" ? null : ""
+      return errorCode(error) === "ENOENT" ? null : ""
     }
   },
   write: (text) => {

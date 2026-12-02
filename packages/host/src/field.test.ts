@@ -1,3 +1,4 @@
+import * as fs from "node:fs"
 import { describe, expect, it } from "vitest"
 import { errorCode, field, hasField, isNumber, isObject, isString } from "./field.ts"
 
@@ -38,6 +39,16 @@ describe("hasField", () => {
 describe("errorCode", () => {
   it("is the code Node puts on an fs error", () => {
     expect(errorCode(Object.assign(new Error("gone"), { code: "ENOENT" }))).toBe("ENOENT")
+  })
+
+  it("reads the code of a real system error", () => {
+    let thrown: unknown
+    try {
+      fs.readFileSync("/no/such/file/for/cello")
+    } catch (error) {
+      thrown = error
+    }
+    expect(errorCode(thrown)).toBe("ENOENT")
   })
 
   it("is undefined when there is no string code", () => {

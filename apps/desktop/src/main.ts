@@ -13,7 +13,7 @@ import { parsePrint, plistPath, serviceLogPath, serviceTarget } from "@cello/hos
 import { parseUpdateCommand } from "@cello/release/updates"
 import { app, BaseWindow, dialog, Menu, session, shell, webContents } from "electron"
 import { ChatHost, spawnServe } from "./chat/ChatHost.ts"
-import { errnoCode } from "./errnoCode.ts"
+import { errorCode } from "@cello/host/field"
 import { fileSettings } from "./fileSettings.ts"
 import { appIdentity, executableOf, userDataName } from "./flavor.ts"
 import { findCelloLink, parseCelloLink, routeCelloLink, type CelloLink } from "./links/celloLink.ts"
@@ -172,7 +172,7 @@ function run() {
     try {
       entries = fs.readdirSync(dir)
     } catch (error) {
-      return errnoCode(error) === "ENOENT" ? "missing" : "other"
+      return errorCode(error) === "ENOENT" ? "missing" : "other"
     }
     if (entries.includes(DB_FILE)) return "board"
     return entries.every((name) => name === ".DS_Store") ? "empty" : "other"

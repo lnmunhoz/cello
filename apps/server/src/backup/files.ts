@@ -7,7 +7,7 @@ import { type Backup, type BackupAssets, BackupManifest } from "@cello/contract/
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { sha256File } from "../attachment/AssetStore.ts"
-import { errnoCode } from "../process/errnoCode.ts"
+import { errorCode } from "@cello/host/field"
 import { UPLOADS_DIR } from "../upload/Uploads.ts"
 import { type FileFacts, isBackupId, linkOrCopy } from "./rules.ts"
 
@@ -93,7 +93,7 @@ const copyKeepingTime = async (source: string, target: string, file: FileFacts, 
   await fsp.utimes(target, seconds, seconds)
 }
 
-const isGone = (error: unknown, file: string) => errnoCode(error) === "ENOENT" && !fs.existsSync(file)
+const isGone = (error: unknown, file: string) => errorCode(error) === "ENOENT" && !fs.existsSync(file)
 
 /**
  * Copies every file under `from` into `to` (which must not exist yet), except the CLI's uploads waiting to be
