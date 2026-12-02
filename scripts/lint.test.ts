@@ -21,7 +21,7 @@ afterEach(() => {
 
 describe("lintGroups", () => {
   it("skips exactly the top-level folders oxlint.config.ts ignores", () => {
-    expect([...SKIPPED].sort()).toEqual([".cello", "art", "node_modules", "playwright-report", "release", "spikes", "test-results"])
+    expect([...SKIPPED].sort()).toEqual([".cello", "art", "coverage", "node_modules", "playwright-report", "release", "spikes", "test-results"])
   })
 
   it("lints each package and app alone, every other folder whole, and the root's files together", () => {

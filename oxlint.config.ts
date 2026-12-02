@@ -14,6 +14,7 @@ export default defineConfig({
     'apps/cli/.build/**', // build output
     'release/**', // build output
     'test-results/**', // test output
+    'coverage/**', // test output: the Docker unit step writes it before lint runs
     'playwright-report/**', // test output
   ],
   rules: {
