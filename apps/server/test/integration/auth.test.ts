@@ -13,6 +13,9 @@ import * as WebFiles from "../../src/web/WebFiles.ts"
 import { connect, startServer, tempDataDir } from "./harness.ts"
 
 const TOKEN = "0123456789abcdef".repeat(4)
+// Only the board frames its pages, and they load images, media and connections only from the board: an
+// agent's markdown can't make the human's browser send board data to another site (CEL-239).
+const CSP = "frame-ancestors 'self'; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self'"
 const INDEX = "<!doctype html><title>Cello</title>"
 
 const withWeb = (dataDir: string) => {
@@ -108,12 +111,12 @@ describe("a board with a token", () => {
       const { get } = yield* tokenBoard
       const form = yield* get("/login", { headers: { accept: "text/html" } })
       // Another site can't frame the form to catch the token.
-      expect(form).toMatchObject({ status: 200, csp: "frame-ancestors 'self'" })
+      expect(form).toMatchObject({ status: 200, csp: CSP })
       expect(form.body).toContain(`name="token" type="password"`)
       const post = (token: string) =>
         get("/login", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ token }) })
       const wrong = yield* post("nope")
-      expect(wrong).toMatchObject({ status: 401, cookie: null, csp: "frame-ancestors 'self'" })
+      expect(wrong).toMatchObject({ status: 401, cookie: null, csp: CSP })
       expect(wrong.body).toContain("Wrong token.")
       const right = yield* post(TOKEN)
       expect(right).toMatchObject({

@@ -2,9 +2,9 @@
 // `task create|edit|list`, and the milestone lines of `cello task get` and `cello context`. The pure parts:
 // reading `--due`, and the text. Names are matched by @cello/domain/milestone's findMilestone, as on the server.
 import type { Milestone } from "@cello/contract/entities"
-import type { MilestoneList, MilestoneProgress, MilestoneSummary } from "@cello/contract/views"
+import type { MilestoneDetail, MilestoneList, MilestoneProgress, MilestoneSummary } from "@cello/contract/views"
 import { progressParts, progressText } from "@cello/domain/milestone"
-import { ago, columns } from "./format.ts"
+import { ago, columns, taskRows } from "./format.ts"
 
 /** `--due 2026-12-01`, or `none` to clear the date. */
 export const parseDue = (value: string): string | null | { readonly invalid: string } => {
@@ -51,4 +51,23 @@ export const contextMilestones = (open: ReadonlyArray<MilestoneSummary>, all: nu
   return open
     .map(({ milestone: m, progress: p }) => `${m.name} ${p.done}/${p.total} done${m.targetDate ? ` (due ${m.targetDate})` : ""}`)
     .join(" · ")
+}
+
+/** `cello milestone show`: its goal, date and progress, then its tasks. */
+export const milestoneShowText = (detail: MilestoneDetail, now: number): string => {
+  const lines = milestoneHeader(detail.milestone, detail.progress, now)
+  if (detail.tasks.length) lines.push("", ...taskRows(detail, detail.tasks))
+  else lines.push("", `No tasks in it yet: \`cello task edit KEY --milestone ${detail.milestone.name}\` puts one in.`)
+  return lines.join("\n")
+}
+
+/** `cello milestone edit`. */
+export const milestoneEditedText = (written: { readonly result: Milestone; readonly seq: number | null }): string =>
+  written.seq === null ? `Milestone ${written.result.name} is already like that.` : `Updated milestone ${milestoneLine(written.result)}`
+
+/** `cello milestone close` and `reopen`. */
+export const milestoneStateText = (written: { readonly result: Milestone; readonly seq: number | null }, closing: boolean, progress: MilestoneProgress): string => {
+  const name = written.result.name
+  if (written.seq === null) return `Milestone ${name} is already ${closing ? "closed" : "open"}.`
+  return closing ? `Closed milestone ${name} (${progressText(progress)}).` : `Reopened milestone ${name}.`
 }

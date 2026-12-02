@@ -1,0 +1,16 @@
+{
+  "name": "@cello/mcp",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "dependencies": {
+    "@cello/client": "workspace:*",
+    "@cello/contract": "workspace:*",
+    "@cello/domain": "workspace:*",
+    "@cello/release": "workspace:*",
+    "@cello/text": "workspace:*",
+    "effect": "4.1.4"
+  }
+}

@@ -15,7 +15,7 @@ import { follow, sourceFromClient } from "@cello/client/sync/follow"
 import { type ApprovalMode, type ChatCommand, type ChatEffort, type ChatEvent, type ChatModel, DEFAULT_EFFORT, DEFAULT_MODEL } from "@cello/domain/chat"
 import { CLAUDE_FLOOR, type ClaudeProbe, type SignIn } from "@cello/host/claudeCode"
 import type { Flavor } from "@cello/release/flavor"
-import { compareVersions } from "@cello/release/updates"
+import { olderBoardText } from "@cello/release/updates"
 import * as Context from "effect/Context"
 import * as Cause from "effect/Cause"
 import * as Data from "effect/Data"
@@ -25,7 +25,7 @@ import * as Exit from "effect/Exit"
 import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
 import * as Stream from "effect/Stream"
-import type { TaskActions } from "../actions/TaskActions.ts"
+import { limitsFor, type TaskActions } from "@cello/client/TaskActions"
 import { boardContext, type ChatScope } from "./boardContext.ts"
 import { type CanUseTool, type ChatQuery, ClaudeQuery, type Options, type QueryOptions, type SDKMessage, type SDKUserMessage } from "./ClaudeQuery.ts"
 import { claudeEnv } from "./env.ts"
@@ -34,7 +34,7 @@ import { type Preview, previewOf } from "./preview.ts"
 import { SYSTEM_PROMPT } from "./prompt.ts"
 import { chatFolder, itemsOf, seedText, threadsOf, threadTitle } from "./threads.ts"
 import { type ChatTool, readTools, startSummary, stringField, toolErrorText, ToolProblem, type WriteResult } from "./tools.ts"
-import { keptInput, limitsFor, parseWriteInput, type WriteInput, writeTools } from "./writeTools.ts"
+import { keptInput, parseWriteInput, type WriteInput, writeTools } from "./writeTools.ts"
 
 type Env = Readonly<Record<string, string | undefined>>
 type Found = Extract<ClaudeProbe, { kind: "found" }>
@@ -313,9 +313,8 @@ export class ChatAgent extends Context.Service<ChatAgent, {
           const state = board?.state
           if (state === undefined) return yield* new ToolProblem({ message: "Can't reach the Cello board." })
           const { version } = yield* client["server.build"]({})
-          if (compareVersions(version, config.version) < 0) {
-            return yield* new ToolProblem({ message: `This board runs Cello ${version}; update it to ${config.version} before chat can change tasks.` })
-          }
+          const older = olderBoardText(version, config.version, "chat can change tasks")
+          if (older !== null) return yield* new ToolProblem({ message: older })
           return yield* previewOf(tool, input, { board: state, scope: chatScope, limits: limitsFor(signal) })
         })
 

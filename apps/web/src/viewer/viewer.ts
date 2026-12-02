@@ -56,6 +56,12 @@ const resolve = (url: string, origin: string): URL | null => {
   return parsed && (parsed.protocol === "http:" || parsed.protocol === "https:") ? parsed : null
 }
 
+/** An http(s) address on another site than the board's: the board's CSP won't load it as an image or media. */
+export const isOffBoard = (url: string, origin: string): boolean => {
+  const parsed = resolve(url, origin)
+  return parsed !== null && parsed.origin !== new URL(origin).origin
+}
+
 /**
  * Null for anything that isn't a web page (javascript:, file:, mailto:, a bare #hash…). A stored file
  * (`/attachments/<id>`) nothing describes is text: the server stores only images, videos and text, and
@@ -64,18 +70,18 @@ const resolve = (url: string, origin: string): URL | null => {
 export const toViewerItem = (target: OpenTarget, origin: string): ViewerItem | null => {
   const url = resolve(target.url, origin)
   if (!url) return null
-  const onBoard = url.origin === new URL(origin).origin
+  // The board's CSP loads images and media only from the board (CEL-239): anything elsewhere opens as a site.
   const kind: ViewerKind =
-    target.kind ??
-    (IMAGE.test(url.pathname)
-      ? "image"
-      : VIDEO.test(url.pathname)
-        ? "video"
-        : !onBoard
-          ? "external"
-          : attachmentIdOf(url.pathname) !== null || isTextFile(url.pathname)
-            ? "text"
-            : "page")
+    url.origin !== new URL(origin).origin
+      ? "external"
+      : (target.kind ??
+        (IMAGE.test(url.pathname)
+          ? "image"
+          : VIDEO.test(url.pathname)
+            ? "video"
+            : attachmentIdOf(url.pathname) !== null || isTextFile(url.pathname)
+              ? "text"
+              : "page"))
   const name = target.name?.trim()
   return { url: url.href, title: target.title?.trim() || name || shortUrl(url.href), kind, ...(name ? { name } : {}) }
 }

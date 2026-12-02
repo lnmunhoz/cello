@@ -1,5 +1,5 @@
 // `bun run docs:cli`: rewrites what's generated from the CLI and its sources: docs/cli.md's command
-// reference from the CLI's --help, and apps/cli/src/guide.ts (what `cello guide` prints) from docs/cli.md.
+// reference from the CLI's --help, and packages/mcp/src/guide.ts (what `cello guide` prints) from docs/cli.md.
 // `--check` only reports drift.
 import * as fs from "node:fs"
 import * as Effect from "effect/Effect"
@@ -14,7 +14,7 @@ const doc = withReference(before, reference)
 const guide = guideModule(doc)
 const stale = [
   ...(doc === before ? [] : ["docs/cli.md"]),
-  ...(current(GUIDE_PATH, guide) ? [] : ["apps/cli/src/guide.ts"]),
+  ...(current(GUIDE_PATH, guide) ? [] : ["packages/mcp/src/guide.ts"]),
 ]
 
 if (check) {

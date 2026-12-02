@@ -1,6 +1,7 @@
 // Small text helpers shared by the commands' output.
-import { describeEvent, type HistoryNames } from "@cello/client/history"
-import type { Status } from "@cello/contract/entities"
+import { describeEvent, type HistoryNames } from "../history.ts"
+import type { Status, Task } from "@cello/contract/entities"
+import { nameOf } from "@cello/domain/names"
 import type { StreamedEvent } from "@cello/contract/events"
 
 /** "just now", "3m ago", "2h ago", "4d ago". */
@@ -34,6 +35,12 @@ export const localTime = (ts: number): string => {
 export interface Names {
   readonly statuses: ReadonlyArray<Status>
 }
+
+export const statusName = (names: Names, id: string) => nameOf(names.statuses, id)
+
+export const taskRows = (names: Names, tasks: ReadonlyArray<Task>) => columns(tasks.map((t) => [t.key, statusName(names, t.statusId), t.title]))
+
+export const taskLine = (names: Names, task: Task) => `${task.key}  ${statusName(names, task.statusId)}  ${task.title}`
 
 /** Who did something: the actor's name, which for an agent is the source it called from (CEL-232). */
 export const author = (actors: ReadonlyArray<{ readonly id: string; readonly name: string }>, actorId: string): string =>

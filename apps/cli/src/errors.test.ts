@@ -96,6 +96,10 @@ describe("explain", () => {
   })
 
   // CEL-237: a board on another machine is never started from here; a refused token or a TLS failure reads the same.
+  it("a read that got no answer in time (the MCP tools' limits) says nothing was changed", () => {
+    expect(explain({ _tag: "BoardTimeout" }, box)).toBe("The board at https://cello.box didn't answer in time, so nothing was changed. Try again.")
+  })
+
   it("an unreachable remote board names its address and the reason", () => {
     expect(explain({ _tag: "RpcClientError", reason: { _tag: "SocketOpenError", cause: { message: "WebSocket connection to 'wss://cello.box/rpc' failed: Expected 101 status code: 401" } } }, box)).toBe(
       "Can't reach the board at https://cello.box (Expected 101 status code: 401). Check that the box is up and on your tailnet, " +

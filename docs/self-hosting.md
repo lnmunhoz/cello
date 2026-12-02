@@ -141,6 +141,10 @@ cello remote status                                  # Pinned: Caddy Local Autho
 - **Without `--ca`**, `cello remote set` pins the root added to the Mac's keychain that signed the board's certificate, if Caddy's root is there.
 - [cli.md](cli.md) ("A board on another machine") has the details.
 
+## MCP endpoint
+
+The board serves its MCP tools over Streamable HTTP at `https://cello.box/mcp`, for mcpproxy on the box. It takes the same Bearer token as the CLI, and the allowed host, `CELLO_ALLOWED_HOSTS`, as every route does. Without the token it answers 401, and to a request with an `Origin` header it answers 403. Each session's changes show in the activity as "via" plus the client's name, so through mcpproxy they show "via mcpproxy". The mcpproxy config block and the tools are in [mcp.md](mcp.md).
+
 ## The accepted risks
 
 Backups stay on the box, next to the board (`data/backups/`, 14 daily). Once the 2-week `~/.cello` copy on the Mac is gone, one dead disk on the box loses the board and all its backups. This was accepted (Dec 1, 2026). Copying `data/backups/` off the box now and then is the cheap fix.

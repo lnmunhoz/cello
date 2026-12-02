@@ -1,10 +1,10 @@
-// Tasks by key and by name, for the CLI's task commands and Cello chat (CEL-153). Every name resolves first
+// Tasks by key and by name, for the CLI's task commands, Cello chat (CEL-153) and the MCP tools (CEL-239). Every name resolves first
 // (reads only), so a name that matches nothing fails before anything is written. Each write RPC gets its own
 // command id from `ids(item, rpc)`: the server keeps one receipt per id, so two RPCs sharing one would lose
 // the second. A batch runs its items in order and stops at the first write that fails; the outcome says
 // which ids were sent, which committed and what failed. Every task write passes the version it expects (the
 // preview's, then what the write before it returned), so the board refuses a change someone else made between.
-import { CelloClient, newCommandId } from "@cello/client/client"
+import { CelloClient, newCommandId } from "./client.ts"
 import type { Comment, Label, Milestone, ProjectRef, Status, Task } from "@cello/contract/entities"
 import { Invalid, type NotFound, type VersionConflict } from "@cello/contract/errors"
 import type { EvidenceFile } from "@cello/contract/rpcs"
@@ -90,6 +90,12 @@ export interface Limits {
   readonly total: Duration.Input
   readonly signal?: AbortSignal
 }
+
+/**
+ * The limits chat and the MCP tools pass: an answer to each RPC within 10 s, no new RPC after 90 s (under the SDK's
+ * 120 s per call). A lost answer then becomes OutcomeUnknown, so a batch reports what it did before it.
+ */
+export const limitsFor = (signal: AbortSignal | undefined): Limits => ({ rpc: "10 seconds", total: "90 seconds", ...(signal ? { signal } : {}) })
 
 export interface CreateItem {
   readonly title: string

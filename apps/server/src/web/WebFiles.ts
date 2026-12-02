@@ -26,8 +26,14 @@ export const fromDirectory = (dir: string): WebFiles => {
   return files
 }
 
-/** Only the board may frame its pages (its viewer does): another site framing it could click for the human. */
-export const FRAME_ANCESTORS = { "content-security-policy": "frame-ancestors 'self'" }
+/**
+ * Only the board may frame its pages (its viewer does): another site framing it could click for the human.
+ * Images, media and connections come only from the board (CEL-239): markdown an agent wrote can't make the
+ * human's browser send board data to another site in an image's address. The app names such images instead.
+ */
+export const CSP = {
+  "content-security-policy": "frame-ancestors 'self'; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self'",
+}
 
 /** Vite's hashed bundles never change; everything else (index.html above all) is revalidated. */
 const cacheControl = (urlPath: string) => urlPath.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "no-cache"
@@ -35,7 +41,7 @@ const cacheControl = (urlPath: string) => urlPath.startsWith("/assets/") ? "publ
 const send = (urlPath: string, file: string) => {
   const blob = Bun.file(file)
   return HttpServerResponse.raw(blob, {
-    headers: { "content-type": blob.type, "cache-control": cacheControl(urlPath), ...FRAME_ANCESTORS },
+    headers: { "content-type": blob.type, "cache-control": cacheControl(urlPath), ...CSP },
   })
 }
 

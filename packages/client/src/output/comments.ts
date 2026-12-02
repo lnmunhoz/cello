@@ -1,6 +1,5 @@
 // How `cello task get` prints a comment: its words, then a line per screenshot naming the temp file it was
 // saved to (CEL-73), so an agent can open it. `cello task react` quotes a comment's start the same way.
-import * as path from "node:path"
 import type { Attachment, Comment } from "@cello/contract/entities"
 
 /** Where the screenshots in comments were saved: attachment id → local path. */
@@ -12,11 +11,17 @@ export interface ScreenshotFile {
   readonly file: string
 }
 
+/** ".png" from "image.PNG", like node:path's extname, lowercased; ".png" when it has none (this runs in browsers too). */
+const extension = (name: string) => {
+  const dot = name.lastIndexOf(".")
+  return dot > 0 && dot < name.length - 1 ? name.slice(dot).toLowerCase() : ".png"
+}
+
 /** A comment's screenshots: `cello-comments/<comment id>/1.png`, `2.webp`, … */
 export const commentScreenshots = (comment: Comment): ScreenshotFile[] =>
   (comment.attachments ?? []).map((attachment, i) => ({
     attachment,
-    file: path.join("cello-comments", comment.id, `${i + 1}${path.extname(attachment.name).toLowerCase() || ".png"}`),
+    file: `cello-comments/${comment.id}/${i + 1}${extension(attachment.name)}`,
   }))
 
 /** "Screenshot: <where it was saved>", or the path the server serves it at when it wasn't saved. */

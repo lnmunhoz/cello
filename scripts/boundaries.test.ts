@@ -84,15 +84,17 @@ describe("ownerOf", () => {
 })
 
 describe("the boundary rules, on small trees", () => {
-  it("1: the web app and the client may not import @cello/host or node:", () => {
+  it("1: the web app, the client and the MCP toolkit may not import @cello/host or node:", () => {
     expect(
       rulesOf({
         "apps/web/package.json": pkg(["@cello/host"]),
         "apps/web/src/a.ts": `import { lock } from "@cello/host/serverLock"\nimport * as fs from "node:fs"\n`,
         "packages/client/package.json": pkg([]),
         "packages/client/src/b.ts": `import * as path from "node:path"\n`,
+        "packages/mcp/package.json": pkg([]),
+        "packages/mcp/src/c.ts": `import * as fs from "node:fs"\n`,
       }),
-    ).toEqual(["apps/web/src/a.ts browser-no-host", "apps/web/src/a.ts browser-no-node", "packages/client/src/b.ts browser-no-node"])
+    ).toEqual(["apps/web/src/a.ts browser-no-host", "apps/web/src/a.ts browser-no-node", "packages/client/src/b.ts browser-no-node", "packages/mcp/src/c.ts browser-no-node"])
   })
 
   // A violation hides in any way of importing, not only `import x from "y"`.
