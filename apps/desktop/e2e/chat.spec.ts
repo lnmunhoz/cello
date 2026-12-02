@@ -87,17 +87,17 @@ test("CEL-153: Settings → Chat starts cello chat serve for the board, shows Cl
   await screenshotWindow(app, path.join(SCREENSHOTS_DIR, "chat-settings-ready.png"))
 
   await recording.caption("Turned off: the app saves it in chat.json, beside the approval mode, model, effort, instructions and servers, and stops the child")
-  await section.getByRole("switch").click()
-  await expect(section.getByRole("switch")).not.toBeChecked()
+  await section.getByRole("switch", { name: "Use Cello chat" }).click()
+  await expect(section.getByRole("switch", { name: "Use Cello chat" })).not.toBeChecked()
   await expect(section.locator("[data-chat-status]")).toHaveCount(0)
   expect(JSON.parse(fs.readFileSync(path.join(userData, "chat.json"), "utf8"))).toEqual({ enabled: false, approvalMode: "ask", model: "sonnet", effort: "low", instructions: "", mcpServers: [], mcpReads: [] })
 
   await recording.caption("A reloaded page gets the state from the app: still off")
   await board.reload()
-  await expect(chatSection(board).getByRole("switch")).not.toBeChecked()
+  await expect(chatSection(board).getByRole("switch", { name: "Use Cello chat" })).not.toBeChecked()
 
   await recording.caption("On again: a new child for the same board")
-  await chatSection(board).getByRole("switch").click()
+  await chatSection(board).getByRole("switch", { name: "Use Cello chat" }).click()
   await expect(chatSection(board).locator("[data-chat-status]")).toHaveText("Claude Code is signed out")
   expect(fs.readFileSync(envFile, "utf8").trim().split("\n")).toHaveLength(2)
   expect(JSON.parse(fs.readFileSync(path.join(userData, "chat.json"), "utf8"))).toEqual({ enabled: true, approvalMode: "ask", model: "sonnet", effort: "low", instructions: "", mcpServers: [], mcpReads: [] })
