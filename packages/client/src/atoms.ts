@@ -57,7 +57,7 @@ const isInvalidName = (error: CommandError): boolean => error._tag === "Invalid"
 
 /** The JSON key of `searchFamily`. */
 const decodeSearchKey = Schema.decodeUnknownSync(
-  Schema.fromJsonString(Schema.Struct({ query: Schema.String, workspaceId: Schema.NullOr(Schema.String), limit: Schema.Number })),
+  Schema.fromJsonString(Schema.Struct({ query: Schema.String, workspaceId: Schema.NullOr(Schema.String), limit: Schema.Finite })),
 )
 
 export interface CelloAtomsOptions {

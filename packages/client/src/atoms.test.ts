@@ -37,7 +37,7 @@ const snapshot: Snapshot = {
 
 describe("command atoms", () => {
   it("show a move at once and roll it back when the server refuses it", async () => {
-    const answer = Effect.runSync(Deferred.make<void>())
+    const answer = Deferred.makeUnsafe<void>()
     const fake = {
       "snapshot.get": () => Effect.succeed(snapshot),
       "events.subscribe": () => Stream.never,
@@ -61,7 +61,7 @@ describe("command atoms", () => {
     expect(during.tasks["t1"]?.statusId).toBe("done")
 
     Effect.runSync(Deferred.succeed(answer, undefined))
-    const exit = await Effect.runPromise(Effect.exit(AtomRegistry.getResult(registry, atoms.commands.moveTask, { suspendOnWaiting: true })))
+    const exit = await Effect.runPromiseExit(AtomRegistry.getResult(registry, atoms.commands.moveTask, { suspendOnWaiting: true }))
     expect(exit._tag).toBe("Failure")
 
     const after = await Effect.runPromise(AtomRegistry.getResult(registry, atoms.boardAtom))
@@ -79,7 +79,7 @@ describe("command atoms", () => {
     const registry = AtomRegistry.make()
     registry.mount(atoms.commands.createProject)
     registry.set(atoms.commands.createProject, { workspaceId: "w1", name: "Cello", key: "CEL" })
-    const exit = await Effect.runPromise(Effect.exit(AtomRegistry.getResult(registry, atoms.commands.createProject, { suspendOnWaiting: true })))
+    const exit = await Effect.runPromiseExit(AtomRegistry.getResult(registry, atoms.commands.createProject, { suspendOnWaiting: true }))
 
     const error = Exit.isFailure(exit) ? Cause.findErrorOption(exit.cause) : Option.none()
     // Compiles only while the error keeps its type: the contract's errors project.create names, or a lost connection.
@@ -100,7 +100,7 @@ describe("command atoms", () => {
     const run = async (command: typeof atoms.commands.updateMilestone.inline) => {
       registry.mount(command)
       registry.set(command, { id: "m1", name: "M4" })
-      return Effect.runPromise(Effect.exit(AtomRegistry.getResult(registry, command, { suspendOnWaiting: true })))
+      return Effect.runPromiseExit(AtomRegistry.getResult(registry, command, { suspendOnWaiting: true }))
     }
 
     const toasted = await run(atoms.commands.updateMilestone)
@@ -113,7 +113,7 @@ describe("command atoms", () => {
   })
 
   it("let a second quick edit expect the version the first one will make, instead of conflicting with it", async () => {
-    const answer = Effect.runSync(Deferred.make<void>())
+    const answer = Deferred.makeUnsafe<void>()
     const expected: number[] = []
     const fake = {
       "snapshot.get": () => Effect.succeed(snapshot),
@@ -279,7 +279,7 @@ describe("command atoms", () => {
 
   it("show no board while a workspace switch loads, so no screen acts on the old workspace's rows", async () => {
     const side: Workspace = { ...workspace, id: "w2", name: "Side", slug: "side", position: "a1" }
-    const sideReady = Effect.runSync(Deferred.make<void>())
+    const sideReady = Deferred.makeUnsafe<void>()
     const fake = {
       "snapshot.get": ({ scope }: { scope?: { workspaceId: string } }) =>
         scope?.workspaceId === "w2"
@@ -307,7 +307,7 @@ describe("command atoms", () => {
 
   it("ask for the server's build when the connection goes live, and again each time it comes back (CEL-37)", async () => {
     const build = (commit: string) => ({ version: "0.2.0", commit, startedAt: 1, web: { version: "0.2.0", commit, builtAt: 1, changes: [] } })
-    const drop = Effect.runSync(Deferred.make<void>())
+    const drop = Deferred.makeUnsafe<void>()
     let subscribes = 0
     const answers = [build("aaaaaaa"), build("bbbbbbb")]
     let asked = 0
@@ -362,7 +362,7 @@ describe("command atoms", () => {
 
   it("ask for the build history once the server's build is known, and again when a new build comes up (CEL-50)", async () => {
     const build = (commit: string) => ({ version: "0.2.0", commit, startedAt: 1, web: { version: "0.2.0", commit, builtAt: 1, changes: [] } })
-    const drop = Effect.runSync(Deferred.make<void>())
+    const drop = Deferred.makeUnsafe<void>()
     let subscribes = 0
     let builds = 0
     const asked: Array<{ limit?: number }> = []
@@ -395,7 +395,7 @@ describe("command atoms", () => {
   // CEL-45: the Activity tab's feed.
   it("load a project's activity, put new changes on top as they arrive, and load it again after a fresh snapshot", async () => {
     const events = Effect.runSync(Queue.unbounded<CelloEvent>())
-    const reset = Effect.runSync(Deferred.make<void>())
+    const reset = Deferred.makeUnsafe<void>()
     let subscribes = 0
     let snapshots = 0
     const project = { id: "p1", workspaceId: "w1", name: "Cello", key: "CEL", color: "#000", description: "", repoPath: null, createdAt: 1, updatedAt: 1, archivedAt: null }
@@ -433,7 +433,7 @@ describe("command atoms", () => {
 
   it("keeps a project's activity filtered by source, and never loses a change that arrives while page one loads", async () => {
     const events = Effect.runSync(Queue.unbounded<CelloEvent>())
-    const answer = Effect.runSync(Deferred.make<void>())
+    const answer = Deferred.makeUnsafe<void>()
     const asked: unknown[] = []
     const project = { id: "p1", workspaceId: "w1", name: "Cello", key: "CEL", color: "#000", description: "", repoPath: null, createdAt: 1, updatedAt: 1, archivedAt: null }
     const actors = [
@@ -493,7 +493,7 @@ describe("command atoms", () => {
     Object.assign(registry, { subscribe: counted })
 
     registry.mount(atoms.commentsFamily("gone"))
-    const exit = await Effect.runPromise(Effect.exit(AtomRegistry.getResult(registry, atoms.commentsFamily("gone"))))
+    const exit = await Effect.runPromiseExit(AtomRegistry.getResult(registry, atoms.commentsFamily("gone")))
     expect(exit._tag).toBe("Failure")
     expect(listening).toBe(0)
   })
