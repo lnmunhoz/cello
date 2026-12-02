@@ -86,6 +86,18 @@ The server's instructions give the agent the workflow in short. The text of `cel
 
 `apps/cli/src/mcpParity.test.ts` checks this list. A new CLI command fails that test until it has a tool or a reason to stay in the CLI.
 
+## What an agent can do
+
+An agent with these tools can change anything a `cello` command can. Three tools are marked destructive, and they differ in what you can undo:
+
+| Tool | Can you undo it? |
+|---|---|
+| `task_archive` | Yes. Unarchive the task on the board. |
+| `doc_archive` | Yes. Publishing the page again brings it back, and its link keeps working meanwhile. |
+| `label_archive` | Only by restoring a backup. The label's name stays taken. |
+
+Every agent behind mcpproxy is credited "via mcpproxy", so the activity log can't tell you which agent archived something. If that matters, set mcpproxy to ask you before it runs `call_tool_destructive` on the `cello` server.
+
 ## Who a change is credited to
 
 A tool call's arguments never name the caller. Each door works it out once, from something the agent can't type into a call:
