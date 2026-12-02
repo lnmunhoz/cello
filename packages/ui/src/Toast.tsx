@@ -1,6 +1,7 @@
 import { Toast, ToastAction, ToastClose, ToastDescription, ToastRegion, ToastTitle, toast } from "@ui-sdk/react/toast"
 import { XIcon } from "lucide-react"
 
+/** Shows a toast from anywhere: `toast()` or `toast.error()`; needs Toaster mounted once. */
 export { toast }
 
 /** Mount once near the root; call `toast()` / `toast.error()` from anywhere. */

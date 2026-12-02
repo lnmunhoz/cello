@@ -2,6 +2,7 @@
 type Config = Record<string, Record<string, string>>
 type Picks<V extends Config> = { [K in keyof V]?: keyof V[K] }
 
+/** Declares a component's looks once as named variants and sizes; callers pick by name. */
 export const variants =
   <V extends Config>(base: string, config: V, defaults: { [K in keyof V]: keyof V[K] }) =>
   (picks: Picks<V> = {}): string =>

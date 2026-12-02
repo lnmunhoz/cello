@@ -13,10 +13,12 @@ import {
 import type { ComponentProps } from "react"
 import { variants, type VariantProps } from "./variants.ts"
 
+/** The ⌘K-style search over a list of commands; holds CommandInput and CommandList. */
 export function Command(props: Omit<ComponentProps<typeof BaseCommand>, "className">) {
   return <BaseCommand {...props} className="flex min-h-0 flex-1 flex-col" />
 }
 
+/** The search field at the top of a Command. */
 export function CommandInput(props: Omit<ComponentProps<typeof BaseInput>, "className">) {
   return <BaseInput {...props} className="h-12 min-w-0 flex-1 bg-transparent text-[15px] text-ink outline-none placeholder:text-faint" />
 }
@@ -27,14 +29,17 @@ const list = variants(
   { size: "palette" },
 )
 
+/** The scrolling list of a Command's results. */
 export function CommandList({ size, ...props }: Omit<ComponentProps<typeof BaseList>, "className"> & VariantProps<typeof list>) {
   return <BaseList {...props} className={list({ size })} />
 }
 
+/** A titled section of a CommandList. */
 export function CommandGroup(props: Omit<ComponentProps<typeof BaseGroup>, "className">) {
   return <BaseGroup {...props} className="pb-1" />
 }
 
+/** The heading of a CommandGroup. */
 export function CommandGroupLabel(props: Omit<ComponentProps<typeof BaseGroupLabel>, "className">) {
   return <BaseGroupLabel {...props} className="flex h-7 items-center justify-between px-2.5 text-[11px] font-medium tracking-wide text-faint uppercase" />
 }
@@ -45,10 +50,12 @@ const item = variants(
   { size: "row" },
 )
 
+/** One result in a CommandList. */
 export function CommandItem({ size, ...props }: Omit<ComponentProps<typeof BaseItem>, "className"> & VariantProps<typeof item>) {
   return <BaseItem {...props} className={item({ size })} />
 }
 
+/** What a CommandList shows when nothing matches. */
 export function CommandEmpty(props: Omit<ComponentProps<typeof BaseEmpty>, "className">) {
   return <BaseEmpty {...props} className="px-4 py-10 text-center text-[13px] text-muted not-data-empty:hidden" />
 }

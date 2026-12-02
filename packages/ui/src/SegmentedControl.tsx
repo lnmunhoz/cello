@@ -44,6 +44,7 @@ export function SegmentedControl({ children, size, fit, ...props }: Omit<Compone
   )
 }
 
+/** One option of a SegmentedControl. */
 export function SegmentedControlItem(props: Omit<ComponentProps<typeof BaseItem>, "className">) {
   return <BaseItem {...props} className={item({ size: use(SizeContext) })} />
 }

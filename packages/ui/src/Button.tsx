@@ -52,6 +52,7 @@ export const buttonLook = variants(
 
 export type ButtonProps = Omit<ComponentProps<typeof BaseButton>, "className" | "style"> & VariantProps<typeof buttonLook>
 
+/** Any clickable action that isn't a link: toolbar icons, form submits, menu-like rows, prompts. */
 export function Button({ variant, size, type = "button", ...props }: ButtonProps) {
   return <BaseButton type={type} {...props} className={buttonLook({ variant, size })} />
 }

@@ -20,6 +20,7 @@ const field = variants(
 
 export type InputProps = Omit<ComponentProps<typeof BaseInput>, "className" | "style" | "size"> & VariantProps<typeof field>
 
+/** A single-line text field. */
 export function Input({ variant, size, ...props }: InputProps) {
   return <BaseInput {...props} className={field({ variant, size: variant === "title" ? "auto" : size })} />
 }
@@ -56,6 +57,7 @@ const area = variants(
 
 export type TextareaProps = Omit<ComponentProps<typeof BaseTextarea>, "className" | "style"> & VariantProps<typeof area>
 
+/** A multi-line text field: descriptions, comments, the chat composer. */
 export function Textarea({ variant, ...props }: TextareaProps) {
   return <BaseTextarea {...props} className={area({ variant })} />
 }

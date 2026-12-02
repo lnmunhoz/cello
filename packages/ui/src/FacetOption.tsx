@@ -15,6 +15,7 @@ export interface FacetOptionProps {
   readonly id: string
 }
 
+/** A filter value row that toggles as a checkbox, with its icon and match count (the filter panel). */
 export function FacetOption({ name, checked, count, onToggle, icon, id }: FacetOptionProps) {
   return (
     <button

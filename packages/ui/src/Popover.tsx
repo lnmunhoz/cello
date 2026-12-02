@@ -3,6 +3,7 @@ import type { ComponentProps } from "react"
 import { popupLook } from "./Menu.tsx"
 import { variants, type VariantProps } from "./variants.ts"
 
+/** A floating panel of controls opened by a PopoverTrigger (Display options, a palette); for a list of actions use Menu. */
 export const Popover = BasePopover
 
 const trigger = variants(
@@ -38,10 +39,12 @@ const content = variants(
   { size: "default" },
 )
 
+/** The button that opens a Popover. */
 export function PopoverTrigger({ variant, ...props }: Omit<ComponentProps<typeof BaseTrigger>, "className"> & VariantProps<typeof trigger>) {
   return <BaseTrigger {...props} className={trigger({ variant })} />
 }
 
+/** The floating panel of a Popover. */
 export function PopoverContent({ size, ...props }: Omit<ComponentProps<typeof BaseContent>, "className"> & VariantProps<typeof content>) {
   return <BaseContent sideOffset={4} align="start" {...props} className={content({ size })} />
 }

@@ -19,6 +19,7 @@
     "lint": "bun scripts/lint.ts",
     "lint:fix": "bun scripts/lint.ts --fix",
     "docs:cli": "bun apps/cli/scripts/docs.ts",
+    "docs:ui": "bun packages/ui/scripts/docs.ts",
     "release": "bun scripts/release/release.ts"
   },
   "devDependencies": {

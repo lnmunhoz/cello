@@ -18,12 +18,16 @@ import { ChevronRightIcon } from "lucide-react"
 import type { ComponentProps, ReactNode } from "react"
 import { variants, type VariantProps } from "./variants.ts"
 
+/** A dropdown of actions opened by a MenuTrigger; holds a MenuContent. */
 export const Menu = BaseMenu
+/** A nested menu inside a MenuContent, opened by a MenuSubTrigger. */
 export const MenuSub = BaseSub
+/** A set of MenuRadioItems where one is chosen (a sort order, a model). */
 export const MenuRadioGroup = BaseRadioGroup
 /** A named group of items: its `MenuGroupLabel` heads it, as a command list's group label does. */
 export const MenuGroup = BaseGroup
 
+/** The small uppercase heading of a MenuGroup. */
 export function MenuGroupLabel(props: Omit<ComponentProps<typeof BaseGroupLabel>, "className">) {
   return <BaseGroupLabel {...props} className="flex h-7 items-center px-2 text-[11px] font-medium tracking-wide text-faint uppercase" />
 }
@@ -52,6 +56,7 @@ const trigger = variants(
   { variant: "icon" },
 )
 
+/** The button that opens a Menu. */
 export function MenuTrigger({ variant, ...props }: Omit<ComponentProps<typeof BaseTrigger>, "className"> & VariantProps<typeof trigger>) {
   return <BaseTrigger {...props} className={trigger({ variant })} />
 }
@@ -61,6 +66,7 @@ export function MenuContextTrigger(props: Omit<ComponentProps<typeof BaseContext
   return <BaseContextTrigger {...props} />
 }
 
+/** The shared look of floating panels (menus, popovers, selects, hover cards); for a primitive's own popup only. */
 export const popupLook =
   "min-w-44 rounded-lg border border-line bg-raised p-1 text-[13px] text-ink shadow-pop outline-none transition-[opacity,scale] duration-(--motion-fast) ease-motion-out origin-(--transform-origin) data-starting-style:scale-97 data-starting-style:opacity-0 data-ending-style:scale-97 data-ending-style:opacity-0 motion-reduce:transition-none"
 
@@ -75,10 +81,12 @@ const content = variants(
   { size: "default" },
 )
 
+/** The floating panel of a Menu. */
 export function MenuContent({ size, ...props }: Omit<ComponentProps<typeof BaseContent>, "className"> & VariantProps<typeof content>) {
   return <BaseContent sideOffset={4} align="start" {...props} className={content({ size })} />
 }
 
+/** The floating panel of a MenuSub, opening to the right. */
 export function MenuSubContent({ size, ...props }: Omit<ComponentProps<typeof BaseSubContent>, "className"> & VariantProps<typeof content>) {
   return <BaseSubContent side="right" align="start" sideOffset={4} alignOffset={-4} {...props} className={content({ size })} />
 }
@@ -93,6 +101,7 @@ const item = variants(
   { variant: "default", layout: "row" },
 )
 
+/** One action in a menu. */
 export function MenuItem({ variant, layout, ...props }: Omit<ComponentProps<typeof BaseItem>, "className"> & VariantProps<typeof item>) {
   return <BaseItem {...props} className={item({ variant, layout })} />
 }
@@ -100,6 +109,7 @@ export function MenuItem({ variant, layout, ...props }: Omit<ComponentProps<type
 const subTrigger =
   "flex h-7 cursor-default items-center gap-2 rounded-md px-2 text-ink outline-none data-highlighted:bg-hover data-open:bg-hover data-disabled:opacity-50"
 
+/** A menu row that opens a MenuSub, with a chevron. */
 export function MenuSubTrigger({ children, ...props }: Omit<ComponentProps<typeof BaseSubTrigger>, "className" | "children"> & { children: ReactNode }) {
   return (
     <BaseSubTrigger {...props} className={subTrigger}>
@@ -109,14 +119,17 @@ export function MenuSubTrigger({ children, ...props }: Omit<ComponentProps<typeo
   )
 }
 
+/** One choice in a MenuRadioGroup. */
 export function MenuRadioItem({ layout, ...props }: Omit<ComponentProps<typeof BaseRadioItem>, "className"> & { readonly layout?: "row" | "detail" }) {
   return <BaseRadioItem {...props} className={item({ variant: "default", layout })} />
 }
 
+/** The tick beside the chosen MenuRadioItem. */
 export function MenuItemIndicator(props: Omit<ComponentProps<typeof BaseItemIndicator>, "className">) {
   return <BaseItemIndicator {...props} className="ml-auto flex size-4 shrink-0 self-center items-center justify-center text-muted" />
 }
 
+/** A thin line between groups of menu items. */
 export function MenuSeparator() {
   return <BaseSeparator className="my-1 h-px bg-line" />
 }

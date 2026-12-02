@@ -56,6 +56,7 @@ interface MultipleProps extends CommonProps {
   readonly onValueChange: (value: string[]) => void
 }
 
+/** Pick one value, or several with `multiple`, from a list of options, with optional search. */
 export function Select(props: SingleProps | MultipleProps) {
   const { options, label, placeholder, searchable, display, variant } = props
   const rest = props.multiple

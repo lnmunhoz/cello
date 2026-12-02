@@ -12,6 +12,7 @@ import type { ComponentProps } from "react"
  * A row of controls (the sidebar's rail) shares one, through `createTooltipController`, so only one shows at a time.
  */
 export const Tooltip = BaseTooltip
+/** Shares one tooltip across a row of controls, so only one shows at a time. */
 export { createTooltipController }
 
 /** Renders the control it names (`render`), which keeps its own look. */
@@ -19,6 +20,7 @@ export function TooltipTrigger(props: Omit<ComponentProps<typeof BaseTrigger>, "
   return <BaseTrigger {...props} />
 }
 
+/** The tooltip's bubble, beside its trigger. */
 export function TooltipContent(props: Omit<ComponentProps<typeof BaseContent>, "className">) {
   return (
     <BaseContent

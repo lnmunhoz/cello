@@ -10,7 +10,9 @@ import {
 import type { ComponentProps, ReactNode } from "react"
 import { variants, type VariantProps } from "./variants.ts"
 
+/** Opens its Dialog; pass `render` to make a Button the trigger. */
 export { DialogTrigger }
+/** A modal: focus is trapped, Escape and the backdrop close it; holds a DialogContent. */
 export const Dialog = BaseDialog
 
 const FLOATING =
@@ -47,6 +49,7 @@ const backdrop = variants(
   { size: "md" },
 )
 
+/** The dialog's panel and its dimmed backdrop; `size` picks a panel, the ⌘K bar or the whole window. */
 export function DialogContent({
   size,
   children,
@@ -65,17 +68,19 @@ export function DialogContent({
 const title = variants("font-semibold", { size: { md: "text-[15px]", sm: "min-w-0 truncate text-[13px]", hidden: "sr-only" } }, { size: "md" })
 
 /**
- * sm: one line that truncates, for a toolbar (the image modal's caption). hidden: named for screen
+ * The dialog's heading, which also names it for screen readers. sm: one line that truncates, for a toolbar (the image modal's caption). hidden: named for screen
  * readers only (the ⌘K bar, whose field says what it is).
  */
 export function DialogTitle({ size, ...props }: Omit<ComponentProps<typeof BaseTitle>, "className"> & VariantProps<typeof title>) {
   return <BaseTitle {...props} className={title({ size })} />
 }
 
+/** A line of muted text under the DialogTitle. */
 export function DialogDescription(props: Omit<ComponentProps<typeof BaseDescription>, "className">) {
   return <BaseDescription {...props} className="text-[13px] text-muted" />
 }
 
+/** A quiet button that closes its Dialog (Cancel). */
 export function DialogClose(props: Omit<ComponentProps<typeof BaseClose>, "className">) {
   return (
     <BaseClose
