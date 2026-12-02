@@ -2,6 +2,8 @@
 // answers (the CLI's text, the --json shape, cello:// links), and how failures come back as error results.
 import { newCommandId } from "@cello/client/client"
 import { localEndpoint } from "@cello/host/endpoint"
+import { parseVersion } from "@cello/release/updates"
+import { APP_VERSION } from "@cello/release/version"
 import { registrations } from "@cello/mcp/server"
 import { startServer, tempDataDir } from "@cello/server/testing/servers"
 import { describe, expect, it } from "@effect/vitest"
@@ -16,7 +18,7 @@ import { mcpBoardLayer } from "../../src/mcp.ts"
 import { gitRepo, TEST_HOME } from "./cli.ts"
 
 /** An MCP client on a fresh board with project CEL (linked to a git repo) holding CEL-1 "Sidebar", label ui, milestone M3. */
-const setup = (options: { readonly inRepo?: boolean } = {}) =>
+const setup = (options: { readonly inRepo?: boolean; readonly version?: string } = {}) =>
   Effect.gen(function* () {
     const dataDir = yield* tempDataDir
     const { port } = yield* startServer(dataDir)
@@ -30,7 +32,7 @@ const setup = (options: { readonly inRepo?: boolean } = {}) =>
     const cwd = options.inRepo === false ? dataDir : repo
     const env = { HOME: TEST_HOME, CLAUDECODE: "1" }
     // Built in the test's scope: the board's socket stays open until the test ends.
-    const board = yield* Layer.build(mcpBoardLayer(localEndpoint(port), { env, cwd, now: () => Date.now(), build: undefined }))
+    const board = yield* Layer.build(mcpBoardLayer(localEndpoint(port), { env, cwd, now: () => Date.now(), build: options.version === undefined ? undefined : { version: options.version, commit: null } }))
     const client = yield* McpTest.makeClient(registrations, { protocols: [McpProtocol.v2025_11_25] }).pipe(Effect.provide(board))
     const call = (name: string, args: Record<string, unknown> = {}) =>
       Effect.map(client.callTool({ name, arguments: args }), (result) => ({
@@ -42,6 +44,9 @@ const setup = (options: { readonly inRepo?: boolean } = {}) =>
       Effect.tap(call(name, args), (result) => Effect.sync(() => expect(result.isError, result.text).toBe(false)))
     return { client, call, ok, human, repo, dataDir, port, projectId: project.id }
   })
+
+/** The version after this one: a CLI newer than the board. */
+const NEXT_PATCH = (({ major, minor, patch }) => `${major}.${minor}.${patch + 1}`)(parseVersion(APP_VERSION)!)
 
 /** A 1×1 PNG. */
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
@@ -88,6 +93,17 @@ describe("cello mcp", () => {
       const result = yield* call("task_create", { items: [{ title: "A", priority: "asap" }] })
       expect(result.isError).toBe(true)
       expect(result.text).toContain("task_create's input doesn't fit")
+    }).pipe(Effect.scoped))
+
+  it.live("a board older than this CLI answers reads, and refuses every write with a sentence saying to update it", () =>
+    Effect.gen(function* () {
+      const { call, ok } = yield* setup({ version: NEXT_PATCH })
+      expect((yield* ok("task_list", { column: "Backlog" })).text).toContain("CEL-1")
+      const refused = `This board runs Cello ${APP_VERSION}; update it to ${NEXT_PATCH} before the MCP tools can change the board.`
+      for (const [tool, args] of [["task_create", { items: [{ title: "A" }] }], ["label_save", { name: "bug" }], ["doc_publish", { body: "# A" }]] as const) {
+        expect(yield* call(tool, args)).toMatchObject({ isError: true, text: refused })
+      }
+      expect((yield* ok("task_list", { column: "Backlog" })).data.tasks).toHaveLength(1)
     }).pipe(Effect.scoped))
 
   it.live("task_create makes each task, with its cello:// link", () =>

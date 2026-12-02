@@ -57,6 +57,13 @@ export const compareVersions = (a: string, b: string): number => {
   return x.major - y.major || x.minor - y.minor || x.patch - y.patch || comparePre(x.pre, y.pre)
 }
 
+/**
+ * Why a board can't take this client's writes: a board older than the client drops the fields it doesn't know (the
+ * version a write expects) without a word. `what` says who wants to change what. Null when it can. Chat and the MCP tools.
+ */
+export const olderBoardText = (board: string, client: string, what: string): string | null =>
+  compareVersions(board, client) < 0 ? `This board runs Cello ${board}; update it to ${client} before ${what}.` : null
+
 export const isPrerelease = (version: string): boolean => (parseVersion(version)?.pre.length ?? 0) > 0
 
 // ---- releases ----

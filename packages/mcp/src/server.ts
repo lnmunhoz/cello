@@ -1,5 +1,7 @@
 // Cello's MCP server (CEL-239): the 20 tools registered on McpServer, the guide as `cello://guide`, and the
 // instructions a client shows its model. The door provides the board: `cello mcp` (stdio) now, the board's /mcp later.
+import { CelloClient } from "@cello/client/client"
+import { olderBoardText } from "@cello/release/updates"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
@@ -34,8 +36,26 @@ export const callResult = (reply: Reply) =>
 
 const failed = (text: string) => new McpSchema.CallToolResult({ content: [{ type: "text", text }], isError: true })
 
+/**
+ * Before a write: null when the board is as new as this client, else why not. A board passed once stays passed for
+ * the server's life; a refusal asks again next time, so updating the board needs no restart here.
+ * shortcut: a board swapped for an older one mid-session isn't seen, upgrade to re-checking on reconnect if that ever happens.
+ */
+const versionGuard = Effect.sync(() => {
+  let passed = false
+  return Effect.gen(function* () {
+    if (passed) return null
+    const { version } = yield* (yield* CelloClient)["server.build"]({})
+    const older = olderBoardText(version, (yield* McpBoard).version, "the MCP tools can change the board")
+    passed = older === null
+    return older
+  })
+})
+
+type Guard = Effect.Success<typeof versionGuard>
+
 /** One tool on the server: decode the input, run it, and answer every failure in the CLI's words as an error result. */
-const register = Effect.fnUntraced(function* (tool: CelloTool) {
+const register = Effect.fnUntraced(function* (tool: CelloTool, guard: Guard) {
   const server = yield* McpServer.McpServer
   // The board the door provides, kept for each call (a call's own context has only the request).
   const services = yield* Effect.context<ToolNeeds>()
@@ -60,10 +80,10 @@ const register = Effect.fnUntraced(function* (tool: CelloTool) {
         Effect.matchEffect({
           onFailure: (error) => Effect.succeed(failed(`${tool.name}'s input doesn't fit: ${error.message}`)),
           onSuccess: (input) =>
-            tool.run(input).pipe(
-              Effect.map(callResult),
-              Effect.catch((error) => Effect.map(McpBoard, (board) => failed(board.explain(error)))),
-            ),
+            Effect.gen(function* () {
+              const older = tool.kind === "read" ? null : yield* guard
+              return older === null ? callResult(yield* tool.run(input)) : failed(older)
+            }).pipe(Effect.catch((error) => Effect.map(McpBoard, (board) => failed(board.explain(error))))),
         }),
         Effect.provideContext(services),
       ),
@@ -72,7 +92,7 @@ const register = Effect.fnUntraced(function* (tool: CelloTool) {
 
 /** The 20 tools and the guide, for McpServer.layerStdio (or layerHttp) and McpTest. Needs the board's services. */
 export const registrations = Layer.mergeAll(
-  Layer.effectDiscard(Effect.forEach(TOOLS, register, { discard: true })),
+  Layer.effectDiscard(Effect.flatMap(versionGuard, (guard) => Effect.forEach(TOOLS, (tool) => register(tool, guard), { discard: true }))),
   McpServer.resource({
     uri: "cello://guide",
     name: "The cello guide",

@@ -44,6 +44,7 @@ export const mcpBoardLayer = (endpoint: Endpoint, cli: Pick<CliEnv["Service"], "
     Layer.succeed(McpBoard, {
       httpUrl: endpoint.httpUrl,
       flavor: flavorOf(cli.build),
+      version: cli.build?.version ?? APP_VERSION,
       project: repoPath === null ? null : { repoPath },
       source: cleanSource(sourceOf(cli.env)),
       explain: (error) => explain(error, { endpoint, now: cli.now() }),

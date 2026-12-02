@@ -13,6 +13,7 @@ const board = (sent: Array<[string, number]>) =>
   McpBoard.of({
     httpUrl: "http://127.0.0.1:4747",
     flavor: "release",
+    version: "1.0.0",
     project: null,
     source: null,
     explain: String,

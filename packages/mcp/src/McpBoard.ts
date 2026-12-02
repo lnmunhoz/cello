@@ -13,6 +13,8 @@ export class McpBoard extends Context.Service<McpBoard, {
   readonly flavor: Flavor
   /** The project a call without `project` is about: the working folder's over stdio; null when there's none. */
   readonly project: ProjectRef | null
+  /** This client's version: a write to a board older than it is refused (olderBoardText). */
+  readonly version: string
   /** The source this caller's writes are credited to (`task_react`'s `last` skips its own comments). */
   readonly source: string | null
   /** A failure in the CLI's words: what to do next. */

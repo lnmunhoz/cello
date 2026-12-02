@@ -15,7 +15,7 @@ import { follow, sourceFromClient } from "@cello/client/sync/follow"
 import { type ApprovalMode, type ChatCommand, type ChatEffort, type ChatEvent, type ChatModel, DEFAULT_EFFORT, DEFAULT_MODEL } from "@cello/domain/chat"
 import { CLAUDE_FLOOR, type ClaudeProbe, type SignIn } from "@cello/host/claudeCode"
 import type { Flavor } from "@cello/release/flavor"
-import { compareVersions } from "@cello/release/updates"
+import { olderBoardText } from "@cello/release/updates"
 import * as Context from "effect/Context"
 import * as Cause from "effect/Cause"
 import * as Data from "effect/Data"
@@ -313,9 +313,8 @@ export class ChatAgent extends Context.Service<ChatAgent, {
           const state = board?.state
           if (state === undefined) return yield* new ToolProblem({ message: "Can't reach the Cello board." })
           const { version } = yield* client["server.build"]({})
-          if (compareVersions(version, config.version) < 0) {
-            return yield* new ToolProblem({ message: `This board runs Cello ${version}; update it to ${config.version} before chat can change tasks.` })
-          }
+          const older = olderBoardText(version, config.version, "chat can change tasks")
+          if (older !== null) return yield* new ToolProblem({ message: older })
           return yield* previewOf(tool, input, { board: state, scope: chatScope, limits: limitsFor(signal) })
         })
 
