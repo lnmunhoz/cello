@@ -58,6 +58,11 @@ export interface ListedBuild {
   readonly changes: ReadonlyArray<string>
 }
 
+export interface BuildsSinceLoaded<B> {
+  readonly builds: ReadonlyArray<B | ListedBuild>
+  readonly missed: boolean
+}
+
 /**
  * What reloading brings into a tab that runs `loaded` (CEL-148): every recorded build after it up to
  * the one the server serves, newest first. Builds are found by when their web app was built, since a
@@ -71,7 +76,7 @@ export const buildsSinceLoaded = <B extends ListedBuild>(input: {
   readonly served: BuildStamp & { readonly changes: ReadonlyArray<string> }
   /** `builds.list`, newest first; null while it loads. */
   readonly history: ReadonlyArray<B> | null
-}): { readonly builds: ReadonlyArray<B | ListedBuild>; readonly missed: boolean } => {
+}): BuildsSinceLoaded<B> => {
   const { loaded, served } = input
   const history = input.history ?? []
   const top = history.findIndex((b) => b.webBuiltAt === served.builtAt)
@@ -102,8 +107,13 @@ export interface RunningBuild {
   readonly startedAt: number
 }
 
+export interface BuildParts {
+  readonly name: string
+  readonly since: string
+}
+
 /** The line's two halves, for a narrow place that shows them on two lines: "Cello 0.2.0 · build c602f25", "live since 18:19". */
-export const buildParts = (build: RunningBuild, now: number): { readonly name: string; readonly since: string } => ({
+export const buildParts = (build: RunningBuild, now: number): BuildParts => ({
   name: `Cello ${build.version} · build ${shortCommit(build.commit)}`,
   since: `live since ${liveSince(build.startedAt, now)}`,
 })
