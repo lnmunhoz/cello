@@ -641,15 +641,18 @@ export class ChatAgent extends Context.Service<ChatAgent, {
       const onPicked = Effect.fn("ChatAgent.onPicked")(function* (found: Found, handle: Live, firstText: string) {
         if (handle.model === model && handle.effort === effort) return handle
         const wanted = { model, effort }
+        // Each one noted as soon as it took, so the handle never claims a switch that didn't happen, or misses one that did.
         const switched = yield* Effect.result(sdkCall(async () => {
-          if (handle.model !== wanted.model) await handle.query.setModel(wanted.model)
-          if (handle.effort !== wanted.effort) await handle.query.applyFlagSettings({ effortLevel: wanted.effort })
+          if (handle.model !== wanted.model) {
+            await handle.query.setModel(wanted.model)
+            handle.model = wanted.model
+          }
+          if (handle.effort !== wanted.effort) {
+            await handle.query.applyFlagSettings({ effortLevel: wanted.effort })
+            handle.effort = wanted.effort
+          }
         }, "Claude Code didn't switch models."))
-        if (switched._tag === "Success") {
-          handle.model = wanted.model
-          handle.effort = wanted.effort
-          return handle
-        }
+        if (switched._tag === "Success") return handle
         if (live === handle) live = null
         closeHandle(handle)
         return yield* queryFor(found, firstText)
