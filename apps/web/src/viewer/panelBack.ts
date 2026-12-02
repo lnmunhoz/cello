@@ -2,6 +2,7 @@
 // sessionStorage, so a reload keeps it, as the browser keeps the entries), drives the viewer through
 // the URL (search.ts), and keeps the side panel's scroll position per history entry, so Back lands
 // where you were reading.
+import { isRecord } from "@cello/domain/record"
 import { useRouter, useRouterState, type RegisteredRouter } from "@tanstack/react-router"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
@@ -12,11 +13,15 @@ import type { ViewerDriver } from "./store.ts"
 
 const HOPS_KEY = "cello:panel-hops"
 
-const decodeHops = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Struct({ pathname: Schema.String, search: Schema.Record(Schema.String, Schema.Json) })))
+const decodeSpot = Schema.decodeUnknownOption(Schema.Struct({ pathname: Schema.String, search: Schema.Record(Schema.String, Schema.Json) }))
+
+/** The saved hops, entry by entry: a malformed one is dropped, the rest of the way back stays. */
+export const decodeHops = (stored: unknown): Hops =>
+  isRecord(stored) ? Object.fromEntries(Object.entries(stored).flatMap(([key, spot]) => Option.toArray(Option.map(decodeSpot(spot), (s) => [key, s] as const)))) : {}
 
 const load = (): Hops => {
   try {
-    return Option.getOrElse(decodeHops(JSON.parse(sessionStorage.getItem(HOPS_KEY) ?? "{}")), () => ({}))
+    return decodeHops(JSON.parse(sessionStorage.getItem(HOPS_KEY) ?? "{}"))
   } catch {
     return {}
   }

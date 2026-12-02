@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { isBackPanelTarget } from "./panelBack.ts"
+import { decodeHops, isBackPanelTarget } from "./panelBack.ts"
 import { backOf, closeMove, isHop, MAX_HOPS, MAX_SCROLLS, recordMove, rememberScroll, sameSpot, sideOf, type Hops, type Spot } from "./panelHistory.ts"
 
 const board: Spot = { pathname: "/FE/issues", search: {} }
@@ -174,5 +174,17 @@ describe("rememberScroll", () => {
     expect(scrolls.has("k1")).toBe(false)
     expect(scrolls.get("k0")).toBe(500)
     expect(scrolls.get("new")).toBe(7)
+  })
+})
+
+describe("decodeHops: the saved ways back, read after a reload", () => {
+  it("keeps every good entry and drops only the malformed ones", () => {
+    const saved = { a: task(73), b: { pathname: 4 }, c: "junk", d: taskWithPage }
+    expect(decodeHops(saved)).toEqual({ a: task(73), d: taskWithPage })
+  })
+
+  it("reads anything that isn't an object as no hops", () => {
+    expect(decodeHops(null)).toEqual({})
+    expect(decodeHops("x")).toEqual({})
   })
 })
