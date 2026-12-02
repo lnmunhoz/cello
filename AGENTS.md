@@ -74,4 +74,4 @@ bun run release              # only when the human says: release and deploy (min
 
 Docker runs need OrbStack. Labels, caps and output folders: [docs/testing.md](docs/testing.md).
 
-Versions are pinned: Bun 1.4.4, Effect 4.1.4 (every `effect` and `@effect/*` package on the same version).
+Versions are pinned: Bun 1.4.4, Effect 4.1.7 (every `effect` and `@effect/*` package on the same version).
