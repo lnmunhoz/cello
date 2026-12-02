@@ -139,7 +139,7 @@ const make = Effect.gen(function* () {
   /** What a hit shows besides its text: titles, statuses, authors and times, for each kind's picked rows. */
   const details = (picked: ReadonlyArray<Candidate>) =>
     Effect.gen(function* () {
-      const idsOf = (kind: IndexedKind) => picked.filter((c) => c.kind === kind).map((c) => c.refId)
+      const idsOf = (kind: IndexedKind) => picked.flatMap((c) => (c.kind === kind ? [c.refId] : []))
       const taskIds = [...new Set(picked.flatMap((c) => (c.taskId ? [c.taskId] : [])))]
       const query = <R extends object>(ids: ReadonlyArray<string>, text: string) =>
         ids.length === 0 ? Effect.succeed([] as ReadonlyArray<R>) : sql.unsafe<R>(text.replace("(?)", `(${placeholders(ids)})`), [...ids])
@@ -224,9 +224,10 @@ const make = Effect.gen(function* () {
       const groups: SearchGroup[] = []
       const base = { taskId: null, taskKey: null, snippet: "", snippetRanges: [], text: "", textRanges: [], author: null, status: null, docKind: null, slug: null }
       if (kinds.includes("project")) {
-        const hits = scope
-          .filter((p) => matchesAll([p.name, p.key], terms))
-          .map((p): SearchHit => ({ ...base, kind: "project", id: p.id, projectKey: p.key, title: p.name, titleRanges: wordPrefixRanges(p.name, terms), at: p.updatedAt, color: p.color }))
+        const hits = scope.flatMap((p): SearchHit[] =>
+          matchesAll([p.name, p.key], terms)
+            ? [{ ...base, kind: "project", id: p.id, projectKey: p.key, title: p.name, titleRanges: wordPrefixRanges(p.name, terms), at: p.updatedAt, color: p.color }]
+            : [])
         if (hits.length > 0) groups.push({ kind: "project", total: hits.length, hits: hits.slice(0, limit) })
       }
       if (kinds.includes("label") && scope.length > 0) {

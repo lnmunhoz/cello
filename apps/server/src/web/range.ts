@@ -12,7 +12,8 @@ const SINGLE = /^bytes=(\d*)-(\d*)$/
 export const parseRange = (header: string | undefined, size: number): Range => {
   const match = header === undefined ? null : SINGLE.exec(header.trim())
   if (!match || (match[1] === "" && match[2] === "")) return { _tag: "Whole" }
-  const [, from, to] = match as unknown as [string, string, string]
+  const from = match[1] ?? ""
+  const to = match[2] ?? ""
   if (from === "") {
     const suffix = Number(to)
     if (suffix === 0 || size === 0) return { _tag: "Unsatisfiable" }

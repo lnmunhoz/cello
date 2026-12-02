@@ -61,7 +61,7 @@ describe("each change's source (CEL-232)", () => {
     Effect.gen(function* () {
       const store = yield* EventStore.EventStore
       const sql = yield* SqlClient.SqlClient
-      const old = (seq: number, type: string, entityType: string, payload: object) => sql`
+      const old = (seq: number, type: string, entityType: string, payload: unknown) => sql`
         INSERT INTO events (ts, type, entity_type, entity_id, workspace_id, project_id, command_id, actor_id, session_id,
                             agent_id, model, effort, schema_version, payload, created_at)
         VALUES (${seq}, ${type}, ${entityType}, 't1', 'w', 'p', ${`cmd-${seq}`}, 'agent-1', 's1', 'sub-1', 'claude-opus', 'high', 1,

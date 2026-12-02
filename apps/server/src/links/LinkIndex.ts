@@ -155,6 +155,7 @@ const derive = (sql: Sql, resolve: Resolve, type: SourceType, id: string): Effec
   })
 
 const SOURCE_TYPES: ReadonlySet<string> = new Set<SourceType>(["task", "comment", "packet", "ask", "document"])
+const isSourceType = (type: string): type is SourceType => SOURCE_TYPES.has(type)
 const SOURCE_TYPE_LIST = [...SOURCE_TYPES]
 
 /** Replaces one source's derived links with what it implies now. */
@@ -198,8 +199,8 @@ export const flushPending = (sql: Sql, now: number): Effect.Effect<void, SqlErro
     const resolve = resolver(sql)
     for (const { type, id } of queued) {
       // A queue row of a type this build doesn't derive (a newer build's) is left for it to read.
-      if (!SOURCE_TYPES.has(type)) continue
-      yield* flushOne(sql, resolve, now, type as SourceType, id).pipe(
+      if (!isSourceType(type)) continue
+      yield* flushOne(sql, resolve, now, type, id).pipe(
         Effect.catchTag("SqlError", (error) => dieOn(type, id, error)),
         Effect.catchDefect((defect) => dieOn(type, id, defect)),
       )

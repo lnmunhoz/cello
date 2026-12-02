@@ -102,7 +102,8 @@ const make = Effect.gen(function* () {
             return yield* new Invalid({ field: "repoPath", reason: `already used by ${holder.name}${holder.archived_at === null ? "" : " (archived)"}` })
           }
         }
-        const [{ count }] = (yield* sql<{ count: number }>`SELECT COUNT(*) AS count FROM projects`) as [{ count: number }]
+        const [counted] = yield* sql<{ count: number }>`SELECT COUNT(*) AS count FROM projects`
+        const count = counted?.count ?? 0
         const id = newId(now)
         yield* sql`INSERT INTO projects (id, workspace_id, name, key, color, description, created_at, updated_at)
           VALUES (${id}, ${input.workspaceId}, ${name}, ${key}, ${color ?? PROJECT_COLORS[count % PROJECT_COLORS.length]!},
@@ -128,8 +129,9 @@ const make = Effect.gen(function* () {
         const current = yield* load(input.id)
         const before: Record<string, string> = {}
         const after: Record<string, string> = {}
-        for (const [field, value] of Object.entries(next) as Array<[keyof typeof next, string]>) {
-          if (current[field] !== value) {
+        for (const field of ["name", "color", "description"] as const) {
+          const value = next[field]
+          if (value !== undefined && current[field] !== value) {
             before[field] = current[field]
             after[field] = value
           }

@@ -56,17 +56,21 @@ interface LinkRow {
   readonly to_id: string
 }
 
-const TYPE_ORDER: Record<NodeType, number> = { task: 0, document: 1 }
+// Only task and document nodes are ever built; `other` is in the contract for later, and sorts last.
+const TYPE_ORDER: Record<GraphNodeType, number> = { task: 0, document: 1, other: 2 }
 const VIA_ORDER: Record<MentionVia["type"], number> = { description: 0, comment: 1 }
 const KNOWN_KINDS: ReadonlySet<string> = new Set(LINK_KINDS)
 
+const isEdgeKind = (kind: string): kind is EdgeKind => KNOWN_KINDS.has(kind)
 const keyOf = (ref: Ref) => `${ref.type}\u0000${ref.id}`
 const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
+/** The ids of the refs of one type. */
+const idsOfType = (refs: ReadonlyArray<Ref>, type: NodeType) => refs.flatMap((ref) => (ref.type === type ? [ref.id] : []))
 
 /** One link row as an edge, or null for a kind or end this build doesn't know (a later task's rows are left alone). */
 const toEdge = (row: LinkRow): Edge | null => {
-  if (!KNOWN_KINDS.has(row.kind)) return null
-  const kind = row.kind as EdgeKind
+  const kind = row.kind
+  if (!isEdgeKind(kind)) return null
   const task = (id: string): Ref => ({ type: "task", id })
   switch (kind) {
     case "subtask":
@@ -128,8 +132,8 @@ const make = Effect.gen(function* () {
       let truncated = false
       for (let step = 1; step <= depth && frontier.length > 0; step++) {
         const rows = yield* touching(
-          frontier.filter((r) => r.type === "task").map((r) => r.id),
-          frontier.filter((r) => r.type === "document").map((r) => r.id),
+          idsOfType(frontier, "task"),
+          idsOfType(frontier, "document"),
         )
         // What this step reaches: every end of a link that isn't in the graph yet.
         const reached = new Map<string, Ref>()
@@ -137,7 +141,7 @@ const make = Effect.gen(function* () {
           if (edge === null) continue
           for (const end of [edge.from, edge.to]) if (!found.has(keyOf(end))) reached.set(keyOf(end), end)
         }
-        const liveTasks = yield* live([...reached.values()].filter((r) => r.type === "task").map((r) => r.id))
+        const liveTasks = yield* live(idsOfType([...reached.values()], "task"))
         const candidates = [...reached.values()]
           .filter((r) => r.type !== "task" || liveTasks.has(r.id))
           .sort((a, b) => TYPE_ORDER[a.type] - TYPE_ORDER[b.type] || compare(a.id, b.id))
@@ -159,7 +163,7 @@ const make = Effect.gen(function* () {
   const edgesBetween = (found: ReadonlyMap<string, { readonly ref: Ref }>) =>
     Effect.gen(function* () {
       const refs = [...found.values()].map((n) => n.ref)
-      const rows = yield* touching(refs.filter((r) => r.type === "task").map((r) => r.id), refs.filter((r) => r.type === "document").map((r) => r.id))
+      const rows = yield* touching(idsOfType(refs, "task"), idsOfType(refs, "document"))
       const merged = new Map<string, { edge: Edge; via: Map<string, MentionVia> }>()
       for (const edge of rows.map(toEdge)) {
         if (edge === null || !found.has(keyOf(edge.from)) || !found.has(keyOf(edge.to))) continue
@@ -169,15 +173,17 @@ const make = Effect.gen(function* () {
         merged.set(id, entry)
       }
       // A page that is linked to a task and names it: the page link says it.
-      const pages = new Set([...merged.values()].filter((m) => m.edge.kind === "page").map((m) => `${keyOf(m.edge.from)}\u0000${keyOf(m.edge.to)}`))
+      const pages = new Set([...merged.values()].flatMap((m) => (m.edge.kind === "page" ? [`${keyOf(m.edge.from)}\u0000${keyOf(m.edge.to)}`] : [])))
       return [...merged.values()]
-        .filter(({ edge }) => !(edge.kind === "mention" && edge.from.type === "document" && pages.has(`${keyOf(edge.from)}\u0000${keyOf(edge.to)}`)))
-        .map(({ edge, via }): GraphEdge => ({
-          kind: edge.kind,
-          from: edge.from.id,
-          to: edge.to.id,
-          via: [...via.values()].sort((a, b) => VIA_ORDER[a.type] - VIA_ORDER[b.type] || compare(a.id, b.id)),
-        }))
+        .flatMap(({ edge, via }): GraphEdge[] =>
+          edge.kind === "mention" && edge.from.type === "document" && pages.has(`${keyOf(edge.from)}\u0000${keyOf(edge.to)}`)
+            ? []
+            : [{
+              kind: edge.kind,
+              from: edge.from.id,
+              to: edge.to.id,
+              via: [...via.values()].sort((a, b) => VIA_ORDER[a.type] - VIA_ORDER[b.type] || compare(a.id, b.id)),
+            }])
         .sort((a, b) => compare(a.kind, b.kind) || compare(a.from, b.from) || compare(a.to, b.to))
     })
 
@@ -185,7 +191,7 @@ const make = Effect.gen(function* () {
   const describe = (found: ReadonlyMap<string, { readonly ref: Ref; readonly depth: number }>) =>
     Effect.gen(function* () {
       const nodes = [...found.values()]
-      const idsOf = (type: NodeType) => nodes.filter((n) => n.ref.type === type).map((n) => n.ref.id)
+      const idsOf = (type: NodeType) => idsOfType(nodes.map((n) => n.ref), type)
       const taskIds = idsOf("task")
       /** The rows of one kind: `select` ends with its table's alias `x`, whose ids are `ids`. */
       const read = <Row extends object>(ids: ReadonlyArray<string>, select: string) =>
@@ -220,7 +226,7 @@ const make = Effect.gen(function* () {
           }
         }
       }
-      return out.sort((a, b) => a.depth - b.depth || TYPE_ORDER[a.type as NodeType] - TYPE_ORDER[b.type as NodeType] || order(a, b))
+      return out.sort((a, b) => a.depth - b.depth || TYPE_ORDER[a.type] - TYPE_ORDER[b.type] || order(a, b))
     })
 
   const related = Effect.fn("LinkService.related")(function* (input: RelatedQuery) {

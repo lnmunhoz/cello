@@ -46,7 +46,11 @@ const queue = (type: string, id: string) => `INSERT OR IGNORE INTO links_pending
 export type LinkSourceTable = keyof typeof SOURCES | "document_tasks" | "attachments"
 
 /** Every table `linkTriggers` covers. */
-export const LINK_SOURCE_TABLES: ReadonlyArray<LinkSourceTable> = [...(Object.keys(SOURCES) as Array<keyof typeof SOURCES>), "document_tasks", "attachments"]
+export const LINK_SOURCE_TABLES: ReadonlyArray<LinkSourceTable> = [
+  ...Object.keys(SOURCES).filter((table): table is keyof typeof SOURCES => table in SOURCES),
+  "document_tasks",
+  "attachments",
+]
 
 export default Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient

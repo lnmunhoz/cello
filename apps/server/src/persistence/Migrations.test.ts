@@ -258,7 +258,7 @@ describe("migration 0006_asks", () => {
       const added = after.statuses.filter((s) => !before.statuses.some((b) => b.id === s.id))
       expect(after.statuses.filter((s) => before.statuses.some((b) => b.id === s.id))).toEqual(before.statuses)
       expect({ ...after, statuses: before.statuses }).toEqual(before)
-      expect(added.map((s) => [s.workspace_id, s.name, s.category, s.hidden]).sort()).toEqual([
+      expect(added.map((s) => [s.workspace_id, s.name, s.category, s.hidden]).sort((a, b) => byText(a[0], b[0]))).toEqual([
         ["personal", "Needs input", "waiting", 0],
         ["work", "Needs input", "waiting", 0],
       ])
@@ -323,6 +323,9 @@ const untilLabelGroup = SqliteMigrator.run({
   table: "migrations",
 }).pipe(Effect.orDie)
 
+/** Plain text order, what `.sort()` does without a comparator. */
+const byText = (a: unknown, b: unknown) => (String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0)
+
 const CEL_AREAS = ["board", "list", "task-panel", "review", "pages", "sidebar", "search", "viewer", "agents", "cli", "server", "data", "desktop", "tests", "release"]
 
 // CEL-52: labels get a group (kind, area, milestone or none). Additive: one column with a default, then
@@ -360,11 +363,11 @@ describe("migration 0009_label_group", () => {
       expect(after.map(({ label_group: _, ...rest }) => rest)).toEqual(labelsBefore)
       expect({ ...(yield* everything), taskLabels: yield* taskLabels }).toEqual(before)
 
-      const group = Object.fromEntries(after.map((l) => [l["id"], l["label_group"]]))
-      expect(["l-feature", "l-bug", "l-polish", "l-chore", "l-docs", "w-bug"].map((id) => group[id])).toEqual(Array(6).fill("kind"))
-      expect([group["l-m2"], group["l-m3"]]).toEqual(["milestone", "milestone"])
-      expect(after.filter((l) => l["label_group"] === "area").map((l) => l["name"]).sort()).toEqual([...CEL_AREAS].sort())
-      expect([group["l-ui"], group["l-later"]]).toEqual(["none", "none"])
+      const group = new Map(after.map((l) => [l["id"], l["label_group"]]))
+      expect(["l-feature", "l-bug", "l-polish", "l-chore", "l-docs", "w-bug"].map((id) => group.get(id))).toEqual(Array(6).fill("kind"))
+      expect([group.get("l-m2"), group.get("l-m3")]).toEqual(["milestone", "milestone"])
+      expect(after.filter((l) => l["label_group"] === "area").map((l) => String(l["name"])).sort(byText)).toEqual([...CEL_AREAS].sort(byText))
+      expect([group.get("l-ui"), group.get("l-later")]).toEqual(["none", "none"])
 
       // A label made without a group is in none.
       yield* sql`INSERT INTO labels (id, workspace_id, name, color, created_at, updated_at) VALUES ('l-new', 'personal', 'new', '#999999', 3, 3)`
@@ -414,7 +417,12 @@ const allRows = Effect.gen(function* () {
  * 0028's `session_agents.verdict` (CEL-160, null on every row it finds),
  * and 0029's `reviews.relayed_session_id` (CEL-169, null on every row it finds).
  */
-const withoutLaterAdditions = (rows: Record<string, unknown>): Record<string, unknown> => {
+/** Every table's rows, by table name (what `allRows` reads). */
+interface TableDump {
+  readonly [table: string]: unknown
+}
+
+const withoutLaterAdditions = (rows: TableDump): TableDump => {
   const { profile_fields: _profiles, session_runs: _runs, wake_settings: _wake, milestones: _milestones, ...rest } = rows
   return {
     ...rest,
@@ -441,10 +449,10 @@ const withoutLaterAdditions = (rows: Record<string, unknown>): Record<string, un
     ...("projects" in rows
       ? { projects: (rows["projects"] as ReadonlyArray<Record<string, unknown>>).map(({ merge_after_approval: _merge, ...row }) => row) }
       : {}),
-    ...Object.fromEntries((["comments", "events"] as const).filter((t) => t in rows).map((t) => [
+    ...Object.fromEntries((["comments", "events"] as const).flatMap((t) => t in rows ? [[
       t,
       (rows[t] as ReadonlyArray<Record<string, unknown>>).map(({ model: _m, effort: _e, ...row }) => row),
-    ])),
+    ]] : [])),
     // 0032's source (CEL-232): events written before it have none. 0033's own events go, after undoing
     // their changes to the statuses below.
     ...("events" in rows

@@ -90,7 +90,7 @@ describe("links from tasks", () => {
 
   it.effect("a subtask links to its parent; changing the parent moves the link and clearing it removes it", () =>
     run(Effect.gen(function* () {
-      const { tasks, project, make, cel2, cel3 } = yield* setup
+      const { tasks, project, cel2, cel3 } = yield* setup
       const child = (yield* tasks.create({ commandId: cmd(), projectId: project.id, title: "Child", parentId: cel2.id })).result
       expect(yield* lines).toEqual(["subtask CEL-4 > CEL-2 [CEL]"])
 

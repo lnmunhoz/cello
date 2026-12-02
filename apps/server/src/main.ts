@@ -14,18 +14,20 @@ import { gitUserName } from "./humanName.ts"
 import * as Server from "./server.ts"
 import { type Listen, listenFromEnv } from "./server/listen.ts"
 
-const dataDir = process.env.CELLO_DATA_DIR
-if (!dataDir) {
-  console.error("Set CELLO_DATA_DIR to the folder for the database (dev: <repo>/.cello).")
+/** Says why the server can't start, on stderr, and exits. */
+const refuse: (message: string) => never = (message) => {
+  process.stderr.write(`${message}\n`)
   process.exit(1)
 }
+
+const dataDir = process.env.CELLO_DATA_DIR
+if (!dataDir) refuse("Set CELLO_DATA_DIR to the folder for the database (dev: <repo>/.cello).")
 const port = Number(process.env.CELLO_PORT ?? DEFAULT_PORT)
 let listen: Listen
 try {
   listen = listenFromEnv(process.env, (file) => fs.readFileSync(file, "utf8"))
 } catch (error) {
-  console.error((error as Error).message)
-  process.exit(1)
+  refuse(error instanceof Error ? error.message : String(error))
 }
 
 Layer.launch(Server.layer({ ...listen, dataDir, port, humanName: gitUserName(), commit: buildCommit(process.env, import.meta.dir), checkout: import.meta.dir })).pipe(

@@ -32,7 +32,8 @@ export const seed = Effect.fn("Seed.seed")(function* (humanName: string) {
       yield* sql`INSERT INTO actors (id, kind, name, client, color, created_at)
         VALUES (${human.id}, 'human', ${human.name}, NULL, ${HUMAN_COLOR}, ${now})`
     }
-    const [{ count }] = (yield* sql<{ count: number }>`SELECT COUNT(*) AS count FROM workspaces`) as [{ count: number }]
+    const [counted] = yield* sql<{ count: number }>`SELECT COUNT(*) AS count FROM workspaces`
+    const count = counted?.count ?? 0
     if (count === 0) {
       const id = newId(now)
       yield* sql`INSERT INTO workspaces (id, name, slug, position, created_at, updated_at)

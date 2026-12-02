@@ -44,8 +44,14 @@ interface EventRow {
   payload: string
 }
 
+/** The entity an event is about. */
+export interface EntityRef {
+  readonly type: string
+  readonly id: string
+}
+
 /** The entity an event is about: the `type` prefix, and the id from the payload. */
-export const entityOf = (body: EventBody): { readonly type: string; readonly id: string } => {
+export const entityOf = (body: EventBody): EntityRef => {
   const type = body.type.slice(0, body.type.indexOf("."))
   switch (body.type) {
     case "workspace.created":

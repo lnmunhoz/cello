@@ -18,11 +18,12 @@ export const checkDatabase = (file: string): DatabaseCheck => {
   let db: Database | undefined
   try {
     db = new Database(file, { readonly: true })
-    const problems = (db.query("PRAGMA integrity_check").all() as Array<{ integrity_check: string }>)
+    const problems = db.query<{ integrity_check: string }, []>("PRAGMA integrity_check")
+      .all()
       .map((row) => row.integrity_check)
       .filter((result) => result !== "ok")
     const migrated = db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'migrations'").get() !== null
-    const level = migrated ? (db.query("SELECT MAX(migration_id) AS level FROM migrations").get() as { level: number | null }).level : 0
+    const level = migrated ? db.query<{ level: number | null }, []>("SELECT MAX(migration_id) AS level FROM migrations").get()?.level : 0
     return { ok: problems.length === 0, problems, schemaLevel: level ?? 0 }
   } catch (error) {
     return { ok: false, problems: [error instanceof Error ? error.message : String(error)], schemaLevel: 0 }

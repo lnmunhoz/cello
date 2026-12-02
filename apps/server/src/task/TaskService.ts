@@ -116,6 +116,11 @@ const EDITABLE = {
   parentId: "parent_id",
 } as const
 type Editable = keyof typeof EDITABLE
+const EDITABLE_FIELDS: ReadonlyArray<Editable> = ["title", "description", "priority", "dueDate", "parentId"]
+/** Columns a task change writes through `bump`: the editable ones, and what a move, an archive or a milestone change sets. */
+type TaskColumns = {
+  readonly [Column in (typeof EDITABLE)[Editable] | "status_id" | "position" | "milestone_id" | "archived_at"]?: string | number | null
+}
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient
@@ -252,7 +257,7 @@ const make = Effect.gen(function* () {
     })
 
   /** Writes changed columns, bumps the version and records who changed it: every task change goes through here. */
-  const bump = (task: Task, { now, caller }: Pick<Commands.WriteContext, "now" | "caller">, columns: Record<string, unknown>) =>
+  const bump = (task: Task, { now, caller }: Pick<Commands.WriteContext, "now" | "caller">, columns: TaskColumns) =>
     sql`UPDATE tasks SET ${sql.update({
       ...columns,
       version: task.version + 1,
@@ -302,12 +307,12 @@ const make = Effect.gen(function* () {
     }
     return yield* commands.write({ commandId: input.commandId, rpc: "task.update" }, (context) =>
       Effect.gen(function* () {
-        const { now, emit } = context
+        const { emit } = context
         const current = yield* load(input.id)
         yield* checkVersion(current, input.expectedVersion, context.caller)
-        const fields = (Object.keys(next) as Editable[]).filter((f) => next[f] !== current[f])
+        const fields = EDITABLE_FIELDS.filter((f) => next[f] !== undefined && next[f] !== current[f])
         if (fields.length === 0) return current
-        if (fields.includes("parentId") && next.parentId != null) {
+        if (fields.includes("parentId") && next.parentId !== undefined && next.parentId !== null) {
           yield* requireParent(current.projectId, current.id, next.parentId)
         }
         const before = Object.fromEntries(fields.map((f) => [f, current[f]]))

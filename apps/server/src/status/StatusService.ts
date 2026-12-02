@@ -2,6 +2,7 @@
 // changed and soft-deleted here, by the rules in @cello/domain/status.
 import type { KnownStatusCategory, Status, Task } from "@cello/contract/entities"
 import { Invalid, NotFound } from "@cello/contract/errors"
+import type { StatusPatch } from "@cello/contract/events"
 import type { Caller } from "@cello/contract/rpcs"
 import { positionsAfter } from "@cello/domain/position"
 import { deleteRefusal, hideRefusal, isLiveStatus, kindChangeRefusal, type Refusal } from "@cello/domain/status"
@@ -9,6 +10,7 @@ import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as SqlClient from "effect/sql/SqlClient"
+import type { Mutable } from "effect/Types"
 import * as Commands from "../commands/Commands.ts"
 import { newId } from "../persistence/ids.ts"
 import { selectStatuses, selectTasks } from "../persistence/rows.ts"
@@ -58,6 +60,9 @@ export class StatusService extends Context.Service<StatusService, {
 }>()("cello/StatusService") {}
 
 const refuse = (refusal: Refusal | null) => refusal ? Effect.fail(new Invalid(refusal)) : Effect.void
+
+/** The fields `status.update` can change, in the order the event lists them. */
+const STATUS_FIELDS: ReadonlyArray<keyof typeof StatusPatch.Type> = ["name", "category", "color", "hidden", "position"]
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient
@@ -111,7 +116,7 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const current = yield* loadLive(input.id)
         const live = yield* liveOf(current.workspaceId)
-        const next: { name?: string; category?: KnownStatusCategory; color?: string; hidden?: boolean; position?: string } = {}
+        const next: Mutable<typeof StatusPatch.Type> = {}
         if (name !== undefined && name !== current.name) {
           yield* ensureNameFree(current.workspaceId, name, current.id)
           next.name = name
@@ -129,7 +134,7 @@ const make = Effect.gen(function* () {
           const { position, unchanged } = yield* placed(place(live, { self: current, before: input.before, after: input.after }))
           if (!unchanged) next.position = position
         }
-        const fields = Object.keys(next) as Array<keyof typeof next>
+        const fields = STATUS_FIELDS.filter((f) => next[f] !== undefined)
         if (fields.length === 0) return current
 
         const before = Object.fromEntries(fields.map((f) => [f, current[f]]))

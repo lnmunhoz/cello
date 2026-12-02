@@ -57,6 +57,7 @@ const make = Effect.gen(function* () {
     command: Command,
     change: (context: WriteContext) => Effect.Effect<A, E | SqlError>,
   ): Effect.Effect<Written<A>, Exclude<E, SqlError> | Invalid, Caller> =>
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- TypeScript can't see that catching SqlError leaves Exclude<E, SqlError> (E is generic); see the cast below
     Effect.gen(function* () {
       const caller = yield* Caller
       // Once a write holds the permit it runs to the end: a closing connection or a stopping server
@@ -73,6 +74,7 @@ const make = Effect.gen(function* () {
         }
         if (receipt) {
           // A retry: hand back what the first run returned, write nothing.
+          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `result` is what this same command returned as A, stored as JSON; A is generic, so there is no schema to decode it with
           const written: Written<A> = { result: JSON.parse(receipt.result) as A, seq: receipt.last_seq }
           return { written, events: [] as CelloEvent[] }
         }

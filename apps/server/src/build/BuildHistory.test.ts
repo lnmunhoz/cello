@@ -22,11 +22,11 @@ const serverBuild = (commit: string | null, builtAt: number, startedAt: number, 
 })
 
 /** What git says is between two commits in the fake history below; null for commits it doesn't have. */
-const HISTORY: Record<string, ReadonlyArray<string>> = {
-  "aaaaaaa..bbbbbbb": ["merge: build history (CEL-50)", "docs: what a build is"],
-  "bbbbbbb..ccccccc": ["merge: needs input (CEL-47)"],
-}
-const between = (from: string, to: string) => HISTORY[`${from}..${to}`] ?? null
+const HISTORY = new Map([
+  ["aaaaaaa..bbbbbbb", ["merge: build history (CEL-50)", "docs: what a build is"]],
+  ["bbbbbbb..ccccccc", ["merge: needs input (CEL-47)"]],
+])
+const between = (from: string, to: string) => HISTORY.get(`${from}..${to}`) ?? null
 
 const layer = (changesBetween?: (from: string, to: string) => ReadonlyArray<string> | null) =>
   BuildHistory.layer(changesBetween ? { changesBetween } : {}).pipe(Layer.provideMerge(services()))

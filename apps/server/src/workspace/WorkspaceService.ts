@@ -55,9 +55,8 @@ const make = Effect.gen(function* () {
         )
         let slug = base
         for (let n = 2; taken.has(slug); n++) slug = `${base}-${n}`
-        const [{ last }] = (yield* sql<{ last: string | null }>`SELECT MAX(position) AS last FROM workspaces`) as [
-          { last: string | null },
-        ]
+        const [maxed] = yield* sql<{ last: string | null }>`SELECT MAX(position) AS last FROM workspaces`
+        const last = maxed?.last ?? null
         const id = newId(now)
         yield* sql`INSERT INTO workspaces (id, name, slug, position, created_at, updated_at)
           VALUES (${id}, ${name}, ${slug}, ${positionBetween(last, null)}, ${now}, ${now})`
