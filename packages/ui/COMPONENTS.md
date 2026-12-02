@@ -9,8 +9,8 @@ Import everything from `@cello/ui`. Read [AGENTS.md](AGENTS.md) before adding to
 | Export | Variants and sizes | Built on | When to use |
 | --- | --- | --- | --- |
 | `buttonLook` |  | own | The button look, for an app wrapper that renders some other element as a button (a router link). |
-| `Button` | variant: primary, secondary, ghost, row, prompt, promptChip, disclosure, scrollToEnd, more, danger, overlay, floating; size: sm, md, row, rowSm, prompt, chip, icon, iconMd, iconLg, iconPill | `@ui-sdk/react/button` | Any clickable action that isn't a link: toolbar icons, form submits, menu-like rows, prompts. |
-| `ButtonLink` | variant: primary, secondary, ghost, row, prompt, promptChip, disclosure, scrollToEnd, more, danger, overlay, floating; size: sm, md, row, rowSm, prompt, chip, icon, iconMd, iconLg, iconPill | own | A link that looks like a button: for evidence and other things that open in a new tab. |
+| `Button` | variant: primary, secondary, ghost, row, prompt, promptChip, scrollToEnd, more, danger, overlay, floating; size: sm, md, row, prompt, chip, icon, iconMd, iconLg, iconPill | `@ui-sdk/react/button` | Any clickable action that isn't a link: toolbar icons, form submits, menu-like rows, prompts. |
+| `ButtonLink` | variant: primary, secondary, ghost, row, prompt, promptChip, scrollToEnd, more, danger, overlay, floating; size: sm, md, row, prompt, chip, icon, iconMd, iconLg, iconPill | own | A link that looks like a button: for evidence and other things that open in a new tab. |
 
 ## Checkbox.tsx
 
@@ -24,6 +24,15 @@ Import everything from `@cello/ui`. Read [AGENTS.md](AGENTS.md) before adding to
 | Export | Variants and sizes | Built on | When to use |
 | --- | --- | --- | --- |
 | `Chip` | size: sm, md; tone: neutral, accent | own | A label or property shown as a pill, with an optional colored dot. |
+
+## Collapsible.tsx
+
+| Export | Variants and sizes | Built on | When to use |
+| --- | --- | --- | --- |
+| `Collapsible` |  | `@ui-sdk/react/collapsible` | Shows and hides one region under a button that says what's there: a build's changes, a file in a diff, a filter section. |
+| `CollapsibleTrigger` | variant: card, file, band, quiet, stream, section, sectionActive, group | `@ui-sdk/react/collapsible` | The button that opens and closes its Collapsible's panel; put a CollapsibleChevron in it. |
+| `CollapsibleChevron` | size: sm, md; tone: faint, muted, current | own | The chevron in a CollapsibleTrigger: it points right while closed and turns down when open. |
+| `CollapsiblePanel` |  | `@ui-sdk/react/collapsible` | What a Collapsible shows while open; it's out of the page while closed. |
 
 ## ColorPicker.tsx
 

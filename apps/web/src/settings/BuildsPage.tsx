@@ -4,10 +4,9 @@
 import type { BuildPage, BuildRecord } from "@cello/contract/build"
 import { liveFor, liveSince, shortCommit } from "@cello/release/build"
 import { byDay } from "@cello/domain/day"
-import { Button, Chip } from "@cello/ui"
+import { Button, Chip, Collapsible, CollapsibleChevron, CollapsiblePanel, CollapsibleTrigger } from "@cello/ui"
 import { useAtomValue } from "@effect/atom-react"
 import * as AsyncResult from "effect/reactivity/AsyncResult"
-import { ChevronRightIcon } from "lucide-react"
 import { useState } from "react"
 import { Breadcrumb } from "../app/Breadcrumb.tsx"
 import { Centered } from "../app/Home.tsx"
@@ -81,45 +80,41 @@ function BuildDays({ page }: { page: BuildPage }) {
 }
 
 function BuildRow({ build, running, first, now }: { build: BuildRecord; running: boolean; first: boolean; now: number }) {
-  const [open, setOpen] = useState(running)
   const changes = build.changes.length
   return (
     <li data-build-row={build.number} data-running={running || undefined}>
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-        className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-[13px] outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <ChevronRightIcon aria-hidden className={`size-3.5 shrink-0 text-faint transition-transform ${open ? "rotate-90" : ""}`} />
-        <span className="font-medium text-ink tabular-nums">#{build.number}</span>
-        <span className="text-muted tabular-nums">build {shortCommit(build.commit)}</span>
-        {running ? <Chip size="sm" color={RUNNING}>Running</Chip> : null}
-        <span className="min-w-0 flex-1 truncate text-faint tabular-nums">
-          live since {liveSince(build.startedAt, now)} · for {liveFor((build.liveUntil ?? now) - build.startedAt)}
-        </span>
-        <span className="shrink-0 text-muted">{changes === 0 ? "no changes" : plural(changes, "change")}</span>
-      </button>
-      {open ? (
-        <div className="flex flex-col gap-2 border-t border-line px-3 py-3 pl-9">
-          {changes > 0 ? (
-            <ul aria-label={`Changes in build ${build.number}`} className="flex flex-col gap-1.5 text-[13px] leading-snug text-ink">
-              {build.changes.map((subject, i) => (
-                <li key={i}>
-                  <Linkified text={subject} />
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="text-[13px] text-muted">No commits between this build and the one before it.</p>
-          )}
-          <p className="text-xs text-faint tabular-nums">
-            Cello {build.version} · commit {build.commit ?? "unknown"} · web built {liveSince(build.webBuiltAt, now)}
-            {build.lastStartedAt !== build.startedAt ? ` · last started ${liveSince(build.lastStartedAt, now)}` : ""}
-          </p>
-          {first ? <p className="text-xs text-faint">The history starts here: builds before this one weren’t recorded.</p> : null}
-        </div>
-      ) : null}
+      <Collapsible defaultOpen={running}>
+        <CollapsibleTrigger variant="card">
+          <CollapsibleChevron />
+          <span className="font-medium text-ink tabular-nums">#{build.number}</span>
+          <span className="text-muted tabular-nums">build {shortCommit(build.commit)}</span>
+          {running ? <Chip size="sm" color={RUNNING}>Running</Chip> : null}
+          <span className="min-w-0 flex-1 truncate text-faint tabular-nums">
+            live since {liveSince(build.startedAt, now)} · for {liveFor((build.liveUntil ?? now) - build.startedAt)}
+          </span>
+          <span className="shrink-0 text-muted">{changes === 0 ? "no changes" : plural(changes, "change")}</span>
+        </CollapsibleTrigger>
+        <CollapsiblePanel>
+          <div className="flex flex-col gap-2 border-t border-line px-3 py-3 pl-9">
+            {changes > 0 ? (
+              <ul aria-label={`Changes in build ${build.number}`} className="flex flex-col gap-1.5 text-[13px] leading-snug text-ink">
+                {build.changes.map((subject, i) => (
+                  <li key={i}>
+                    <Linkified text={subject} />
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-[13px] text-muted">No commits between this build and the one before it.</p>
+            )}
+            <p className="text-xs text-faint tabular-nums">
+              Cello {build.version} · commit {build.commit ?? "unknown"} · web built {liveSince(build.webBuiltAt, now)}
+              {build.lastStartedAt !== build.startedAt ? ` · last started ${liveSince(build.lastStartedAt, now)}` : ""}
+            </p>
+            {first ? <p className="text-xs text-faint">The history starts here: builds before this one weren’t recorded.</p> : null}
+          </div>
+        </CollapsiblePanel>
+      </Collapsible>
     </li>
   )
 }

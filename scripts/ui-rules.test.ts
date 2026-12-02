@@ -14,18 +14,12 @@ const RAW_BUTTON_ALLOWED = new Set([
   "apps/web/src/chat/ChatComposer.tsx",
   "apps/web/src/chat/DockedBoard.tsx",
   "apps/web/src/chat/ThreadRow.tsx",
-  "apps/web/src/diff/DiffView.tsx",
   "apps/web/src/docs/Mermaid.tsx",
   "apps/web/src/docs/Prose.tsx",
-  "apps/web/src/issues/FacetPanel.tsx",
   "apps/web/src/issues/FilterRail.tsx",
-  "apps/web/src/list/GroupHeading.tsx",
-  "apps/web/src/milestones/MilestonesPage.tsx",
   "apps/web/src/screenshots/Screenshots.tsx",
   "apps/web/src/search/CommandBar.tsx",
-  "apps/web/src/settings/BuildsPage.tsx",
   "apps/web/src/task/TaskPanel.tsx",
-  "apps/web/src/updates/ReleasesPage.tsx",
   "apps/web/src/viewer/ViewerPanel.tsx",
 ])
 

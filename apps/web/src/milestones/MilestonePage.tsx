@@ -5,7 +5,7 @@ import { boardColumns, placementAtEnd, projectByKey, statusesOf, taskByKey } fro
 import type { Milestone, Project, Task } from "@cello/contract/entities"
 import { closeSuggested, mightHaveReopened, progressParts, reopenedAfterClose } from "@cello/domain/milestone"
 import { defaultStatus } from "@cello/domain/status"
-import { Button, Chip, Input } from "@cello/ui"
+import { Button, Chip, Collapsible, CollapsiblePanel, Input } from "@cello/ui"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import * as AsyncResult from "effect/reactivity/AsyncResult"
 import { useNavigate, useParams } from "@tanstack/react-router"
@@ -101,27 +101,29 @@ function MilestoneView({ board, workspaceId, project, milestone, openNumber }: {
             const isFolded = collapsed(group)
             return (
               <section key={status.id} data-group={status.name} aria-labelledby={`group-${status.id}`} className="pb-1">
-                <GroupHeading status={status} folded={isFolded} onToggle={() => setFolded({ ...folded, [status.id]: !isFolded })} count={tasks.length} />
-                {isFolded ? null : (
-                  <ul className="flex flex-col pt-0.5">
-                    {tasks.map((task) => (
-                      <li key={task.id}>
-                        <ListRow
-                          task={task}
-                          board={board}
-                          project={project}
-                          keyChars={width}
-                          current={task.id === open?.id}
-                          tabbable={task.id === tabbable}
-                          milestoneId={id}
-                          note={milestone ? <ReopenedNote task={task} board={board} milestone={milestone} /> : null}
-                          onFocus={() => setFocused(task.id)}
-                          onKeyDown={onRowKeyDown}
-                        />
-                      </li>
-                    ))}
-                  </ul>
-                )}
+                <Collapsible open={!isFolded} onOpenChange={(open) => setFolded({ ...folded, [status.id]: !open })}>
+                  <GroupHeading status={status} count={tasks.length} />
+                  <CollapsiblePanel>
+                    <ul className="flex flex-col pt-0.5">
+                      {tasks.map((task) => (
+                        <li key={task.id}>
+                          <ListRow
+                            task={task}
+                            board={board}
+                            project={project}
+                            keyChars={width}
+                            current={task.id === open?.id}
+                            tabbable={task.id === tabbable}
+                            milestoneId={id}
+                            note={milestone ? <ReopenedNote task={task} board={board} milestone={milestone} /> : null}
+                            onFocus={() => setFocused(task.id)}
+                            onKeyDown={onRowKeyDown}
+                          />
+                        </li>
+                      ))}
+                    </ul>
+                  </CollapsiblePanel>
+                </Collapsible>
               </section>
             )
           })}

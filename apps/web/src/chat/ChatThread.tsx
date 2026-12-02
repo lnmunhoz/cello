@@ -2,7 +2,7 @@
 // empty state with example prompts, user messages, folded read rows, approval cards and decided card
 // outcomes, write rows with live task links, streaming markdown, inline error notice, and expired view.
 import type { ChatCommand, ChatState } from "@cello/domain/chat"
-import { Button } from "@cello/ui"
+import { Button, Collapsible, CollapsibleChevron, CollapsiblePanel, CollapsibleTrigger } from "@cello/ui"
 import {
   createScrollAreaController,
   ScrollArea,
@@ -10,7 +10,7 @@ import {
   ScrollAreaScrollToEnd,
   ScrollAreaViewport,
 } from "@ui-sdk/react/scroll-area"
-import { ArrowRightLeftIcon, ChevronDownIcon, ChevronRightIcon, ListIcon, PlusIcon, SearchIcon } from "lucide-react"
+import { ArrowRightLeftIcon, ChevronDownIcon, ListIcon, PlusIcon, SearchIcon } from "lucide-react"
 import { useEffect, useState } from "react"
 import { Markdown } from "../markdown/Markdown.tsx"
 import { ErrorNotice } from "./ChatStatusViews.tsx"
@@ -219,27 +219,25 @@ export function ChatThread({
 }
 
 function ReadsRow({ tools, fresh }: { readonly tools: ReadonlyArray<ToolItem>; readonly fresh: boolean }) {
-  const [open, setOpen] = useState(false)
   const label = readsSummary(tools)
   return (
     <div data-chat-reads="" className={`-mx-1.5 flex flex-col ${fresh ? "chat-enter" : ""}`}>
-      <Button variant="disclosure" size="rowSm" aria-expanded={open} onClick={() => setOpen((was) => !was)}>
-        <SearchIcon aria-hidden className="size-3 shrink-0 text-faint" />
-        <span className="min-w-0 flex-1 truncate text-left">{label}</span>
-        <ChevronRightIcon
-          aria-hidden
-          className={`size-3 shrink-0 text-faint transition-transform duration-(--motion-fast) ease-motion-out ${open ? "rotate-90" : ""}`}
-        />
-      </Button>
-      {open ? (
-        <ol className="mt-0.5 flex flex-col gap-0.5 pr-1.5 pl-6 text-xs text-muted" data-chat-reads-list="">
-          {tools.map((tool) => (
-            <li key={tool.toolUseId} className={`truncate ${tool.ok === false ? "text-danger" : ""}`}>
-              {tool.summary || tool.tool}
-            </li>
-          ))}
-        </ol>
-      ) : null}
+      <Collapsible>
+        <CollapsibleTrigger variant="stream">
+          <SearchIcon aria-hidden className="size-3 shrink-0 text-faint" />
+          <span className="min-w-0 flex-1 truncate text-left">{label}</span>
+          <CollapsibleChevron size="sm" />
+        </CollapsibleTrigger>
+        <CollapsiblePanel>
+          <ol className="mt-0.5 flex flex-col gap-0.5 pr-1.5 pl-6 text-xs text-muted" data-chat-reads-list="">
+            {tools.map((tool) => (
+              <li key={tool.toolUseId} className={`truncate ${tool.ok === false ? "text-danger" : ""}`}>
+                {tool.summary || tool.tool}
+              </li>
+            ))}
+          </ol>
+        </CollapsiblePanel>
+      </Collapsible>
     </div>
   )
 }

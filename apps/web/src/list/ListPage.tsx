@@ -3,7 +3,7 @@ import { listGroups, type ListGroup } from "@cello/client/sync/list"
 import { orderTasks, type Ordering } from "@cello/client/sync/ordering"
 import { projectByKey, taskByKey } from "@cello/client/sync/selectors"
 import type { Project, Task } from "@cello/contract/entities"
-import { Button } from "@cello/ui"
+import { Button, Collapsible, CollapsiblePanel } from "@cello/ui"
 import { useNavigate, useParams } from "@tanstack/react-router"
 import { EyeOffIcon, PlusIcon } from "lucide-react"
 import { useRef, useState, type KeyboardEvent } from "react"
@@ -94,57 +94,59 @@ function TaskList({
         const pending = isOptimisticStatus(status.id)
         return (
           <section key={status.id} data-group={status.name} data-ordering={ordering} aria-labelledby={`group-${status.id}`} className="pb-1">
-            <GroupHeading
-              status={status}
-              folded={folded}
-              onToggle={() => setChosen({ ...chosen, [status.id]: !folded })}
-              count={tasks.length}
-              {...(filtered.active ? { total: totals[status.id]?.length ?? 0 } : {})}
-            >
-              {status.hidden ? (
-                <span title="Hidden on the board" className="flex text-faint">
-                  <EyeOffIcon aria-label="Hidden status" className="size-3.5" />
-                </span>
+            <Collapsible open={!folded} onOpenChange={(open) => setChosen({ ...chosen, [status.id]: !open })}>
+              <GroupHeading
+                status={status}
+                count={tasks.length}
+                {...(filtered.active ? { total: totals[status.id]?.length ?? 0 } : {})}
+              >
+                {status.hidden ? (
+                  <span title="Hidden on the board" className="flex text-faint">
+                    <EyeOffIcon aria-label="Hidden status" className="size-3.5" />
+                  </span>
+                ) : null}
+                {pending ? null : (
+                  <span className="ml-auto flex items-center">
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label={`New task in ${status.name}`}
+                      onClick={() => {
+                        setChosen({ ...chosen, [status.id]: false })
+                        setComposing(status.id)
+                      }}
+                    >
+                      <PlusIcon className="size-3.5" />
+                    </Button>
+                  </span>
+                )}
+              </GroupHeading>
+              {composing === status.id && !pending ? (
+                <div className="py-1.5 pr-2 pl-8">
+                  <InlineCreate project={project} status={status} tasks={totals[status.id] ?? tasks} onDone={() => setComposing(null)} />
+                </div>
               ) : null}
-              {pending ? null : (
-                <span className="ml-auto flex items-center">
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={`New task in ${status.name}`}
-                    onClick={() => {
-                      setChosen({ ...chosen, [status.id]: false })
-                      setComposing(status.id)
-                    }}
-                  >
-                    <PlusIcon className="size-3.5" />
-                  </Button>
-                </span>
-              )}
-            </GroupHeading>
-            {composing === status.id && !pending ? (
-              <div className="py-1.5 pr-2 pl-8">
-                <InlineCreate project={project} status={status} tasks={totals[status.id] ?? tasks} onDone={() => setComposing(null)} />
-              </div>
-            ) : null}
-            {folded || tasks.length === 0 ? null : (
-              <ul className="flex flex-col pt-0.5">
-                {tasks.map((task) => (
-                  <li key={task.id}>
-                    <ListRow
-                      task={task}
-                      board={board}
-                      project={project}
-                      keyChars={width}
-                      current={task.id === open?.id}
-                      tabbable={task.id === tabbable}
-                      onFocus={() => setFocused(task.id)}
-                      onKeyDown={(e) => onRowKeyDown(e, task)}
-                    />
-                  </li>
-                ))}
-              </ul>
-            )}
+              <CollapsiblePanel>
+                {tasks.length === 0 ? null : (
+                  <ul className="flex flex-col pt-0.5">
+                    {tasks.map((task) => (
+                      <li key={task.id}>
+                        <ListRow
+                          task={task}
+                          board={board}
+                          project={project}
+                          keyChars={width}
+                          current={task.id === open?.id}
+                          tabbable={task.id === tabbable}
+                          onFocus={() => setFocused(task.id)}
+                          onKeyDown={(e) => onRowKeyDown(e, task)}
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </CollapsiblePanel>
+            </Collapsible>
           </section>
         )
       })}

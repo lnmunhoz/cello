@@ -7,7 +7,7 @@ import { listGroups } from "@cello/client/sync/list"
 import { boardColumns, comparePosition } from "@cello/client/sync/selectors"
 import type { Project } from "@cello/contract/entities"
 import { formatTaskKey } from "@cello/domain/taskKey"
-import { Button, Chip, ProjectDot, ResizeHandle, SegmentedControl, SegmentedControlItem, widthLimits } from "@cello/ui"
+import { Button, Chip, Collapsible, CollapsiblePanel, ProjectDot, ResizeHandle, SegmentedControl, SegmentedControlItem, widthLimits } from "@cello/ui"
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
@@ -310,58 +310,57 @@ function DockedGroupedList({
             aria-labelledby={`group-${status.id}`}
             className="pb-1.5"
           >
-            <GroupHeading
-              status={status}
-              folded={folded}
-              onToggle={() => onToggleGroup(status.id, folded)}
-              count={tasks.length}
-            >
-              {status.hidden ? <Chip size="sm">hidden on the board</Chip> : null}
-            </GroupHeading>
-            {folded || tasks.length === 0 ? null : (
-              <ul className="flex flex-col gap-0.5 pt-1">
-                {tasks.map((task) => {
-                  const keyUpper = task.key.toUpperCase()
-                  const touched = touchedTasks.get(keyUpper)
-                  const pendingTarget = pendingColumns.get(keyUpper)
-                  return (
-                    <li key={task.id}>
-                      <ListRow
-                        task={task}
-                        board={board}
-                        project={project}
-                        keyChars={chars}
-                        current={false}
-                        tabbable
-                        size="compact"
-                        tint={touched ? CHAT_COLOR : undefined}
-                        data-chat-touched={touched ? "" : undefined}
-                        data-chat-pending={pendingTarget}
-                        onOpen={() => onOpenTask({ projectKey: project.key, number: task.number })}
-                        trailing={
-                          touched || pendingTarget ? (
-                            <>
-                              {touched ? (
-                                <span className="inline-flex items-center gap-1.5 text-xs whitespace-nowrap text-muted tabular-nums">
-                                  <span aria-hidden className="size-1.5 shrink-0 rounded-full" style={{ background: CHAT_COLOR }} />
-                                  {touched.action} {relativeTime(task.updatedAt, now)}
-                                </span>
-                              ) : null}
-                              {pendingTarget ? (
-                                <span className="inline-flex items-center gap-1 text-xs font-medium whitespace-nowrap text-accent">
-                                  <ArrowRightIcon aria-hidden className="size-3" />
-                                  {pendingTarget}
-                                </span>
-                              ) : null}
-                            </>
-                          ) : null
-                        }
-                      />
-                    </li>
-                  )
-                })}
-              </ul>
-            )}
+            <Collapsible open={!folded} onOpenChange={() => onToggleGroup(status.id, folded)}>
+              <GroupHeading status={status} count={tasks.length}>
+                {status.hidden ? <Chip size="sm">hidden on the board</Chip> : null}
+              </GroupHeading>
+              <CollapsiblePanel>
+                {tasks.length === 0 ? null : (
+                  <ul className="flex flex-col gap-0.5 pt-1">
+                    {tasks.map((task) => {
+                      const keyUpper = task.key.toUpperCase()
+                      const touched = touchedTasks.get(keyUpper)
+                      const pendingTarget = pendingColumns.get(keyUpper)
+                      return (
+                        <li key={task.id}>
+                          <ListRow
+                            task={task}
+                            board={board}
+                            project={project}
+                            keyChars={chars}
+                            current={false}
+                            tabbable
+                            size="compact"
+                            tint={touched ? CHAT_COLOR : undefined}
+                            data-chat-touched={touched ? "" : undefined}
+                            data-chat-pending={pendingTarget}
+                            onOpen={() => onOpenTask({ projectKey: project.key, number: task.number })}
+                            trailing={
+                              touched || pendingTarget ? (
+                                <>
+                                  {touched ? (
+                                    <span className="inline-flex items-center gap-1.5 text-xs whitespace-nowrap text-muted tabular-nums">
+                                      <span aria-hidden className="size-1.5 shrink-0 rounded-full" style={{ background: CHAT_COLOR }} />
+                                      {touched.action} {relativeTime(task.updatedAt, now)}
+                                    </span>
+                                  ) : null}
+                                  {pendingTarget ? (
+                                    <span className="inline-flex items-center gap-1 text-xs font-medium whitespace-nowrap text-accent">
+                                      <ArrowRightIcon aria-hidden className="size-3" />
+                                      {pendingTarget}
+                                    </span>
+                                  ) : null}
+                                </>
+                              ) : null
+                            }
+                          />
+                        </li>
+                      )
+                    })}
+                  </ul>
+                )}
+              </CollapsiblePanel>
+            </Collapsible>
           </section>
         )
       })}

@@ -2,6 +2,7 @@
 export * from "./Button.tsx"
 export * from "./Checkbox.tsx"
 export * from "./Chip.tsx"
+export * from "./Collapsible.tsx"
 export * from "./ColorPicker.tsx"
 export * from "./Command.tsx"
 export * from "./Dialog.tsx"

@@ -4,7 +4,7 @@ import { placement, projectByKey } from "@cello/client/sync/selectors"
 import type { Milestone, Project } from "@cello/contract/entities"
 import { plainText } from "@cello/text/document"
 import { closeSuggested } from "@cello/domain/milestone"
-import { Button } from "@cello/ui"
+import { Button, Collapsible, CollapsibleChevron, CollapsiblePanel, CollapsibleTrigger } from "@cello/ui"
 import { useAtomSet } from "@effect/atom-react"
 import { Link, useNavigate, useParams } from "@tanstack/react-router"
 import { ChevronRightIcon, GripVerticalIcon, MilestoneIcon, PlusIcon } from "lucide-react"
@@ -160,46 +160,42 @@ function NoMilestoneLine({ project, count }: { project: Project; count: number }
 
 /** The closed milestones, folded at the bottom: each with when it closed and where its bar ended. */
 function ClosedList({ board, workspaceId, project, closed }: { board: BoardState; workspaceId: string; project: Project; closed: ReadonlyArray<Milestone> }) {
-  const [shown, setShown] = useState(false)
   const now = useNow()
   return (
     <section aria-label="Closed milestones" className="flex flex-col gap-1">
-      <button
-        type="button"
-        aria-expanded={shown}
-        onClick={() => setShown(!shown)}
-        className="flex h-8 w-fit items-center gap-1.5 rounded-md px-2 text-[13px] font-medium text-muted outline-none hover:bg-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <ChevronRightIcon aria-hidden className={`size-3 transition-transform duration-150 motion-reduce:transition-none ${shown ? "rotate-90" : ""}`} />
-        Closed
-        <span className="tabular-nums text-faint">{closed.length}</span>
-      </button>
-      {shown ? (
-        <ul className="flex flex-col">
-          {closed.map((m) => {
-            const progress = progressOf(board, workspaceId, project.id, m.id)
-            return (
-              <li key={m.id}>
-                <Link
-                  to="/$projectKey/milestones/$milestoneId"
-                  params={{ projectKey: project.key, milestoneId: m.id }}
-                  data-closed-milestone={m.name}
-                  className="grid grid-cols-[minmax(0,1fr)_7rem_auto] items-center gap-3 rounded-md px-3 py-2 text-[13px] outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <span className="flex min-w-0 items-baseline gap-1.5">
-                    <span className="shrink-0 font-medium text-ink">{m.name}</span>
-                    {m.goal ? <span className="truncate text-muted">· {plainText(m.goal)}</span> : null}
-                  </span>
-                  <ProgressBar progress={progress} board={board} workspaceId={workspaceId} size="sm" />
-                  <span className="text-xs tabular-nums text-muted" data-closed-at>
-                    {closedWords(m, now)}
-                  </span>
-                </Link>
-              </li>
-            )
-          })}
-        </ul>
-      ) : null}
+      <Collapsible>
+        <CollapsibleTrigger variant="quiet">
+          <CollapsibleChevron size="sm" tone="current" />
+          Closed
+          <span className="tabular-nums text-faint">{closed.length}</span>
+        </CollapsibleTrigger>
+        <CollapsiblePanel>
+          <ul className="flex flex-col">
+            {closed.map((m) => {
+              const progress = progressOf(board, workspaceId, project.id, m.id)
+              return (
+                <li key={m.id}>
+                  <Link
+                    to="/$projectKey/milestones/$milestoneId"
+                    params={{ projectKey: project.key, milestoneId: m.id }}
+                    data-closed-milestone={m.name}
+                    className="grid grid-cols-[minmax(0,1fr)_7rem_auto] items-center gap-3 rounded-md px-3 py-2 text-[13px] outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <span className="flex min-w-0 items-baseline gap-1.5">
+                      <span className="shrink-0 font-medium text-ink">{m.name}</span>
+                      {m.goal ? <span className="truncate text-muted">· {plainText(m.goal)}</span> : null}
+                    </span>
+                    <ProgressBar progress={progress} board={board} workspaceId={workspaceId} size="sm" />
+                    <span className="text-xs tabular-nums text-muted" data-closed-at>
+                      {closedWords(m, now)}
+                    </span>
+                  </Link>
+                </li>
+              )
+            })}
+          </ul>
+        </CollapsiblePanel>
+      </Collapsible>
     </section>
   )
 }

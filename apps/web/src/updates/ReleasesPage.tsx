@@ -3,10 +3,9 @@
 // release's notes alone (`/releases/0.5.1`), which is what What's new opens in the side panel. Only in
 // Cello.app: the main process reads the releases (a browser gets a pointer to GitHub instead).
 import { CHANNEL_NAMES, releaseMark, type Release, type UpdateState } from "@cello/release/updates"
-import { Button, ButtonLink, Chip } from "@cello/ui"
+import { Button, ButtonLink, Chip, Collapsible, CollapsibleChevron, CollapsiblePanel, CollapsibleTrigger } from "@cello/ui"
 import { useParams } from "@tanstack/react-router"
-import { ChevronRightIcon, ExternalLinkIcon, RefreshCwIcon } from "lucide-react"
-import { useState } from "react"
+import { ExternalLinkIcon, RefreshCwIcon } from "lucide-react"
 import { Breadcrumb } from "../app/Breadcrumb.tsx"
 import { Centered } from "../app/Home.tsx"
 import { Markdown } from "../markdown/Markdown.tsx"
@@ -123,8 +122,7 @@ function ReleaseList({ state }: { state: UpdateState }) {
  * A release: its version, marks and date, Download when it's the one on offer, and its notes (open for
  * the running and available ones; older ones open on a click).
  */
-function ReleaseCard({ release, state, open: initiallyOpen, framed }: { release: Release; state: UpdateState; open: boolean; framed: boolean }) {
-  const [open, setOpen] = useState(initiallyOpen)
+function ReleaseCard({ release, state, open, framed }: { release: Release; state: UpdateState; open: boolean; framed: boolean }) {
   const mark = releaseMark(release, state.current, state.channel)
   const offered = state.latest?.version === release.version
   const heading = (
@@ -165,16 +163,15 @@ function ReleaseCard({ release, state, open: initiallyOpen, framed }: { release:
   }
   return (
     <article data-release={release.version} data-release-mark={mark ?? undefined} className="rounded-lg border border-line">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-        className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-[13px] outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <ChevronRightIcon aria-hidden className={`size-3.5 shrink-0 text-faint transition-transform ${open ? "rotate-90" : ""}`} />
-        {heading}
-      </button>
-      {open ? <div className="border-t border-line px-3 py-3 pl-9">{body}</div> : null}
+      <Collapsible defaultOpen={open}>
+        <CollapsibleTrigger variant="card">
+          <CollapsibleChevron />
+          {heading}
+        </CollapsibleTrigger>
+        <CollapsiblePanel>
+          <div className="border-t border-line px-3 py-3 pl-9">{body}</div>
+        </CollapsiblePanel>
+      </Collapsible>
     </article>
   )
 }

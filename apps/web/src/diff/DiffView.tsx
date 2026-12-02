@@ -14,8 +14,7 @@ import {
   type DiffLine,
   type ParsedDiff,
 } from "@cello/text/diff"
-import { Button, Chip } from "@cello/ui"
-import { ChevronDownIcon, ChevronRightIcon } from "lucide-react"
+import { Button, Chip, Collapsible, CollapsibleChevron, CollapsiblePanel, CollapsibleTrigger } from "@cello/ui"
 import { useState, type ReactNode } from "react"
 import { formatCount, gutterDigits, summaryParts } from "./rules.ts"
 
@@ -115,44 +114,42 @@ function FileSection({ file, startFolded, mode, variant }: { file: DiffFile; sta
   }
   return (
     <section aria-label={file.path} data-diff-file={file.status} className="border-b border-line">
-      <div role="heading" aria-level={3} className={HEADING_CLASS[variant]}>
-        <button
-          type="button"
-          aria-expanded={!folded}
-          onClick={() => setFolded(!folded)}
-          className="flex w-full min-w-0 items-center gap-2 border-b border-line bg-sunken px-3 py-1.5 text-left font-[inherit] text-ink outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-        >
-          {folded ? <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 text-muted" /> : <ChevronDownIcon aria-hidden className="size-3.5 shrink-0 text-muted" />}
-          <span title={name} className="min-w-0 flex-1 truncate font-medium">
-            {name}
+      <Collapsible open={!folded} onOpenChange={(open) => setFolded(!open)}>
+        <div role="heading" aria-level={3} className={HEADING_CLASS[variant]}>
+          <CollapsibleTrigger variant="file">
+            <CollapsibleChevron tone="muted" />
+            <span title={name} className="min-w-0 flex-1 truncate font-medium">
+              {name}
+            </span>
+            {chipsOf(file).map((chip) => (
+              <span key={chip} className="shrink-0 font-sans">
+                <Chip size="sm">{chip}</Chip>
+              </span>
+            ))}
+            <span className="shrink-0 text-diff-add-ink">+{formatCount(file.additions)}</span>
+            <span className="shrink-0 text-diff-remove-ink">{`−${formatCount(file.deletions)}`}</span>
+          </CollapsibleTrigger>
+        </div>
+        <CollapsiblePanel>
+          {file.binary ? (
+            <Note>Binary file, not shown</Note>
+          ) : file.hunks.length === 0 ? (
+            <Note>{file.status === "added" || file.status === "deleted" ? "Empty file" : "No content changes"}</Note>
+          ) : (
+            file.hunks.map((hunk, i) => <Hunk key={i} hunk={hunk} mode={mode} digits={digits} />)
+          )}
+        </CollapsiblePanel>
+      </Collapsible>
+      {folded && lines > 0 ? (
+        <div data-diff-folded="" className="m-0 flex items-center gap-2 px-4 py-2 font-sans text-xs text-muted">
+          <span>
+            {lines > DIFF_LARGE_FILE_LINES ? "Large diff" : "Folded"} · {formatCount(lines)} lines
           </span>
-          {chipsOf(file).map((chip) => (
-            <span key={chip} className="shrink-0 font-sans">
-              <Chip size="sm">{chip}</Chip>
-            </span>
-          ))}
-          <span className="shrink-0 text-diff-add-ink">+{formatCount(file.additions)}</span>
-          <span className="shrink-0 text-diff-remove-ink">{`−${formatCount(file.deletions)}`}</span>
-        </button>
-      </div>
-      {folded ? (
-        lines > 0 ? (
-          <div data-diff-folded="" className="m-0 flex items-center gap-2 px-4 py-2 font-sans text-xs text-muted">
-            <span>
-              {lines > DIFF_LARGE_FILE_LINES ? "Large diff" : "Folded"} · {formatCount(lines)} lines
-            </span>
-            <Button variant="secondary" size="sm" onClick={() => setFolded(false)}>
-              Show it
-            </Button>
-          </div>
-        ) : null
-      ) : file.binary ? (
-        <Note>Binary file, not shown</Note>
-      ) : file.hunks.length === 0 ? (
-        <Note>{file.status === "added" || file.status === "deleted" ? "Empty file" : "No content changes"}</Note>
-      ) : (
-        file.hunks.map((hunk, i) => <Hunk key={i} hunk={hunk} mode={mode} digits={digits} />)
-      )}
+          <Button variant="secondary" size="sm" onClick={() => setFolded(false)}>
+            Show it
+          </Button>
+        </div>
+      ) : null}
     </section>
   )
 }

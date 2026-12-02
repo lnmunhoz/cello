@@ -17,8 +17,6 @@ export const buttonLook = variants(
       prompt: "justify-start gap-2.5 border border-line bg-raised font-normal text-ink hover:bg-hover",
       /** Pill suggestion chip under Chat home's centered composer. */
       promptChip: "border border-line bg-raised font-normal text-ink hover:bg-hover",
-      /** Compact disclosure row inside a stream (Cello chat folded reads). */
-      disclosure: "justify-start font-normal text-muted hover:bg-hover hover:text-ink",
       /** Floating scroll-to-latest pill button inside a ScrollArea; visibility driven by `data-visible`. */
       scrollToEnd:
         "pointer-events-none border border-line bg-raised text-muted opacity-0 shadow-pop transition-opacity duration-(--motion-fast) ease-motion-out hover:bg-hover hover:text-ink data-visible:pointer-events-auto data-visible:opacity-100",
@@ -35,8 +33,6 @@ export const buttonLook = variants(
       md: "h-8 rounded-md px-3 text-[13px]",
       /** As tall and wide as a row in a list it sits in. */
       row: "h-7 w-full rounded-md px-2 text-[13px]",
-      /** Compact full-width row (folded reads disclosure). */
-      rowSm: "h-6 w-full rounded-md px-1.5 text-xs",
       /** Padded full-width suggestion row. */
       prompt: "w-full rounded-md px-3 py-2 text-[13px]",
       /** Compact suggestion pill under Chat home's composer. */
