@@ -68,7 +68,10 @@ const names = Schema.Array(Schema.NonEmptyString)
 const batch = <S extends Schema.Top>(item: S) => Schema.Array(item).check(Schema.isMinLength(1), Schema.isMaxLength(25))
 
 const FileInput = Schema.Struct({
-  path: optional(Schema.NonEmptyString, "A file on this machine, absolute or from the server's folder. Only with `cello mcp` on your machine."),
+  path: optional(
+    Schema.NonEmptyString,
+    "A file under the folder `cello mcp` was started in, by its path from there; files elsewhere go as data. Only with `cello mcp` on your machine.",
+  ),
   data: optional(Schema.String, "The file's bytes, base64. Send with name."),
   name: optional(Schema.NonEmptyString, "The file's name with its extension, e.g. shot.png; links in the markdown find it by this name."),
 })

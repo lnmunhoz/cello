@@ -216,7 +216,7 @@ There are 20 tools: `cello_context`, `cello_search`, `cello_related`, `task_list
 - **They answer what the matching command prints,** plus its `--json` shape as structured content, with the `cello://` links to use in replies. A failure is the command's sentence, as an error result.
 - **`task_create` and `task_update` take a list** and stop at the first item that fails, reporting what was done, what failed and what never ran. Pass each task's `version` from `task_get` to `task_update`, and a change made since you read it is refused.
 - **`label_save` and `milestone_save` make the item** when no label or milestone has that name, and change it otherwise.
-- **Files** for `task_comment` and `doc_publish` go as `data` (base64) with a `name`, or as a `path` on this machine. Each one is capped like the CLI's.
+- **Files** for `task_comment` and `doc_publish` go as `data` (base64) with a `name`, or as a `path` from the folder `cello mcp` was started in. A path that leads outside that folder, by `..`, an absolute path or a link, is refused, so the board's token and other files stay off the board. Each file is capped like the CLI's.
 - **The server's instructions** are the workflow in short. This guide is the `cello://guide` resource.
 
 The machine's own commands (`init`, `start`, `service`, `remote`, `backup`, `restore`, `builds`, `open`) stay in the CLI.

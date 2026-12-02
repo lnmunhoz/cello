@@ -24,15 +24,41 @@ import { repoRootFor } from "./repo.ts"
 /** The protocol versions `cello mcp` speaks, newest first. */
 export const PROTOCOLS = [McpProtocol.v2025_11_25, McpProtocol.v2025_06_18, McpProtocol.v2025_03_26, McpProtocol.v2024_11_05] as const
 
-/** A file on this machine, from `cwd` when relative; a missing one or one over the cap fails with its sentence. */
+/**
+ * A file under `cwd` (the folder `cello mcp` runs in), by its path from there. Links are followed first, so nothing
+ * outside it goes up (the board's token sits in ~/.config). Read through one handle, capped on the bytes read, so a
+ * file that grows after a size check can't pass the cap. A missing, outside or too-big file fails with its sentence.
+ */
 export const readLocalFile = (cwd: string) => (file: string) =>
   Effect.try({
     try: () => {
-      const full = path.resolve(cwd, file)
-      const stat = fs.statSync(full, { throwIfNoEntry: false })
-      if (!stat?.isFile()) throw new CliFailure({ message: `There's no file at ${full}.` })
-      if (stat.size > MAX_ATTACHMENT_BYTES) throw new CliFailure({ message: tooBigText(path.basename(full), stat.size) })
-      return { path: full, bytes: new Uint8Array(fs.readFileSync(full)) }
+      const root = fs.realpathSync(cwd)
+      const wanted = path.resolve(cwd, file)
+      const missing = () => new CliFailure({ message: `There's no file at ${wanted}.` })
+      if (!fs.existsSync(wanted)) throw missing()
+      const full = fs.realpathSync(wanted)
+      const from = path.relative(root, full)
+      if (from.startsWith("..") || path.isAbsolute(from)) {
+        throw new CliFailure({
+          message: `${file} isn't under ${cwd}, the folder \`cello mcp\` runs in: only files there go up by path. Send another as data (base64) with its name.`,
+        })
+      }
+      const fd = fs.openSync(full, "r")
+      try {
+        if (!fs.fstatSync(fd).isFile()) throw missing()
+        const chunks: Buffer[] = []
+        let total = 0
+        for (let n = -1; n !== 0;) {
+          const chunk = Buffer.alloc(1024 * 1024)
+          n = fs.readSync(fd, chunk)
+          total += n
+          if (total > MAX_ATTACHMENT_BYTES) throw new CliFailure({ message: tooBigText(path.basename(full), Math.max(total, fs.fstatSync(fd).size)) })
+          chunks.push(chunk.subarray(0, n))
+        }
+        return { path: full, bytes: new Uint8Array(Buffer.concat(chunks)) }
+      } finally {
+        fs.closeSync(fd)
+      }
     },
     catch: (error) => error instanceof CliFailure ? error : new CliFailure({ message: `Can't read ${file}.` }),
   })
