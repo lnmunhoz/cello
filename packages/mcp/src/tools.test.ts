@@ -1,9 +1,12 @@
+import { CelloClient } from "@cello/client/client"
 import { CliFailure } from "@cello/client/output/errors"
+import { TaskActions } from "@cello/client/TaskActions"
 import { MAX_ATTACHMENT_BYTES } from "@cello/text/attachment"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
 import { LocalFiles, McpBoard } from "./McpBoard.ts"
-import { TOOLS, upload } from "./tools.ts"
+import { type Reply, TOOLS, upload } from "./tools.ts"
 
 /** A board that records what goes up and names each upload after its file. */
 const board = (sent: Array<[string, number]>) =>
@@ -57,4 +60,84 @@ describe("TOOLS", () => {
     }
     expect(TOOLS.filter((t) => t.kind === "destructive").map((t) => t.name)).toEqual(["task_archive", "label_archive", "doc_archive"])
   })
+})
+
+/** A connection the board closed before answering. */
+const lost = { _tag: "RpcClientError", reason: { _tag: "SocketCloseError" } }
+
+const task = (n: number, title = `Task ${n}`) =>
+  ({ id: `t${n}`, key: `CEL-${n}`, title, version: 1, statusId: "s1", labelIds: [], milestoneId: null, priority: "none" })
+
+/** The project CEL as `context` and `task.get` answer it, with one column. */
+const names = { project: { id: "p", key: "CEL" }, statuses: [{ id: "s1", name: "Backlog", category: "backlog", deletedAt: null, hidden: false }], labels: [], milestones: [] }
+
+/** Runs tool `name` on a fake board: `rpcs` answers each RPC, TaskActions is the real one over it. */
+const runTool = (name: string, input: unknown, rpcs: Record<string, (payload: any) => Effect.Effect<unknown, unknown>>) => {
+  const client = Layer.succeed(CelloClient)({ context: () => Effect.succeed(names), ...rpcs } as never)
+  return TOOLS.find((t) => t.name === name)!.run(input).pipe(
+    Effect.provide(Layer.mergeAll(TaskActions.layer, Layer.succeed(McpBoard)(board([]))).pipe(Layer.provideMerge(client))),
+  ) as Effect.Effect<Reply, unknown>
+}
+
+/** An RPC that answers the first `n` calls, then loses the connection. */
+const answersThenDrops = (n: number, answer: (payload: any, call: number) => unknown) => {
+  let calls = 0
+  return (payload: any) => Effect.suspend(() => (++calls > n ? Effect.fail(lost) : Effect.succeed(answer(payload, calls))))
+}
+
+describe("a batch whose connection drops part-way", () => {
+  it.effect("task_create reports the tasks it made, the one that may or may not exist, and the ones never tried", () =>
+    Effect.gen(function* () {
+      const reply = yield* runTool("task_create", { project: "CEL", items: ["A", "B", "C", "D", "E"].map((title) => ({ title })) }, {
+        "task.create": answersThenDrops(2, (p, n) => ({ result: task(n + 1, p.title), seq: n })),
+      })
+      expect(reply.isError).toBe(true)
+      expect(reply.data).toMatchObject({
+        done: [{ key: "CEL-2", title: "A" }, { key: "CEL-3", title: "B" }],
+        failed: { key: "C", message: `"C" may or may not have been created. Search for it before trying again.` },
+        notRun: ["D", "E"],
+      })
+    }))
+
+  it.effect("task_update and task_archive report what changed before the connection went", () =>
+    Effect.gen(function* () {
+      const get = ({ key }: { key: string }) => Effect.succeed({ ...names, task: task(Number(key.split("-")[1])) })
+      const updated = yield* runTool("task_update", { items: [1, 2, 3].map((n) => ({ key: `CEL-${n}`, title: "x" })) }, {
+        "task.get": get,
+        "task.update": answersThenDrops(1, (p) => ({ result: { ...task(Number(p.id.slice(1))), title: "x", version: 2 }, seq: 1 })),
+      })
+      expect(updated.data).toMatchObject({ done: [{ key: "CEL-1" }], failed: { key: "CEL-2", message: expect.stringContaining("may or may not have changed") }, notRun: ["CEL-3"] })
+      const archived = yield* runTool("task_archive", { keys: ["CEL-1", "CEL-2"] }, {
+        "task.get": get,
+        "task.archive": answersThenDrops(1, (p) => ({ result: task(Number(p.id.slice(1))), seq: 1 })),
+      })
+      expect(archived.data).toMatchObject({ done: [{ key: "CEL-1" }], failed: { key: "CEL-2" }, notRun: [] })
+    }))
+
+  it.effect("task_comment whose answer is lost says it may have gone in, rather than that the board can't be reached", () =>
+    Effect.gen(function* () {
+      const failure = yield* Effect.flip(runTool("task_comment", { key: "CEL-1", body: "Done" }, {
+        "task.get": () => Effect.succeed({ ...names, task: task(1) }),
+        "comment.add": () => Effect.fail(lost),
+      }))
+      expect(failure).toMatchObject({ _tag: "CliFailure", message: "CEL-1 may or may not have changed. Read it with task_get before trying again." })
+    }))
+})
+
+describe("doc_publish", () => {
+  it.effect("answers the published page and its link even when the board goes away right after", () =>
+    Effect.gen(function* () {
+      let published = false
+      const reply = yield* runTool("doc_publish", { body: "# Audit", project: "CEL" }, {
+        "label.list": () => (published ? Effect.fail(lost) : Effect.succeed({ project: names.project, labels: [] })),
+        "document.publish": () =>
+          Effect.sync(() => {
+            published = true
+            return { result: { slug: "audit", kind: "page", title: "Audit", version: 1, createdAt: 1, updatedAt: 1, tasks: [] }, seq: 1 }
+          }),
+      })
+      expect(reply.isError).toBeUndefined()
+      expect(reply.text).toContain("http://127.0.0.1:4747/CEL/pages/audit")
+      expect(reply.data.link).toMatch(/^cello:\/\//)
+    }))
 })

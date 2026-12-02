@@ -99,6 +99,8 @@ export const explain = (error: unknown, where: Where): string => {
       return `It was changed by ${e.changedBy} in the meantime. Run the command again.`
     case "HumanOnly":
       return `Only ${e.human} can ${e.action}.`
+    case "BoardTimeout":
+      return `${port === null ? `The board at ${endpoint.httpUrl}` : `Cello on 127.0.0.1:${port}`} didn't answer in time, so nothing was changed. Try again.`
     case "RpcClientError":
       // Connected, then cut off: the server stopped mid-command, and a write it had started still commits.
       if (["SocketCloseError", "SocketReadError", "SocketWriteError"].includes(e.reason?._tag ?? "")) {

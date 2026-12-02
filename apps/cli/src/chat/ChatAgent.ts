@@ -25,7 +25,7 @@ import * as Exit from "effect/Exit"
 import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
 import * as Stream from "effect/Stream"
-import type { TaskActions } from "@cello/client/TaskActions"
+import { limitsFor, type TaskActions } from "@cello/client/TaskActions"
 import { boardContext, type ChatScope } from "./boardContext.ts"
 import { type CanUseTool, type ChatQuery, ClaudeQuery, type Options, type QueryOptions, type SDKMessage, type SDKUserMessage } from "./ClaudeQuery.ts"
 import { claudeEnv } from "./env.ts"
@@ -34,7 +34,7 @@ import { type Preview, previewOf } from "./preview.ts"
 import { SYSTEM_PROMPT } from "./prompt.ts"
 import { chatFolder, itemsOf, seedText, threadsOf, threadTitle } from "./threads.ts"
 import { type ChatTool, readTools, startSummary, stringField, toolErrorText, ToolProblem, type WriteResult } from "./tools.ts"
-import { keptInput, limitsFor, parseWriteInput, type WriteInput, writeTools } from "./writeTools.ts"
+import { keptInput, parseWriteInput, type WriteInput, writeTools } from "./writeTools.ts"
 
 type Env = Readonly<Record<string, string | undefined>>
 type Found = Extract<ClaudeProbe, { kind: "found" }>

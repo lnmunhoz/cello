@@ -1,7 +1,7 @@
 // Cello's MCP tools (CEL-239): every board action the CLI has, as 20 tools. Each decodes its input (Effect Schema),
 // calls one TaskActions method or shared step (@cello/client/boardActions) or one RPC, and answers the text the CLI
 // prints plus the --json shape, with the cello:// links to put in replies. Failures are the CLI's sentences.
-import { batchResult, changeSummary, itemResultText } from "@cello/client/batch"
+import { batchResult, changeSummary, failureText, itemResultText } from "@cello/client/batch"
 import { archiveLabel, createLabel, createMilestone, editMilestone, findLabel, findMilestoneNamed, reactToComment, setMilestoneState, updateLabel } from "@cello/client/boardActions"
 import { CelloClient, newCommandId } from "@cello/client/client"
 import { archivedDocText, docListText, publishedText, replyLine } from "@cello/client/output/docs"
@@ -11,7 +11,7 @@ import { milestoneEditedText, milestoneLine, milestoneListText, milestoneShowTex
 import { relatedText } from "@cello/client/output/related"
 import { kindsOf, searchText } from "@cello/client/output/search"
 import { commentedText, contextText, createdText, reactedText, taskDetailText, taskListText } from "@cello/client/output/tasks"
-import { type ChangeItem, commandIds, TaskActions } from "@cello/client/TaskActions"
+import { type ChangeItem, commandIds, limitsFor, TaskActions } from "@cello/client/TaskActions"
 import { DocumentKind, LABEL_GROUPS, type ProjectRef } from "@cello/contract/entities"
 import type { UploadedFile } from "@cello/contract/rpcs"
 import type { ItemResult } from "@cello/domain/chat"
@@ -95,11 +95,17 @@ const pageLinks = (projectKey: string, slug: string) =>
     return { url, link: celloOpenLink(url, board.flavor) }
   })
 
+/** The project's key, for page links: read before a write, so a failed read never hides a write that went in. */
+const projectKeyOf = (ref: ProjectRef) => Effect.flatMap(CelloClient, (client) => Effect.map(client["label.list"]({ project: ref }), (list) => list.project.key))
+
 /** A link for each task key, by key. */
 const taskLinks = (keys: ReadonlyArray<string>) =>
   Effect.map(McpBoard, (board) => Object.fromEntries([...new Set(keys)].map((k) => [k, celloTaskLink(k, board.flavor)])))
 
 const now = Clock.currentTimeMillis
+
+/** Chat's limits, so a write whose answer is lost (the box restarting) is reported as may-or-may-not, with what went in before it. */
+const limits = limitsFor(undefined)
 
 /** The `name` of a base64 file, refused when it would point outside the upload ("../x", "a/b"). */
 const fileName = (name: string) =>
@@ -264,7 +270,7 @@ export const TOOLS: ReadonlyArray<CelloTool> = [
     Effect.fn("task_create")(function* (input) {
       const base = newCommandId()
       const ref = yield* projectOf(input.project)
-      const outcome = yield* (yield* TaskActions).create(commandIds.fromBase(base), { project: ref, items: input.items }).pipe(namesFailure())
+      const outcome = yield* (yield* TaskActions).create(commandIds.fromBase(base), { project: ref, items: input.items, limits }).pipe(namesFailure())
       const done = outcome.result.map(({ result: t }) => ({ key: t.key, title: t.title, summary: createdText(outcome.context, t) }))
       const board = yield* McpBoard
       return batchReply(batchResult(input.items.map((i) => i.title), done, outcome, base, (k) => celloTaskLink(k, board.flavor), board.explain))
@@ -297,7 +303,7 @@ export const TOOLS: ReadonlyArray<CelloTool> = [
       if (items.some((item) => Object.keys(item).length === 1)) return yield* new CliFailure({ message: "Each item changes something besides its key." })
       const expect = Object.fromEntries(input.items.flatMap((i) => (i.version === undefined ? [] : [[i.key, i.version]])))
       const base = newCommandId()
-      const outcome = yield* (yield* TaskActions).change(commandIds.fromBase(base), { items, expect }).pipe(namesFailure(true))
+      const outcome = yield* (yield* TaskActions).change(commandIds.fromBase(base), { items, expect, limits }).pipe(namesFailure(true))
       const done = outcome.result.map((changed, i) => ({ key: changed.detail.task.key, title: changed.detail.task.title, ...changeSummary(items[i]!, changed) }))
       const board = yield* McpBoard
       return batchReply(batchResult(items.map((i) => i.key.toUpperCase()), done, outcome, base, (k) => celloTaskLink(k, board.flavor), board.explain))
@@ -314,8 +320,8 @@ export const TOOLS: ReadonlyArray<CelloTool> = [
       // The key first, so a bad one fails before any file goes up.
       if (input.files?.length) yield* actions.get(input.key)
       const sent = yield* upload(input.files ?? [])
-      const outcome = yield* actions.comment(commandIds.fresh, { key: input.key, body: input.body ?? "", files: sent })
-      if (outcome.failed) return yield* Effect.fail(outcome.failed.error)
+      const outcome = yield* actions.comment(commandIds.fresh, { key: input.key, body: input.body ?? "", files: sent, limits })
+      if (outcome.failed) return yield* new CliFailure({ message: failureText(outcome.task.key, outcome.failed, false, (yield* McpBoard).explain) })
       const link = yield* taskLink(outcome.task.key)
       return linked(commentedText(outcome.task.key, sent.length), outcome.result ?? {}, { [outcome.task.key]: link }, link)
     }),
@@ -344,7 +350,7 @@ export const TOOLS: ReadonlyArray<CelloTool> = [
     { keys: batch(key) },
     Effect.fn("task_archive")(function* (input) {
       const base = newCommandId()
-      const outcome = yield* (yield* TaskActions).archive(commandIds.fromBase(base), { keys: input.keys })
+      const outcome = yield* (yield* TaskActions).archive(commandIds.fromBase(base), { keys: input.keys, limits })
       const done = outcome.result.map(({ result: t }) => ({ key: t.key, title: t.title, summary: `Archived ${t.key}` }))
       const board = yield* McpBoard
       return batchReply(batchResult(input.keys.map((k) => k.toUpperCase()), done, outcome, base, (k) => celloTaskLink(k, board.flavor), board.explain))
@@ -466,7 +472,7 @@ export const TOOLS: ReadonlyArray<CelloTool> = [
       const ref = yield* projectOf(input.project)
       const client = yield* CelloClient
       const doc = yield* client["document.get"]({ project: ref, slug: input.slug, ...(input.version === undefined ? {} : { version: input.version }) })
-      const { url, link } = yield* pageLinks((yield* client["label.list"]({ project: ref })).project.key, doc.slug)
+      const { url, link } = yield* pageLinks(yield* projectKeyOf(ref), doc.slug)
       return { text: doc.body, data: { ...doc, url, link, links: { [doc.slug]: link } } }
     }),
   ),
@@ -488,6 +494,7 @@ export const TOOLS: ReadonlyArray<CelloTool> = [
     Effect.fn("doc_publish")(function* (input) {
       const client = yield* CelloClient
       const ref = yield* projectOf(input.project)
+      const projectKey = yield* projectKeyOf(ref)
       const sent = yield* upload(input.files ?? [])
       const written = yield* client["document.publish"]({
         commandId: newCommandId(),
@@ -500,7 +507,7 @@ export const TOOLS: ReadonlyArray<CelloTool> = [
         ...(input.tasks?.length ? { taskKeys: input.tasks } : {}),
         ...(sent.length ? { files: sent } : {}),
       })
-      const { url, link } = yield* pageLinks((yield* client["label.list"]({ project: ref })).project.key, written.result.slug)
+      const { url, link } = yield* pageLinks(projectKey, written.result.slug)
       return { text: publishedText(written, url, link, sent.length), data: { ...written, url, link, links: { [written.result.slug]: link } } }
     }),
   ),
@@ -512,8 +519,9 @@ export const TOOLS: ReadonlyArray<CelloTool> = [
     Effect.fn("doc_archive")(function* (input) {
       const client = yield* CelloClient
       const ref = yield* projectOf(input.project)
+      const projectKey = yield* projectKeyOf(ref)
       const written = yield* client["document.archive"]({ commandId: newCommandId(), project: ref, slug: input.slug })
-      const { link } = yield* pageLinks((yield* client["label.list"]({ project: ref })).project.key, written.result.slug)
+      const { link } = yield* pageLinks(projectKey, written.result.slug)
       return linked(archivedDocText(written.result), written, { [written.result.slug]: link }, link)
     }),
   ),

@@ -91,6 +91,12 @@ export interface Limits {
   readonly signal?: AbortSignal
 }
 
+/**
+ * The limits chat and the MCP tools pass: an answer to each RPC within 10 s, no new RPC after 90 s (under the SDK's
+ * 120 s per call). A lost answer then becomes OutcomeUnknown, so a batch reports what it did before it.
+ */
+export const limitsFor = (signal: AbortSignal | undefined): Limits => ({ rpc: "10 seconds", total: "90 seconds", ...(signal ? { signal } : {}) })
+
 export interface CreateItem {
   readonly title: string
   readonly description?: string

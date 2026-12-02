@@ -12,7 +12,7 @@ import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import { z } from "zod"
 import { batchResult, changeSummary } from "@cello/client/batch"
-import { commandIds, type Limits, TaskActions } from "@cello/client/TaskActions"
+import { commandIds, type Limits, limitsFor, TaskActions } from "@cello/client/TaskActions"
 import { type Approval, NOT_APPROVED, type WriteTool } from "./policy.ts"
 import { type ChatTool, PRIORITIES, projectRef, type ToolDeps, toolErrorText, toolSignalOf, toolUseIdOf, type WriteResult } from "./tools.ts"
 
@@ -99,9 +99,6 @@ const KEEPERS: Keepers = {
 /** The input with only the rows left checked on the card. */
 export const keptInput = <T extends WriteTool>(tool: T, input: WriteInput<T>, kept: ReadonlyArray<number>): WriteInput<T> =>
   KEEPERS[tool](input, (list) => list.filter((_, i) => kept.includes(i)))
-
-/** Chat's limits: an answer to each RPC within 10 s, no new RPC after 90 s, both under the SDK's 120 s per call. */
-export const limitsFor = (signal: AbortSignal | undefined): Limits => ({ rpc: "10 seconds", total: "90 seconds", ...(signal ? { signal } : {}) })
 
 const UNCHECKED_NOTE = "Lucas unchecked these on the card, so they weren't changed. Don't retry them unless he asks."
 
