@@ -42,8 +42,11 @@ export interface FoundServer {
 /** The first Claude Code that takes servers over stdin (the SDK's `mcpServersDelivery: "initialize"`). */
 export const MCP_FLOOR = "2.1.326"
 
-/** A name Claude Code uses as is in its tools' names (`mcp__<name>__<tool>`), with no `__` that would blur where it ends. */
-const NAME = /^[A-Za-z0-9_-]{1,64}$/
+/**
+ * A name Claude Code uses as is in its tools' names (`mcp__<name>__<tool>`), with no `__`, and no `_` at either end,
+ * that would blur where it ends: `cello_` would read as `cello`.
+ */
+const NAME = /^[A-Za-z0-9-](?:[A-Za-z0-9_-]{0,62}[A-Za-z0-9-])?$/
 
 /** `.claude.json` in $CLAUDE_CONFIG_DIR when it's set, else in the home folder: where Claude Code keeps user-scope servers. */
 export const claudeConfigFile = (env: Env): string | null => {
@@ -67,7 +70,8 @@ const serverOf = (name: string, raw: unknown): FoundServer => {
   if (stdio !== null) {
     const { command, args, env } = stdio
     const config = { type: "stdio", command, ...(args ? { args: [...args] } : {}), ...(env ? { env: { ...env } } : {}), alwaysLoad: true } as const
-    return { name, transport: "stdio", summary: path.basename(command), config, problem: null }
+    // Only the program's name: a command line can carry its arguments, a token among them.
+    return { name, transport: "stdio", summary: path.basename(command.trim().split(/\s+/)[0]!), config, problem: null }
   }
   const remote = Option.getOrNull(decodeRemote(raw))
   const host = remote === null ? null : hostOf(remote.url)

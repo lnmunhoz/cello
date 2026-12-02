@@ -14,7 +14,11 @@ const CONFIG = {
   broken: { type: "http" },
   "bad name": { command: "x" },
   "a__b": { command: "x" },
+  cello_: { command: "x" },
+  _a: { command: "x" },
   Cello: { command: "x" },
+  flags: { command: "npx -y srv --token=sk-9" },
+  wrapped: { command: "/usr/bin/env API_KEY=sk-9 node x" },
 }
 
 describe("readServers: the user-scope MCP servers in Claude Code's config (CEL-241)", () => {
@@ -29,7 +33,11 @@ describe("readServers: the user-scope MCP servers in Claude Code's config (CEL-2
       { name: "broken", transport: null, summary: "", problem: "unsupported" },
       { name: "bad name", transport: null, summary: "", problem: "unsupported" },
       { name: "a__b", transport: null, summary: "", problem: "unsupported" },
+      { name: "cello_", transport: null, summary: "", problem: "unsupported" },
+      { name: "_a", transport: null, summary: "", problem: "unsupported" },
       { name: "Cello", transport: null, summary: "", problem: "reserved" },
+      { name: "flags", transport: "stdio", summary: "npx", problem: null },
+      { name: "wrapped", transport: "stdio", summary: "env", problem: null },
     ])
   })
 
@@ -45,6 +53,7 @@ describe("readServers: the user-scope MCP servers in Claude Code's config (CEL-2
     const list = serverList(found, found.map((s) => s.name), new Map())
     expect(JSON.stringify(list)).not.toContain(SECRET)
     expect(JSON.stringify(list)).not.toContain("--token")
+    expect(JSON.stringify(list)).not.toContain("sk-9")
   })
 
   it("a missing file, malformed JSON, or a config with no servers has none", () => {
