@@ -37,6 +37,10 @@ describe("stampFile", () => {
 })
 
 describe("appNotice", () => {
+  it("says nothing about a build folder's copy that was told to stay there (a trial beside the installed app)", () => {
+    expect(appNotice(facts({ execPath: `${DIST}/Contents/MacOS/Cello`, bundle: DIST, stayHere: true }))).toBeNull()
+  })
+
   it("says nothing while the app runs the build on disk, from /Applications", () => {
     expect(appNotice(facts())).toBeNull()
   })

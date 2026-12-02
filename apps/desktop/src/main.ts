@@ -280,6 +280,7 @@ function run() {
       installed: identity.installedApp,
       installedExec: executableOf(identity.installedApp, identity),
       installedExists: process.platform === "darwin" && fs.existsSync(identity.installedApp),
+      stayHere: process.env.CELLO_STAY_HERE === "1",
     })
     live()?.showAppNotice(notice && boardNotice(notice))
   }
