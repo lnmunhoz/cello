@@ -18,6 +18,7 @@
     "@cello/contract": "workspace:*",
     "@cello/domain": "workspace:*",
     "@cello/host": "workspace:*",
+    "@cello/mcp": "workspace:*",
     "@cello/release": "workspace:*",
     "@cello/server": "workspace:*",
     "@cello/text": "workspace:*",

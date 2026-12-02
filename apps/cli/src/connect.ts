@@ -8,10 +8,12 @@ import { APP_VERSION } from "@cello/release/version"
 import * as Console from "effect/Console"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
 import * as Predicate from "effect/Predicate"
+import * as Schema from "effect/Schema"
 import * as Socket from "effect/socket/Socket"
 import { CliEnv } from "./env.ts"
-import { CliFailure, explain, isCliFailure } from "./errors.ts"
+import { CliFailure, explain, isCliFailure, uploadRefused } from "./errors.ts"
 import { boxVersionVerdict, tlsFor, webSocketWithTls } from "./remote.ts"
 
 /** The `Authorization` header a remote board needs; none for the local server. */
@@ -24,6 +26,40 @@ export const boardSocket = (endpoint: Endpoint) => {
   return boardTls === undefined
     ? BunSocket.layerWebSocket(endpoint.wsUrl, options)
     : Socket.layerWebSocket(endpoint.wsUrl, options).pipe(Layer.provide(Layer.succeed(Socket.WebSocketConstructor)(webSocketWithTls(boardTls))))
+}
+
+/** `fetch` for a path on the board (`/uploads`), with the token and, for an https board, the CA the WebSocket uses. */
+export const boardFetch = (endpoint: Endpoint) => {
+  const boardTls = tlsFor(endpoint)
+  const tls = boardTls === undefined ? undefined : { ca: [...boardTls.ca] }
+  return (route: string, init: RequestInit = {}) => fetch(`${endpoint.httpUrl}${route}`, { ...init, headers: authHeaders(endpoint), tls })
+}
+
+/** What POST /uploads answers that the CLI reads: the upload's id (201), or why it was refused. */
+const UploadAnswer = Schema.Struct({ id: Schema.optional(Schema.String), reason: Schema.optional(Schema.String) })
+const decodeUploadAnswer = Schema.decodeUnknownOption(UploadAnswer)
+const NO_ANSWER: typeof UploadAnswer.Type = {}
+
+/**
+ * Sends a file's bytes to the board (POST /uploads, CEL-237), which may run on another machine, and answers the
+ * upload's id: a page or comment then names the file by its path and that upload. Same address, token and
+ * certificate as the WebSocket. A refusal or a board that can't be reached fails with its sentence.
+ */
+export const postUpload = (endpoint: Endpoint, now: () => number) => {
+  const post = boardFetch(endpoint)
+  return (name: string, body: BodyInit) =>
+    Effect.tryPromise({
+      try: async () => {
+        const response = await post(`/uploads?name=${encodeURIComponent(name)}`, { method: "POST", body })
+        const answer = Option.getOrElse(decodeUploadAnswer(await response.json().catch(() => null)), () => NO_ANSWER)
+        if (response.status === 201 && answer.id !== undefined) return answer.id
+        throw new CliFailure({ message: uploadRefused(endpoint, name, response.status, answer.reason) })
+      },
+      catch: (error) =>
+        isCliFailure(error)
+          ? error
+          : new CliFailure({ message: explain({ _tag: "RpcClientError", reason: { cause: error } }, { endpoint, now: now() }) }),
+    })
 }
 
 /**

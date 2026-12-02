@@ -29,6 +29,7 @@
         "@cello/contract": "workspace:*",
         "@cello/domain": "workspace:*",
         "@cello/host": "workspace:*",
+        "@cello/mcp": "workspace:*",
         "@cello/release": "workspace:*",
         "@cello/server": "workspace:*",
         "@cello/text": "workspace:*",
@@ -128,6 +129,17 @@
         "@cello/domain": "workspace:*",
       },
     },
+    "packages/mcp": {
+      "name": "@cello/mcp",
+      "dependencies": {
+        "@cello/client": "workspace:*",
+        "@cello/contract": "workspace:*",
+        "@cello/domain": "workspace:*",
+        "@cello/release": "workspace:*",
+        "@cello/text": "workspace:*",
+        "effect": "4.1.4",
+      },
+    },
     "packages/release": {
       "name": "@cello/release",
       "dependencies": {
@@ -218,6 +230,8 @@
     "@cello/domain": ["@cello/domain@workspace:packages/domain"],
 
     "@cello/host": ["@cello/host@workspace:packages/host"],
+
+    "@cello/mcp": ["@cello/mcp@workspace:packages/mcp"],
 
     "@cello/release": ["@cello/release@workspace:packages/release"],
 

@@ -8,6 +8,7 @@
 //   release  builds, versions, update channels. Pure; may import domain.
 //   host     Node and macOS only (server lock, launchd, log rotation). The web app never imports it.
 //   ui       the design system (packages/ui/AGENTS.md). React, @ui-sdk/react and lucide-react only; only the web app imports it.
+//   mcp      the MCP toolkit (CEL-239): CelloClient and the contract only, no node:, so the server can serve it too.
 
 import * as fs from "node:fs"
 import * as path from "node:path"
@@ -131,8 +132,8 @@ export const checkBoundaries = (root: string): ReadonlyArray<Violation> => {
       // 5. @cello/shared is gone, with no shim.
       if (cello === "@cello/shared") add("no-shared", `imports ${specifier}: @cello/shared no longer exists`)
 
-      // 1. The web app and the client run in a browser: no @cello/host, no node:.
-      if ((owner === "apps/web" || owner === "packages/client") && !isTest && file.includes("/src/")) {
+      // 1. The web app and the client run in a browser, and the MCP toolkit runs wherever a client does: no @cello/host, no node:.
+      if ((owner === "apps/web" || owner === "packages/client" || owner === "packages/mcp") && !isTest && file.includes("/src/")) {
         if (cello === "@cello/host") add("browser-no-host", `imports ${specifier}: ${owner} runs in a browser, @cello/host is Node and macOS only`)
         if (isNode(specifier)) add("browser-no-node", `imports ${specifier}: ${owner} runs in a browser`)
       }

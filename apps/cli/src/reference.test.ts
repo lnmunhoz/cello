@@ -65,7 +65,7 @@ describe("docs/cli.md and cello guide", () => {
     const reference = await Effect.runPromise(referenceFromCli)
     const doc = fs.readFileSync(DOC_PATH, "utf8")
     expect(withReference(doc, reference), "docs/cli.md is out of date: run `bun run docs:cli`").toBe(doc)
-    expect(fs.readFileSync(GUIDE_PATH, "utf8"), "apps/cli/src/guide.ts is out of date: run `bun run docs:cli`").toBe(guideModule(doc))
+    expect(fs.readFileSync(GUIDE_PATH, "utf8"), "packages/mcp/src/guide.ts is out of date: run `bun run docs:cli`").toBe(guideModule(doc))
   })
 
   it("documents a command that runs by itself and has subcommands too: cello backup and cello backup list", async () => {

@@ -1,5 +1,5 @@
 // The command reference at the end of docs/cli.md, rendered from every command's own --help, and
-// `cello guide`'s text (apps/cli/src/guide.ts), copied from docs/cli.md. `bun run docs:cli` writes
+// `cello guide`'s text (packages/mcp/src/guide.ts), copied from docs/cli.md. `bun run docs:cli` writes
 // both; reference.test.ts fails when either has drifted from the CLI.
 import * as path from "node:path"
 import * as BunServices from "@effect/platform-bun/BunServices"
@@ -9,7 +9,7 @@ import { CliEnv, run } from "./cli.ts"
 
 const ROOT = path.resolve(import.meta.dirname, "../../..")
 export const DOC_PATH = path.join(ROOT, "docs/cli.md")
-export const GUIDE_PATH = path.join(ROOT, "apps/cli/src/guide.ts")
+export const GUIDE_PATH = path.join(ROOT, "packages/mcp/src/guide.ts")
 
 const START = "<!-- cli-reference:start -->"
 const END = "<!-- cli-reference:end -->"
@@ -133,7 +133,7 @@ export const guideModule = (doc: string): string => {
   const escaped = doc.replaceAll("\\", String.raw`\\`).replaceAll("`", "\\`").replaceAll("${", "\\${")
   return [
     "// Generated from docs/cli.md by `bun run docs:cli`; edit docs/cli.md, not this file.",
-    "// `cello guide` prints it, so agents in any repository read the same reference.",
+    "// `cello guide` prints it, so agents in any repository read the same reference; `cello mcp` serves it too.",
     `export const GUIDE = \`${escaped}\``,
     "",
   ].join("\n")

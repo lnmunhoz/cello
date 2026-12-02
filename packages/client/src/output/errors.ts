@@ -2,6 +2,7 @@
 // say the same sentence. The board's other errors are explained by the caller (apps/cli/src/errors.ts' explain).
 import { milestoneProblem } from "@cello/domain/milestone"
 import { type NameKind, type NameProblem, nameProblemText } from "@cello/domain/names"
+import { MAX_ATTACHMENT_BYTES, megabytes } from "@cello/text/attachment"
 import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
 import * as Predicate from "effect/Predicate"
@@ -18,6 +19,9 @@ export const namedText = (problem: NameProblem) => `${nameProblemText(problem)}.
 
 /** Why a priority can't be read (@cello/domain/names' priorityOf missed). */
 export const priorityProblem = (name: string): string => `No priority "${name}". Use urgent, high, medium, low or none.`
+
+/** A file over the per-file cap: "shot.png is 30 MB; the limit is 25 MB." */
+export const tooBigText = (name: string, bytes: number): string => `${name} is ${megabytes(bytes)}; the limit is ${megabytes(MAX_ATTACHMENT_BYTES)}.`
 
 /** Names TaskActions couldn't find, in the words each command has always used; `task label` lists every unknown label. */
 export const namesFailure = (labelChange = false) => <A, E, R>(effect: Effect.Effect<A, E | NamesNotFound, R>) =>

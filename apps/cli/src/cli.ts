@@ -12,7 +12,7 @@ import { configPath, type Endpoint, localEndpoint } from "@cello/host/endpoint"
 import { homeOf, portOf } from "@cello/host/serverLock"
 import { BACKUPS_DIR } from "@cello/server/backup/BackupService"
 import { BackupFailed, backupOffline, listBackups, reasonOf, restore } from "@cello/server/backup/offline"
-import { ACCEPTED, MAX_ATTACHMENT_BYTES, megabytes } from "@cello/text/attachment"
+import { ACCEPTED, MAX_ATTACHMENT_BYTES } from "@cello/text/attachment"
 import { celloOpenLink } from "@cello/release/celloLink"
 import { pagePath } from "@cello/text/document"
 import { formatBytes } from "@cello/text/bytes"
@@ -32,23 +32,23 @@ import * as Flag from "effect/cli/Flag"
 import { commandIds, type Outcome, TaskActions } from "@cello/client/TaskActions"
 import { buildsText } from "./builds.ts"
 import { commentScreenshots, type ScreenshotFile } from "@cello/client/output/comments"
-import { authHeaders, connectTo, endpointOf } from "./connect.ts"
+import { boardFetch, connectTo, endpointOf, postUpload } from "./connect.ts"
 import { CliEnv, dataDirOf, flavorOf } from "./env.ts"
-import { explain, isCliFailure, uploadRefused } from "./errors.ts"
-import { CliFailure, namedText, namesFailure, priorityProblem } from "@cello/client/output/errors"
+import { explain } from "./errors.ts"
+import { CliFailure, namedText, namesFailure, priorityProblem, tooBigText } from "@cello/client/output/errors"
 import { editFields } from "./edit.ts"
 import { ago, andList, author, columns, localTime, type Names, plural, statusName } from "@cello/client/output/format"
 import { commentedText, contextText, createdText, labelsChangedText, reactedText, taskDetailText, taskListText } from "@cello/client/output/tasks"
 import { archivedDocText, docListText, publishedText, replyLine } from "@cello/client/output/docs"
 import { archiveLabel, createLabel, createMilestone, editMilestone, reactToComment, setMilestoneState, updateLabel } from "@cello/client/boardActions"
-import { GUIDE } from "./guide.ts"
+import { GUIDE } from "@cello/mcp/guide"
 import { identityHeaders } from "./identity.ts"
 import { labelArchivedText, labelArgs, labelLine, labelListText, labelUpdatedText, parseChanges, parseGroup } from "@cello/client/output/labels"
 import { milestoneEditedText, milestoneLine, milestoneListText, milestoneShowText, milestoneStateText, parseDue } from "@cello/client/output/milestones"
 import { openTarget } from "./open.ts"
 import { pageFiles } from "./pageFiles.ts"
 import { relatedText } from "@cello/client/output/related"
-import { clearRemote, diskFiles, parseRemote, pinnedRootFor, remoteStatusText, saveRemote, tlsFor } from "./remote.ts"
+import { clearRemote, diskFiles, parseRemote, pinnedRootFor, remoteStatusText, saveRemote } from "./remote.ts"
 import { kindsOf, searchText } from "@cello/client/output/search"
 import { repoRootFor } from "./repo.ts"
 import { installService, restartService, serviceStatus, uninstallService } from "./launchd.ts"
@@ -63,13 +63,6 @@ export const VERSION = APP_VERSION
 const versionText = (build: CliEnv["Service"]["build"]) => build ? `${build.version ?? VERSION} (build ${shortCommit(build.commit)})` : VERSION
 
 // ── running a call ──────────────────────────────────────────────────────────────────────────────
-
-/** `fetch` for a path on the board (`/uploads`), with the token and, for an https board, the CA the WebSocket uses. */
-const boardFetch = (endpoint: Endpoint) => {
-  const boardTls = tlsFor(endpoint)
-  const tls = boardTls === undefined ? undefined : { ca: [...boardTls.ca] }
-  return (route: string, init: RequestInit = {}) => fetch(`${endpoint.httpUrl}${route}`, { ...init, headers: authHeaders(endpoint), tls })
-}
 
 /** connectTo as this run's caller: the source and agent its environment names (identityHeaders). */
 const connectAsCli = <A, E, B = never>(
@@ -356,36 +349,20 @@ const saveScreenshots = (shots: ReadonlyArray<ScreenshotFile>) =>
 
 // ── uploads ─────────────────────────────────────────────────────────────────────────────────────
 
-/** What POST /uploads answers that the CLI reads: the upload's id (201), or why it was refused. */
-const UploadAnswer = Schema.Struct({ id: Schema.optional(Schema.String), reason: Schema.optional(Schema.String) })
-const decodeUploadAnswer = Schema.decodeUnknownOption(UploadAnswer)
-const NO_ANSWER: typeof UploadAnswer.Type = {}
-
 /**
  * Uploads files to this run's board (POST /uploads, CEL-237), which may run on another machine, so a page or
  * comment names each by its path and the upload holding its bytes. Same address, token and certificate as the
  * WebSocket. A missing file, a refused one or a board that can't be reached fails the command.
  */
 const uploader = Effect.gen(function* () {
-  const endpoint = yield* endpointOf
-  const { now } = yield* CliEnv
-  const post = boardFetch(endpoint)
+  const post = postUpload(yield* endpointOf, (yield* CliEnv).now)
   const send = (file: string) =>
-    Effect.tryPromise({
-      try: async () => {
-        const name = path.basename(file)
-        const stat = fs.statSync(file, { throwIfNoEntry: false })
-        if (!stat?.isFile()) throw new CliFailure({ message: `There's no file at ${file}.` })
-        if (stat.size > MAX_ATTACHMENT_BYTES) throw new CliFailure({ message: `${name} is ${megabytes(stat.size)}; the limit is ${megabytes(MAX_ATTACHMENT_BYTES)}.` })
-        const response = await post(`/uploads?name=${encodeURIComponent(name)}`, { method: "POST", body: Bun.file(file) })
-        const answer = Option.getOrElse(decodeUploadAnswer(await response.json().catch(() => null)), () => NO_ANSWER)
-        if (response.status === 201 && answer.id !== undefined) return { path: file, upload: answer.id }
-        throw new CliFailure({ message: uploadRefused(endpoint, name, response.status, answer.reason) })
-      },
-      catch: (error) =>
-        isCliFailure(error)
-          ? error
-          : new CliFailure({ message: explain({ _tag: "RpcClientError", reason: { cause: error } }, { endpoint, now: now() }) }),
+    Effect.gen(function* () {
+      const name = path.basename(file)
+      const stat = fs.statSync(file, { throwIfNoEntry: false })
+      if (!stat?.isFile()) return yield* new CliFailure({ message: `There's no file at ${file}.` })
+      if (stat.size > MAX_ATTACHMENT_BYTES) return yield* new CliFailure({ message: tooBigText(name, stat.size) })
+      return { path: file, upload: yield* post(name, Bun.file(file)) }
     })
   return (files: ReadonlyArray<string>) => Effect.forEach(files, send)
 })

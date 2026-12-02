@@ -1,5 +1,5 @@
 // Generated from docs/cli.md by `bun run docs:cli`; edit docs/cli.md, not this file.
-// `cello guide` prints it, so agents in any repository read the same reference.
+// `cello guide` prints it, so agents in any repository read the same reference; `cello mcp` serves it too.
 export const GUIDE = `# The cello CLI
 
 Cello is a local task board. The \`cello\` command reads and changes it, for you and for any agent or script you run. This page has the ideas, the usual workflow, examples, the errors and every command with its flags. \`cello guide\` prints the same page.
