@@ -167,16 +167,27 @@ export const latestTag = (cwd: string, options: { readonly stable?: boolean } = 
 const FIELD = "\u001f"
 const RECORD = "\u001e"
 
+// A pull request merged on GitHub: `Merge pull request #9 from owner/branch`, its title the body's first line.
+const PULL_REQUEST_MERGE = /^Merge pull request #\d+ from \S+$/
+
+/** A pull request's merge on main as a `merge:` commit, titled by the pull request (its subject when it has no title). */
+const asMerge = (subject: string, body: string): string => {
+  if (!PULL_REQUEST_MERGE.test(subject)) return subject
+  const title = body.trim().split("\n")[0]?.trim()
+  return `merge: ${title || subject}`
+}
+
 /** Main's own commits (first parents) since `from` (a tag), or the whole history; each merge with its branch's subjects. */
 export const readCommits = (cwd: string, from: string | null): Commit[] => {
   const range = from ? `${from}..HEAD` : "HEAD"
-  const log = git(cwd, ["log", "--first-parent", `--format=%H${FIELD}%P${FIELD}%ad${FIELD}%s${RECORD}`, "--date=short", range])
+  const log = git(cwd, ["log", "--first-parent", `--format=%H${FIELD}%P${FIELD}%ad${FIELD}%s${FIELD}%b${RECORD}`, "--date=short", range])
   return log
     .split(RECORD)
     .map((record) => record.trim())
     .filter(Boolean)
     .map((record) => {
-      const [sha = "", parents = "", date = "", subject = ""] = record.split(FIELD)
+      const [sha = "", parents = "", date = "", written = "", body = ""] = record.split(FIELD)
+      const subject = asMerge(written, body)
       const [first, second] = parents.split(" ")
       if (!second) return { sha, date, subject }
       const branch = git(cwd, ["log", "--format=%s", `${first}..${second}`]).split("\n").filter(Boolean)
