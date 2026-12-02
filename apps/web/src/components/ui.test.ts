@@ -1,6 +1,6 @@
 // What @cello/ui adds on top of the library, rendered to markup. It lives here because packages/ui may import
 // only React, @ui-sdk/react and lucide-react, and rendering needs react-dom (scripts/boundaries.ts).
-import { Button, ButtonLink, Checkbox, Collapsible, CollapsibleChevron, CollapsiblePanel, CollapsibleTrigger, FacetOption, Field, Input, Switch } from "@cello/ui"
+import { Button, ButtonLink, Checkbox, Collapsible, CollapsibleChevron, CollapsiblePanel, CollapsibleTrigger, FacetOption, Field, Input, Select, Switch } from "@cello/ui"
 import { createElement as h, isValidElement, type ReactElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it } from "vitest"
@@ -108,9 +108,11 @@ describe("a control with the library's hidden form input", () => {
     ["Checkbox", () => h(Checkbox, { checked: true, "aria-label": "CEL-1" })],
     ["FacetOption", () => h(FacetOption, { id: "label-bug", name: "bug", checked: "on", count: 3, onToggle: () => {} })],
     ["Switch", () => h(Switch, { checked: true, "aria-label": "Show agent cursors" })],
+    // Settings → Labels: a group chip on every label row, in a page that scrolls.
+    ["Select", () => h(Select, { variant: "chip", label: "bug group", value: "type", options: [{ value: "type", label: "Type" }], onValueChange: () => {} })],
   ])("%s keeps it inside a positioned box", (_, element) => {
     const html = renderToStaticMarkup(element())
-    expect(html).toMatch(/<input[^>]*aria-hidden="true"/)
-    expect(html).toMatch(/^<(span|div) class="relative[ "][^>]*>[\s\S]*<input[^>]*>[\s\S]*<\/\1>$/)
+    expect(html).toMatch(/<(input|textarea)[^>]*aria-hidden="true"/)
+    expect(html).toMatch(/^<(span|div) class="relative[ "][^>]*>[\s\S]*<(input|textarea)[^>]*>[\s\S]*<\/\1>$/)
   })
 })
