@@ -23,8 +23,13 @@ import {
   isApprovalMode,
   isChatEffort,
   isChatModel,
+  MAX_MCP_SERVERS,
   parseChatCommand,
   parseChatEvent,
+  type ServerChoice,
+  type ServerSwitch,
+  widened,
+  withSwitch,
 } from "@cello/domain/chat"
 import { isRecord } from "@cello/domain/record"
 
@@ -72,12 +77,6 @@ const OFF: ChatEvent = { kind: "status", status: "off", detail: null, claude: nu
 
 const ndjson = (command: ChatCommand) => `${JSON.stringify(command)}\n`
 
-/** The MCP servers switched on, and those of them whose reads run without asking. */
-export interface ServerChoice {
-  readonly names: ReadonlyArray<string>
-  readonly reads: ReadonlyArray<string>
-}
-
 export interface ServerQuestion {
   readonly message: string
   readonly detail: string
@@ -87,17 +86,18 @@ const READS_RISK = "A read can still send data out, for example by fetching a we
 
 /**
  * What the desktop asks before a change to the servers goes ahead, or null when it needs no asking: only switching a
- * server on, or letting its reads run without asking, widens what chat may do.
+ * server on, or letting its reads run without asking, widens what chat may do. It names every server it widens.
  */
 export const serverQuestion = (before: ServerChoice, after: ServerChoice): ServerQuestion | null => {
-  const on = after.names.filter((name) => !before.names.includes(name))
-  const reads = after.reads.filter((name) => after.names.includes(name) && !before.reads.includes(name))
+  const { on, reads } = widened(before, after)
   if (on.length === 0 && reads.length === 0) return null
+  const turnOn = `Turn on ${on.join(", ")} in Cello chat`
+  const letReads = (verb: string) => `${verb} reads from ${reads.join(", ")} run without asking`
   const details: string[] = []
-  if (on.length > 0) details.push("Claude in Cello chat can then call its tools. Each call shows you a card first, unless you let its reads run without asking.")
-  if (reads.length > 0) details.push(`Calls that the server marks read-only will run without a card. ${READS_RISK}`)
+  if (on.length > 0) details.push(`Claude in Cello chat can then call the tools of ${on.join(", ")}. Each call shows you a card first, unless you let its reads run without asking.`)
+  if (reads.length > 0) details.push(`Calls that ${reads.join(", ")} ${reads.length === 1 ? "marks" : "mark"} read-only will run without a card. ${READS_RISK}`)
   return {
-    message: on.length > 0 ? `Turn on ${on.join(", ")} in Cello chat?` : `Let reads from ${reads.join(", ")} run without asking?`,
+    message: on.length === 0 ? `${letReads("Let")}?` : reads.length === 0 ? `${turnOn}?` : `${turnOn}, and ${letReads("let")}?`,
     detail: details.join("\n\n"),
   }
 }
@@ -158,7 +158,7 @@ export class ChatHost {
   #instructions: string
   #mcpServers: ReadonlyArray<string>
   #mcpReads: ReadonlyArray<string>
-  /** Server changes go one at a time: each is judged against the one before, after its dialog. */
+  /** Server switches go one at a time: each applies to the servers as the one before left them, after its dialog. */
   #serversChanging: Promise<void> = Promise.resolve()
   #state: ChatState
   /** Strictly increasing stamp on every emitted event; snapshots carry the seq they were taken at. */
@@ -205,7 +205,9 @@ export class ChatHost {
     if (command.kind === "setApprovalMode") return this.#setApprovalMode(command.mode)
     if (command.kind === "setModel") return this.#setModel(command.model, command.effort)
     if (command.kind === "setInstructions") return this.#setInstructions(command.text)
-    if (command.kind === "setMcpServers") return this.#setMcpServers({ names: command.names, reads: command.reads })
+    if (command.kind === "switchMcpServer") return this.#switchMcpServer(command)
+    // ChatHost's own to the child: a page's would skip the dialog.
+    if (command.kind === "setMcpServers") return
     if (!this.#enabled) return this.#emit(OFF)
     const fresh = this.#child === null
     const child = this.#ensure()
@@ -309,24 +311,25 @@ export class ChatHost {
   }
 
   /**
-   * Names only; the child answers with the list as it stands (`mcpServers`). One that widens what chat may do waits
-   * for the desktop's dialog; a cancel says the current choice again, so the panel's switch goes back.
+   * One switch, applied to the servers as they stand when its turn comes. One that widens what chat may do waits for
+   * the desktop's dialog; a cancel, or one past the most servers, says the servers as they stand, so the panel's switch
+   * goes back. Every switch is answered with one `mcpServersChanged`.
    */
-  #setMcpServers(choice: ServerChoice): void {
-    const change = async () => {
-      const names = choice.names
-      const reads = choice.reads.filter((n) => names.includes(n))
-      const question = serverQuestion({ names: this.#mcpServers, reads: this.#mcpReads }, { names, reads })
-      if (question !== null && !(await this.#options.confirm(question).catch(() => false))) {
-        return this.#emit({ kind: "mcpServersChanged", names: this.#mcpServers, reads: this.#mcpReads })
-      }
-      this.#mcpServers = names
-      this.#mcpReads = reads
+  #switchMcpServer(change: ServerSwitch): void {
+    const apply = async () => {
+      const before = { names: this.#mcpServers, reads: this.#mcpReads }
+      const after = withSwitch(before, change)
+      const question = serverQuestion(before, after)
+      const refused = after.names.length > MAX_MCP_SERVERS || (question !== null && !(await this.#options.confirm(question).catch(() => false)))
+      if (refused) return this.#emit({ kind: "mcpServersChanged", names: this.#mcpServers, reads: this.#mcpReads })
+      this.#mcpServers = after.names
+      this.#mcpReads = after.reads
       this.#save()
-      this.#emit({ kind: "mcpServersChanged", names, reads })
-      this.#child?.write(ndjson({ kind: "setMcpServers", names, reads }))
+      this.#emit({ kind: "mcpServersChanged", ...after })
+      this.#child?.write(ndjson({ kind: "setMcpServers", ...after }))
     }
-    this.#serversChanging = this.#serversChanging.then(change)
+    // One that throws (the window gone mid-emit) doesn't stop the ones after it.
+    this.#serversChanging = this.#serversChanging.then(apply).catch(() => {})
   }
 
   #setEnabled(on: boolean): void {

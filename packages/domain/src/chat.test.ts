@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { applyChatEvent, CARD_CANCELLED, CARD_CLOSED, type ChatEvent, type ChatState, EXTERNAL_DENIED, initialChatState, isExternalApproval, isSessionId, isWriteDenial, type ItemResult, NOT_APPROVED, parseChatCommand, parseChatEvent, parseItemResult, withChatDefaults } from "./chat.ts"
+import { applyChatEvent, CARD_CANCELLED, CARD_CLOSED, type ChatEvent, type ChatState, EXTERNAL_DENIED, initialChatState, isExternalApproval, isSessionId, isWriteDenial, type ItemResult, NOT_APPROVED, parseChatCommand, parseChatEvent, parseItemResult, widened, withChatDefaults, withSwitch } from "./chat.ts"
 
 const SESSION = "6f1c2a52-3b5e-4c43-9d8e-1a2b3c4d5e6f"
 const OTHER = "0b9e6a1c-8d7f-4e3a-b2c1-a1b2c3d4e5f6"
@@ -331,6 +331,8 @@ describe("the user's MCP servers and custom instructions (CEL-241)", () => {
       { kind: "setMcpServers", names: [], reads: [] },
       { kind: "setMcpServers", names: ["mcpproxy", "github"], reads: ["github"] },
       { kind: "refreshMcpServers" },
+      { kind: "switchMcpServer", name: "mcpproxy", which: "server", on: true },
+      { kind: "switchMcpServer", name: "mcpproxy", which: "reads", on: false },
     ]) expect(parseChatCommand(ok), JSON.stringify(ok)).toEqual(ok)
     for (const bad of [
       { kind: "setInstructions", text: "x".repeat(8_001) },
@@ -340,7 +342,27 @@ describe("the user's MCP servers and custom instructions (CEL-241)", () => {
       { kind: "setMcpServers", names: Array.from({ length: 51 }, (_, i) => `s${i}`), reads: [] },
       { kind: "setMcpServers", names: ["mcpproxy"], reads: [true] },
       { kind: "setMcpServers", names: ["mcpproxy"] },
+      { kind: "switchMcpServer", name: "", which: "server", on: true },
+      { kind: "switchMcpServer", name: "mcpproxy", which: "all", on: true },
+      { kind: "switchMcpServer", name: "mcpproxy", which: "server" },
     ]) expect(parseChatCommand(bad), JSON.stringify(bad)).toBeNull()
+  })
+
+  it("a switch changes the choice it's given: off takes a server's reads with it, and reads need the server on", () => {
+    const none = { names: [], reads: [] }
+    const on = withSwitch(none, { name: "proxy", which: "server", on: true })
+    expect(on).toEqual({ names: ["proxy"], reads: [] })
+    const reads = withSwitch(on, { name: "proxy", which: "reads", on: true })
+    expect(reads).toEqual({ names: ["proxy"], reads: ["proxy"] })
+    expect(withSwitch(reads, { name: "proxy", which: "reads", on: false })).toEqual({ names: ["proxy"], reads: [] })
+    expect(withSwitch(reads, { name: "proxy", which: "server", on: false })).toEqual(none)
+    expect(withSwitch(none, { name: "proxy", which: "reads", on: true })).toEqual(none)
+    expect(withSwitch(reads, { name: "proxy", which: "server", on: true })).toEqual(reads)
+  })
+
+  it("widened: the servers switched on, and those whose reads now run without asking", () => {
+    expect(widened({ names: ["a"], reads: [] }, { names: ["a", "b"], reads: ["a"] })).toEqual({ on: ["b"], reads: ["a"] })
+    expect(widened({ names: ["a", "b"], reads: ["a"] }, { names: ["a"], reads: [] })).toEqual({ on: [], reads: [] })
   })
 
   it("a server config never travels in a command: setMcpServers drops anything but names", () => {

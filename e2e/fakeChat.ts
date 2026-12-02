@@ -2,6 +2,7 @@
 // emits and whose commands it reads back. Never the real app: the chat child doesn't run here.
 import type { ChatCommand, ChatEvent, ChatState } from "../packages/domain/src/chat.ts"
 import { initialChatState } from "../packages/domain/src/chat.ts"
+import { CHAT_FEATURES } from "../packages/domain/src/chatFeatures.ts"
 import type { Page } from "@playwright/test"
 
 declare global {
@@ -18,7 +19,7 @@ declare global {
  * Injects a scripted `window.celloDesktop.chat` bridge before the page boots. `features: null` plays an app from
  * before CEL-241, which says nothing of what its chat knows.
  */
-export const installFakeChat = async (page: Page, initial: ChatState = initialChatState, { features = ["mcp"] }: { features?: string[] | null } = {}) => {
+export const installFakeChat = async (page: Page, initial: ChatState = initialChatState, { features = [...CHAT_FEATURES] }: { features?: string[] | null } = {}) => {
   await page.addInitScript(({ snap, features }: { snap: ChatState; features: string[] | null }) => {
     const STORAGE_KEY = "__fakeChatSnapshot"
     let currentSnap = snap

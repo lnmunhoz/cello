@@ -57,6 +57,32 @@ const ServerNames = Schema.Array(ServerName).check(Schema.isMaxLength(MAX_MCP_SE
  * or a name chat can't load; `reserved` named `cello`, which is Cello's own; `missing` switched on but gone from
  * the config; `outdated` switched on, but the Claude Code found is too old to load it.
  */
+/** The MCP servers switched on, and those of them whose reads run without asking. */
+export interface ServerChoice {
+  readonly names: ReadonlyArray<string>
+  readonly reads: ReadonlyArray<string>
+}
+
+/** One of Settings' switches flipped (`switchMcpServer`). */
+export interface ServerSwitch {
+  readonly name: string
+  readonly which: "server" | "reads"
+  readonly on: boolean
+}
+
+/** `choice` with one switch flipped: a server switched off loses its reads too, and reads count only for a server on. */
+export const withSwitch = (choice: ServerChoice, { name, which, on }: ServerSwitch): ServerChoice => {
+  const without = (list: ReadonlyArray<string>) => list.filter((n) => n !== name)
+  if (which === "reads") return { names: choice.names, reads: on && choice.names.includes(name) ? [...without(choice.reads), name] : without(choice.reads) }
+  return on ? { names: [...without(choice.names), name], reads: choice.reads } : { names: without(choice.names), reads: without(choice.reads) }
+}
+
+/** What `after` lets chat do that `before` didn't: servers switched on, and servers whose reads now run without asking. */
+export const widened = (before: ServerChoice, after: ServerChoice) => ({
+  on: after.names.filter((name) => !before.names.includes(name)),
+  reads: after.reads.filter((name) => after.names.includes(name) && !before.reads.includes(name)),
+})
+
 export const McpServerInfo = Schema.Struct({
   name: Schema.String,
   transport: Schema.NullOr(Schema.Literals(["stdio", "http", "sse"])),
@@ -99,11 +125,18 @@ export const ChatCommand = Schema.Union([
   /** Added after Cello's own prompt, from the next message on (CEL-241). ChatHost saves it. Empty: none. */
   Schema.Struct({ kind: Schema.Literal("setInstructions"), text: Schema.String.check(Schema.isMaxLength(MAX_INSTRUCTIONS)) }),
   /**
-   * The MCP servers switched on, by name, from the next message on (CEL-241). ChatHost saves it. Only names: the
-   * child loads each from the user's Claude Code config, so no command can hand it a command line, URL or header.
+   * ChatHost's to the child: the MCP servers switched on, by name, from the next message on (CEL-241). Only names:
+   * the child loads each from the user's Claude Code config, so no command can hand it a command line, URL or header.
+   * `reads`: the servers whose calls that only read run without a card ("Reads run without asking"); only names in
+   * `names` count. ChatHost ignores one from a board page, which sends `switchMcpServer`.
    */
-  /** `reads`: the servers whose calls that only read run without a card ("Reads run without asking"); only names in `names` count. */
   Schema.Struct({ kind: Schema.Literal("setMcpServers"), names: ServerNames, reads: ServerNames }),
+  /**
+   * One of Settings' switches (CEL-241): a server (`server`) or its "Reads run without asking" (`reads`), on or off.
+   * ChatHost's own: it applies the change to the servers as they stand, after its dialog when it widens what chat may
+   * do, saves them and tells the child.
+   */
+  Schema.Struct({ kind: Schema.Literal("switchMcpServer"), name: ServerName, which: Schema.Literals(["server", "reads"]), on: Schema.Boolean }),
   /** Reads the Claude Code config again and says what it found (an `mcpServers` event). */
   Schema.Struct({ kind: Schema.Literal("refreshMcpServers") }),
 ])

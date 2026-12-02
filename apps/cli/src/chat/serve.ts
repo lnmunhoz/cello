@@ -50,8 +50,9 @@ export const dispatch = (agent: ChatAgent["Service"], command: ChatCommand): Eff
       return agent.setMcpServers(command.names, command.reads)
     case "refreshMcpServers":
       return agent.refreshMcpServers()
-    // setEnabled is ChatHost's own.
+    // setEnabled and switchMcpServer are ChatHost's own.
     case "setEnabled":
+    case "switchMcpServer":
       return Effect.void
   }
 }

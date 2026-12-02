@@ -2,7 +2,7 @@
 // chat child found in Claude Code's config, each with a switch, and saves the instructions; in the thread, a call to
 // one of those servers has its own row, and one that doesn't run at once waits on a card showing its input as text.
 import type { ChatState, ExternalApproval } from "../packages/domain/src/chat.ts"
-import { EXTERNAL_DENIED, initialChatState } from "../packages/domain/src/chat.ts"
+import { EXTERNAL_DENIED, initialChatState, MAX_MCP_SERVERS } from "../packages/domain/src/chat.ts"
 import { caption, expect, seedProject, test, uniqueKey } from "./fixtures.ts"
 import { emit, installFakeChat, sentCommands } from "./fakeChat.ts"
 
@@ -46,22 +46,27 @@ test("Settings → Chat: the servers from Claude Code's config with a switch eac
   await expect(servers).toContainText("Every call asks you first, in Auto too, unless you let a server's reads run without asking.")
   await expect(servers.locator("[data-chat-mcp-reads]")).toHaveCount(0)
 
-  await caption(page, "Switching one on sends its name only; the app answers once its own dialog says yes")
+  await caption(page, "Switching one on sends that one switch, by name; until the app's own dialog is answered, every switch waits")
   await proxy.getByRole("switch", { name: "Use mcpproxy in chat" }).click()
-  expect((await sentCommands(page)).filter((c) => c.kind === "setMcpServers")).toEqual([{ kind: "setMcpServers", names: ["mcpproxy"], reads: [] }])
+  expect((await sentCommands(page)).filter((c) => c.kind === "switchMcpServer")).toEqual([{ kind: "switchMcpServer", name: "mcpproxy", which: "server", on: true }])
+  await expect(proxy.getByRole("switch", { name: "Use mcpproxy in chat" })).toBeChecked()
+  await expect(proxy.getByRole("switch", { name: "Use mcpproxy in chat" })).toBeDisabled()
+  await expect(servers.locator('[data-chat-mcp-server="notes"]').getByRole("switch")).toBeDisabled()
   await emit(page, { kind: "mcpServersChanged", names: ["mcpproxy"], reads: [] })
+  await expect(servers.locator('[data-chat-mcp-server="notes"]').getByRole("switch")).toBeEnabled()
 
   await caption(page, "A server on gets a second switch, off at first: its reads run without asking, with the risk said under it")
   const reads = proxy.locator("[data-chat-mcp-reads]")
   await expect(reads.getByRole("switch", { name: "Reads run without asking" })).not.toBeChecked()
   await expect(reads).toContainText("A read can still send data out, for example by fetching a web address. Turn this on only for servers you trust.")
   await reads.getByRole("switch", { name: "Reads run without asking" }).click()
-  expect((await sentCommands(page)).filter((c) => c.kind === "setMcpServers").at(-1)).toEqual({ kind: "setMcpServers", names: ["mcpproxy"], reads: ["mcpproxy"] })
+  expect((await sentCommands(page)).filter((c) => c.kind === "switchMcpServer").at(-1)).toEqual({ kind: "switchMcpServer", name: "mcpproxy", which: "reads", on: true })
   await expect(reads.getByRole("switch", { name: "Reads run without asking" })).toBeChecked()
 
-  await caption(page, "The app's dialog was cancelled: it says the choice as it stands, and the switch goes back")
+  await caption(page, "The app's dialog was cancelled: it says the servers as they stand, and the switch goes back")
   await emit(page, { kind: "mcpServersChanged", names: ["mcpproxy"], reads: [] })
   await expect(reads.getByRole("switch", { name: "Reads run without asking" })).not.toBeChecked()
+  await expect(reads.getByRole("switch", { name: "Reads run without asking" })).toBeEnabled()
   await emit(page, {
     kind: "mcpServers",
     servers: [
@@ -99,6 +104,20 @@ test("Settings → Chat in an app from before MCP servers: one line asks for an 
   await expect(settings.locator("[data-chat-mcp-servers]")).toHaveCount(0)
   await expect(settings.locator("[data-chat-instructions]")).toHaveCount(0)
   expect((await sentCommands(page)).filter((c) => c.kind === "refreshMcpServers")).toEqual([])
+})
+
+test("Settings → Chat with the most servers on: the switches that are off are disabled, and a line says why", async ({ page }) => {
+  const names = Array.from({ length: MAX_MCP_SERVERS }, (_, i) => `s${i}`)
+  await installFakeChat(page, { ...READY, mcpServers: names })
+  await page.goto("/settings")
+  const servers = page.locator("[data-chat-settings] [data-chat-mcp-servers]")
+  await emit(page, {
+    kind: "mcpServers",
+    servers: [...names, "one-more"].map((name) => ({ name, transport: "stdio" as const, summary: name, status: name === "one-more" ? ("off" as const) : ("waiting" as const) })),
+  })
+  await expect(servers.locator("[data-chat-mcp-full]")).toHaveText(`Chat can use at most ${MAX_MCP_SERVERS} servers. Switch one off to turn on another.`)
+  await expect(servers.locator('[data-chat-mcp-server="one-more"]').getByRole("switch")).toBeDisabled()
+  await expect(servers.locator('[data-chat-mcp-server="s0"]').getByRole("switch", { name: "Use s0 in chat" })).toBeEnabled()
 })
 
 test("thread: a read runs in its own row, a write waits on a card with its input as text; Deny and Run answer it", async ({ page, cello }) => {

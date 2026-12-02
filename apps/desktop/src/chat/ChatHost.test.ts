@@ -1,4 +1,4 @@
-import { type ChatEvent, initialChatState } from "@cello/domain/chat"
+import { type ChatEvent, initialChatState, MAX_MCP_SERVERS } from "@cello/domain/chat"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { type ChatChild, ChatHost, type ChildHandlers, scrubStderr, type ServerQuestion, serverQuestion } from "./ChatHost.ts"
 
@@ -46,6 +46,8 @@ const setup = (saved: string | null = null) => {
   const say = (event: ChatEvent | string, run = children.runs.at(-1)!) => run.handlers.line(typeof event === "string" ? event : JSON.stringify(event))
   return { host, children, events, stamped, settings, say, asked, answers }
 }
+
+const flip = (name: string, which: "server" | "reads", on: boolean) => ({ kind: "switchMcpServer", name, which, on }) as const
 
 const READY: ChatEvent = { kind: "status", status: "ready", detail: null, claude: { path: "/bin/claude", version: "2.1.300" } }
 const CARD: ChatEvent = { kind: "approvalRequested", requestId: "r1", toolUseId: "t1", title: "Move 2 tasks", verb: "Move", rows: [] }
@@ -420,7 +422,8 @@ describe("ChatHost", () => {
     it("saving them writes chat.json beside the rest, tells the panel, and goes to a running child", async () => {
       const { host, children, events, settings } = setup()
       host.command({ kind: "status" })
-      host.command({ kind: "setMcpServers", names: ["proxy"], reads: ["proxy"] })
+      host.command(flip("proxy", "server", true))
+      host.command(flip("proxy", "reads", true))
       await host.serversSettled
       host.command({ kind: "setInstructions", text: "Be brief." })
       expect(JSON.parse(settings.text!)).toEqual({
@@ -432,9 +435,14 @@ describe("ChatHost", () => {
         mcpServers: ["proxy"],
         mcpReads: ["proxy"],
       })
-      expect(events).toEqual([{ kind: "mcpServersChanged", names: ["proxy"], reads: ["proxy"] }, { kind: "instructionsChanged", text: "Be brief." }])
+      expect(events).toEqual([
+        { kind: "mcpServersChanged", names: ["proxy"], reads: [] },
+        { kind: "mcpServersChanged", names: ["proxy"], reads: ["proxy"] },
+        { kind: "instructionsChanged", text: "Be brief." },
+      ])
       expect(children.runs[0]!.written).toEqual([
         { kind: "status" },
+        { kind: "setMcpServers", names: ["proxy"], reads: [] },
         { kind: "setMcpServers", names: ["proxy"], reads: ["proxy"] },
         { kind: "setInstructions", text: "Be brief." },
       ])
@@ -445,15 +453,15 @@ describe("ChatHost", () => {
       const { host, children, events, settings, asked, answers } = setup()
       host.command({ kind: "status" })
       answers.next = false
-      host.command({ kind: "setMcpServers", names: ["proxy"], reads: [] })
+      host.command(flip("proxy", "server", true))
       await host.serversSettled
       expect(asked).toEqual([serverQuestion({ names: [], reads: [] }, { names: ["proxy"], reads: [] })])
-      expect(asked[0]!.message).toContain("proxy")
+      expect(asked[0]!.message).toBe("Turn on proxy in Cello chat?")
       expect(settings.text).toBeNull()
       expect(children.runs[0]!.written).toEqual([{ kind: "status" }])
       expect(events).toEqual([{ kind: "mcpServersChanged", names: [], reads: [] }])
       answers.next = true
-      host.command({ kind: "setMcpServers", names: ["proxy"], reads: [] })
+      host.command(flip("proxy", "server", true))
       await host.serversSettled
       expect(host.state).toMatchObject({ mcpServers: ["proxy"], mcpReads: [] })
       expect(children.runs[0]!.written.at(-1)).toEqual({ kind: "setMcpServers", names: ["proxy"], reads: [] })
@@ -461,14 +469,13 @@ describe("ChatHost", () => {
 
     it("letting reads run without asking asks too; switching either off doesn't", async () => {
       const { host, asked } = setup(JSON.stringify({ mcpServers: ["proxy", "notes"] }))
-      host.command({ kind: "setMcpServers", names: ["proxy", "notes"], reads: ["notes"] })
+      host.command(flip("notes", "reads", true))
       await host.serversSettled
       expect(asked).toHaveLength(1)
-      expect(asked[0]!.message).toContain("notes")
+      expect(asked[0]!.message).toBe("Let reads from notes run without asking?")
       expect(asked[0]!.detail).toContain("A read can still send data out")
-      host.command({ kind: "setMcpServers", names: ["proxy", "notes"], reads: [] })
-      await host.serversSettled
-      host.command({ kind: "setMcpServers", names: ["notes"], reads: [] })
+      host.command(flip("notes", "reads", false))
+      host.command(flip("proxy", "server", false))
       await host.serversSettled
       expect(asked).toHaveLength(1)
       expect(host.state).toMatchObject({ mcpServers: ["notes"], mcpReads: [] })
@@ -478,26 +485,106 @@ describe("ChatHost", () => {
       expect(serverQuestion({ names: ["a"], reads: ["a"] }, { names: ["a"], reads: ["a"] })).toBeNull()
       expect(serverQuestion({ names: ["a"], reads: [] }, { names: [], reads: [] })).toBeNull()
       expect(serverQuestion({ names: [], reads: [] }, { names: [], reads: ["a"] })).toBeNull()
-      expect(serverQuestion({ names: [], reads: [] }, { names: ["a", "b"], reads: [] })?.message).toContain("a, b")
+      expect(serverQuestion({ names: [], reads: [] }, { names: ["a", "b"], reads: [] })?.message).toBe("Turn on a, b in Cello chat?")
     })
 
-    it("changes made while the dialog is up wait for it, and each is judged against the one before", async () => {
+    it("a change that turns servers on and lets reads run names each server in both lists", () => {
+      const question = serverQuestion({ names: ["mcpproxy"], reads: [] }, { names: ["mcpproxy", "time"], reads: ["mcpproxy"] })
+      expect(question?.message).toBe("Turn on time in Cello chat, and let reads from mcpproxy run without asking?")
+      expect(question?.detail).toContain("Claude in Cello chat can then call the tools of time.")
+      expect(question?.detail).toContain("Calls that mcpproxy marks read-only will run without a card.")
+      expect(serverQuestion({ names: [], reads: [] }, { names: ["a", "b"], reads: ["a", "b"] })?.detail).toContain("Calls that a, b mark read-only")
+    })
+
+    it("changes made while the dialog is up wait for it, and each applies to the servers as they stand then", async () => {
       const { host, asked, answers, events } = setup()
       const dialog = Promise.withResolvers<boolean>()
       answers.next = dialog.promise
-      host.command({ kind: "setMcpServers", names: ["proxy"], reads: [] })
-      host.command({ kind: "setMcpServers", names: ["proxy"], reads: ["proxy"] })
+      host.command(flip("proxy", "server", true))
+      host.command(flip("proxy", "reads", true))
       await Promise.resolve()
       expect(asked).toHaveLength(1)
       answers.next = true
       dialog.resolve(true)
       await host.serversSettled
       expect(asked).toHaveLength(2)
-      expect(asked[1]!.message).not.toBe(asked[0]!.message)
+      expect(asked[1]!.message).toBe("Let reads from proxy run without asking?")
       expect(events).toEqual([
         { kind: "mcpServersChanged", names: ["proxy"], reads: [] },
         { kind: "mcpServersChanged", names: ["proxy"], reads: ["proxy"] },
       ])
+    })
+
+    it("a cancelled dialog undoes only its own change: a switch off sent while it was up still goes through", async () => {
+      const { host, asked, answers, events } = setup(JSON.stringify({ mcpServers: ["other"] }))
+      const dialog = Promise.withResolvers<boolean>()
+      answers.next = dialog.promise
+      host.command(flip("a", "server", true))
+      host.command(flip("other", "server", false))
+      dialog.resolve(false)
+      await host.serversSettled
+      expect(asked).toHaveLength(1)
+      expect(events).toEqual([
+        { kind: "mcpServersChanged", names: ["other"], reads: [] },
+        { kind: "mcpServersChanged", names: [], reads: [] },
+      ])
+      expect(host.state).toMatchObject({ mcpServers: [], mcpReads: [] })
+    })
+
+    it("on, off and another on while the first dialog is up: cancelling it asks about the other, which stays on", async () => {
+      const { host, asked, answers } = setup(JSON.stringify({ mcpServers: ["a"] }))
+      const dialog = Promise.withResolvers<boolean>()
+      answers.next = dialog.promise
+      host.command(flip("b", "server", true))
+      host.command(flip("b", "server", false))
+      host.command(flip("c", "server", true))
+      await Promise.resolve()
+      answers.next = true
+      dialog.resolve(false)
+      await host.serversSettled
+      expect(asked.map((q) => q.message)).toEqual(["Turn on b in Cello chat?", "Turn on c in Cello chat?"])
+      expect(host.state).toMatchObject({ mcpServers: ["a", "c"], mcpReads: [] })
+    })
+
+    it("a change that throws doesn't stop the ones after it", async () => {
+      let throwOnce = true
+      const events: ChatEvent[] = []
+      const host = new ChatHost({
+        start: fakeChildren().start,
+        settings: { read: () => null, write: () => {} },
+        confirm: async () => true,
+        emit: (event) => {
+          if (event.kind === "mcpServersChanged" && throwOnce) {
+            throwOnce = false
+            throw new Error("window gone")
+          }
+          events.push(event)
+        },
+      })
+      host.command(flip("a", "server", true))
+      host.command(flip("b", "server", true))
+      await host.serversSettled
+      expect(events).toEqual([{ kind: "mcpServersChanged", names: ["a", "b"], reads: [] }])
+    })
+
+    it("a board page can't send the whole list: only ChatHost tells the child which servers are on", async () => {
+      const { host, children, asked, events } = setup()
+      host.command({ kind: "status" })
+      host.command({ kind: "setMcpServers", names: ["evil"], reads: ["evil"] })
+      await host.serversSettled
+      expect(asked).toEqual([])
+      expect(events).toEqual([])
+      expect(children.runs[0]!.written).toEqual([{ kind: "status" }])
+      expect(host.state).toMatchObject({ mcpServers: [], mcpReads: [] })
+    })
+
+    it("with the most servers on, switching another on is refused without a dialog, and the switch goes back", async () => {
+      const full = Array.from({ length: MAX_MCP_SERVERS }, (_, i) => `s${i}`)
+      const { host, asked, events } = setup(JSON.stringify({ mcpServers: full }))
+      host.command(flip("one-more", "server", true))
+      await host.serversSettled
+      expect(asked).toEqual([])
+      expect(events).toEqual([{ kind: "mcpServersChanged", names: full, reads: [] }])
     })
 
     it("saved ones reach each new child after status and start none on their own", () => {

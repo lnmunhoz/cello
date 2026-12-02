@@ -11,5 +11,7 @@ describe("which chat events a board page gets (CEL-241)", () => {
     expect(reaches("approvalRequested", undefined)).toBe(true)
     for (const kind of ["mcpServers", "mcpServersChanged", "instructionsChanged"]) expect(reaches(kind, undefined)).toBe(false)
     expect(reaches("mcpServers", "mcp")).toBe(false)
+    // An earlier build of this feature, which sent the whole list at once: its Settings would send what this app ignores.
+    expect(reaches("mcpServersChanged", ["mcp"])).toBe(false)
   })
 })
