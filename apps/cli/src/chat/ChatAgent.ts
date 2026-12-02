@@ -11,6 +11,7 @@
 // Every SDK call can fail (a deleted transcript, a claude that exits): each becomes an `error` event with a short
 // sentence of ours, never claude's own error text, which can carry its stderr and an apiKeyHelper's output.
 import { messageOf } from "@cello/domain/error"
+import { createHash } from "node:crypto"
 import * as fs from "node:fs"
 import { CelloClient } from "@cello/client/client"
 import type { BoardState } from "@cello/client/sync/applyEvents"
@@ -166,8 +167,8 @@ export interface ChatConfig {
   readonly emit: (event: ChatEvent) => void
   readonly findClaude: () => Promise<ClaudeProbe>
   readonly signIn: () => SignIn
-  /** The MCP servers in the user's Claude Code config (mcpServers.ts `readServers`), read at each query's start. */
-  readonly readMcpServers: () => ReadonlyArray<FoundServer>
+  /** The MCP servers in the user's Claude Code config (mcpServers.ts `serverReader`), read at each message. */
+  readonly readMcpServers: () => Promise<ReadonlyArray<FoundServer>>
   readonly now: () => number
   readonly timeZone: string
 }
@@ -220,7 +221,9 @@ interface Live {
   effort: ChatEffort
   /** The user's servers it loaded. */
   readonly servers: ReadonlyArray<string>
-  /** The instructions and server names it started with: a change to either needs a new query. */
+  /** Every server in the config when it started, for Settings' list once claude says how each connected. */
+  readonly found: ReadonlyArray<FoundServer>
+  /** What it started with (fixedOf): a change to any of it needs a new query. */
   readonly fixed: string
   /** Calls to the user's servers canUseTool saw: one that ran without it ends the session. */
   readonly asked: Set<string>
@@ -253,8 +256,13 @@ const STATUS_TEXT = {
 
 const otherError = (message: string): ChatEvent => ({ kind: "error", error: "other", message, resetsAt: null })
 
-/** How a query's instructions and servers read, to tell when they changed. */
-const fixedOf = (instructions: string, servers: ReadonlyArray<string>) => JSON.stringify([instructions, [...servers].sort()])
+/**
+ * What a query is fixed to, to tell when it changed: the instructions, each server's config as loaded (a fixed URL,
+ * a new token, `claude mcp add`) and whether claude could take them (`claude update`). A hash, so the configs'
+ * secrets sit in no field of ours.
+ */
+const fixedOf = (instructions: string, servers: Readonly<Record<string, ServerConfig>>, canLoad: boolean) =>
+  createHash("sha256").update(JSON.stringify([instructions, Object.entries(servers).sort(([a], [b]) => a.localeCompare(b)), canLoad])).digest("hex")
 
 /** Claude Code's word for a server's state, as Settings shows it. */
 const serverStatus = (status: string): McpServerInfo["status"] =>
@@ -429,11 +437,22 @@ export class ChatAgent extends Context.Service<ChatAgent, {
         return decision.behavior === "card" ? approve(decision.tool, input, options.toolUseID, options.signal) : decision
       }
 
-      /** Settings' list of the user's servers, from the config as it is now. */
-      const emitServers = () => {
+      /** Settings' list of the user's servers in `found`, the config as it was read. */
+      const emitServers = (found: ReadonlyArray<FoundServer>) => {
         const outdated = claude !== null && !atLeast(claude.version, MCP_FLOOR)
-        emit({ kind: "mcpServers", servers: serverList(config.readMcpServers(), serverNames, serverStatuses, outdated) })
+        emit({ kind: "mcpServers", servers: serverList(found, serverNames, serverStatuses, outdated) })
       }
+
+      /**
+       * What a query on `found` loads now, from the config as it is: older claudes can't take servers over stdin and
+       * would fail to start, so they get none (Settings says so).
+       */
+      const planFor = (found: Found) =>
+        Effect.map(Effect.promise(config.readMcpServers), (all) => {
+          const canLoad = atLeast(found.version, MCP_FLOOR)
+          const servers = canLoad ? chosenServers(all, serverNames) : {}
+          return { all, servers, fixed: fixedOf(instructions, servers, canLoad) }
+        })
 
       /**
        * A query's options on the picked model and effort, or on `on` (the sign-in check runs on the defaults), with
@@ -544,7 +563,7 @@ export class ChatAgent extends Context.Service<ChatAgent, {
             if (handle.servers.length === 0) return
             // A server that didn't connect doesn't stop the chat: Settings and the thread say which.
             for (const s of m.mcp_servers) if (handle.servers.includes(s.name)) serverStatuses.set(s.name, serverStatus(s.status))
-            emitServers()
+            emitServers(handle.found)
             return
           }
           case "stream_event": {
@@ -629,11 +648,10 @@ export class ChatAgent extends Context.Service<ChatAgent, {
 
       const startQuery = Effect.fn("ChatAgent.startQuery")(function* (found: Found, extra: Partial<Options>) {
         const input = inbox()
-        // Older claudes can't take servers over stdin and would fail to start: they get none (Settings says so).
-        const servers = atLeast(found.version, MCP_FLOOR) ? chosenServers(config.readMcpServers(), serverNames) : {}
+        const { all, servers, fixed } = yield* planFor(found)
         let self: Live | null = null
         const query = yield* sdkCall(() => sdk.query(input.messages, optionsFor(found, extra, { model, effort }, servers, () => self)), "Claude Code didn't start.")
-        const handle: Live = { query, input, closed: false, model, effort, servers: Object.keys(servers), fixed: fixedOf(instructions, serverNames), asked: new Set() }
+        const handle: Live = { query, input, closed: false, model, effort, servers: Object.keys(servers), found: all, fixed, asked: new Set() }
         self = handle
         live = handle
         yield* Effect.forkIn(pump(handle), scope)
@@ -670,7 +688,7 @@ export class ChatAgent extends Context.Service<ChatAgent, {
           try: async (signal) => {
             const input = inbox()
             const on = { model: DEFAULT_MODEL, effort: DEFAULT_EFFORT }
-            const probe: Live = { query: sdk.query(input.messages, optionsFor(found, { persistSession: false }, on)), input, closed: false, ...on, servers: [], fixed: "", asked: new Set() }
+            const probe: Live = { query: sdk.query(input.messages, optionsFor(found, { persistSession: false }, on)), input, closed: false, ...on, servers: [], found: [], fixed: "", asked: new Set() }
             signal.addEventListener("abort", () => closeHandle(probe))
             try {
               return await probe.query.accountInfo()
@@ -758,7 +776,7 @@ export class ChatAgent extends Context.Service<ChatAgent, {
        * that down, closed and started again on the same thread. New instructions or servers always start it again.
        */
       const onPicked = Effect.fn("ChatAgent.onPicked")(function* (found: Found, handle: Live, firstText: string) {
-        if (handle.fixed !== fixedOf(instructions, serverNames)) {
+        if (handle.fixed !== (yield* planFor(found)).fixed) {
           if (live === handle) live = null
           closeHandle(handle)
           return yield* queryFor(found, firstText)
@@ -840,11 +858,11 @@ export class ChatAgent extends Context.Service<ChatAgent, {
       const setMcpServers = Effect.fn("ChatAgent.setMcpServers")(function* (names: ReadonlyArray<string>) {
         serverNames = names
         serverStatuses.clear()
-        emitServers()
+        emitServers(yield* Effect.promise(config.readMcpServers))
       })
 
       const refreshMcpServers = Effect.fn("ChatAgent.refreshMcpServers")(function* () {
-        emitServers()
+        emitServers(yield* Effect.promise(config.readMcpServers))
       })
 
       /** Switches the panel to `id`: nothing changes until everything it needs was read. */

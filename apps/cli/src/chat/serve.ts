@@ -16,7 +16,7 @@ import { CliEnv, flavorOf, stderrLogger } from "../env.ts"
 import { CliFailure } from "../errors.ts"
 import { ChatAgent } from "./ChatAgent.ts"
 import { ClaudeQuery } from "./ClaudeQuery.ts"
-import { readServers } from "./mcpServers.ts"
+import { serverReader } from "./mcpServers.ts"
 import { jsonLines, ndjsonLine, TOO_LONG } from "./ndjson.ts"
 
 /** One command to the agent method that answers it. */
@@ -101,7 +101,7 @@ export const serve = Effect.gen(function* () {
     emit,
     findClaude: () => findClaude(env),
     signIn: () => signInSettings(env),
-    readMcpServers: () => readServers(env),
+    readMcpServers: serverReader(env),
     now,
     timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
   }).pipe(Layer.provide(TaskActions.layer), Layer.provide(ClaudeQuery.layer))

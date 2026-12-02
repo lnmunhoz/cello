@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { chosenServers, claudeConfigFile, readServers, serverList } from "./mcpServers.ts"
+import { chosenServers, claudeConfigFile, readServers, serverList, serverReader } from "./mcpServers.ts"
 
 const SECRET = "sk-fake-secret-1234"
 
@@ -70,6 +70,33 @@ describe("readServers: the user-scope MCP servers in Claude Code's config (CEL-2
     expect(claudeConfigFile({ HOME: "/home/me" })).toBe("/home/me/.claude.json")
     expect(claudeConfigFile({ HOME: "/home/me", CLAUDE_CONFIG_DIR: "/cfg" })).toBe("/cfg/.claude.json")
     expect(claudeConfigFile({})).toBeNull()
+  })
+})
+
+describe("serverReader: the config read again only when it changed (CEL-241)", () => {
+  it("parses once per mtime and size, again after a change, and a file that's gone has none", async () => {
+    let stat: { mtimeMs: number; size: number } | null = { mtimeMs: 1, size: 10 }
+    let reads = 0
+    const read = serverReader({ HOME: "/home/me" }, {
+      stat: async () => {
+        if (stat === null) throw Object.assign(new Error("no file"), { code: "ENOENT" })
+        return stat
+      },
+      read: async (file) => {
+        reads++
+        expect(file).toBe("/home/me/.claude.json")
+        return JSON.stringify({ mcpServers: { local: { command: `server-${reads}` } } })
+      },
+    })
+    expect((await read()).map((s) => s.summary)).toEqual(["server-1"])
+    expect((await read()).map((s) => s.summary)).toEqual(["server-1"])
+    expect(reads).toBe(1)
+    stat = { mtimeMs: 2, size: 10 }
+    expect((await read()).map((s) => s.summary)).toEqual(["server-2"])
+    stat = { mtimeMs: 2, size: 11 }
+    expect((await read()).map((s) => s.summary)).toEqual(["server-3"])
+    stat = null
+    expect(await read()).toEqual([])
   })
 })
 

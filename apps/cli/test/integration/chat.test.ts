@@ -265,7 +265,7 @@ const setup = (
         emit: recorded.emit,
         findClaude: options.findClaude ?? (async () => CLAUDE),
         signIn: () => ({ env: { ANTHROPIC_BASE_URL: "https://gateway.example", ANTHROPIC_AUTH_TOKEN: "sk-secret-token" }, apiKeyHelper: "~/bin/key" }),
-        readMcpServers: (): ReadonlyArray<FoundServer> => readServers({ HOME: dataDir }, () => JSON.stringify({ mcpServers: options.servers ?? {} })),
+        readMcpServers: async (): Promise<ReadonlyArray<FoundServer>> => readServers({ HOME: dataDir }, () => JSON.stringify({ mcpServers: options.servers ?? {} })),
         now: () => Date.UTC(2026, 11, 1, 5, 0),
         timeZone: "Asia/Bangkok",
       }).pipe(Layer.provide(TaskActions.layer), Layer.provide(Layer.succeed(ClaudeQuery)(claude.service)), Layer.provide(Layer.succeed(CelloClient)(chatClient))),
@@ -1637,6 +1637,25 @@ describe("Cello chat with the user's MCP servers (CEL-241)", () => {
       expect(second!.options.systemPrompt).toMatch(/The user's instructions[^\n]*:\nAnswer in Portuguese\.$/)
       expect(Object.keys(third!.options.userServers)).toEqual(["local"])
       expect(third!.options.systemPrompt).toContain("Answer in Portuguese.")
+    }).pipe(Effect.scoped))
+
+  it.live("a server changed in Claude Code's config starts a new query at the next message; none changed reuses it", () =>
+    Effect.gen(function* () {
+      const servers = { proxy: { ...SERVERS.proxy } }
+      const { agent, claude, next, send } = yield* setup([reply("One."), reply("Two."), reply("Three.")], { servers })
+      yield* agent.setMcpServers(["proxy"])
+      yield* send("First")
+      yield* next("turnEnded")
+      servers.proxy.url = "https://mcp.example.com/v2"
+      yield* send("Second")
+      yield* next("turnEnded")
+      yield* send("Third")
+      yield* next("turnEnded")
+      const [first, second] = claude.chats()
+      expect(claude.chats()).toHaveLength(2)
+      expect(first!.closed).toBe(true)
+      expect(second!.options.userServers.proxy).toMatchObject({ url: "https://mcp.example.com/v2" })
+      expect(second!.texts).toHaveLength(2)
     }).pipe(Effect.scoped))
 
   it.live("a Claude Code too old to take servers loads none, and Settings says so", () =>

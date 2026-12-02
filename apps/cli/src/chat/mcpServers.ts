@@ -5,6 +5,7 @@
 // name, a transport and a summary: the command's name or the URL's host, never its arguments, env or headers.
 import * as path from "node:path"
 import * as fs from "node:fs"
+import * as fsp from "node:fs/promises"
 import type { McpServerInfo } from "@cello/domain/chat"
 import { isRecord } from "@cello/domain/record"
 import * as Option from "effect/Option"
@@ -80,19 +81,54 @@ const serverOf = (name: string, raw: unknown): FoundServer => {
   return { name, transport: remote.type, summary: host, config, problem: null }
 }
 
-/** The servers in Claude Code's config, in its order; none when the file is missing or isn't JSON. */
-export const readServers = (env: Env, readFile: (file: string) => string = (file) => fs.readFileSync(file, "utf8")): ReadonlyArray<FoundServer> => {
-  const file = claudeConfigFile(env)
-  if (file === null) return []
+/** The servers in a `.claude.json`'s text, in its order; none when it isn't JSON. */
+const parseServers = (text: string): ReadonlyArray<FoundServer> => {
   let parsed: unknown
   try {
-    parsed = JSON.parse(readFile(file))
+    parsed = JSON.parse(text)
   } catch {
     return []
   }
   const servers = isRecord(parsed) ? parsed.mcpServers : undefined
   if (!isRecord(servers) || Array.isArray(servers)) return []
   return Object.entries(servers).map(([name, raw]) => serverOf(name, raw))
+}
+
+/** The servers in Claude Code's config, in its order; none when the file is missing or isn't JSON. */
+export const readServers = (env: Env, readFile: (file: string) => string = (file) => fs.readFileSync(file, "utf8")): ReadonlyArray<FoundServer> => {
+  const file = claudeConfigFile(env)
+  if (file === null) return []
+  try {
+    return parseServers(readFile(file))
+  } catch {
+    return []
+  }
+}
+
+/**
+ * readServers for each message: `.claude.json` is often several MB, so it is read and parsed again only when its
+ * mtime or size changed, and never on the event loop.
+ */
+export const serverReader = (
+  env: Env,
+  files: { stat(file: string): Promise<{ readonly mtimeMs: number; readonly size: number }>; read(file: string): Promise<string> } = {
+    stat: (file) => fsp.stat(file),
+    read: (file) => fsp.readFile(file, "utf8"),
+  },
+): () => Promise<ReadonlyArray<FoundServer>> => {
+  let last: { readonly mtimeMs: number; readonly size: number; readonly servers: ReadonlyArray<FoundServer> } | null = null
+  return async () => {
+    const file = claudeConfigFile(env)
+    if (file === null) return []
+    try {
+      const { mtimeMs, size } = await files.stat(file)
+      if (last?.mtimeMs !== mtimeMs || last.size !== size) last = { mtimeMs, size, servers: parseServers(await files.read(file)) }
+      return last.servers
+    } catch {
+      last = null
+      return []
+    }
+  }
 }
 
 /** The configs a query loads: the names switched on that the config has and chat can load. */
