@@ -16,7 +16,7 @@
     "test:docker:desktop": "bun scripts/test-in-docker.ts desktop",
     "test:docker:server": "docker build -q -f docker/server.Dockerfile -t cello-server:test . && CELLO_SERVER_IMAGE=cello-server:test bun --bun vitest run scripts/docker/server.smoke.test.ts",
     "typecheck": "tsc -p .",
-    "check:effect": "effect-tsgo diagnostics --project tsconfig.json",
+    "check:effect": "effect-tsgo diagnostics --project tsconfig.json --strict",
     "lint": "bun scripts/lint.ts",
     "lint:fix": "bun scripts/lint.ts --fix",
     "docs:cli": "bun apps/cli/scripts/docs.ts",

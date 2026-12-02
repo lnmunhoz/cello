@@ -8,6 +8,7 @@
 import * as SqliteMigrator from "@effect/sql-sqlite-bun/SqliteMigrator"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
 import * as SqlClient from "effect/sql/SqlClient"
 import * as EventStore from "../../events/EventStore.ts"
 import * as Migrations from "../Migrations.ts"
@@ -172,7 +173,7 @@ describe("migration 0024_milestones", () => {
       expect(yield* sql`SELECT * FROM events ORDER BY seq`).toEqual(events)
       expect(yield* sql`PRAGMA foreign_key_check`).toEqual([])
       expect(yield* sql`PRAGMA integrity_check`).toEqual([{ integrity_check: "ok" }])
-    }).pipe(Effect.provide(EventStore.layer), Effect.provide(Sqlite.layer(":memory:"))))
+    }).pipe(Effect.provide(EventStore.layer.pipe(Layer.provideMerge(Sqlite.layer(":memory:"))))))
 
   it.effect("a board with no Milestone labels gets the table and the column, and nothing else changes", () =>
     Effect.gen(function* () {

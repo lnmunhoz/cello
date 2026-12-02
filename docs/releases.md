@@ -83,7 +83,7 @@ people download and the one built from this repo live side by side on the human'
    - the root package.json's version matches the latest tag (nobody bumped it by hand)
    - the first release (no tag yet) is `minor` or an exact version, never a patch: 0.2.0 must become 0.3.0, not 0.2.1
    - when it will deploy: the `cello` on your PATH is this checkout's `apps/cli/dist/cello`
-2. **Checks:** `bun run typecheck`, `bun run lint`, `bun run check:effect`, then `bun run test` (`RELEASE_CHECKS` in `scripts/release/plan.ts`). A failure stops it before anything is written.
+2. **Checks:** `bun run typecheck`, `bun run lint`, `bun run check:effect`, then `bun run test` (`RELEASE_CHECKS` in `scripts/release/plan.ts`). A failure stops it before anything is written. `check:effect` runs Effect's diagnostics with `--strict`: an error or a warning fails it, a message (a suggestion) doesn't.
 3. **Bumps** the version everywhere it lives (`scripts/release/version.ts`). The root `package.json` is the one source of truth; the release writes the same version to `APP_VERSION` in `packages/release/src/version.ts` (what `cello --version`, the sidebar footer and backup manifests report) and to every workspace `package.json` that has a `version` (today `apps/desktop`, which electron-builder stamps into Cello.app), and to `bun.lock`'s record of the workspace versions. A unit test fails if they ever disagree.
 4. **Writes the changelog** section at the top of `CHANGELOG.md` (below).
 5. **Commits** `chore(release): vX.Y.Z` and **tags** `vX.Y.Z` (annotated).

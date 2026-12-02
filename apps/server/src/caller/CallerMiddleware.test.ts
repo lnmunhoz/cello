@@ -2,6 +2,7 @@ import { Caller, CallerMiddleware, SOURCE_HEADER } from "@cello/contract/rpcs"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Headers from "effect/http/Headers"
+import * as Layer from "effect/Layer"
 import * as SqlClient from "effect/sql/SqlClient"
 import * as Seed from "../persistence/Seed.ts"
 import { services, TEST_HUMAN } from "../testing/TestLayers.ts"
@@ -22,7 +23,7 @@ const callerFor = (headers: Record<string, string>) =>
   })
 
 const run = <A, E>(effect: Effect.Effect<A, E, any>) =>
-  effect.pipe(Effect.provide(CallerLayer.layer), Effect.provide(services()), Effect.scoped) as Effect.Effect<A, E>
+  effect.pipe(Effect.provide(CallerLayer.layer.pipe(Layer.provideMerge(services()))), Effect.scoped) as Effect.Effect<A, E>
 
 describe("CallerMiddleware (CEL-232)", () => {
   it.effect("a browser or headerless request is the human, with no source", () =>
