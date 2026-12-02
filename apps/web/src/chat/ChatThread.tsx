@@ -113,7 +113,8 @@ export function ChatThread({
           {projectName ? `Ask about ${projectName}, or say what to change.` : "Ask about your board, or say what to change."}
         </p>
         <p className="mt-1 max-w-[300px] text-[13px] leading-relaxed text-muted">
-          It reads and changes tasks on this board, nothing else. Every change asks you first.
+          It reads and changes tasks on this board, nothing else.{" "}
+          {state.approvalMode === "auto" ? "Auto is on: changes apply without asking, archive still asks." : "Every change asks you first."}
         </p>
         <div className="mt-5 flex flex-col gap-1.5">
           {EXAMPLE_PROMPTS.map(({ icon: Icon, label, fill }) => (
