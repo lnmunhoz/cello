@@ -1,3 +1,4 @@
+import { projectByKey } from "@cello/client/sync/selectors"
 import { Outlet, useLocation, useMatch, useNavigate, useParams, useRouter, useSearch } from "@tanstack/react-router"
 import { useShortcut } from "@ui-sdk/react/shortcuts"
 import { createContext, useEffect, useState } from "react"
@@ -7,7 +8,7 @@ import { NoticeStack } from "../components/ui/NoticeBar.tsx"
 import { useStoredWidth } from "../components/ui/ResizeHandle.tsx"
 import { Toaster } from "../components/ui/Toast.tsx"
 import { isEmbed } from "../lib/embed.ts"
-import { useMediaQuery, useWorkspaceId } from "../lib/hooks.ts"
+import { useBoard, useMediaQuery, useWorkspaceId } from "../lib/hooks.ts"
 import { readStored, writeStored } from "../lib/storage.ts"
 import { useElementWidth } from "../lib/useElementWidth.ts"
 import { NewProjectDialog } from "../project/NewProjectDialog.tsx"
@@ -80,7 +81,10 @@ export function AppShell() {
     setSlideIn(next)
     setChatOpen(next)
   }
-  const showChat = hasChat && chatOpen && routeProjectKey !== null
+  // Only on a project that's there: while the board loads, or for a key with no project, ProjectLayout shows no panel.
+  const board = useBoard()
+  const routeProject = board && routeProjectKey !== null ? projectByKey(board, routeProjectKey) : undefined
+  const showChat = hasChat && chatOpen && routeProject !== undefined
   // Collapse an expanded sidebar to its icon rail when narrow, in a centered chat thread beside the board, or when
   // both the chat panel and another right panel (viewer or docked task) would squeeze the board under 360px.
   const narrow = useMediaQuery(`(max-width: ${NARROW_WIDTH - 1}px)`)

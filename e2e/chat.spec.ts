@@ -322,6 +322,27 @@ test("docked panel: checking, empty, project picker, streaming, folded reads, li
   await expect(chatPanel(page)).toHaveCount(0)
 })
 
+test("an unknown project's page shows no chat panel and doesn't count chat as open; its project brings it back", async ({ page, cello }) => {
+  const key = uniqueKey("DICT")
+  await seedProject(cello, "Dictionary", key)
+  await installFakeChat(page, initialChatState)
+  await page.goto(`/${key}/issues`)
+  await page.keyboard.press(modE)
+  await expect(chatPanel(page)).toBeVisible()
+  await expect(chatToggle(page)).toHaveAttribute("aria-pressed", "true")
+
+  await caption(page, "An address with no such project: Not found, no panel, and the sidebar's Chat isn't pressed")
+  await page.goto("/NOSUCHPROJ/issues")
+  await expect(page.getByRole("heading", { name: "No project with the key NOSUCHPROJ" })).toBeVisible()
+  await expect(chatPanel(page)).toHaveCount(0)
+  await expect(chatToggle(page)).toHaveAttribute("aria-pressed", "false")
+
+  await caption(page, "Back on the project: the panel is open again")
+  await page.goto(`/${key}/issues`)
+  await expect(chatPanel(page)).toBeVisible()
+  await expect(chatToggle(page)).toHaveAttribute("aria-pressed", "true")
+})
+
 test("threads menu: flat recent list, search, inline rename, immediate delete, read-only and expired threads", async ({
   page,
   cello,
