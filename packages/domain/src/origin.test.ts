@@ -52,6 +52,14 @@ describe("showHidden: text that must read as it is, with what doesn't show writt
     expect(showHidden("one\ntwo", "\n")).toBe("one\ntwo")
     expect(showHidden("plain · text 🙂")).toBe("plain · text 🙂")
   })
+
+  it("writes out variation selectors and the other code points that never show", () => {
+    expect(showHidden("pay\ufe0fpal")).toBe(String.raw`pay\u{fe0f}pal`)
+    expect(showHidden("pay\u{e0100}pal")).toBe(String.raw`pay\u{e0100}pal`)
+    expect(showHidden("a\u034fb\u3164c")).toBe(String.raw`a\u{34f}b\u{3164}c`)
+    // An emoji with its presentation selector stays readable: the selector is written out after it.
+    expect(showHidden("ship it ❤\ufe0f")).toBe(String.raw`ship it ❤\u{fe0f}`)
+  })
 })
 
 describe("terminalName", () => {
