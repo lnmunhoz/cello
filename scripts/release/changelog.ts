@@ -174,7 +174,7 @@ export const readCommits = (cwd: string, from: string | null): Commit[] => {
     .map((record) => record.trim())
     .filter(Boolean)
     .map((record) => {
-      const [sha, parents, date, subject] = record.split(FIELD) as [string, string, string, string]
+      const [sha = "", parents = "", date = "", subject = ""] = record.split(FIELD)
       const [first, second] = parents.split(" ")
       if (!second) return { sha, date, subject }
       const branch = git(cwd, ["log", "--format=%s", `${first}..${second}`]).split("\n").filter(Boolean)

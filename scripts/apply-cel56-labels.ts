@@ -17,6 +17,8 @@
 // and CELLO_PORT the server, as for `cello` itself. The proposal it applies:
 // http://127.0.0.1:4747/CEL/pages/labels-for-cel-what-part-of-cello-and-what-kind-of-work
 
+import { asList, asObject, type JsonValue, parseJsonObject, stringList } from "./json.ts"
+
 export const KIND_COLORS = {
   feature: "#3B82F6",
   bug: "#EF4444",
@@ -55,7 +57,7 @@ export interface Row {
 const row = (kind: Kind, ...areas: Area[]): Row => ({ kind, areas })
 
 /** The page's table, task by task. CEL-40 (canceled) is left out, as on the page. */
-export const TABLE: Readonly<Record<string, Row>> = {
+export const TABLE = new Map(Object.entries({
   "CEL-1": row("chore", "agents", "board", "server"),
   "CEL-2": row("feature", "board", "server"),
   "CEL-3": row("feature", "cli"),
@@ -115,13 +117,18 @@ export const TABLE: Readonly<Record<string, Row>> = {
   "CEL-57": row("feature", "agents", "cli"),
   "CEL-58": row("feature", "search", "board"),
   "CEL-59": row("chore", "tests", "data"),
-}
+}))
 
 const MANAGED = new Set([...LABELS.map((l) => l.name), RETIRED])
 const KINDS = new Set(Object.keys(KIND_COLORS))
 
+export interface TaskPlan {
+  readonly add: string[]
+  readonly remove: string[]
+}
+
 /** What to add to and take off a task that has `current` (lower-case names), given its row (or none). */
-export const planTask = (current: ReadonlyArray<string>, wanted: Row | undefined): { add: string[]; remove: string[] } => {
+export const planTask = (current: ReadonlyArray<string>, wanted: Row | undefined): TaskPlan => {
   if (wanted === undefined) return { add: [], remove: current.filter((name) => name === RETIRED) }
   const desired: ReadonlyArray<string> = [wanted.kind, ...wanted.areas]
   return {
@@ -135,11 +142,35 @@ export type Cli = (args: ReadonlyArray<string>) => Promise<{ readonly out: strin
 
 interface ListedLabel {
   readonly label: { readonly id: string; readonly name: string; readonly color: string; readonly group: string; readonly archivedAt: number | null }
-  readonly tasks: number
 }
 interface ListedTask {
   readonly key: string
   readonly labelIds: ReadonlyArray<string>
+}
+interface ListedStatus {
+  readonly name: string
+  readonly deletedAt: number | null
+}
+
+// What `cello ... --json` printed, read field by field; an item that doesn't have the fields is left out.
+const readLabel = (item: JsonValue): ListedLabel | undefined => {
+  const label = asObject(asObject(item)?.["label"])
+  if (label === undefined) return undefined
+  const { id, name, color, group } = label
+  const archivedAt = label["archivedAt"] ?? null
+  if (typeof id !== "string" || typeof name !== "string" || typeof color !== "string" || typeof group !== "string") return undefined
+  if (archivedAt !== null && typeof archivedAt !== "number") return undefined
+  return { label: { id, name, color, group, archivedAt } }
+}
+const readStatus = (item: JsonValue): ListedStatus | undefined => {
+  const status = asObject(item)
+  const name = status?.["name"]
+  const deletedAt = status?.["deletedAt"] ?? null
+  return typeof name === "string" && (deletedAt === null || typeof deletedAt === "number") ? { name, deletedAt } : undefined
+}
+const readTask = (item: JsonValue): ListedTask | undefined => {
+  const task = asObject(item)
+  return task !== undefined && typeof task["key"] === "string" ? { key: task["key"], labelIds: stringList(task["labelIds"]) } : undefined
 }
 
 /** Applies the labels; returns one line per change made (or that would be, with `dryRun`). */
@@ -154,12 +185,16 @@ export const apply = async (
     if (failure !== null) throw new Error(`cello ${args.join(" ")} failed: ${failure}`)
     return out
   }
-  const json = async <T>(args: ReadonlyArray<string>): Promise<T> => JSON.parse(await call([...args, "--json"])) as T
+  /** The list under `key` in what `cello <args> --json` printed, each item read by `read`. */
+  const listed = async <T>(args: ReadonlyArray<string>, key: string, read: (item: JsonValue) => T | undefined): Promise<T[]> => {
+    const printed = parseJsonObject(await call([...args, "--json"]), `cello ${args.join(" ")} --json`)
+    return asList(printed[key]).flatMap((item) => read(item) ?? [])
+  }
   const change = async (line: string, args: ReadonlyArray<string>) => {
     lines.push(dryRun ? `Would: ${line}` : line)
     if (!dryRun) await call(args)
   }
-  const labelList = () => json<{ labels: ReadonlyArray<ListedLabel> }>(["label", "list", "--project", project]).then((l) => l.labels)
+  const labelList = () => listed(["label", "list", "--project", project], "labels", readLabel)
 
   // 1. The labels, with their colours and groups.
   const before = await labelList()
@@ -197,21 +232,21 @@ export const apply = async (
   // 2. Every task, whatever its status.
   const names = new Map((await labelList()).filter((l) => l.label.archivedAt === null).map((l) => [l.label.id, l.label.name.toLowerCase()]))
   // Live columns only: a deleted one (CEL-234) has no tasks, and its name may be taken again.
-  const statuses = (await json<{ statuses: ReadonlyArray<{ name: string; deletedAt: number | null }> }>(["context", "--project", project])).statuses
+  const statuses = await listed(["context", "--project", project], "statuses", readStatus)
   const tasks: ListedTask[] = []
   for (const status of statuses.filter((s) => s.deletedAt === null)) {
-    tasks.push(...(await json<{ tasks: ReadonlyArray<ListedTask> }>(["task", "list", "--project", project, "--status", status.name])).tasks)
+    tasks.push(...(await listed(["task", "list", "--project", project, "--status", status.name], "tasks", readTask)))
   }
   const byNumber = (a: ListedTask, b: ListedTask) => Number(a.key.split("-")[1]) - Number(b.key.split("-")[1])
   const unlabelled: string[] = []
   for (const task of tasks.sort(byNumber)) {
     const current = task.labelIds.flatMap((id) => names.get(id) ?? [])
-    const { add, remove } = planTask(current, TABLE[task.key])
+    const { add, remove } = planTask(current, TABLE.get(task.key))
     if (add.length || remove.length) {
       const changes = [...add.map((n) => `+${n}`), ...remove.map((n) => `-${n}`)]
       await change(`${task.key} ${changes.join(" ")}`, ["task", "label", task.key, ...changes])
     }
-    if (TABLE[task.key] === undefined && !current.some((n) => KINDS.has(n))) unlabelled.push(task.key)
+    if (!TABLE.has(task.key) && !current.some((n) => KINDS.has(n))) unlabelled.push(task.key)
   }
 
   // 3. Retire `ui`.

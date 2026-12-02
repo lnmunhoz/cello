@@ -16,6 +16,7 @@
 import { spawnSync } from "node:child_process"
 import * as fs from "node:fs"
 import * as path from "node:path"
+import { readJsonObject } from "../json.ts"
 import { BOX_UPDATE_COMMANDS, type ConfigFile, readConfigFile, resolveEndpoint } from "../../packages/host/src/endpoint.ts"
 import { STAGED_CLI } from "./artifacts.ts"
 
@@ -161,7 +162,7 @@ export const binariesOf = (root: string): Binaries => {
 
 export const deployPlanOf = (root: string): DeployPlan => {
   const git = (...args: string[]) => spawnSync("git", args, { cwd: root, encoding: "utf8" })
-  const version = String(JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8")).version)
+  const version = String(readJsonObject(path.join(root, "package.json"))["version"])
   const head = git("rev-parse", "HEAD").stdout.trim()
   const listed = git("ls-remote", "--tags", "origin", `refs/tags/v${version}`)
   return {

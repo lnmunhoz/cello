@@ -77,6 +77,11 @@ export const parseReleaseArgs = (argv: ReadonlyArray<string>): ReleaseOptions =>
   return { increment, dryRun, deploy, localArtifacts, desktop, preid: preid ?? DEFAULT_PREID, help }
 }
 
+export interface IncrementChoice {
+  readonly increment: string
+  readonly why: string | null
+}
+
 /**
  * The increment a release uses (CEL-174): the one the human gave, else one picked from the sections of the
  * changelog it's about to write. Any Features entry (a merged task whose branch has a `feat` commit, or a
@@ -87,7 +92,7 @@ export const pickIncrement = (input: {
   readonly given: string | null
   readonly latestTag: string | null
   readonly sections: ReadonlyArray<Section>
-}): { readonly increment: string; readonly why: string | null } => {
+}): IncrementChoice => {
   if (input.given !== null) return { increment: input.given, why: null }
   if (input.latestTag === null) return { increment: "minor", why: "the first release" }
   const features = input.sections.filter((s) => s === "Features").length
