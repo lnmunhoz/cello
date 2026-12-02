@@ -138,7 +138,7 @@ function DesktopChatHome() {
   const running = (chat?.running ?? false) || pendingSend !== null
   const isInitialChecking = isChatInitialChecking(store)
   const isUnavailable = status === "off" || SETUP_STATUSES.has(status) || isInitialChecking
-  const busy = chat ? busyThread(chat) : null
+  const busy = chat ? busyThread(chat, pendingSend) : null
   const routeIsThread = routeSessionId !== null && isSessionId(routeSessionId)
 
   const projects = board && workspaceId ? projectsOf(board, workspaceId) : []
@@ -173,6 +173,8 @@ function DesktopChatHome() {
     setPickedState((prev) => ({ key: prev.key, seenWriteId: null }))
     setOpenRequest(null)
     setOpenFailure(null)
+    // A send from Chat home belongs to Chat home: on another thread it would land in that one.
+    setHomeSend(null)
   }
   // Follow new writes in the centered thread to whichever project they land in.
   const syncedPicked =
@@ -220,9 +222,10 @@ function DesktopChatHome() {
 
   // Every thread shown at `/chat/<id>` that isn't the live one is opened here, once per visit: a reload, a deep
   // link, a pick from the threads list. Never over a live thread that's running or waiting on a card, which opening
-  // another would cut off. A rejected open shows its error; Try again clears it to ask once more.
+  // another would cut off, and only while chat is ready. A rejected open shows its error; Try again clears it to ask
+  // once more. A request chat stopped before answering (its child exited) is forgotten, so it's sent again once ready.
   useEffect(() => {
-    if (!routeIsThread || routeSessionId === null || !chat || isUnavailable) return
+    if (!routeIsThread || routeSessionId === null || !chat) return
     // Opened: forget the request, so a thread that closes under us (a restart, a failed resume) is opened again.
     if (chat.sessionId === routeSessionId) {
       if (openRequest !== null) setOpenRequest(null)
@@ -232,15 +235,16 @@ function DesktopChatHome() {
     if (openRequest?.sessionId === routeSessionId) {
       const step = openThreadStep(openRequest, chat)
       if (step.kind === "failed") setOpenFailure({ sessionId: routeSessionId, message: step.message })
+      else if (step.kind === "lost") setOpenRequest(null)
       return
     }
-    if (busy !== null) return
+    if (status !== "ready" || busy !== null) return
     if (chatCommand({ kind: "openThread", sessionId: routeSessionId })) {
       setOpenRequest({ sessionId: routeSessionId, errorBefore: chat.error })
     } else {
       setOpenFailure({ sessionId: routeSessionId, message: UNREACHABLE })
     }
-  }, [routeIsThread, routeSessionId, chat, isUnavailable, openRequest, openFailure, busy])
+  }, [routeIsThread, routeSessionId, chat, status, openRequest, openFailure, busy])
 
   // A send from Chat home: send once the fresh thread is there, keep the draft until the message lands, then go to
   // the thread. A failure leaves the draft and shows why.
@@ -261,6 +265,10 @@ function DesktopChatHome() {
         setHomeSend(null)
         setHomeError(step.message)
         return
+      // The page shows why (signed out, stopped): the draft is still in the composer for when chat is back.
+      case "cut-off":
+        setHomeSend(null)
+        return
       case "sent":
         setHomeSend(null)
         setDraft("")
@@ -279,8 +287,9 @@ function DesktopChatHome() {
   useEffect(() => {
     const seeded = seededFromRef.current
     if (seeded === null) return
-    // It failed (the thread shows why): stop waiting, or a later thread would be taken for it.
-    if (currentError !== null && currentError !== seeded.errorBefore) {
+    // It failed (the thread shows why), or chat stopped before answering: stop waiting, or a later thread would be
+    // taken for it.
+    if ((currentError !== null && currentError !== seeded.errorBefore) || status !== "ready") {
       seededFromRef.current = null
       return
     }
@@ -292,7 +301,7 @@ function DesktopChatHome() {
       params: { sessionId: currentSessionId },
       search: pickedProject ? { project: pickedProject.key } : {},
     })
-  }, [currentSessionId, currentError, navigate, pickedProject])
+  }, [currentSessionId, currentError, status, navigate, pickedProject])
 
   // Focus the composer on Chat home or an empty centered thread.
   const shouldFocusComposer =
@@ -363,6 +372,7 @@ function DesktopChatHome() {
   }
 
   const handleNewChat = (seed?: string) => {
+    setHomeSend(null)
     if (seed) {
       seededFromRef.current = { beforeId: chat?.sessionId ?? null, errorBefore: chat?.error ?? null }
       if (!chatCommand({ kind: "newChat", seed })) seededFromRef.current = null
@@ -380,6 +390,7 @@ function DesktopChatHome() {
   // The route opens it (see the effect above), so a busy live thread is never cut off by a pick from a list.
   const handleOpenThread = (sessionId: string) => {
     seededFromRef.current = null
+    setHomeSend(null)
     void navigate({
       to: "/chat/$sessionId",
       params: { sessionId },
@@ -492,7 +503,10 @@ function DesktopChatHome() {
                 model={chat.model}
                 effort={chat.effort}
                 onModelChange={(model, effort) => chatCommand({ kind: "setModel", model, effort })}
-                notice={busy !== null ? <BusyNotice busy={busy} search={pickedProject ? { project: pickedProject.key } : {}} /> : null}
+                notice={
+                  // Not for this page's own send while it lands: that's the thread it's going to.
+                  busy !== null && homeSend === null ? <BusyNotice busy={busy} search={pickedProject ? { project: pickedProject.key } : {}} /> : null
+                }
                 disabled={status !== "ready" || homeSend !== null}
                 showHint={false}
                 onSend={handleSendFromHome}
