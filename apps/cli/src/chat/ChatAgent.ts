@@ -345,8 +345,9 @@ export class ChatAgent extends Context.Service<ChatAgent, {
         return decision.behavior === "card" ? approve(decision.tool, input, options.toolUseID, options.signal) : decision
       }
 
-      const optionsFor = (found: Found, extra: Partial<Options>): QueryOptions => ({
-        ...queryOptions({ claude: found, cwd, env: config.env, version: config.version, signIn: config.signIn(), tools, canUseTool, model, effort }),
+      /** A query's options on the picked model and effort, or on `on` (the sign-in check runs on the defaults). */
+      const optionsFor = (found: Found, extra: Partial<Options>, on: { readonly model: ChatModel; readonly effort: ChatEffort } = { model, effort }): QueryOptions => ({
+        ...queryOptions({ claude: found, cwd, env: config.env, version: config.version, signIn: config.signIn(), tools, canUseTool, ...on }),
         ...extra,
       })
 
@@ -542,13 +543,15 @@ export class ChatAgent extends Context.Service<ChatAgent, {
 
       /**
        * Signed in or not, from `accountInfo()` of a short query that sends nothing and saves nothing: always a fresh
-       * one, which reads the sign-in as it is now (the live query's is what it read when it started).
+       * one, which reads the sign-in as it is now (the live query's is what it read when it started). It runs on the
+       * default model and effort: a claude too old for the pick would otherwise fail it and never say who's signed in.
        */
       const signedIn = (found: Found) =>
         Effect.tryPromise({
           try: async (signal) => {
             const input = inbox()
-            const probe: Live = { query: sdk.query(input.messages, optionsFor(found, { persistSession: false })), input, closed: false, model, effort }
+            const on = { model: DEFAULT_MODEL, effort: DEFAULT_EFFORT }
+            const probe: Live = { query: sdk.query(input.messages, optionsFor(found, { persistSession: false }, on)), input, closed: false, ...on }
             signal.addEventListener("abort", () => closeHandle(probe))
             try {
               return await probe.query.accountInfo()

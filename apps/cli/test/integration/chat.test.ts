@@ -1260,6 +1260,18 @@ describe("Cello chat model and effort", () => {
       expect(events.reduce(applyChatEvent, initialChatState)).toMatchObject({ model: "opus", effort: "max" })
     }).pipe(Effect.scoped))
 
+  it.live("the sign-in check runs on the default model and effort whatever is picked, so a claude that refuses the pick still says who's signed in", () =>
+    Effect.gen(function* () {
+      const { agent, claude, next, send } = yield* setup([reply("Hi.")])
+      yield* agent.setModel("opus", "xhigh")
+      yield* agent.status()
+      yield* send("Hello")
+      yield* next("turnEnded")
+      expect(claude.probes().length).toBeGreaterThan(0)
+      for (const probe of claude.probes()) expect(probe.options).toMatchObject({ model: "sonnet", effort: "low" })
+      expect(claude.chats()[0]!.options).toMatchObject({ model: "opus", effort: "xhigh" })
+    }).pipe(Effect.scoped))
+
   it.live("picked before the first message, the thread's query starts on it with nothing to switch", () =>
     Effect.gen(function* () {
       const { agent, claude, next, send } = yield* setup([reply("Hi.")])
