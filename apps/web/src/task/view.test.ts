@@ -1,5 +1,5 @@
+import { clampWidth } from "@cello/ui"
 import { describe, expect, it } from "vitest"
-import { clampWidth } from "../lib/resize.ts"
 import { behindTask, parseTaskSearch, searchForView, TASK_PANEL_WIDTH, taskPlacement, taskViewOf, toggledView, viewToggle } from "./view.ts"
 
 describe("an open task's view in the URL", () => {

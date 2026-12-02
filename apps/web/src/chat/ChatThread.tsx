@@ -2,6 +2,7 @@
 // empty state with example prompts, user messages, folded read rows, approval cards and decided card
 // outcomes, write rows with live task links, streaming markdown, inline error notice, and expired view.
 import type { ChatCommand, ChatState } from "@cello/domain/chat"
+import { Button } from "@cello/ui"
 import {
   createScrollAreaController,
   ScrollArea,
@@ -11,7 +12,6 @@ import {
 } from "@ui-sdk/react/scroll-area"
 import { ArrowRightLeftIcon, ChevronDownIcon, ChevronRightIcon, ListIcon, PlusIcon, SearchIcon } from "lucide-react"
 import { useEffect, useState } from "react"
-import { Button } from "../components/ui/Button.tsx"
 import { Markdown } from "../markdown/Markdown.tsx"
 import { ErrorNotice } from "./ChatStatusViews.tsx"
 import { ApprovalCard, DecidedCardRow } from "./ApprovalCard.tsx"

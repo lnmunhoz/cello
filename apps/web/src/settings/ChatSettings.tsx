@@ -2,12 +2,10 @@
 // Mac can run it. The app's main process keeps the switch (<userData>/chat.json) and runs the chat; this shows it.
 // Which side of the board the chat sits on is kept in this browser (`cello:chat-side`), like the search layout.
 import type { ChatStatus } from "@cello/domain/chat"
+import { Button, SegmentedControl, SegmentedControlItem, Switch } from "@cello/ui"
 import { PanelLeftIcon, PanelRightIcon } from "lucide-react"
 import { chatCommand, useDesktopChat, type ChatStoreState } from "../chat/chatAtom.ts"
 import { readChatSide, setChatSide, useChatSide } from "../chat/panelState.ts"
-import { Button } from "../components/ui/Button.tsx"
-import { SegmentedControl, SegmentedControlItem } from "../components/ui/SegmentedControl.tsx"
-import { Switch } from "../components/ui/Switch.tsx"
 
 export { useDesktopChat }
 

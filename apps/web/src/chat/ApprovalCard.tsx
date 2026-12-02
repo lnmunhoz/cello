@@ -5,6 +5,7 @@ import type { ApprovalRequested, ChatCommand } from "@cello/domain/chat"
 import { sameName } from "@cello/domain/names"
 import { plural } from "@cello/domain/words"
 import { urlParts } from "@cello/text/linkify"
+import { Button, Checkbox } from "@cello/ui"
 import {
   ArchiveIcon,
   ArrowRightIcon,
@@ -17,9 +18,7 @@ import {
   PlusIcon,
 } from "lucide-react"
 import { Fragment, useEffect, useRef, useState } from "react"
-import { Button } from "../components/ui/Button.tsx"
-import { Checkbox } from "../components/ui/Checkbox.tsx"
-import { StatusIcon } from "../components/ui/StatusIcon.tsx"
+import { StatusIcon } from "../components/StatusIcon.tsx"
 import { useBoard, useWorkspaceId } from "../lib/hooks.ts"
 import { TaskLink } from "../task/TaskKey.tsx"
 import {

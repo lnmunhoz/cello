@@ -2,8 +2,8 @@
 // posted at once; a refused one says why in a toast. `uploading` counts the ones still on their way, so
 // the box's send button can wait for them.
 import type { Attachment } from "@cello/contract/entities"
+import { toast } from "@cello/ui"
 import { useState } from "react"
-import { toast } from "../components/ui/Toast.tsx"
 import { screenshotsFrom, uploadScreenshot } from "./screenshots.ts"
 
 export const useScreenshotUpload = (url: string) => {

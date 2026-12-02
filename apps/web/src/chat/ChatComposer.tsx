@@ -3,23 +3,9 @@
 // and Send / Stop button swap.
 import type { Project } from "@cello/contract/entities"
 import { isChatEffort, isChatModel, MAX_MESSAGE, type ApprovalMode, type ChatEffort, type ChatModel } from "@cello/domain/chat"
+import { Button, Menu, MenuContent, MenuGroup, MenuGroupLabel, MenuItemIndicator, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger, ProjectDot, Textarea, variants } from "@cello/ui"
 import { ArrowUpIcon, CheckIcon, ChevronDownIcon, HandIcon, LayoutGridIcon, XIcon, ZapIcon } from "lucide-react"
 import { type ReactNode, type RefObject, useEffect, useRef } from "react"
-import { Button } from "../components/ui/Button.tsx"
-import { Textarea } from "../components/ui/Input.tsx"
-import {
-  Menu,
-  MenuContent,
-  MenuGroup,
-  MenuGroupLabel,
-  MenuItemIndicator,
-  MenuRadioGroup,
-  MenuRadioItem,
-  MenuSeparator,
-  MenuTrigger,
-} from "../components/ui/Menu.tsx"
-import { ProjectDot } from "../components/ui/ProjectDot.tsx"
-import { variants } from "../components/ui/variants.ts"
 import { APPROVAL_MODES } from "./approval.ts"
 import { CHAT_EFFORTS, CHAT_MODELS, modelLabel } from "./model.ts"
 

@@ -1,7 +1,7 @@
 import { attachmentPath } from "@cello/text/attachment"
+import { Button } from "@cello/ui"
 import { PanelRightOpenIcon } from "lucide-react"
 import { useRef } from "react"
-import { Button } from "../components/ui/Button.tsx"
 import { openInPanel } from "../lib/desktop.ts"
 
 const attachmentUrl = (video: VideoFile): string => attachmentPath(video.id)

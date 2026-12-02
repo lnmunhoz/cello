@@ -4,7 +4,7 @@
 // (@cello/client/activity's `actorIdsOf`).
 import { YOU } from "@cello/client/activity"
 import type { BoardState } from "@cello/client/sync/applyEvents"
-import type { Option } from "../components/ui/Select.tsx"
+import { type Option } from "@cello/ui"
 
 export interface ActivitySearch {
   readonly source?: string

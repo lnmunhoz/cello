@@ -3,9 +3,8 @@
 // started with the `cello` inside the app, empty like a new user's board. The app's main process keeps the
 // choice (board.json in its own state folder) and does the switch; this shows it and asks.
 import type { DesktopBoardState } from "@cello/domain/desktopBoard"
+import { Button, Input } from "@cello/ui"
 import { useEffect, useState } from "react"
-import { Button } from "../components/ui/Button.tsx"
-import { Input } from "../components/ui/Input.tsx"
 
 /** The app's board, live; null outside the desktop app, or in one from before CEL-149. */
 export const useDesktopBoard = (): DesktopBoardState | null => {

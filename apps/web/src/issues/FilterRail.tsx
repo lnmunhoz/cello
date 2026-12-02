@@ -2,6 +2,7 @@
 // on, and a dot on each section that filters. A click on any of them, or ⌘⇧F, opens the panel again.
 // Open or folded, and which sections are folded, are kept on this device (./panelState.ts).
 import { type FilterField, isActive, type TaskFilter } from "@cello/client/sync/filters"
+import { Button, createTooltipController, Tooltip, TooltipContent, TooltipShortcut, TooltipTrigger } from "@cello/ui"
 import { useShortcut, useShortcutHint } from "@ui-sdk/react/shortcuts"
 import {
   CalendarIcon,
@@ -14,8 +15,6 @@ import {
   TagIcon,
 } from "lucide-react"
 import { type ReactElement, type ReactNode, useState } from "react"
-import { Button } from "../components/ui/Button.tsx"
-import { createTooltipController, Tooltip, TooltipContent, TooltipShortcut, TooltipTrigger } from "../components/ui/Tooltip.tsx"
 import { readStored, useStored, writeStored } from "../lib/storage.ts"
 import { FOLDED_KEY, foldedKeys, isPanelOpen, PANEL_KEY, PANEL_SHORTCUT, panelValue, toggleFold } from "./panelState.ts"
 

@@ -161,6 +161,20 @@ describe("the boundary rules, on small trees", () => {
     ).toEqual(["apps/cli/src/a.ts no-shared", "e2e/c.spec.ts no-shared", "scripts/b.ts no-shared"])
   })
 
+  it("7: ui imports only react, @ui-sdk/react and lucide-react, and only the web app imports ui", () => {
+    expect(
+      rulesOf({
+        "packages/ui/package.json": pkg(["@cello/domain"]),
+        "packages/ui/src/a.tsx": `import { Button } from "@ui-sdk/react/button"\nimport { XIcon } from "lucide-react"\nimport { useState } from "react"\nimport { b } from "./b.ts"\n`,
+        "packages/ui/src/b.ts": `import { Link } from "@tanstack/react-router"\nimport { taskKey } from "@cello/domain/taskKey"\n`,
+        "apps/web/package.json": pkg(["@cello/ui"]),
+        "apps/web/src/c.tsx": `import { Button } from "@cello/ui"\nimport { duration } from "@cello/ui/motion"\n`,
+        "apps/cli/package.json": pkg(["@cello/ui"]),
+        "apps/cli/src/d.ts": `import { Button } from "@cello/ui"\n`,
+      }),
+    ).toEqual(["apps/cli/src/d.ts ui-web-only", "packages/ui/src/b.ts pure-imports", "packages/ui/src/b.ts pure-imports"])
+  })
+
   it("lets a host file use node: and every package import its own subpaths", () => {
     expect(rulesOf({ "packages/host/package.json": pkg([]), "packages/host/src/lock.ts": `import * as fs from "node:fs"\nimport { x } from "@cello/host/other"\n` })).toEqual([])
   })

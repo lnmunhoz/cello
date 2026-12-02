@@ -1,6 +1,6 @@
+import { clampWidth, readWidth } from "@cello/ui"
 import { describe, expect, it, vi } from "vitest"
 import type { CelloDesktop } from "../lib/desktop.ts"
-import { clampWidth, readWidth } from "../lib/resize.ts"
 import {
   fullPageHref,
   isEmbedded,
@@ -353,7 +353,7 @@ describe("isPlainClick: a plain click opens the viewer; a modified one does what
   })
 })
 
-describe("the viewer's width (the rules are lib/resize.ts's)", () => {
+describe("the viewer's width (the rules are @cello/ui's resize.ts)", () => {
   it("starts as wide as the task panel, so the board keeps its width when one replaces the other", () => {
     expect(readWidth(null, VIEWER_WIDTH)).toBe(560)
   })

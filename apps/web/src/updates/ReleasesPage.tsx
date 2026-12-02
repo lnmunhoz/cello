@@ -3,13 +3,12 @@
 // release's notes alone (`/releases/0.5.1`), which is what What's new opens in the side panel. Only in
 // Cello.app: the main process reads the releases (a browser gets a pointer to GitHub instead).
 import { CHANNEL_NAMES, releaseMark, type Release, type UpdateState } from "@cello/release/updates"
+import { Button, ButtonLink, Chip } from "@cello/ui"
 import { useParams } from "@tanstack/react-router"
 import { ChevronRightIcon, ExternalLinkIcon, RefreshCwIcon } from "lucide-react"
 import { useState } from "react"
 import { Breadcrumb } from "../app/Breadcrumb.tsx"
 import { Centered } from "../app/Home.tsx"
-import { Button, ButtonLink } from "../components/ui/Button.tsx"
-import { Chip } from "../components/ui/Chip.tsx"
 import { Markdown } from "../markdown/Markdown.tsx"
 import { formatDay, relativeTime } from "../lib/format.ts"
 import { downloadLabel, updateCommand, useUpdateState } from "./updates.ts"

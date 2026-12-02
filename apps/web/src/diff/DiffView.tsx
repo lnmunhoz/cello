@@ -14,10 +14,9 @@ import {
   type DiffLine,
   type ParsedDiff,
 } from "@cello/text/diff"
+import { Button, Chip } from "@cello/ui"
 import { ChevronDownIcon, ChevronRightIcon } from "lucide-react"
 import { useState, type ReactNode } from "react"
-import { Button } from "../components/ui/Button.tsx"
-import { Chip } from "../components/ui/Chip.tsx"
 import { formatCount, gutterDigits, summaryParts } from "./rules.ts"
 
 /** The row above a diff: "6 files changed · +42 −17", and whatever the caller puts at its right (the view's mode toggle). */

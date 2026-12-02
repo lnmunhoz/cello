@@ -8,7 +8,7 @@ import { popupLook } from "./Menu.tsx"
  * Esc or leaving closes it; a click still follows the link. `delay` is how long the pointer rests first.
  * `<HoverCard><HoverCardTrigger render={<a … />} /><HoverCardContent>…</HoverCardContent></HoverCard>`.
  */
-export function HoverCard({ delay = 300, closeDelay = 150, ...props }: ComponentProps<typeof BaseHoverCard>) {
+export function HoverCard({ delay = 300, closeDelay = 150, ...props }: Omit<ComponentProps<typeof BaseHoverCard>, "className">) {
   return <BaseHoverCard delay={delay} closeDelay={closeDelay} {...props} />
 }
 

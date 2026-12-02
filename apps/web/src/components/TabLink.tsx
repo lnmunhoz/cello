@@ -2,7 +2,7 @@ import { Link, type LinkProps } from "@tanstack/react-router"
 import type { ReactNode } from "react"
 
 /** A route tab, like Overview / Issues. The active route gets the selected look. */
-export function TabLink({ forceActive, ...props }: LinkProps & { children: ReactNode; forceActive?: boolean }) {
+export function TabLink({ forceActive, ...props }: Omit<LinkProps, "className" | "style"> & { children: ReactNode; forceActive?: boolean }) {
   return (
     <Link
       {...props}

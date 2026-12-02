@@ -1,9 +1,9 @@
 // Pure rules for the docked chat panel (CEL-153): open/closed persistence, width limits, shortcut,
 // thread title fallback, rename validation, search filter, scope reset, escape gating and Try again payload.
 import { MAX_TITLE, type ChatCommand, type ChatItem, type ChatState } from "@cello/domain/chat"
+import { type WidthRule } from "@cello/ui"
 import { popupTakesEscape } from "../lib/escape.ts"
 import { useStored, writeStored } from "../lib/storage.ts"
-import type { WidthRule } from "../lib/resize.ts"
 
 export const CHAT_OPEN_KEY = "cello:chat-open"
 export const CHAT_WIDTH_KEY = "cello:chat-width"

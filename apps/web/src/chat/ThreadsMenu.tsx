@@ -2,11 +2,9 @@
 // list (newest first, title + relative time). Hover or focus reveals inline pencil rename and immediate
 // trash delete on each row.
 import { MAX_TITLE, type ChatState } from "@cello/domain/chat"
+import { Button, Input, Popover, PopoverContent, PopoverTrigger, SearchInput } from "@cello/ui"
 import { ArrowUpRightIcon, CheckIcon, ChevronDownIcon, MessageSquareIcon, PencilIcon, SquarePenIcon, Trash2Icon } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
-import { Button } from "../components/ui/Button.tsx"
-import { Input, SearchInput } from "../components/ui/Input.tsx"
-import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/Popover.tsx"
 import { useNow } from "../lib/useNow.ts"
 import { currentThreadTitle, filterThreads, nextThreadTitle } from "./panelState.ts"
 import { ThreadRow } from "./ThreadRow.tsx"

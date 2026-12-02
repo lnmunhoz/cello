@@ -1,7 +1,6 @@
+import { Button, NoticeBar } from "@cello/ui"
 import { RotateCwIcon, XIcon } from "lucide-react"
 import { useEffect, useState } from "react"
-import { Button } from "../components/ui/Button.tsx"
-import { NoticeBar } from "../components/ui/NoticeBar.tsx"
 import type { DesktopAppNotice } from "../lib/desktop.ts"
 
 /**

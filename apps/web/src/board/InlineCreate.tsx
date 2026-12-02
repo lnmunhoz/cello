@@ -1,8 +1,8 @@
 import { placementAtEnd } from "@cello/client/sync/selectors"
 import type { Project, Status, Task } from "@cello/contract/entities"
+import { Input } from "@cello/ui"
 import { useAtomSet } from "@effect/atom-react"
 import { useState } from "react"
-import { Input } from "../components/ui/Input.tsx"
 import { commands } from "../lib/cello.ts"
 
 /**

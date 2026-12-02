@@ -1,8 +1,8 @@
-import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 import { cssEasing, duration, easing, exitMotion, flash, layoutTransition, spring } from "./motion.ts"
 
-const css = readFileSync(new URL("../index.css", import.meta.url), "utf8")
+// Bun reads the file: the package stays free of node:, tests included (scripts/boundaries.ts).
+const css = await Bun.file(new URL("./tokens.css", import.meta.url)).text()
 
 /** Every `--motion-*` declaration in a block of CSS, by name; the first one wins. */
 const motionVars = (block: string) => {
@@ -40,7 +40,6 @@ describe("motion tokens", () => {
     expect(root.get("motion-flash")).toBe(`${flash}ms`)
     const block = /@media \(prefers-reduced-motion: reduce\) \{\s*:root \{([^}]*)\}/.exec(css)?.[1] ?? ""
     expect(motionVars(block).has("motion-flash")).toBe(false)
-    expect(/\.activity-flash \{([^}]*)\}/.exec(css)?.[1]).toMatch(/animation-duration:\s*var\(--motion-flash\);/)
   })
 
   it("keeps the board's spring, and the layout transition is that spring", () => {

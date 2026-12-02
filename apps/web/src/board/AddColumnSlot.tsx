@@ -2,14 +2,13 @@
 // column-shaped slot with a focused name input and Active kind icon.
 import { describeError } from "@cello/client/commands/describeError"
 import type { Status } from "@cello/contract/entities"
+import { Button, Input } from "@cello/ui"
 import { useAtomSet } from "@effect/atom-react"
 import * as Cause from "effect/Cause"
 import * as Exit from "effect/Exit"
 import { PlusIcon } from "lucide-react"
 import { useRef, useState } from "react"
-import { Button } from "../components/ui/Button.tsx"
-import { Input } from "../components/ui/Input.tsx"
-import { StatusIcon } from "../components/ui/StatusIcon.tsx"
+import { StatusIcon } from "../components/StatusIcon.tsx"
 import { commands } from "../lib/cello.ts"
 import { newColumnPlacement, nextColumnColor } from "./columns.ts"
 

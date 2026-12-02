@@ -1,9 +1,8 @@
 // One chat thread in a list (CEL-153): Chat home's recent threads and the threads menu. Its title, how long ago, and
 // whether it waits on you, is working, or how many changes it made.
 import type { ChatState } from "@cello/domain/chat"
+import { Chip, variants } from "@cello/ui"
 import type { Ref } from "react"
-import { Chip } from "../components/ui/Chip.tsx"
-import { variants } from "../components/ui/variants.ts"
 import { relativeTime } from "../lib/format.ts"
 import { CHAT_COLOR } from "./ChatMark.tsx"
 

@@ -1,7 +1,7 @@
 import type { StatusCategory } from "@cello/contract/entities"
 import { projectByKey, statusesOf } from "@cello/client/sync/selectors"
 import { useParams } from "@tanstack/react-router"
-import { StatusIcon } from "../components/ui/StatusIcon.tsx"
+import { StatusIcon } from "../components/StatusIcon.tsx"
 import { useBoard } from "../lib/hooks.ts"
 
 export function Overview() {

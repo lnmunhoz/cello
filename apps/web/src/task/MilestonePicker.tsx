@@ -1,10 +1,10 @@
 import type { BoardState } from "@cello/client/sync/applyEvents"
 import type { Task } from "@cello/contract/entities"
 import { byPosition } from "@cello/domain/milestone"
+import { Select } from "@cello/ui"
 import { useAtomSet } from "@effect/atom-react"
 import { MilestoneIcon, PlusIcon } from "lucide-react"
 import { useState } from "react"
-import { Select } from "../components/ui/Select.tsx"
 import { commands } from "../lib/cello.ts"
 import { MilestoneDialog } from "../milestones/MilestoneDialog.tsx"
 

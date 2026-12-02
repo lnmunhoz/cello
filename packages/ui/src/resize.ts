@@ -1,6 +1,6 @@
 // The width of a panel you resize by dragging one of its edges (the sidebar's right edge, the
 // viewer's left edge, the task panel's left edge): its limits, the drag, the arrow keys, and the width remembered on this device.
-// Pure, so the rules are tested once here; components/ui/ResizeHandle.tsx maps them to the DOM.
+// Pure, so the rules are tested once here; ResizeHandle.tsx maps them to the DOM.
 
 export interface WidthRule {
   /** Before anything is remembered. */

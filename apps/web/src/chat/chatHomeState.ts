@@ -8,7 +8,7 @@ import { boardColumns } from "@cello/client/sync/selectors"
 import type { Status } from "@cello/contract/entities"
 import type { ApprovalRequested, ChatItem } from "@cello/domain/chat"
 import { formatTaskKey, isValidProjectKey, parseTaskKey } from "@cello/domain/taskKey"
-import type { WidthRule } from "../lib/resize.ts"
+import { type WidthRule } from "@cello/ui"
 
 export type DockedBoardView = "list" | "board"
 

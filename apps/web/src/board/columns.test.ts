@@ -1,8 +1,8 @@
 // Pure rules for custom columns on the board (CEL-234): next colour, placements for create and
 // move left/right, default delete target, and delete dialog counts.
 import type { Status } from "@cello/contract/entities"
+import { PALETTE } from "@cello/ui"
 import { describe, expect, it } from "vitest"
-import { PALETTE } from "../components/ui/ColorPicker.tsx"
 import {
   defaultDeleteTarget,
   deleteTaskSummary,

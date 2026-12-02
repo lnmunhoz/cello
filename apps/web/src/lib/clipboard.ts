@@ -1,4 +1,4 @@
-import { toast } from "../components/ui/Toast.tsx"
+import { toast } from "@cello/ui"
 
 /**
  * Puts `text` on the clipboard and confirms it with a toast (`done`), or says it didn't work. The

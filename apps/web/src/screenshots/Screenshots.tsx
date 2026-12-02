@@ -4,10 +4,9 @@
 // show a sent comment's or answer's screenshots.
 import { attachmentPath } from "@cello/text/attachment"
 import type { Attachment } from "@cello/contract/entities"
+import { Button, Textarea } from "@cello/ui"
 import { ImagePlusIcon, XIcon } from "lucide-react"
 import { useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from "react"
-import { Button } from "../components/ui/Button.tsx"
-import { Textarea } from "../components/ui/Input.tsx"
 import { SAVES_ON_BLUR } from "../lib/editing.ts"
 import { openImageModal } from "../viewer/imageModal.ts"
 

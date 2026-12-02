@@ -3,10 +3,10 @@
 // The pure side (what lines there are, how a run folds, the words) is @cello/client/timeline.
 import type { BoardState } from "@cello/client/sync/applyEvents"
 import { foldText, timelineLineText, type TimelineFold, type TimelineLine } from "@cello/client/timeline"
+import { Button } from "@cello/ui"
 import { Link } from "@tanstack/react-router"
 import { ChevronRightIcon, CircleDotIcon, PackageIcon } from "lucide-react"
 import { Fragment, type ReactNode, useState } from "react"
-import { Button } from "../components/ui/Button.tsx"
 import { relativeTime } from "../lib/format.ts"
 
 /** The release's green, the one the board used for merged work. */

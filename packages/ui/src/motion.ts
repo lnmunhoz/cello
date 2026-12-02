@@ -1,6 +1,6 @@
 /**
  * The app's one set of motion tokens (CEL-189). Every transition reads its timing from here, or from the
- * CSS variables of the same values in index.css (`--motion-fast`, `--motion-ease-out`, ...), which
+ * CSS variables of the same values in tokens.css (`--motion-fast`, `--motion-ease-out`, ...), which
  * motion.test.ts keeps in step.
  *
  * Motion answers something: an event arriving, an agent at work on a card, or the human's own action (a

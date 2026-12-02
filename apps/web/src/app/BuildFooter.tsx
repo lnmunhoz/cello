@@ -1,7 +1,7 @@
 import { buildLine, buildParts } from "@cello/release/build"
+import { Popover, PopoverContent, PopoverTrigger } from "@cello/ui"
 import { Link } from "@tanstack/react-router"
 import { useState } from "react"
-import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/Popover.tsx"
 import { runningBuild, useServerBuild } from "../lib/build.ts"
 import { Linkified } from "../viewer/ViewerLink.tsx"
 

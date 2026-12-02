@@ -1,9 +1,9 @@
 // Shared status, setup, stopped, and read-only views for the docked chat panel and Chat home (CEL-153).
 import type { ChatStatus } from "@cello/domain/chat"
+import { Button, NoticeBar } from "@cello/ui"
 import { CircleAlertIcon, TerminalIcon } from "lucide-react"
 import type { ReactNode } from "react"
-import { Button, LinkButton } from "../components/ui/Button.tsx"
-import { NoticeBar } from "../components/ui/NoticeBar.tsx"
+import { LinkButton } from "../components/LinkButton.tsx"
 import { relativeTime } from "../lib/format.ts"
 import { useNow } from "../lib/useNow.ts"
 import { chatCommand, type ChatStoreState } from "./chatAtom.ts"

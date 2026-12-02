@@ -1,7 +1,7 @@
 import type { Milestone } from "@cello/contract/entities"
+import { Button } from "@cello/ui"
 import { useAtomSet } from "@effect/atom-react"
 import { CircleCheckIcon } from "lucide-react"
-import { Button } from "../components/ui/Button.tsx"
 import { commands } from "../lib/cello.ts"
 
 /**

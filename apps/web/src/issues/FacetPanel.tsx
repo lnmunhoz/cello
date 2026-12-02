@@ -22,6 +22,7 @@ import {
   type Updated,
 } from "@cello/client/sync/filters"
 import type { Label, Milestone, Priority, Task } from "@cello/contract/entities"
+import { Button, type Checked, FacetOption, SearchInput } from "@cello/ui"
 import {
   BotIcon,
   CalendarClockIcon,
@@ -33,10 +34,7 @@ import {
   UserIcon,
 } from "lucide-react"
 import { type ReactNode, useState } from "react"
-import { Button } from "../components/ui/Button.tsx"
-import { type Checked, FacetOption } from "../components/ui/FacetOption.tsx"
-import { SearchInput } from "../components/ui/Input.tsx"
-import { PRIORITY_LABELS, PriorityIcon } from "../components/ui/PriorityIcon.tsx"
+import { PRIORITY_LABELS, PriorityIcon } from "../components/PriorityIcon.tsx"
 import { useNow } from "../lib/useNow.ts"
 import { labelSections, milestoneRows, TOP_AREAS } from "./facets.ts"
 import { FilterRail, HidePanelButton, useFolded, usePanelOpen } from "./FilterRail.tsx"

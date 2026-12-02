@@ -1,7 +1,7 @@
 import { applyFilter, matchContext } from "@cello/client/sync/filters"
+import { Button } from "@cello/ui"
 import { useParams, useSearch } from "@tanstack/react-router"
 import { BoardPage } from "../board/BoardPage.tsx"
-import { Button } from "../components/ui/Button.tsx"
 import { ListPage } from "../list/ListPage.tsx"
 import { FacetPanel } from "./FacetPanel.tsx"
 import { usePanelShortcut } from "./FilterRail.tsx"

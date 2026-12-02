@@ -1,9 +1,9 @@
 import { Button as BaseButton } from "@ui-sdk/react/button"
-import { Link, type LinkProps } from "@tanstack/react-router"
-import type { ComponentProps, ReactNode } from "react"
+import type { ComponentProps } from "react"
 import { variants, type VariantProps } from "./variants.ts"
 
-const button = variants(
+/** The button look, for an app wrapper that renders some other element as a button (a router link). */
+export const buttonLook = variants(
   "inline-flex shrink-0 select-none items-center justify-center gap-1.5 whitespace-nowrap font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 data-pending:opacity-70",
   {
     variant: {
@@ -50,22 +50,15 @@ const button = variants(
   { variant: "secondary", size: "md" },
 )
 
-export type ButtonProps = Omit<ComponentProps<typeof BaseButton>, "className" | "style"> & VariantProps<typeof button>
+export type ButtonProps = Omit<ComponentProps<typeof BaseButton>, "className" | "style"> & VariantProps<typeof buttonLook>
 
 export function Button({ variant, size, type = "button", ...props }: ButtonProps) {
-  return <BaseButton type={type} {...props} className={button({ variant, size })} />
+  return <BaseButton type={type} {...props} className={buttonLook({ variant, size })} />
 }
 
-export type ButtonLinkProps = Omit<ComponentProps<"a">, "className" | "style"> & VariantProps<typeof button>
-
-export type LinkButtonProps = Omit<LinkProps, "className" | "style"> & VariantProps<typeof button> & { children: ReactNode }
-
-/** An in-app route link that looks like a button: "Go to the board" on a Not found screen. */
-export function LinkButton({ variant, size, ...props }: LinkButtonProps) {
-  return <Link {...props} className={button({ variant, size })} />
-}
+export type ButtonLinkProps = Omit<ComponentProps<"a">, "className" | "style"> & VariantProps<typeof buttonLook>
 
 /** A link that looks like a button: for evidence and other things that open in a new tab. */
 export function ButtonLink({ variant, size, ...props }: ButtonLinkProps) {
-  return <a target="_blank" rel="noreferrer" {...props} className={button({ variant, size })} />
+  return <a target="_blank" rel="noreferrer" {...props} className={buttonLook({ variant, size })} />
 }

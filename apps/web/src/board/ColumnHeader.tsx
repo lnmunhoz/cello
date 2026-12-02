@@ -3,30 +3,13 @@
 import { describeError } from "@cello/client/commands/describeError"
 import { STATUS_KIND_HINTS, STATUS_KIND_NAMES, STATUS_KINDS, type KnownStatusCategory, type Status } from "@cello/contract/entities"
 import { deleteRefusal, hideRefusal, kindChangeRefusal } from "@cello/domain/status"
+import { Button, type createTooltipController, Input, Menu, MenuContent, MenuContextTrigger, MenuItem, MenuItemIndicator, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger, PALETTE_SWATCHES, TooltipTrigger } from "@cello/ui"
 import { useAtomSet } from "@effect/atom-react"
 import * as Cause from "effect/Cause"
 import * as Exit from "effect/Exit"
 import { CheckIcon, EyeOffIcon, MoreHorizontalIcon, PlusIcon } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
-import { Button } from "../components/ui/Button.tsx"
-import { PALETTE_SWATCHES } from "../components/ui/ColorPicker.tsx"
-import { Input } from "../components/ui/Input.tsx"
-import {
-  Menu,
-  MenuContent,
-  MenuContextTrigger,
-  MenuItem,
-  MenuItemIndicator,
-  MenuRadioGroup,
-  MenuRadioItem,
-  MenuSeparator,
-  MenuSub,
-  MenuSubContent,
-  MenuSubTrigger,
-  MenuTrigger,
-} from "../components/ui/Menu.tsx"
-import { StatusIcon } from "../components/ui/StatusIcon.tsx"
-import { TooltipTrigger, type createTooltipController } from "../components/ui/Tooltip.tsx"
+import { StatusIcon } from "../components/StatusIcon.tsx"
 import { commands } from "../lib/cello.ts"
 import { isOptimisticStatus, kindName, moveColumnPlacement } from "./columns.ts"
 

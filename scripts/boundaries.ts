@@ -7,6 +7,7 @@
 //   text     markdown, diffs, links, search text. Pure; may import domain.
 //   release  builds, versions, update channels. Pure; may import domain.
 //   host     Node and macOS only (server lock, launchd, log rotation). The web app never imports it.
+//   ui       the design system (packages/ui/AGENTS.md). React, @ui-sdk/react and lucide-react only; only the web app imports it.
 
 import * as fs from "node:fs"
 import * as path from "node:path"
@@ -99,6 +100,7 @@ const PURE_ALLOWED: Readonly<Record<string, { readonly external: ReadonlyArray<s
   "packages/domain": { external: ["effect", "fractional-indexing"], cello: [] },
   "packages/text": { external: ["effect"], cello: ["@cello/domain"] },
   "packages/release": { external: ["effect"], cello: ["@cello/domain"] },
+  "packages/ui": { external: ["react", "@ui-sdk/react", "lucide-react"], cello: [] },
 }
 /** Only tests may use these, as the test runner. */
 const TEST_ONLY = new Set(["vitest", "@effect/vitest"])
@@ -142,6 +144,9 @@ export const checkBoundaries = (root: string): ReadonlyArray<Violation> => {
           add("pure-imports", `imports ${specifier}: ${owner} may import only ${pure.external.join(" and ")}`)
         }
       }
+
+      // 7. The design system is the web app's: nothing else imports it.
+      if (cello === "@cello/ui" && owner !== "apps/web" && owner !== "packages/ui") add("ui-web-only", `imports ${specifier}: only apps/web may import @cello/ui`)
 
       // 4. A package imports only the @cello packages its package.json lists.
       if (owner !== null && cello !== null && cello !== "@cello/shared" && cello !== `@cello/${owner.split("/")[1]}`) {

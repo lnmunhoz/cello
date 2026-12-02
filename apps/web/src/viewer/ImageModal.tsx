@@ -1,7 +1,6 @@
+import { Button, Dialog, DialogContent, DialogDescription, DialogTitle } from "@cello/ui"
 import { ChevronLeftIcon, ChevronRightIcon, ImageOffIcon, MinusIcon, PanelRightOpenIcon, PlusIcon, XIcon } from "lucide-react"
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react"
-import { Button } from "../components/ui/Button.tsx"
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../components/ui/Dialog.tsx"
 import { diagramSize } from "../docs/diagram.ts"
 import { useDiagram } from "../docs/Mermaid.tsx"
 import { openInPanel } from "../lib/desktop.ts"

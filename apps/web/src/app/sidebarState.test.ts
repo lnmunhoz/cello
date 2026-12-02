@@ -1,5 +1,5 @@
+import { clampWidth, readWidth } from "@cello/ui"
 import { describe, expect, it } from "vitest"
-import { clampWidth, readWidth } from "../lib/resize.ts"
 import {
   BOARD_MIN_WIDTH,
   DEFAULT_SIDEBAR,

@@ -1,7 +1,7 @@
 import type { Status } from "@cello/contract/entities"
 import { ChevronRightIcon } from "lucide-react"
 import type { ReactNode } from "react"
-import { StatusIcon } from "../components/ui/StatusIcon.tsx"
+import { StatusIcon } from "../components/StatusIcon.tsx"
 
 /**
  * A status group's band in a list of task rows (the list layout, a milestone's page): a button that

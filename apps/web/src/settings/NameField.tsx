@@ -1,5 +1,5 @@
+import { Input } from "@cello/ui"
 import { useState } from "react"
-import { Input } from "../components/ui/Input.tsx"
 import { SAVES_ON_BLUR } from "../lib/editing.ts"
 
 /** A text field that saves on blur or Enter, and shows the stored value otherwise. */

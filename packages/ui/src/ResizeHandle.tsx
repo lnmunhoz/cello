@@ -1,20 +1,6 @@
 import { useState } from "react"
-import { dragWidth, keyWidth, readWidth, type Edge, type WidthRule } from "../../lib/resize.ts"
-import { readStored, writeStored } from "../../lib/storage.ts"
+import { dragWidth, keyWidth, type Edge, type WidthRule } from "./resize.ts"
 import { variants } from "./variants.ts"
-
-/**
- * A panel's width that the person resizes, remembered on this device under `key`. The setter saves
- * when asked (at the end of a drag, on a key press), not on every move.
- */
-export function useStoredWidth(key: string, rule: WidthRule): readonly [number, (width: number, persist: boolean) => void] {
-  const [width, setWidth] = useState(() => readWidth(readStored(key), rule))
-  const resize = (next: number, persist: boolean) => {
-    setWidth(next)
-    if (persist) writeStored(key, String(next))
-  }
-  return [width, resize]
-}
 
 const handle = variants(
   "absolute inset-y-0 z-20 w-2 cursor-col-resize outline-none hover:bg-accent/30 focus-visible:bg-accent/40 data-resizing:bg-accent/40",

@@ -4,6 +4,7 @@
 import { projectsOf } from "@cello/client/sync/selectors"
 import { isSessionId, type ChatCommand } from "@cello/domain/chat"
 import { formatTaskKey } from "@cello/domain/taskKey"
+import { Button } from "@cello/ui"
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router"
 import {
   ArrowRightLeftIcon,
@@ -19,7 +20,7 @@ import {
 import { useContext, useEffect, useRef, useState } from "react"
 import { ChatDockedContext } from "../app/AppShell.tsx"
 import { SidebarContext } from "../app/Sidebar.tsx"
-import { Button, LinkButton } from "../components/ui/Button.tsx"
+import { LinkButton } from "../components/LinkButton.tsx"
 import { useBoard, useWorkspaceId } from "../lib/hooks.ts"
 import { useNow } from "../lib/useNow.ts"
 import { TaskOpenContext } from "../task/TaskKey.tsx"
