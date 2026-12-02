@@ -1,13 +1,16 @@
 // Cello's MCP server (CEL-239): the 20 tools registered on McpServer, the guide as `cello://guide`, and the
-// instructions a client shows its model. The door provides the board: `cello mcp` (stdio) now, the board's /mcp later.
+// instructions a client shows its model. The door provides McpCallers, the board's services for each call:
+// `cello mcp` (stdio) has one caller, the board's /mcp one per MCP client.
 import { CelloClient } from "@cello/client/client"
 import { olderBoardText } from "@cello/release/updates"
 import * as Cause from "effect/Cause"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
+import type * as Scope from "effect/Scope"
 import * as Schema from "effect/Schema"
 import * as SchemaIssue from "effect/SchemaIssue"
+import * as McpProtocol from "effect/ai/McpProtocol"
 import * as McpSchema from "effect/ai/McpSchema"
 import * as McpServer from "effect/ai/McpServer"
 import * as Tool from "effect/ai/Tool"
@@ -16,6 +19,22 @@ import { McpBoard } from "./McpBoard.ts"
 import { type CelloTool, fieldsIn, RENAMED_FLAGS, type Reply, TOOLS, type ToolNeeds } from "./tools.ts"
 
 export const SERVER_NAME = "cello"
+
+/** The protocol versions both doors speak, newest first. */
+export const PROTOCOLS = [McpProtocol.v2025_11_25, McpProtocol.v2025_06_18, McpProtocol.v2025_03_26, McpProtocol.v2024_11_05] as const
+
+/**
+ * The board's services for one call, by the MCP client making it (the `clientInfo.name` it gave at initialize):
+ * the tools' writes are credited to the source in them. Asked on every call, inside the call's scope.
+ */
+export class McpCallers extends Context.Service<McpCallers, {
+  readonly servicesFor: (clientName: string | undefined) => Effect.Effect<Context.Context<ToolNeeds>, never, Scope.Scope>
+}>()("cello/McpCallers") {}
+
+/** One caller whatever the client says: `cello mcp`, credited as its environment names it, like any `cello` command. */
+export const oneCaller = Layer.effect(McpCallers)(
+  Effect.map(Effect.context<ToolNeeds>(), (services) => ({ servicesFor: () => Effect.succeed(services) })),
+)
 
 /** What a client shows its model before any call: the workflow in short; the whole guide is a resource. */
 export const INSTRUCTIONS = `Cello is the human's task board. Work starts as a task: find it (task_list, cello_search) or create it with the human's words.
@@ -72,14 +91,37 @@ const versionGuard = Effect.sync(() => {
 
 type Guard = Effect.Success<typeof versionGuard>
 
-/** One tool on the server: decode the input, run it, and answer every failure and defect in the CLI's words as an error result. */
+/**
+ * One tool on the server: find the caller's board, decode the input, run it, and answer every failure and defect in
+ * the CLI's words as an error result.
+ */
 const register = Effect.fnUntraced(function* (tool: CelloTool, guard: Guard) {
   const server = yield* McpServer.McpServer
-  // The board the door provides, kept for each call (a call's own context has only the request).
-  const services = yield* Effect.context<ToolNeeds>()
+  const callers = yield* McpCallers
   const jsonSchema = Tool.getJsonSchemaFromSchema(tool.params)
   const fields = fieldsIn(jsonSchema)
   const inputSchema = yield* Schema.decodeUnknownEffect(McpSchema.ToolJson)(jsonSchema).pipe(Effect.orDie)
+  const answer = (payload: unknown) =>
+    tool.decode(payload ?? {}).pipe(
+      Effect.matchEffect({
+        onFailure: (error) => Effect.succeed(failed(`${tool.name}'s input doesn't fit: ${inputProblems(error.issue, fields)}`)),
+        onSuccess: (run) =>
+          Effect.gen(function* () {
+            const older = tool.kind === "read" ? null : yield* guard
+            return older === null ? callResult(yield* run) : failed(older)
+          }).pipe(
+            // A defect too: McpServer would answer it as a JSON-RPC internal error, which tells the model nothing.
+            Effect.catchCause((cause) =>
+              Cause.hasInterrupts(cause)
+                ? Effect.interrupt
+                : Effect.andThen(
+                  Cause.hasDies(cause) ? Effect.logError(`${tool.name} died`, cause) : Effect.void,
+                  Effect.map(McpBoard, (board) => failed(board.explain(Cause.squash(cause)))),
+                )
+            ),
+          ),
+      }),
+    )
   yield* server.addTool({
     tool: new McpSchema.Tool({
       name: tool.name,
@@ -93,33 +135,16 @@ const register = Effect.fnUntraced(function* (tool: CelloTool, guard: Guard) {
       },
     }),
     annotations: Context.empty(),
-    services,
+    // The caller per call, from the session's initialize: never from the arguments or the session id.
     handle: (payload) =>
-      tool.decode(payload ?? {}).pipe(
-        Effect.matchEffect({
-          onFailure: (error) => Effect.succeed(failed(`${tool.name}'s input doesn't fit: ${inputProblems(error.issue, fields)}`)),
-          onSuccess: (run) =>
-            Effect.gen(function* () {
-              const older = tool.kind === "read" ? null : yield* guard
-              return older === null ? callResult(yield* run) : failed(older)
-            }).pipe(
-              // A defect too: McpServer would answer it as a JSON-RPC internal error, which tells the model nothing.
-              Effect.catchCause((cause) =>
-                Cause.hasInterrupts(cause)
-                  ? Effect.interrupt
-                  : Effect.andThen(
-                    Cause.hasDies(cause) ? Effect.logError(`${tool.name} died`, cause) : Effect.void,
-                    Effect.map(McpBoard, (board) => failed(board.explain(Cause.squash(cause)))),
-                  )
-              ),
-            ),
-        }),
-        Effect.provideContext(services),
-      ),
+      Effect.gen(function* () {
+        const { clientInfo } = yield* McpSchema.McpRequestContext
+        return yield* Effect.provideContext(answer(payload), yield* callers.servicesFor(clientInfo?.name))
+      }).pipe(Effect.scoped),
   })
 })
 
-/** The 20 tools and the guide, for McpServer.layerStdio (or layerHttp) and McpTest. Needs the board's services. */
+/** The 20 tools and the guide, for McpServer.layerStdio and layerHttp, and McpTest. Needs McpCallers. */
 export const registrations = Layer.mergeAll(
   Layer.effectDiscard(Effect.flatMap(versionGuard, (guard) => Effect.forEach(TOOLS, (tool) => register(tool, guard), { discard: true }))),
   McpServer.resource({

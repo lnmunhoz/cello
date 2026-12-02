@@ -6,12 +6,11 @@ import { TaskActions } from "@cello/client/TaskActions"
 import { cleanSource, sourceOf } from "@cello/domain/origin"
 import type { Endpoint } from "@cello/host/endpoint"
 import { LocalFiles, McpBoard } from "@cello/mcp/McpBoard"
-import { INSTRUCTIONS, registrations, SERVER_NAME } from "@cello/mcp/server"
+import { INSTRUCTIONS, oneCaller, PROTOCOLS, registrations, SERVER_NAME } from "@cello/mcp/server"
 import { APP_VERSION } from "@cello/release/version"
 import { MAX_ATTACHMENT_BYTES } from "@cello/text/attachment"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
-import * as McpProtocol from "effect/ai/McpProtocol"
 import * as McpServer from "effect/ai/McpServer"
 import * as fs from "node:fs"
 import * as path from "node:path"
@@ -20,9 +19,6 @@ import { CliEnv, flavorOf, stderrLogger } from "./env.ts"
 import { explain, isCliFailure } from "./errors.ts"
 import { identityHeaders } from "./identity.ts"
 import { repoRootFor } from "./repo.ts"
-
-/** The protocol versions `cello mcp` speaks, newest first. */
-export const PROTOCOLS = [McpProtocol.v2025_11_25, McpProtocol.v2025_06_18, McpProtocol.v2025_03_26, McpProtocol.v2024_11_05] as const
 
 /**
  * A file under `cwd` (the folder `cello mcp` runs in), by its path from there. Links are followed first, so nothing
@@ -66,7 +62,7 @@ export const readLocalFile = (cwd: string) => (file: string) =>
 /** Everything the tools need, for this caller on `endpoint`: the client as `cello` would connect, and the folder's project. */
 export const mcpBoardLayer = (endpoint: Endpoint, cli: Pick<CliEnv["Service"], "env" | "cwd" | "now" | "build">) => {
   const repoPath = repoRootFor(cli.cwd)
-  return Layer.mergeAll(
+  return oneCaller.pipe(Layer.provide(Layer.mergeAll(
     Layer.succeed(McpBoard, {
       httpUrl: endpoint.httpUrl,
       flavor: flavorOf(cli.build),
@@ -79,7 +75,7 @@ export const mcpBoardLayer = (endpoint: Endpoint, cli: Pick<CliEnv["Service"], "
     }),
     Layer.succeed(LocalFiles, { read: readLocalFile(cli.cwd) }),
     TaskActions.layer,
-  ).pipe(Layer.provideMerge(makeClientLayer(boardSocket(endpoint), identityHeaders(cli.env))))
+  ).pipe(Layer.provideMerge(makeClientLayer(boardSocket(endpoint), identityHeaders(cli.env))))))
 }
 
 /** Serves the tools on stdin and stdout until the client closes them. Logs go to stderr. */
