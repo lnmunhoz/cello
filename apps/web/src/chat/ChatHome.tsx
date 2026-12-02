@@ -716,9 +716,13 @@ function DesktopChatHome() {
                   one.
                 </p>
               ) : (
-                <p role="status" className="text-[13px] text-muted">
+                <div role="status" data-chat-opening="" className="flex items-center gap-2 text-[13px] text-muted">
                   Opening thread…
-                </p>
+                  {/* No timer: if chat never answers, this is the way out. */}
+                  <LinkButton variant="ghost" size="sm" to="/chat" search={pickedProject ? { project: pickedProject.key } : {}}>
+                    Back to chat
+                  </LinkButton>
+                </div>
               )}
             </div>
           ) : chat ? (
