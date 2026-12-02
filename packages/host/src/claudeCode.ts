@@ -9,7 +9,8 @@
 import { execFile } from "node:child_process"
 import * as fs from "node:fs"
 import * as path from "node:path"
-import { field, isObject, isString } from "./field.ts"
+import { isRecord } from "@cello/domain/record"
+import { field, isString } from "./field.ts"
 
 /** The first `claude` whose canUseTool names the MCP server a tool came from; chat keys its trust on that. */
 export const CLAUDE_FLOOR = "2.1.274"
@@ -145,7 +146,7 @@ export const signInSettings = (env: Readonly<Record<string, string | undefined>>
   } catch {
     return {}
   }
-  const vars = field(settings, "env", isObject)
+  const vars = field(settings, "env", isRecord)
   const apiKeyHelper = field(settings, "apiKeyHelper", isString)
   const strings = vars === undefined ? null : Object.fromEntries(Object.entries(vars).filter((entry): entry is [string, string] => isString(entry[1])))
   return {

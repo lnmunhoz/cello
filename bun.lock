@@ -124,6 +124,9 @@
     },
     "packages/host": {
       "name": "@cello/host",
+      "dependencies": {
+        "@cello/domain": "workspace:*",
+      },
     },
     "packages/release": {
       "name": "@cello/release",

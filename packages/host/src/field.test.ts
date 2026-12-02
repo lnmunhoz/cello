@@ -1,21 +1,22 @@
 import * as fs from "node:fs"
 import { describe, expect, it } from "vitest"
-import { errorCode, field, hasField, isNumber, isObject, isString } from "./field.ts"
+import { isRecord } from "@cello/domain/record"
+import { errorCode, field, hasField, isNumber, isString } from "./field.ts"
 
 describe("field", () => {
   it("reads a key whose value the check accepts", () => {
     expect(field({ a: 1, b: "x" }, "a", isNumber)).toBe(1)
     expect(field({ a: 1, b: "x" }, "b", isString)).toBe("x")
-    expect(field({ a: { c: 1 } }, "a", isObject)).toEqual({ c: 1 })
+    expect(field({ a: { c: 1 } }, "a", isRecord)).toEqual({ c: 1 })
     expect(field([10, 20], "1", isNumber)).toBe(20)
   })
 
   it("is undefined when the check refuses the value, or the key is missing or inherited", () => {
     expect(field({ a: 1 }, "a", isString)).toBeUndefined()
-    expect(field({ a: [] }, "a", isObject)).toBeUndefined()
-    expect(field({ a: null }, "a", isObject)).toBeUndefined()
+    expect(field({ a: [] }, "a", isRecord)).toBeUndefined()
+    expect(field({ a: null }, "a", isRecord)).toBeUndefined()
     expect(field({}, "a", isString)).toBeUndefined()
-    expect(field({}, "toString", isObject)).toBeUndefined()
+    expect(field({}, "toString", isRecord)).toBeUndefined()
   })
 
   it("is undefined for a value that is not an object", () => {

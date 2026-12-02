@@ -2,8 +2,6 @@
 
 export const isString = (value: unknown): value is string => typeof value === "string"
 export const isNumber = (value: unknown): value is number => typeof value === "number"
-/** A plain object: not null, not an array. */
-export const isObject = (value: unknown): value is object => typeof value === "object" && value !== null && !Array.isArray(value)
 
 /** `value[key]` when `value` is an object that has that key itself and `is` accepts what it holds; else undefined. */
 export const field = <T>(value: unknown, key: string, is: (found: unknown) => found is T): T | undefined => {
