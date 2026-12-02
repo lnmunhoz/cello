@@ -30,9 +30,16 @@ const word = (n: number) => WORDS[n % WORDS.length]!
 /**
  * A board the size of a few months' use: two workspaces, three projects (one archived), 300 tasks
  * (some archived) with markdown and accented descriptions, 900 comments (some deleted), packets in
- * every state (open, approved, sent back with a note, superseded), and documents (one archived).
+ * every state (open, approved, sent back with a note, superseded), and documents (one archived). Written in one
+ * transaction: 1200 rows each in its own commit (a journal written and synced per row) took the test past its 5 s
+ * limit in the Docker full run.
  */
 const realisticBoard = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient
+  yield* sql.withTransaction(seedBoard)
+})
+
+const seedBoard = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient
   yield* sql`INSERT INTO actors (id, kind, name, color, created_at) VALUES ('human', 'human', 'Lucas', '#3B82F6', 1), ('claude', 'agent', 'Claude Code', '#F97316', 2)`
   yield* sql`INSERT INTO workspaces (id, name, slug, position, created_at, updated_at) VALUES ('personal', 'Personal', 'personal', 'a0', 1, 1), ('work', 'Work', 'work', 'a1', 1, 1)`
