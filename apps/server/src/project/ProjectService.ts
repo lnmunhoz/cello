@@ -39,7 +39,7 @@ export class ProjectService extends Context.Service<ProjectService, {
   readonly update: (input: UpdateProject) => Effect.Effect<Commands.Written<Project>, NotFound | Invalid, Caller>
   readonly archive: (input: { readonly commandId: string; readonly id: string }) => Effect.Effect<
     Commands.Written<Project>,
-    NotFound,
+    NotFound | Invalid,
     Caller
   >
   /**

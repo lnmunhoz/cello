@@ -93,6 +93,10 @@ describe("cello commands against a real server", () => {
       expect(Buffer.from(served).equals(fs.readFileSync(shot))).toBe(true)
       expect((yield* agent("task", "comment", `${key}-1`, "Gone", "--attach", "gone.png")).failure).toBe(`There's no file at ${path.join(repo, "src", "gone.png")}.`)
       expect(json(yield* agent("task", "get", `${key}-1`, "--json")).comments).toHaveLength(1)
+      // The key is looked up before any file goes up: a bad key is what's reported.
+      const badKey = (yield* agent("task", "comment", `${key}-9`, "Gone", "--attach", "gone.png")).failure
+      expect(badKey).toContain(`${key}-9`)
+      expect(badKey).not.toContain("There's no file")
     }).pipe(Effect.scoped))
 
   it.live("comment --attach: a file over 50 MB fails before it's sent; the board's other refusals show its status and reason", () =>

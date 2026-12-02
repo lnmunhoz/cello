@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { clampWidth, dragWidth, keyWidth, readWidth, widthLimits, widthTrack, type WidthRule } from "./resize.ts"
+import { clampWidth, dragWidth, keyWidth, readWidth, widthLimits, widthTrack, withSibling, type WidthRule } from "./resize.ts"
 
 /** Like the viewer: no maximum of its own, it leaves 360px for the page beside it. */
 const VIEWER: WidthRule = { initial: 560, min: 320, minRest: 360, step: 32 }
@@ -79,5 +79,19 @@ describe("widthTrack: a grid column at the stored width, within the same limits 
   it("clamps the width between widthLimits' minimum and maximum, against the grid's width", () => {
     expect(widthTrack(560, SIDEBAR)).toBe("clamp(min(200px, 100%), 560px, max(min(200px, 100%), min(400px, calc(100% - 480px))))")
     expect(widthTrack(600, VIEWER)).toBe("clamp(min(320px, 100%), 600px, max(min(320px, 100%), calc(100% - 360px)))")
+  })
+})
+
+describe("withSibling: reserves another open panel's minimum width so the board keeps minRest", () => {
+  const CHAT: WidthRule = { initial: 380, min: 320, max: 640, minRest: 360, step: 32 }
+
+  it("adds the sibling's minimum width to minRest when positive", () => {
+    expect(withSibling(CHAT, 0)).toBe(CHAT)
+    const paired = withSibling(CHAT, VIEWER.min)
+    expect(paired.minRest).toBe(680)
+    // At 1192px main (1440px viewport minus 240px sidebar), chat caps at 512px (leaving 320px viewer + 360px board).
+    expect(clampWidth(640, paired, 1192)).toBe(512)
+    // At 776px main (1024px viewport minus 240px sidebar), chat shrinks to its 320px minimum.
+    expect(clampWidth(380, paired, 776)).toBe(320)
   })
 })

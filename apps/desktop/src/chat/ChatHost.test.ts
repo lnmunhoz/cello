@@ -1,0 +1,492 @@
+import { type ChatEvent, initialChatState } from "@cello/domain/chat"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { type ChatChild, ChatHost, type ChildHandlers, scrubStderr } from "./ChatHost.ts"
+
+/** Children that record what they're told; a test plays their side through `handlers`. */
+const fakeChildren = () => {
+  const runs: Array<{ written: unknown[]; ended: boolean; killed: boolean; handlers: ChildHandlers }> = []
+  let refuse: string | null = null
+  const start = (handlers: ChildHandlers): ChatChild | string => {
+    if (refuse !== null) return refuse
+    const run = { written: [] as unknown[], ended: false, killed: false, handlers }
+    runs.push(run)
+    return {
+      write: (line) => {
+        expect(line.endsWith("\n")).toBe(true)
+        run.written.push(JSON.parse(line))
+      },
+      end: () => (run.ended = true),
+      kill: () => (run.killed = true),
+    }
+  }
+  return { runs, start, refuse: (why: string | null) => (refuse = why) }
+}
+
+const setup = (saved: string | null = null) => {
+  const children = fakeChildren()
+  const events: ChatEvent[] = []
+  const stamped: Array<{ seq: number; event: ChatEvent }> = []
+  const settings = { text: saved }
+  const host = new ChatHost({
+    start: children.start,
+    settings: { read: () => settings.text, write: (text) => (settings.text = text) },
+    emit: (event, seq) => {
+      events.push(event)
+      stamped.push({ seq, event })
+    },
+  })
+  /** The child's side: one event as the line it prints. */
+  const say = (event: ChatEvent | string, run = children.runs.at(-1)!) => run.handlers.line(typeof event === "string" ? event : JSON.stringify(event))
+  return { host, children, events, stamped, settings, say }
+}
+
+const READY: ChatEvent = { kind: "status", status: "ready", detail: null, claude: { path: "/bin/claude", version: "2.1.300" } }
+const CARD: ChatEvent = { kind: "approvalRequested", requestId: "r1", toolUseId: "t1", title: "Move 2 tasks", verb: "Move", rows: [] }
+
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+describe("ChatHost", () => {
+  it("starts no child until a command, then starts one that hears status first and relays commands as NDJSON lines", () => {
+    const { host, children } = setup()
+    expect(children.runs).toHaveLength(0)
+    host.command({ kind: "status" })
+    host.command({ kind: "listThreads" })
+    expect(children.runs).toHaveLength(1)
+    expect(children.runs[0]!.written).toEqual([{ kind: "status" }, { kind: "listThreads" }])
+  })
+
+  it("a first command other than status goes after the status the new child hears first", () => {
+    const { host, children } = setup()
+    host.command({ kind: "newChat" })
+    expect(children.runs[0]!.written).toEqual([{ kind: "status" }, { kind: "newChat" }])
+  })
+
+  it("relays the child's events to the window and folds them into the state a reloaded page asks for", () => {
+    const { host, events, say } = setup()
+    host.command({ kind: "status" })
+    say(READY)
+    say({ kind: "userMessage", id: "u1", text: "what's in progress?" })
+    say({ kind: "delta", messageId: "m1", text: "Two tasks." })
+    expect(events.map((event) => event.kind)).toEqual(["status", "userMessage", "delta"])
+    expect(host.state).toMatchObject({
+      status: { status: "ready", claude: { version: "2.1.300" } },
+      running: true,
+      items: [{ kind: "user", text: "what's in progress?" }, { kind: "assistant", text: "Two tasks." }],
+    })
+  })
+
+  it("stamps each relayed event with a strictly increasing seq and snapshot carries the seq it was taken at", () => {
+    const { host, stamped, say } = setup()
+    expect(host.snapshot).toEqual({ seq: 0, state: initialChatState })
+    host.command({ kind: "status" })
+    say(READY)
+    const afterReady = host.snapshot
+    expect(afterReady.seq).toBe(1)
+    expect(afterReady.state.status.status).toBe("ready")
+    say({ kind: "userMessage", id: "u1", text: "hi" })
+    say({ kind: "turnEnded", reason: "done" })
+    host.stop("board")
+    expect(stamped.map((entry) => [entry.seq, entry.event.kind])).toEqual([
+      [1, "status"],
+      [2, "userMessage"],
+      [3, "turnEnded"],
+      [4, "snapshot"],
+    ])
+    expect(host.snapshot).toEqual({ seq: 4, state: initialChatState })
+  })
+
+  it("drops a line that isn't an event, and a snapshot, which only ChatHost sends", () => {
+    const { host, events, say } = setup()
+    host.command({ kind: "status" })
+    say("not json")
+    say(JSON.stringify({ kind: "delta" }))
+    say({ kind: "snapshot", state: { ...initialChatState, running: true } })
+    expect(events).toEqual([])
+    expect(host.state).toEqual(initialChatState)
+  })
+
+  it("a child that exits during a reply ends it with child-exited and closes its open card; the next command starts another", () => {
+    const { host, children, events, say } = setup()
+    host.command({ kind: "status" })
+    say(READY)
+    say({ kind: "userMessage", id: "u1", text: "move them" })
+    say(CARD)
+    children.runs[0]!.handlers.exit(1, "boom")
+    expect(events.at(-1)).toMatchObject({ kind: "error", error: "child-exited" })
+    expect(host.state).toMatchObject({ running: false, openCard: null, status: { status: "stopped" } })
+    expect(host.state.items.at(-1)).toEqual({ kind: "card", title: "Move 2 tasks", outcome: "closed" })
+
+    host.command({ kind: "send", text: "again", workspaceId: "w", projectKey: null, taskKey: null })
+    expect(children.runs).toHaveLength(2)
+    expect(children.runs[1]!.written).toEqual([{ kind: "status" }, { kind: "send", text: "again", workspaceId: "w", projectKey: null, taskKey: null }])
+  })
+
+  it("a send the child never answered, then its exit, is child-exited, not a plain stop", () => {
+    const { host, children, events, say } = setup()
+    host.command({ kind: "status" })
+    say(READY)
+    host.command({ kind: "send", text: "hi", workspaceId: "w", projectKey: null, taskKey: null })
+    children.runs[0]!.handlers.exit(1, null)
+    expect(events.at(-1)).toMatchObject({ kind: "error", error: "child-exited" })
+    expect(host.state.status.status).toBe("stopped")
+  })
+
+  it("a send the child turned down (claude not ready) isn't waiting for an answer any more", () => {
+    const { host, children, say } = setup()
+    host.command({ kind: "status" })
+    host.command({ kind: "send", text: "hi", workspaceId: "w", projectKey: null, taskKey: null })
+    say({ kind: "status", status: "signed-out", detail: "Sign in.", claude: null })
+    children.runs[0]!.handlers.exit(0, null)
+    expect(host.state).toMatchObject({ error: null, status: { status: "stopped" } })
+  })
+
+  it("a crash after the child said things keeps its stderr as the detail", () => {
+    const { host, children, say } = setup()
+    host.command({ kind: "status" })
+    say(READY)
+    children.runs[0]!.handlers.exit(1, "Segmentation fault")
+    expect(host.state.status).toEqual({ status: "stopped", detail: "Segmentation fault", claude: READY.claude })
+  })
+
+  describe("a restarted child (after a crash, or off and on)", () => {
+    const S = "6f1c0a3e-1b2c-4d5e-8f90-123456789abc"
+    /** A chat on screen in thread S, then the child gone. */
+    const crashed = () => {
+      const t = setup()
+      t.host.command({ kind: "status" })
+      t.say(READY)
+      t.say({ kind: "threads", threads: [{ sessionId: S, title: "Moves", updatedAt: 1 }] })
+      t.say({ kind: "threadOpened", sessionId: S, mode: "live", items: [] })
+      t.say({ kind: "userMessage", id: "u1", text: "what's in progress?" })
+      t.say({ kind: "turnEnded", reason: "done" })
+      t.children.runs[0]!.handlers.exit(1, "boom")
+      return t
+    }
+
+    it("resumes the thread on screen: openThread goes before the first command", () => {
+      const { host, children } = crashed()
+      host.command({ kind: "send", text: "and now?", workspaceId: "w", projectKey: null, taskKey: null })
+      expect(children.runs[1]!.written).toEqual([
+        { kind: "status" },
+        { kind: "openThread", sessionId: S },
+        { kind: "send", text: "and now?", workspaceId: "w", projectKey: null, taskKey: null },
+      ])
+    })
+
+    it("resumes a first conversation (no newChat) once its initial send emitted threadOpened", () => {
+      const { host, children, say } = setup()
+      host.command({ kind: "status" })
+      say(READY)
+      host.command({ kind: "send", text: "first question", workspaceId: "w", projectKey: null, taskKey: null })
+      say({ kind: "threadOpened", sessionId: S, mode: "live", items: [] })
+      say({ kind: "userMessage", id: "u1", text: "first question" })
+      say({ kind: "turnEnded", reason: "done" })
+      children.runs[0]!.handlers.exit(0, null)
+
+      host.command({ kind: "status" })
+      expect(children.runs[1]!.written).toEqual([{ kind: "status" }, { kind: "openThread", sessionId: S }])
+    })
+
+    it("also after chat was turned off and on", () => {
+      const { host, children, say } = setup()
+      host.command({ kind: "status" })
+      say({ kind: "threadOpened", sessionId: S, mode: "live", items: [] })
+      say({ kind: "userMessage", id: "u1", text: "hi" })
+      say({ kind: "turnEnded", reason: "done" })
+      host.command({ kind: "setEnabled", on: false })
+      host.command({ kind: "setEnabled", on: true })
+      expect(children.runs[1]!.written).toEqual([{ kind: "status" }, { kind: "openThread", sessionId: S }])
+    })
+
+    it("a thread it can't open clears the conversation, keeping the threads and status", () => {
+      const { host, events, say } = crashed()
+      host.command({ kind: "status" })
+      say(READY)
+      say({ kind: "error", error: "other", message: "Can't read that chat.", resetsAt: null })
+      expect(events.at(-1)).toMatchObject({ kind: "snapshot" })
+      expect(host.state).toMatchObject({ sessionId: null, items: [], error: null, status: { status: "ready" }, threads: [{ sessionId: S }] })
+      // Opened: later errors are the chat's own.
+      say({ kind: "error", error: "other", message: "later", resetsAt: null })
+      expect(events.at(-1)).toMatchObject({ kind: "error" })
+    })
+
+    it("once the thread opened, it's the child's: an error after it clears nothing", () => {
+      const { host, say } = crashed()
+      host.command({ kind: "status" })
+      say({ kind: "threadOpened", sessionId: S, mode: "read-only", items: [{ kind: "user", text: "what's in progress?" }] })
+      say({ kind: "error", error: "other", message: "This chat can't continue.", resetsAt: null })
+      expect(host.state).toMatchObject({ sessionId: S, mode: "read-only", items: [{ kind: "user" }] })
+    })
+
+    it("a thread with nothing in it isn't resumed: the new child's own new chat stands", () => {
+      const { host, children, events, say } = setup()
+      host.command({ kind: "status" })
+      say({ kind: "threadOpened", sessionId: S, mode: "live", items: [] })
+      children.runs[0]!.handlers.exit(0, null)
+      host.command({ kind: "listThreads" })
+      expect(children.runs[1]!.written).toEqual([{ kind: "status" }, { kind: "listThreads" }])
+      expect(events.at(-1)).toMatchObject({ kind: "snapshot" })
+      expect(host.state.sessionId).toBeNull()
+    })
+  })
+
+  it("a child that exits idle is stopped, keeping the claude it found", () => {
+    const { host, children, say } = setup()
+    host.command({ kind: "status" })
+    say(READY)
+    children.runs[0]!.handlers.exit(0, null)
+    expect(host.state.status).toEqual({ status: "stopped", detail: null, claude: READY.claude })
+  })
+
+  it("a child that exits before saying anything can't start, and says why from its stderr", () => {
+    const { host, children } = setup()
+    host.command({ kind: "status" })
+    children.runs[0]!.handlers.exit(1, "Can't reach the board at http://127.0.0.1:4757.")
+    expect(host.state.status).toEqual({ status: "cannot-start", detail: "Can't reach the board at http://127.0.0.1:4757.", claude: null })
+  })
+
+  it("can't start when there's no child to run (no cello binary, no board yet), and says why", () => {
+    const { host, children } = setup()
+    children.refuse("There's no cello binary to run Cello chat with.")
+    host.command({ kind: "status" })
+    expect(host.state.status).toEqual({ status: "cannot-start", detail: "There's no cello binary to run Cello chat with.", claude: null })
+  })
+
+  it("turning chat off saves it in chat.json and stops the child: stdin closed, then killed by its pid if it hangs", () => {
+    vi.useFakeTimers()
+    const { host, children, settings, say } = setup()
+    host.command({ kind: "status" })
+    say(READY)
+    host.command({ kind: "setEnabled", on: false })
+    const run = children.runs[0]!
+    expect(JSON.parse(settings.text!)).toEqual({ enabled: false, approvalMode: "ask", model: "sonnet", effort: "low" })
+    expect(host.state.status.status).toBe("off")
+    expect(run).toMatchObject({ ended: true, killed: false })
+    // setEnabled never reaches the child.
+    expect(run.written).toEqual([{ kind: "status" }])
+    vi.runAllTimers()
+    expect(run.killed).toBe(true)
+    // Its late exit and lines change nothing.
+    say(READY, run)
+    run.handlers.exit(0, null)
+    expect(host.state.status.status).toBe("off")
+  })
+
+  it("while off, commands start no child and answer off; on again starts one", () => {
+    const { host, children, settings } = setup(JSON.stringify({ enabled: false }))
+    expect(host.state.status.status).toBe("off")
+    host.command({ kind: "status" })
+    host.command({ kind: "listThreads" })
+    expect(children.runs).toHaveLength(0)
+    expect(host.state.status.status).toBe("off")
+    host.command({ kind: "setEnabled", on: true })
+    expect(JSON.parse(settings.text!)).toEqual({ enabled: true, approvalMode: "ask", model: "sonnet", effort: "low" })
+    expect(children.runs[0]!.written).toEqual([{ kind: "status" }])
+  })
+
+  describe("approval mode", () => {
+    it("is ask with no saved mode, and a new child hears nothing about it", () => {
+      const { host, children } = setup()
+      expect(host.state.approvalMode).toBe("ask")
+      host.command({ kind: "status" })
+      expect(children.runs[0]!.written).toEqual([{ kind: "status" }])
+    })
+
+    it("setApprovalMode saves it in chat.json beside enabled, tells the panel, and goes to a running child", () => {
+      const { host, children, settings, events } = setup()
+      host.command({ kind: "status" })
+      host.command({ kind: "setApprovalMode", mode: "auto" })
+      expect(JSON.parse(settings.text!)).toEqual({ enabled: true, approvalMode: "auto", model: "sonnet", effort: "low" })
+      expect(events.at(-1)).toEqual({ kind: "approvalModeChanged", mode: "auto" })
+      expect(host.state.approvalMode).toBe("auto")
+      expect(children.runs[0]!.written).toEqual([{ kind: "status" }, { kind: "setApprovalMode", mode: "auto" }])
+    })
+
+    it("with no child, it's saved and shown, and starts none", () => {
+      const { host, children, settings } = setup(JSON.stringify({ enabled: false }))
+      host.command({ kind: "setApprovalMode", mode: "auto" })
+      expect(children.runs).toHaveLength(0)
+      expect(JSON.parse(settings.text!)).toEqual({ enabled: false, approvalMode: "auto", model: "sonnet", effort: "low" })
+      expect(host.state).toMatchObject({ approvalMode: "auto", status: { status: "off" } })
+    })
+
+    it("a saved auto mode reaches each new child right after status: after the app restarts, a crash, and off and on", () => {
+      const { host, children, settings, events } = setup(JSON.stringify({ enabled: true, approvalMode: "auto" }))
+      expect(host.state.approvalMode).toBe("auto")
+      host.command({ kind: "status" })
+      expect(children.runs[0]!.written).toEqual([{ kind: "status" }, { kind: "setApprovalMode", mode: "auto" }])
+      // The child's own echo isn't news: ChatHost already said it.
+      const before = events.length
+      children.runs[0]!.handlers.line(JSON.stringify({ kind: "approvalModeChanged", mode: "auto" }))
+      expect(events).toHaveLength(before)
+      children.runs[0]!.handlers.exit(1, "boom")
+      host.command({ kind: "listThreads" })
+      expect(children.runs[1]!.written).toEqual([{ kind: "status" }, { kind: "setApprovalMode", mode: "auto" }, { kind: "listThreads" }])
+      host.command({ kind: "setEnabled", on: false })
+      expect(JSON.parse(settings.text!)).toEqual({ enabled: false, approvalMode: "auto", model: "sonnet", effort: "low" })
+      host.command({ kind: "setEnabled", on: true })
+      expect(children.runs[2]!.written).toEqual([{ kind: "status" }, { kind: "setApprovalMode", mode: "auto" }])
+    })
+
+    it("a board switch keeps the mode", () => {
+      const { host } = setup(JSON.stringify({ approvalMode: "auto" }))
+      host.command({ kind: "status" })
+      host.stop("board")
+      expect(host.state.approvalMode).toBe("auto")
+    })
+
+    it("an unknown saved mode reads as ask", () => {
+      expect(setup(JSON.stringify({ approvalMode: "yolo" })).host.state.approvalMode).toBe("ask")
+    })
+  })
+
+  describe("model and effort", () => {
+    it("are sonnet and low with none saved, and a new child hears nothing about them", () => {
+      const { host, children } = setup()
+      expect(host.state).toMatchObject({ model: "sonnet", effort: "low" })
+      host.command({ kind: "status" })
+      expect(children.runs[0]!.written).toEqual([{ kind: "status" }])
+    })
+
+    it("setModel saves both in chat.json beside the mode, tells the panel, and goes to a running child", () => {
+      const { host, children, settings, events } = setup()
+      host.command({ kind: "status" })
+      host.command({ kind: "setModel", model: "opus", effort: "high" })
+      expect(JSON.parse(settings.text!)).toEqual({ enabled: true, approvalMode: "ask", model: "opus", effort: "high" })
+      expect(events.at(-1)).toEqual({ kind: "modelChanged", model: "opus", effort: "high" })
+      expect(host.state).toMatchObject({ model: "opus", effort: "high" })
+      expect(children.runs[0]!.written).toEqual([{ kind: "status" }, { kind: "setModel", model: "opus", effort: "high" }])
+    })
+
+    it("with no child, they're saved and shown, and start none", () => {
+      const { host, children, settings } = setup(JSON.stringify({ enabled: false }))
+      host.command({ kind: "setModel", model: "haiku", effort: "medium" })
+      expect(children.runs).toHaveLength(0)
+      expect(JSON.parse(settings.text!)).toEqual({ enabled: false, approvalMode: "ask", model: "haiku", effort: "medium" })
+      expect(host.state).toMatchObject({ model: "haiku", effort: "medium", status: { status: "off" } })
+    })
+
+    it("saved ones reach each new child right after status, after the mode: after the app restarts, a crash, and off and on", () => {
+      const saved = { enabled: true, approvalMode: "auto", model: "opus", effort: "max" }
+      const { host, children, settings, events } = setup(JSON.stringify(saved))
+      expect(host.state).toMatchObject({ model: "opus", effort: "max" })
+      host.command({ kind: "status" })
+      const start = [{ kind: "status" }, { kind: "setApprovalMode", mode: "auto" }, { kind: "setModel", model: "opus", effort: "max" }]
+      expect(children.runs[0]!.written).toEqual(start)
+      // The child's own echo isn't news: ChatHost already said it.
+      const before = events.length
+      children.runs[0]!.handlers.line(JSON.stringify({ kind: "modelChanged", model: "opus", effort: "max" }))
+      expect(events).toHaveLength(before)
+      children.runs[0]!.handlers.exit(1, "boom")
+      host.command({ kind: "listThreads" })
+      expect(children.runs[1]!.written).toEqual([...start, { kind: "listThreads" }])
+      host.command({ kind: "setEnabled", on: false })
+      expect(JSON.parse(settings.text!)).toEqual({ ...saved, enabled: false })
+      host.command({ kind: "setEnabled", on: true })
+      expect(children.runs[2]!.written).toEqual(start)
+    })
+
+    it("a board switch keeps them", () => {
+      const { host } = setup(JSON.stringify({ model: "haiku", effort: "high" }))
+      host.command({ kind: "status" })
+      host.stop("board")
+      expect(host.state).toMatchObject({ model: "haiku", effort: "high" })
+    })
+
+    it("an unknown saved model or effort reads as the default, each on its own", () => {
+      expect(setup(JSON.stringify({ model: "gpt-5", effort: "high" })).host.state).toMatchObject({ model: "sonnet", effort: "high" })
+      expect(setup(JSON.stringify({ model: "opus", effort: "ultra" })).host.state).toMatchObject({ model: "opus", effort: "low" })
+      expect(setup(JSON.stringify({ model: 3, effort: null })).host.state).toMatchObject({ model: "sonnet", effort: "low" })
+    })
+  })
+
+  it("a chat.json it can't read leaves chat on", () => {
+    expect(setup("{oops").host.state.status.status).toBe("stopped")
+  })
+
+  it("the window closing with a card open stops the turn: no write queued behind it opens a card with no window", () => {
+    const { host, children, say } = setup()
+    host.command({ kind: "status" })
+    say({ kind: "userMessage", id: "u1", text: "move them" })
+    say(CARD)
+    host.windowClosed()
+    expect(children.runs[0]!.written.at(-1)).toEqual({ kind: "stop" })
+    // The child closes the card (the model reads it as closed, not cancelled) and ends the turn.
+    say({ kind: "approvalResolved", requestId: "r1", outcome: "closed", kept: 0 })
+    say({ kind: "turnEnded", reason: "stopped" })
+    expect(host.state.openCard).toBeNull()
+    expect(host.state.items).toContainEqual({ kind: "card", title: "Move 2 tasks", outcome: "closed" })
+    // Nothing to stop the second time.
+    host.windowClosed()
+    expect(children.runs[0]!.written).toHaveLength(2)
+  })
+
+  it("the window closing with a reply running and no card open stops the turn: in auto its writes would run unseen", () => {
+    const { host, children, say } = setup(JSON.stringify({ approvalMode: "auto" }))
+    host.command({ kind: "status" })
+    say({ kind: "userMessage", id: "u1", text: "file these" })
+    host.windowClosed()
+    expect(children.runs[0]!.written.at(-1)).toEqual({ kind: "stop" })
+  })
+
+  it("the window closing with nothing running sends nothing", () => {
+    const { host, children, say } = setup()
+    host.command({ kind: "status" })
+    say(READY)
+    host.windowClosed()
+    expect(children.runs[0]!.written).toEqual([{ kind: "status" }])
+  })
+
+  it("a board switch stops the child and forgets the old board's chat; the next command starts a child for the new one", () => {
+    const { host, children, events, say } = setup()
+    host.command({ kind: "status" })
+    say({ kind: "userMessage", id: "u1", text: "move them" })
+    say(CARD)
+    host.stop("board")
+    expect(children.runs[0]!.written.at(-1)).toEqual({ kind: "decide", requestId: "r1", allow: false })
+    expect(children.runs[0]!.ended).toBe(true)
+    expect(events.at(-1)).toEqual({ kind: "snapshot", state: initialChatState })
+    expect(host.state).toEqual(initialChatState)
+    host.command({ kind: "status" })
+    expect(children.runs).toHaveLength(2)
+  })
+
+  it("quitting stops the child; an open card closes", () => {
+    const { host, children, say } = setup()
+    host.command({ kind: "status" })
+    say({ kind: "userMessage", id: "u1", text: "move them" })
+    say(CARD)
+    host.stop("quit")
+    expect(children.runs[0]!.written.at(-1)).toEqual({ kind: "decide", requestId: "r1", allow: false })
+    expect(children.runs[0]!.ended).toBe(true)
+    expect(host.state).toMatchObject({ running: false, openCard: null, status: { status: "stopped" } })
+    expect(host.state.items.at(-1)).toEqual({ kind: "card", title: "Move 2 tasks", outcome: "closed" })
+  })
+
+  it("turning chat off with a card open denies it to the child before closing its stdin", () => {
+    const { host, children, say } = setup()
+    host.command({ kind: "status" })
+    say({ kind: "userMessage", id: "u1", text: "move them" })
+    say(CARD)
+    host.command({ kind: "setEnabled", on: false })
+    expect(children.runs[0]!.written.at(-1)).toEqual({ kind: "decide", requestId: "r1", allow: false })
+    expect(children.runs[0]!.ended).toBe(true)
+    expect(host.state.openCard).toBeNull()
+  })
+})
+
+describe("scrubStderr: what an exit's detail may show of the child's stderr", () => {
+  it("drops lines that look like a secret: KEY=value, or a long token", () => {
+    const stderr = [
+      "level=WARN msg=\"Claude Code stopped (Error: exited with code 1)\"",
+      "ANTHROPIC_AUTH_TOKEN=sk-ant-oat01-abcdefghijklmnop",
+      "key helper said: sk-ant-api03-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789",
+      "token 0123456789abcdef0123456789abcdef01234567",
+      "Can't reach the board at http://127.0.0.1:4757.",
+    ].join("\n")
+    expect(scrubStderr(stderr)).toBe("level=WARN msg=\"Claude Code stopped (Error: exited with code 1)\"\nCan't reach the board at http://127.0.0.1:4757.")
+  })
+})
+

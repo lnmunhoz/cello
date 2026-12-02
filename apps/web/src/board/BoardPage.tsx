@@ -26,7 +26,7 @@ import { type Filtered, useFiltered } from "../issues/useFilter.ts"
 import { useTaskPlacement } from "../task/TaskPanel.tsx"
 import { behindTask } from "../task/view.ts"
 import { AddColumnSlot } from "./AddColumnSlot.tsx"
-import { CardBody } from "./Card.tsx"
+import { CARD, CardBody } from "./Card.tsx"
 import { ColumnHeader } from "./ColumnHeader.tsx"
 import { isOptimisticStatus } from "./columns.ts"
 import { animator, useCursorVisual } from "./cursors/animator.ts"
@@ -37,9 +37,6 @@ import { InlineCreate } from "./InlineCreate.tsx"
 import { Kanban, KanbanCard, KanbanColumn } from "./kanban.tsx"
 import { dropOf, findMove, indexAmong } from "./moves.ts"
 import { readUnfolded, unfoldedKey } from "./unfolded.ts"
-
-/** A card's look, shared by the card and the copy an agent's waiting move leaves in its old slot. */
-const CARD = "group flex flex-col gap-1.5 rounded-lg border border-line bg-raised px-3 py-2.5 shadow-card"
 
 /** A swimlane of the board under Grouping: Milestone (CEL-132), or the whole board as one lane (key ""). */
 type Lane = MilestoneLane<Milestone>

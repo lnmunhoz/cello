@@ -34,6 +34,7 @@ import { COPY_KEY_SHORTCUT, taskForAgent } from "./copy.ts"
 import { History } from "./History.tsx"
 import { MilestonePicker } from "./MilestonePicker.tsx"
 import { TaskPages } from "./TaskPages.tsx"
+import type { WidthRule } from "../lib/resize.ts"
 import { searchForView, TASK_PANEL_WIDTH, TASK_VIEW_SHORTCUT, taskPlacement, taskViewOf, viewToggle, type TaskPlacement, type TaskSearch, type TaskView } from "./view.ts"
 
 /** How the open task shows (`?view=full`, view.ts); the board and the list hide behind a full page. */
@@ -62,12 +63,15 @@ export function TaskPanel({
   project,
   number,
   width,
+  rule = TASK_PANEL_WIDTH,
   onResize,
 }: {
   board: BoardState
   project: Project
   number: number
   width: number
+  /** Its limits in the project page's grid, which leave room for the chat beside it. */
+  rule?: WidthRule
   onResize: (width: number, persist: boolean) => void
 }) {
   const task = taskByKey(board, project.key, number)
@@ -142,7 +146,7 @@ export function TaskPanel({
       data-placement={placement}
       data-slide-in={slidesIn ? "" : undefined}
       data-closing={closing === number ? "" : undefined}
-      className={`task-panel-slide relative col-start-1 row-start-3 flex min-h-0 min-w-0 flex-col bg-surface ${full ? "" : "border-line md:col-start-2 md:row-span-full md:border-l"}`}
+      className={`task-panel-slide relative col-start-(--board-column) row-start-3 flex min-h-0 min-w-0 flex-col bg-surface ${full ? "" : "border-line md:col-start-(--task-column) md:row-span-full md:border-l"}`}
       onKeyDown={(e) => {
         if (e.key === "Escape" && e.target === e.currentTarget && !full) close()
       }}
@@ -150,7 +154,7 @@ export function TaskPanel({
         if (e.target === e.currentTarget && e.animationName === "task-panel-out" && closing === number) leave()
       }}
     >
-      {placement === "side" && !narrow ? <ResizeHandle edge="left" label="Resize task panel" rule={TASK_PANEL_WIDTH} width={width} onResize={onResize} /> : null}
+      {placement === "side" && !narrow ? <ResizeHandle edge="left" label="Resize task panel" rule={rule} width={width} onResize={onResize} /> : null}
       <div className="flex h-11 shrink-0 items-center gap-2 border-b border-line px-4">
         {placement === "side" ? <PanelBack /> : null}
         <span className="flex min-w-0 items-center gap-1 text-[13px] font-medium text-muted">

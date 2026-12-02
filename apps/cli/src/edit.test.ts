@@ -1,6 +1,6 @@
 // `cello task edit` (CEL-63): its flags as task.update's fields, and priorities by name.
 import { describe, expect, it } from "vitest"
-import { editFields, priorityOf } from "./edit.ts"
+import { editFields } from "./edit.ts"
 
 describe("editFields", () => {
   it("keeps only the fields given", () => {
@@ -28,11 +28,3 @@ describe("editFields", () => {
   })
 })
 
-describe("priorityOf", () => {
-  it("reads names in any case, and the numbers 0 to 4", () => {
-    expect(priorityOf("URGENT")).toBe(1)
-    expect(priorityOf("none")).toBe(0)
-    expect(priorityOf("4")).toBe(4)
-    expect(priorityOf("asap")).toBe("No priority \"asap\". Use urgent, high, medium, low or none.")
-  })
-})

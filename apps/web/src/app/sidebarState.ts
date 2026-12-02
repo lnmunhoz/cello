@@ -1,5 +1,6 @@
 // The left sidebar: expanded (as wide as you dragged it), collapsed to a rail of icons, or hidden.
 // Remembered on this device. Pure, so the rules are tested once here; Sidebar.tsx renders them.
+import { CHAT_WIDTH } from "../chat/panelState.ts"
 import type { WidthRule } from "../lib/resize.ts"
 
 export type SidebarMode = "expanded" | "rail" | "hidden"
@@ -39,13 +40,41 @@ export const writeSidebar = (state: SidebarState): string => JSON.stringify(stat
 /** Below this window width (px) the sidebar starts as the rail. */
 export const NARROW_WIDTH = 768
 
+/** Minimum room (px) the board column keeps before an expanded sidebar collapses to its rail. */
+export const BOARD_MIN_WIDTH = 360
+
+/** Right margin (px) on the main card (`mr-2`). */
+const MAIN_RIGHT_MARGIN = 8
+
 /**
- * What the sidebar shows. In a narrow window an expanded sidebar shows as the rail, unless it was
- * expanded on purpose there (`expandedHere`); that rail is never saved, so a wide window shows the
- * saved state again. Buttons and ⌘B act on what's shown.
+ * Whether the shell automatically collapses an expanded sidebar to its icon rail: in a narrow window,
+ * while a centered chat thread shows the board docked beside it (so the chat keeps a ~700px measure), or when
+ * both the chat panel and another right panel (viewer or task panel) would squeeze the board below 360px.
  */
-export const shownSidebar = (state: SidebarState, window: { readonly narrow: boolean; readonly expandedHere: boolean }): SidebarState =>
-  window.narrow && !window.expandedHere && state.mode === "expanded" ? { ...state, mode: "rail" } : state
+export const needsSidebarRail = (layout: {
+  readonly narrow: boolean
+  readonly chatWithBoard: boolean
+  readonly windowWidth: number
+  readonly sidebarWidth: number
+  readonly chatOpen: boolean
+  readonly siblingMin: number
+}): boolean => {
+  if (layout.narrow || layout.chatWithBoard) return true
+  if (!layout.chatOpen || layout.siblingMin <= 0 || layout.windowWidth <= 0) return false
+  const boardWidth = layout.windowWidth - layout.sidebarWidth - MAIN_RIGHT_MARGIN - CHAT_WIDTH.min - layout.siblingMin
+  return boardWidth < BOARD_MIN_WIDTH
+}
+
+/**
+ * What the sidebar shows. In a narrow window, centered chat, or cramped dual-panel layout an expanded
+ * sidebar shows as the rail, unless it was expanded on purpose there (`expandedHere`); that rail is
+ * never saved, so leaving that layout shows the saved state again. Buttons and ⌘B act on what's shown.
+ */
+export const shownSidebar = (
+  state: SidebarState,
+  window: { readonly narrow: boolean; readonly autoRail?: boolean; readonly expandedHere: boolean },
+): SidebarState =>
+  (window.narrow || window.autoRail === true) && !window.expandedHere && state.mode === "expanded" ? { ...state, mode: "rail" } : state
 
 /** A button's choice. Collapsing one way makes that the way ⌘B collapses it next time. */
 export const setSidebarMode = (state: SidebarState, mode: SidebarMode): SidebarState =>

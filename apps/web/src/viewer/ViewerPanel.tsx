@@ -19,7 +19,7 @@ import {
   SquareArrowOutUpRightIcon,
   XIcon,
 } from "lucide-react"
-import { useEffect, useLayoutEffect, useRef, useState, type SyntheticEvent } from "react"
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type SyntheticEvent } from "react"
 import { Button, ButtonLink } from "../components/ui/Button.tsx"
 import { ResizeHandle, useStoredWidth } from "../components/ui/ResizeHandle.tsx"
 import { copyText } from "../lib/clipboard.ts"
@@ -30,7 +30,10 @@ import { DocumentReader } from "../docs/PageReader.tsx"
 import { openInPanel, type OpenMessage } from "../lib/desktop.ts"
 import { popupTakesEscape } from "../lib/escape.ts"
 import { useBoard, useKeyedTask, useProjectKeys } from "../lib/hooks.ts"
-import { widthLimits } from "../lib/resize.ts"
+import { readWidth, widthLimits, withSibling } from "../lib/resize.ts"
+import { useStored } from "../lib/storage.ts"
+import { ChatPanelContext } from "../app/AppShell.tsx"
+import { CHAT_WIDTH, CHAT_WIDTH_KEY } from "../chat/panelState.ts"
 import { StatusIcon } from "../components/ui/StatusIcon.tsx"
 import { openTaskHere } from "../task/openTaskHere.ts"
 import { TaskInViewer } from "../task/TaskPanel.tsx"
@@ -161,6 +164,9 @@ export function usePanelBackShortcut(enabled: boolean) {
 
 function Viewer({ item }: { item: ViewerItem }) {
   const [width, resize] = useStoredWidth(WIDTH_KEY, VIEWER_WIDTH)
+  // The chat on a project page sits inside the page beside it, so the viewer leaves room for it too.
+  const chatWidth = readWidth(useStored(CHAT_WIDTH_KEY), CHAT_WIDTH)
+  const rule = withSibling(VIEWER_WIDTH, useContext(ChatPanelContext).shown ? chatWidth : 0)
   const ref = useRef<HTMLElement>(null)
   const router = useRouter()
   const Icon = KIND_ICON[item.kind]
@@ -197,10 +203,10 @@ function Viewer({ item }: { item: ViewerItem }) {
       tabIndex={-1}
       data-viewer={item.kind}
       data-side-panel="viewer"
-      style={{ width, ...widthLimits(VIEWER_WIDTH) }}
+      style={{ width, ...widthLimits(rule) }}
       className="relative flex shrink-0 flex-col border-l border-line bg-surface outline-none"
     >
-      <ResizeHandle edge="left" label="Resize viewer" rule={VIEWER_WIDTH} width={width} onResize={resize} />
+      <ResizeHandle edge="left" label="Resize viewer" rule={rule} width={width} onResize={resize} />
       <header className="flex h-11 shrink-0 items-center gap-2 border-b border-line pr-2 pl-4">
         <PanelBack />
         {task ? (

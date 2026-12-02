@@ -5,6 +5,7 @@ import { renderPlist } from "@cello/host/launchAgent"
 import { TEST_ROOT } from "@cello/host/testing/tls"
 import {
   celloCommand,
+  chatEnv,
   isAlreadyRunning,
   isBoardTooNew,
   parseBanner,
@@ -78,6 +79,24 @@ describe("sidecarEnv", () => {
       CELLO_SERVER_TOKEN_FILE: "/s",
     }
     expect(sidecarEnv(env)).toEqual({ HOME: "/Users/me", PATH: "/usr/bin", CELLO_WEB_DIR: "/w" })
+  })
+})
+
+describe("chatEnv (CEL-153)", () => {
+  const env = { HOME: "/Users/me", PATH: "/usr/bin", CELLO_URL: "https://cello.box", CELLO_TOKEN: "t", CELLO_HOST: "0.0.0.0" }
+
+  it("points `cello chat serve` at this Mac's board by its server's port and its folder, with chat's own folder", () => {
+    expect(chatEnv(env, { url: "http://127.0.0.1:4757", dataDir: "/tmp/b" }, "/u/chat")).toEqual({
+      HOME: "/Users/me",
+      PATH: "/usr/bin",
+      CELLO_PORT: "4757",
+      CELLO_DATA_DIR: "/tmp/b",
+      CELLO_CHAT_DIR: "/u/chat",
+    })
+  })
+
+  it("names no board for one on another machine: the child reads ~/.config/cello/config.json, as planBoard did", () => {
+    expect(chatEnv(env, null, "/u/chat")).toEqual({ HOME: "/Users/me", PATH: "/usr/bin", CELLO_CHAT_DIR: "/u/chat" })
   })
 })
 

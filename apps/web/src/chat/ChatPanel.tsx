@@ -1,0 +1,318 @@
+// The docked chat panel (CEL-153): right edge of the main card on board pages, next to ViewerPanel.
+// Resizable with ResizeHandle + useStoredWidth; handles off, checking, setup (signed-out, not-found,
+// outdated, cannot-start), live conversation with threads, read-only/expired threads, and stopped bar.
+import { projectsOf } from "@cello/client/sync/selectors"
+import { formatTaskKey } from "@cello/domain/taskKey"
+import { useNavigate, useParams } from "@tanstack/react-router"
+import { Maximize2Icon, PanelLeftIcon, PanelRightIcon, SquarePenIcon, XIcon } from "lucide-react"
+import { useEffect, useRef, useState } from "react"
+import { Button } from "../components/ui/Button.tsx"
+import { ResizeHandle } from "../components/ui/ResizeHandle.tsx"
+import { useBoard, useWorkspaceId } from "../lib/hooks.ts"
+import type { WidthRule } from "../lib/resize.ts"
+import { useViewerItem } from "../viewer/store.ts"
+import { viewerTaskOf } from "../viewer/viewer.ts"
+import { chatCommand, useDesktopChat } from "./chatAtom.ts"
+import { ChatComposer } from "./ChatComposer.tsx"
+import { ChatMark } from "./ChatMark.tsx"
+import {
+  CheckingView,
+  isChatInitialChecking,
+  OffView,
+  ReadOnlyBar,
+  SETUP_STATUSES,
+  SetupView,
+  StoppedBar,
+} from "./ChatStatusViews.tsx"
+import { ChatThread } from "./ChatThread.tsx"
+import {
+  chatTakesEscape,
+  otherSide,
+  retryPayload,
+  setChatSide,
+  syncPickedProject,
+  type ChatSide,
+} from "./panelState.ts"
+import { ThreadsMenu } from "./ThreadsMenu.tsx"
+
+export function ChatPanel({
+  routeProjectKey,
+  side,
+  column,
+  width,
+  rule,
+  onResize,
+  slideIn,
+  onSlid,
+  onClose,
+}: {
+  readonly routeProjectKey: string
+  /** Which side of the board it sits on: its border and resize edge face the board. */
+  readonly side: ChatSide
+  /** Its column in the project page's grid. */
+  readonly column: number
+  /** Its width, kept by the project page, whose grid sizes its column within `rule`. */
+  readonly width: number
+  readonly rule: WidthRule
+  readonly onResize: (width: number, persist: boolean) => void
+  /** Opened by hand just now: slides in from its side once, then `onSlid`. */
+  readonly slideIn: boolean
+  readonly onSlid: () => void
+  readonly onClose: () => void
+}) {
+  const store = useDesktopChat()
+  const board = useBoard()
+  const workspaceId = useWorkspaceId()
+  const viewerItem = useViewerItem()
+  const navigate = useNavigate()
+  const params = useParams({ strict: false }) as { projectKey?: string; number?: string }
+  const [draft, setDraft] = useState("")
+  const [scrollTrigger, setScrollTrigger] = useState(0)
+  // Default to the board page's project; reset only when the route's project key changes (case-insensitively).
+  const [pickedState, setPickedState] = useState<{ readonly route: string; readonly key: string | null }>(() => ({
+    route: routeProjectKey.toUpperCase(),
+    key: routeProjectKey.toUpperCase(),
+  }))
+  const syncedPicked = syncPickedProject(pickedState, routeProjectKey)
+  if (syncedPicked !== pickedState) setPickedState(syncedPicked)
+  const projectKey = syncedPicked.key
+
+  // Task open in ViewerPanel or docked TaskPanel, dismissible per open task.
+  const viewerTask = viewerItem ? viewerTaskOf(viewerItem, location.origin) : null
+  const routeTaskKey =
+    params.projectKey && params.number && /^\d+$/.test(params.number)
+      ? formatTaskKey(params.projectKey, Number(params.number))
+      : null
+  const activeTaskKey = viewerTask ? formatTaskKey(viewerTask.projectKey, viewerTask.number) : routeTaskKey
+  const [dismissedTaskKey, setDismissedTaskKey] = useState<string | null>(null)
+  if (dismissedTaskKey !== null && activeTaskKey !== dismissedTaskKey) {
+    setDismissedTaskKey(null)
+  }
+  const sentTaskKey = activeTaskKey !== null && activeTaskKey !== dismissedTaskKey ? activeTaskKey : null
+
+  const panelRef = useRef<HTMLElement>(null)
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
+
+  const chat = store?.chat ?? null
+  const pendingSend = store?.pendingSend ?? null
+  const status = chat?.status.status ?? "stopped"
+  const checking = store === null || store.checking
+  const running = (chat?.running ?? false) || pendingSend !== null
+  const isInitialChecking = isChatInitialChecking(store)
+  const isUnavailable = status === "off" || SETUP_STATUSES.has(status) || isInitialChecking
+
+  // Refresh threads when the panel opens or becomes ready.
+  useEffect(() => {
+    if (status === "ready") chatCommand({ kind: "listThreads" })
+  }, [status])
+
+  // Focus the composer when opening an empty ready thread or starting a new chat.
+  const emptyLive = !isUnavailable && status === "ready" && chat?.mode === "live" && chat.items.length === 0 && pendingSend === null
+  useEffect(() => {
+    if (emptyLive) textareaRef.current?.focus({ preventScroll: true })
+  }, [emptyLive, chat?.sessionId])
+
+  // Esc stops a running turn only when focus is inside the chat panel or on body with nothing else open.
+  // Bubble phase so viewer, dialogs, popups, open rows, task panel and keyboard card moves always win first.
+  useEffect(() => {
+    if (!running) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return
+      const target = e.target instanceof Node ? e.target : null
+      if (!chatTakesEscape(target, panelRef.current, document)) return
+      e.preventDefault()
+      e.stopPropagation()
+      chatCommand({ kind: "stop" })
+    }
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [running])
+
+  const projects = board && workspaceId ? projectsOf(board, workspaceId) : []
+  const pickedProject = projectKey === null ? null : (projects.find((p) => p.key.toUpperCase() === projectKey.toUpperCase()) ?? null)
+
+  const handleSend = () => {
+    const text = draft.trim()
+    if (!text || !workspaceId || running || chat?.openCard !== null || status !== "ready") return
+    const sent = chatCommand({
+      kind: "send",
+      text,
+      workspaceId,
+      projectKey: pickedProject?.key ?? null,
+      taskKey: sentTaskKey,
+    })
+    if (!sent) return
+    setDraft("")
+    setScrollTrigger((n) => n + 1)
+  }
+
+  const handleNewChat = (seed?: string) => {
+    chatCommand(seed ? { kind: "newChat", seed } : { kind: "newChat" })
+    textareaRef.current?.focus({ preventScroll: true })
+  }
+
+  const handlePickPrompt = (prompt: string) => {
+    setDraft(prompt)
+    const el = textareaRef.current
+    if (el) {
+      el.focus({ preventScroll: true })
+      requestAnimationFrame(() => el.setSelectionRange(prompt.length, prompt.length))
+    }
+  }
+
+  const retryCmd =
+    chat && workspaceId
+      ? retryPayload(store?.lastSend ?? null, chat.items, {
+          workspaceId,
+          projectKey: pickedProject?.key ?? null,
+          taskKey: sentTaskKey,
+        })
+      : null
+
+  const stopped = status === "stopped" && !checking
+  const restarting = status === "stopped" && checking && !isInitialChecking
+  const fullProjectKey = (pickedProject?.key ?? routeProjectKey).toUpperCase()
+  const handleOpenFull = () => {
+    if (chat?.sessionId) {
+      void navigate({
+        to: "/chat/$sessionId",
+        params: { sessionId: chat.sessionId },
+        search: { project: fullProjectKey },
+      })
+    } else {
+      void navigate({ to: "/chat", search: { project: fullProjectKey } })
+    }
+  }
+
+  return (
+    <aside
+      ref={panelRef}
+      aria-label="Cello chat"
+      data-side-panel="chat"
+      data-chat-status={checking ? "checking" : status}
+      data-chat-side={side}
+      data-slide-in={slideIn ? "" : undefined}
+      onAnimationEnd={(e) => {
+        if (e.target === e.currentTarget && e.animationName.startsWith("chat-panel-in")) onSlid()
+      }}
+      style={{ gridColumn: column }}
+      className={`chat-panel-slide relative row-span-full flex min-h-0 shrink-0 flex-col border-line bg-surface ${side === "left" ? "border-r" : "border-l"}`}
+    >
+      <ResizeHandle
+        edge={side === "left" ? "right" : "left"}
+        label="Resize chat"
+        rule={rule}
+        width={width}
+        onResize={onResize}
+      />
+
+      <header className="flex h-11 shrink-0 items-center gap-1.5 border-b border-line pr-2 pl-3.5">
+        <ChatMark size={16} />
+        <h2 className="ml-0.5 shrink-0 text-[13px] font-semibold whitespace-nowrap text-ink">Cello chat</h2>
+        {!isUnavailable && chat ? (
+          <>
+            <ThreadsMenu
+              state={chat}
+              onOpenMenu={() => chatCommand({ kind: "listThreads" })}
+              onNewChat={() => handleNewChat()}
+              onOpenThread={(sessionId) => chatCommand({ kind: "openThread", sessionId })}
+              onRenameThread={(sessionId, title) => chatCommand({ kind: "renameThread", sessionId, title })}
+              onDeleteThread={(sessionId) => chatCommand({ kind: "deleteThread", sessionId })}
+              onAllThreads={() => void navigate({ to: "/chat", search: { project: fullProjectKey } })}
+            />
+            <Button variant="ghost" size="icon" aria-label="New chat" title="New chat" onClick={() => handleNewChat()}>
+              <SquarePenIcon className="size-3.5" />
+            </Button>
+            <Button variant="ghost" size="icon" aria-label="Open full" title="Open full" onClick={handleOpenFull}>
+              <Maximize2Icon className="size-3.5" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={`Move chat to the ${otherSide(side)}`}
+              title={`Move chat to the ${otherSide(side)}`}
+              data-chat-move-side={otherSide(side)}
+              onClick={() => setChatSide(otherSide(side))}
+            >
+              {side === "left" ? <PanelRightIcon className="size-3.5" /> : <PanelLeftIcon className="size-3.5" />}
+            </Button>
+          </>
+        ) : (
+          <span className="flex-1" />
+        )}
+        <Button variant="ghost" size="icon" aria-label="Close chat" title="Close" onClick={onClose}>
+          <XIcon className="size-3.5" />
+        </Button>
+      </header>
+
+      {status === "off" ? (
+        <OffView />
+      ) : isInitialChecking ? (
+        <CheckingView />
+      ) : SETUP_STATUSES.has(status) && chat ? (
+        <SetupView
+          status={status}
+          detail={chat.status.detail}
+          claude={chat.status.claude}
+          checkedAt={store?.checkedAt ?? null}
+          checking={checking}
+        />
+      ) : chat ? (
+        <>
+          <ChatThread
+            state={chat}
+            pendingSend={pendingSend}
+            projectName={pickedProject?.name ?? null}
+            onPickPrompt={handlePickPrompt}
+            onDecide={chatCommand}
+            onRetryError={
+              retryCmd
+                ? () => {
+                    if (chatCommand(retryCmd)) setScrollTrigger((n) => n + 1)
+                  }
+                : null
+            }
+            retryDisabled={status !== "ready" || running || chat.openCard !== null}
+            scrollTrigger={scrollTrigger}
+          />
+
+          {stopped || restarting ? (
+            <div className="shrink-0 px-3 pb-2">
+              <StoppedBar restarting={restarting} childExited={chat.error?.error === "child-exited"} />
+            </div>
+          ) : null}
+
+          {chat.mode === "live" ? (
+            <ChatComposer
+              draft={draft}
+              onDraftChange={setDraft}
+              textareaRef={textareaRef}
+              projects={projects}
+              projectKey={projectKey}
+              onProjectKeyChange={(key) => setPickedState({ route: routeProjectKey.toUpperCase(), key })}
+              taskKey={sentTaskKey}
+              onDismissTask={() => setDismissedTaskKey(activeTaskKey)}
+              running={running}
+              cardOpen={chat.openCard !== null}
+              approvalMode={chat.approvalMode}
+              onApprovalModeChange={(mode) => chatCommand({ kind: "setApprovalMode", mode })}
+              model={chat.model}
+              effort={chat.effort}
+              onModelChange={(model, effort) => chatCommand({ kind: "setModel", model, effort })}
+              disabled={status !== "ready"}
+              showHint={chat.items.length === 0 && !running && chat.error === null}
+              onSend={handleSend}
+              onStop={() => chatCommand({ kind: "stop" })}
+            />
+          ) : (
+            <ReadOnlyBar
+              expired={chat.mode === "expired"}
+              disabled={status !== "ready"}
+              onStartNew={() => handleNewChat(chat.sessionId ?? undefined)}
+            />
+          )}
+        </>
+      ) : null}
+    </aside>
+  )
+}

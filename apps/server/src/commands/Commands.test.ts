@@ -73,6 +73,21 @@ describe("Commands", () => {
       expect(yield* receipts(commandId)).toEqual([])
     })))
 
+  // CEL-153: a receipt only answers a retry of the same RPC. Another RPC under that id would get the
+  // first one's result back and write nothing, without a word.
+  it.effect("a command id already used by another RPC is refused with Invalid, and nothing runs", () =>
+    run(Effect.gen(function* () {
+      const commands = yield* Commands.Commands
+      const commandId = cmd()
+      yield* commands.write({ commandId, rpc: "task.update" }, () => Effect.succeed("updated"))
+      let ran = false
+      const refused = yield* Effect.flip(commands.write({ commandId, rpc: "task.setMilestone" }, () => Effect.sync(() => (ran = true))))
+      expect(refused).toMatchObject({ _tag: "Invalid", field: "commandId" })
+      expect(ran).toBe(false)
+      // A retry of the same RPC still gets its receipt.
+      expect(yield* commands.write({ commandId, rpc: "task.update" }, () => Effect.succeed("again"))).toEqual({ result: "updated", seq: null })
+    })))
+
   // CEL-215: links follow every write, in its transaction. SQL triggers queue a changed row; the write derives
   // its links before it commits, so a change that fails takes its links with it.
   describe("links follow the write", () => {

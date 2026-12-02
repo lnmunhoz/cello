@@ -15,6 +15,7 @@ import { writeStored } from "../lib/storage.ts"
 import { BAR_LAYOUT_KEY, LAYOUT_NAMES, useBarLayout } from "../search/layout.ts"
 import { useUpdateState } from "../updates/updates.ts"
 import { BoardSettings, useDesktopBoard } from "./BoardSettings.tsx"
+import { ChatSettings, useDesktopChat } from "./ChatSettings.tsx"
 import { Section, SettingsColumn } from "./Section.tsx"
 import { UpdateSettings } from "./UpdateSettings.tsx"
 
@@ -25,6 +26,8 @@ export function Settings() {
   // Cello.app's updates (CEL-140) and its board (CEL-149); null in a browser.
   const updates = useUpdateState()
   const desktopBoard = useDesktopBoard()
+  // Cello chat (CEL-153), desktop only.
+  const chat = useDesktopChat()
   if (!board || !workspaceId) return <Centered>Loading…</Centered>
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -37,6 +40,11 @@ export function Settings() {
             description={desktopBoard.remote ? "The board this app opens." : "The data folder and port this app's server uses. Kept in the app, not in the board."}
           >
             <BoardSettings key={`${desktopBoard.dataDir}:${desktopBoard.port}`} state={desktopBoard} />
+          </Section>
+        ) : null}
+        {chat ? (
+          <Section title="Chat" description="Cello chat on this Mac. Kept in the app, not in the board.">
+            <ChatSettings state={chat} />
           </Section>
         ) : null}
         <Section title="Columns" description="Columns are edited on the board: use a column's ⋯ menu.">

@@ -35,7 +35,7 @@ export class LabelService extends Context.Service<LabelService, {
   readonly update: (input: UpdateLabel) => Effect.Effect<Commands.Written<Label>, NotFound | Invalid, Caller>
   readonly archive: (input: { readonly commandId: string; readonly id: string }) => Effect.Effect<
     Commands.Written<Label>,
-    NotFound,
+    NotFound | Invalid,
     Caller
   >
 }>()("cello/LabelService") {}

@@ -43,9 +43,9 @@ export class MilestoneService extends Context.Service<MilestoneService, {
   readonly create: (input: CreateMilestone) => Write<NotFound | Invalid>
   readonly update: (input: UpdateMilestone) => Write<NotFound | Invalid>
   /** Closing a closed one changes nothing. Its tasks stay in it. */
-  readonly close: (input: ById) => Write<NotFound>
+  readonly close: (input: ById) => Write<NotFound | Invalid>
   /** Reopening an open one changes nothing. */
-  readonly reopen: (input: ById) => Write<NotFound>
+  readonly reopen: (input: ById) => Write<NotFound | Invalid>
 }>()("cello/MilestoneService") {}
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/

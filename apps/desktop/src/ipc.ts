@@ -35,6 +35,13 @@ export const BOARD_STATE = "cello:board-state"
 /** Board → main: a `DesktopBoardCommand` (switch to another board); main checks it with `parseDesktopBoardCommand`. */
 export const BOARD_COMMAND = "cello:board-command"
 
+/** Board → main: a `ChatCommand` (packages/domain/src/chat.ts) for Cello chat (CEL-153); main checks it with `parseChatCommand`. */
+export const CHAT_COMMAND = "cello:chat-command"
+/** Main → board: a `ChatEvent`, from `cello chat serve` or ChatHost itself. */
+export const CHAT_EVENT = "cello:chat-event"
+/** Board → main (invoke): the `ChatState` ChatHost keeps, so a page loaded mid-chat starts where it is. */
+export const CHAT_SNAPSHOT = "cello:chat-snapshot"
+
 /** Toolbar → main: a button or the address field. */
 export const CHROME_COMMAND = "cello:chrome-command"
 /** Toolbar → main: dragging the panel's left edge, with the pointer's screen x. */

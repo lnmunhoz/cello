@@ -8,7 +8,7 @@
 // "CEL-3a" and "CEL-3.5" don't), outside code spans and fenced code blocks, and only those the caller
 // knows exist (`isTask`). A key inside an address stays part of the address.
 
-import { eachLine } from "./document.ts"
+import { eachLine, linkTargets } from "./document.ts"
 import { parseTaskKey } from "@cello/domain/taskKey"
 
 export type TextPart =
@@ -102,5 +102,27 @@ export const linkify = (text: string, options: LinkifyOptions = {}): TextPart[] 
   return parts
 }
 
+/**
+ * Every address the text points at, once each, in reading order: markdown link and image targets, then
+ * bare web addresses (an HTML `src` too), none from code. An approval card lists them so a link the
+ * text would load isn't hidden past its first line.
+ */
+export const linksIn = (text: string): string[] => {
+  const code = codeRanges(text)
+  const bare = addresses(text).flatMap(({ start, part }) => (inside(code, start) ? [] : [part.text]))
+  return [...new Set([...linkTargets(text).map((link) => link.target), ...bare])]
+}
+
 /** "https://github.com/lnmunhoz/cello/pull/12/" → "github.com/lnmunhoz/cello/pull/12" */
 export const shortUrl = (url: string): string => url.replace(/^https?:\/\//, "").replace(/\/$/, "")
+
+/**
+ * A web address as the host it goes to and the rest ("evil.example", "/?d=x"), for showing the host plainly: the
+ * parsed host, so a look-alike name reads as its punycode. Anything but http(s) comes back whole as `host`.
+ */
+export const urlParts = (url: string): { readonly host: string; readonly rest: string } => {
+  const parsed = URL.parse(url)
+  if (parsed === null || (parsed.protocol !== "http:" && parsed.protocol !== "https:") || parsed.host === "") return { host: url, rest: "" }
+  const path = parsed.pathname === "/" && !parsed.search && !parsed.hash ? "" : parsed.pathname
+  return { host: parsed.host, rest: `${path}${parsed.search}${parsed.hash}` }
+}

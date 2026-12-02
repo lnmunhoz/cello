@@ -54,5 +54,6 @@ const outfile = outfileFlag === -1 ? path.join(cli, "dist", "cello") : path.reso
 // it, this one. The release names it for each runner's architecture (CEL-139).
 const targetFlag = process.argv.indexOf("--target")
 const target = targetFlag === -1 ? [] : ["--target", process.argv[targetFlag + 1] ?? ""]
-run(["bun", "build", "--compile", ...target, path.join(buildDir, "entry.ts"), "--outfile", outfile], cli)
+// `--splitting`: chat serve's code and the Agent SDK load only when chat runs (CEL-153).
+run(["bun", "build", "--compile", "--splitting", ...target, path.join(buildDir, "entry.ts"), "--outfile", outfile], cli)
 console.log(`Built ${outfile} (${flavor}, ${(fs.statSync(outfile).size / 1024 / 1024).toFixed(1)} MB, ${files.length} web files embedded)`)

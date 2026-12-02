@@ -1,11 +1,13 @@
+import { formatTaskKey } from "@cello/domain/taskKey"
 import type { ComponentProps } from "react"
 import ReactMarkdown, { type Components, type ExtraProps } from "react-markdown"
 import { blockView } from "../../docs/codeBlock.ts"
 import { Mermaid } from "../../docs/Mermaid.tsx"
 import { DiffText } from "../../diff/DiffText.tsx"
 import { useProjectKeys } from "../../lib/hooks.ts"
-import { LiveTaskKey, markdownTaskKey } from "../../task/TaskKey.tsx"
+import { LiveTaskKey, markdownTaskKey, TaskLink } from "../../task/TaskKey.tsx"
 import { ViewerLink } from "../../viewer/ViewerLink.tsx"
+import { taskOfHref } from "../../viewer/viewer.ts"
 import { remarkPlugins } from "./remarkPlugins.ts"
 
 /**
@@ -56,8 +58,22 @@ function MarkdownTable({ children }: ComponentProps<"table"> & ExtraProps) {
 function MarkdownLink({ href, children, node }: ComponentProps<"a"> & ExtraProps) {
   const taskKey = markdownTaskKey(node)
   if (taskKey) return <LiveTaskKey taskKey={taskKey} />
+  // A link to a task with custom text (`[the login bug](cello://CEL-3)` or `(/CEL/3)`): keep the text with live task behaviour.
+  const linkedTask = taskOfHref(href, globalThis.location?.origin ?? "http://localhost")
+  if (linkedTask) {
+    return (
+      <TaskLink
+        taskKey={formatTaskKey(linkedTask.projectKey, linkedTask.number)}
+        className="rounded-sm text-accent underline decoration-1 underline-offset-2 outline-none hover:brightness-110 focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        {children}
+      </TaskLink>
+    )
+  }
+  // Unresolved or stripped links (e.g. an unrewritten custom scheme) stay plain text, never an empty href.
+  if (!href) return <>{children}</>
   // An in-page anchor stays one.
-  if (!href || href.startsWith("#")) return <a href={href}>{children}</a>
+  if (href.startsWith("#")) return <a href={href}>{children}</a>
   // "[the PR](https://…)" is titled "the PR"; a bare address gets its short form from the viewer.
   const title = typeof children === "string" && children !== href ? children : undefined
   return (

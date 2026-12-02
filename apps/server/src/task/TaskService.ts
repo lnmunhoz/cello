@@ -3,6 +3,7 @@ import type { CelloEvent } from "@cello/contract/events"
 import type { Priority, Task } from "@cello/contract/entities"
 import { Invalid, NotFound, VersionConflict } from "@cello/contract/errors"
 import type { Caller } from "@cello/contract/rpcs"
+import { closedMilestoneReason } from "@cello/domain/milestone"
 import { defaultStatus, isLiveStatus, liveStatuses } from "@cello/domain/status"
 import { parseTaskKey } from "@cello/domain/taskKey"
 import * as Context from "effect/Context"
@@ -58,6 +59,7 @@ export interface MoveTask extends Neighbors {
 export interface SetTaskLabels {
   readonly commandId: string
   readonly id: string
+  readonly expectedVersion?: number
   readonly add: ReadonlyArray<string>
   readonly remove: ReadonlyArray<string>
 }
@@ -65,6 +67,7 @@ export interface SetTaskLabels {
 export interface SetTaskMilestone {
   readonly commandId: string
   readonly id: string
+  readonly expectedVersion?: number
   /** null takes it out of its milestone. */
   readonly milestoneId: string | null
 }
@@ -76,14 +79,14 @@ export class TaskService extends Context.Service<TaskService, {
   readonly create: (input: CreateTask) => Write<NotFound | Invalid>
   readonly update: (input: UpdateTask) => Write<NotFound | Invalid | VersionConflict>
   readonly move: (input: MoveTask) => Write<NotFound | Invalid | VersionConflict>
-  readonly setLabels: (input: SetTaskLabels) => Write<NotFound | Invalid>
+  readonly setLabels: (input: SetTaskLabels) => Write<NotFound | Invalid | VersionConflict>
   /**
    * Puts the task in a milestone (CEL-113), at most one, or takes it out (null). Only an open milestone
    * of the task's own project.
    */
-  readonly setMilestone: (input: SetTaskMilestone) => Write<NotFound | Invalid>
-  readonly archive: (input: ById) => Write<NotFound>
-  readonly unarchive: (input: ById) => Write<NotFound>
+  readonly setMilestone: (input: SetTaskMilestone) => Write<NotFound | Invalid | VersionConflict>
+  readonly archive: (input: ById) => Write<NotFound | Invalid>
+  readonly unarchive: (input: ById) => Write<NotFound | Invalid>
   readonly history: (id: string) => Effect.Effect<ReadonlyArray<CelloEvent>, NotFound>
   /** A task by its key ("CEL-3"), archived ones included. */
   readonly byKey: (key: string) => Effect.Effect<Task, NotFound>
@@ -191,7 +194,7 @@ const make = Effect.gen(function* () {
         if (milestone.state === "closed") {
           return Effect.fail(new Invalid({
             field: "milestone",
-            reason: `${milestone.name} is closed: put tasks in an open milestone, or reopen ${milestone.name} first`,
+            reason: closedMilestoneReason(milestone.name),
           }))
         }
         return Effect.void
@@ -384,6 +387,7 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const { now, emit } = context
         const current = yield* load(input.id)
+        yield* checkVersion(current, input.expectedVersion, context.caller)
         const workspaceId = yield* workspaceOf(current.projectId)
         const added = [...new Set(input.add)].filter((id) => !current.labelIds.includes(id))
         const removed = [...new Set(input.remove)].filter((id) => current.labelIds.includes(id))
@@ -408,6 +412,7 @@ const make = Effect.gen(function* () {
     return yield* commands.write({ commandId: input.commandId, rpc: "task.setMilestone" }, (context) =>
       Effect.gen(function* () {
         const current = yield* load(input.id)
+        yield* checkVersion(current, input.expectedVersion, context.caller)
         const before = current.milestoneId ?? null
         if (before === input.milestoneId) return current
         if (input.milestoneId !== null) yield* requireMilestone(current.projectId, input.milestoneId)

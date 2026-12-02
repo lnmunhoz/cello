@@ -1,22 +1,9 @@
 // A value in a filter panel (CEL-52): a checkbox, an icon, its name and how many tasks it would show.
 // The whole row toggles it.
-import { CheckIcon } from "lucide-react"
 import type { ReactNode } from "react"
+import { CheckboxMark } from "./Checkbox.tsx"
 
 export type Checked = "on" | "off"
-
-/** The checkbox itself, drawn: a tick when on. */
-function CheckMark({ checked }: { checked: Checked }) {
-  return (
-    <span
-      aria-hidden
-      data-checked={checked}
-      className={`flex size-3.5 shrink-0 items-center justify-center rounded-[4px] border ${checked === "off" ? "border-line-strong bg-surface" : "border-accent bg-accent text-accent-ink"}`}
-    >
-      {checked === "on" ? <CheckIcon className="size-2.5" strokeWidth={3} /> : null}
-    </span>
-  )
-}
 
 export interface FacetOptionProps {
   readonly name: string
@@ -39,7 +26,7 @@ export function FacetOption({ name, checked, count, onToggle, icon, id }: FacetO
       onClick={onToggle}
       className="group flex h-7 w-full min-w-0 items-center gap-2 rounded-md pl-2 pr-2 text-left text-[13px] text-ink outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring"
     >
-      <CheckMark checked={checked} />
+      <CheckboxMark checked={checked === "on"} />
       {icon}
       <span className="min-w-0 flex-1 truncate leading-[18px]">{name}</span>
       <span className="shrink-0 text-xs tabular-nums text-faint" data-facet-count>

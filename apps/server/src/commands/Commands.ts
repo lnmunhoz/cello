@@ -1,5 +1,7 @@
 // Every write goes through `write`: one transaction that checks the command receipt, runs the change,
-// appends its events and stores the receipt; then, after commit, publishes the events.
+// appends its events and stores the receipt; then, after commit, publishes the events. A command id
+// answers only retries of its own RPC: reused by another, it's refused as Invalid (CEL-153).
+import { Invalid } from "@cello/contract/errors"
 import { Caller } from "@cello/contract/rpcs"
 import type { CelloEvent, EventBody } from "@cello/contract/events"
 import * as Clock from "effect/Clock"
@@ -41,7 +43,7 @@ export class Commands extends Context.Service<Commands, {
   readonly write: <A, E>(
     command: Command,
     change: (context: WriteContext) => Effect.Effect<A, E | SqlError>,
-  ) => Effect.Effect<Written<A>, Exclude<E, SqlError>, Caller>
+  ) => Effect.Effect<Written<A>, Exclude<E, SqlError> | Invalid, Caller>
 }>()("cello/Commands") {}
 
 const make = Effect.gen(function* () {
@@ -54,7 +56,7 @@ const make = Effect.gen(function* () {
   const write = <A, E>(
     command: Command,
     change: (context: WriteContext) => Effect.Effect<A, E | SqlError>,
-  ): Effect.Effect<Written<A>, Exclude<E, SqlError>, Caller> =>
+  ): Effect.Effect<Written<A>, Exclude<E, SqlError> | Invalid, Caller> =>
     Effect.gen(function* () {
       const caller = yield* Caller
       // Once a write holds the permit it runs to the end: a closing connection or a stopping server
@@ -62,10 +64,13 @@ const make = Effect.gen(function* () {
       const outcome = yield* Effect.uninterruptible(sql.withTransaction(Effect.gen(function* () {
         const keep = command.receipt !== false
         const receipts = keep
-          ? yield* sql<{ result: string; last_seq: number | null }>`
-          SELECT result, last_seq FROM command_receipts WHERE command_id = ${command.commandId}`
+          ? yield* sql<{ rpc: string; result: string; last_seq: number | null }>`
+          SELECT rpc, result, last_seq FROM command_receipts WHERE command_id = ${command.commandId}`
           : []
         const receipt = receipts[0]
+        if (receipt && receipt.rpc !== command.rpc) {
+          return yield* new Invalid({ field: "commandId", reason: `command id ${command.commandId} was already used by ${receipt.rpc}` })
+        }
         if (receipt) {
           // A retry: hand back what the first run returned, write nothing.
           const written: Written<A> = { result: JSON.parse(receipt.result) as A, seq: receipt.last_seq }
@@ -99,7 +104,7 @@ const make = Effect.gen(function* () {
       // Storage failures are defects; only the change's own tagged errors reach the caller.
       Effect.catchTag("SqlError", (error) => Effect.die(error)),
       Effect.withSpan("Commands.write", { attributes: { rpc: command.rpc } }),
-    ) as Effect.Effect<Written<A>, Exclude<E, SqlError>, Caller>
+    ) as Effect.Effect<Written<A>, Exclude<E, SqlError> | Invalid, Caller>
 
   return Commands.of({ write })
 })

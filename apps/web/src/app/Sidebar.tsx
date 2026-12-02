@@ -16,8 +16,11 @@ import {
 } from "lucide-react"
 import { useShortcutHint } from "@ui-sdk/react/shortcuts"
 import { createContext, useState, type ReactElement } from "react"
+import { ChatMark } from "../chat/ChatMark.tsx"
+import { CHAT_SHORTCUT } from "../chat/panelState.ts"
 import { Button } from "../components/ui/Button.tsx"
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "../components/ui/Menu.tsx"
+import { ProjectDot } from "../components/ui/ProjectDot.tsx"
 import { ResizeHandle } from "../components/ui/ResizeHandle.tsx"
 import { createTooltipController, Tooltip, TooltipContent, TooltipShortcut, TooltipTrigger } from "../components/ui/Tooltip.tsx"
 import { workspaceIdAtom } from "../lib/cello.ts"
@@ -60,6 +63,10 @@ export function Sidebar({
   onMode,
   onNewProject,
   onSearch,
+  chatOpen = false,
+  chatActive = false,
+  chatWaiting = false,
+  onChat,
 }: {
   mode: "expanded" | "rail"
   width: number
@@ -68,12 +75,21 @@ export function Sidebar({
   onNewProject: () => void
   /** Opens the ⌘K bar (CEL-43). */
   onSearch: () => void
+  /** Whether the docked chat panel is open (desktop only, CEL-153). */
+  chatOpen?: boolean
+  /** Whether the current route is Chat home or a centered chat thread (CEL-153). */
+  chatActive?: boolean
+  /** Whether a chat approval card is waiting for the user (CEL-153). */
+  chatWaiting?: boolean
+  /** Opens Chat home or closes the docked panel; absent in a plain browser, where the Chat row isn't rendered. */
+  onChat?: (() => void) | undefined
 }) {
   const board = useBoard()
   const workspaceId = useWorkspaceId()
   // Follows the theme wherever it's switched (here, or from ⌘K).
   const dark = useDark()
   const searchHint = useShortcutHint(COMMAND_BAR_SHORTCUT)
+  const chatHint = useShortcutHint(CHAT_SHORTCUT)
   // The rail's items share one tooltip: only one shows at a time, and a click closes it (a link's
   // click is the router's, so the tooltip wouldn't close by itself).
   const [tips] = useState(() => createTooltipController<RailHint>())
@@ -146,6 +162,30 @@ export function Sidebar({
               <span className="sr-only">Search</span>
             </button>
           </RailTip>
+          {onChat ? (
+            <RailTip tips={tips} label={chatWaiting ? "Cello chat · Waiting for you" : "Cello chat"} shortcut={CHAT_SHORTCUT}>
+              <button
+                type="button"
+                onClick={onChat}
+                aria-pressed={chatOpen}
+                aria-current={chatActive ? "page" : undefined}
+                aria-keyshortcuts={chatHint.ariaKeyshortcuts}
+                data-chat-toggle=""
+                data-status={chatActive ? "active" : undefined}
+                className={`${railItem} aria-pressed:bg-selected aria-pressed:text-ink`}
+              >
+                <ChatMark size={16} />
+                {chatWaiting ? (
+                  <span
+                    data-chat-waiting-badge=""
+                    aria-label="Waiting for you"
+                    className="absolute top-0.5 right-0.5 size-2 rounded-full bg-accent ring-2 ring-canvas"
+                  />
+                ) : null}
+                <span className="sr-only">Chat</span>
+              </button>
+            </RailTip>
+          ) : null}
         </nav>
 
         <nav aria-label="Projects" className="flex min-h-0 flex-col items-center gap-1 overflow-y-auto py-0.5">
@@ -235,6 +275,32 @@ export function Sidebar({
           Search
           <kbd className="ml-auto font-sans text-[11px] font-normal text-faint">{searchHint.text}</kbd>
         </button>
+        {onChat ? (
+          <button
+            type="button"
+            onClick={onChat}
+            aria-pressed={chatOpen}
+            aria-current={chatActive ? "page" : undefined}
+            aria-keyshortcuts={chatHint.ariaKeyshortcuts}
+            data-chat-toggle=""
+            data-status={chatActive ? "active" : undefined}
+            className={`${row} aria-pressed:bg-selected`}
+          >
+            <ChatMark size={14} />
+            Chat
+            {chatWaiting ? (
+              <span
+                data-chat-waiting-badge=""
+                aria-label="Waiting for you"
+                className="ml-auto grid h-[18px] min-w-[18px] place-items-center rounded-full bg-accent/14 px-1.5 text-[11px] font-semibold text-accent tabular-nums"
+              >
+                1
+              </span>
+            ) : (
+              <kbd className="ml-auto font-sans text-[11px] font-normal text-faint">{chatHint.text}</kbd>
+            )}
+          </button>
+        ) : null}
       </nav>
 
       {/* A long project list scrolls here; Settings stays at the bottom. */}
@@ -247,7 +313,7 @@ export function Sidebar({
         </div>
         {projects.map((p) => (
           <Link key={p.id} to="/$projectKey" params={{ projectKey: p.key }} className={`${row} shrink-0`} activeOptions={{ exact: false }} data-project-key={p.key}>
-            <i className="size-2.5 shrink-0 rounded-[3px]" style={{ background: p.color }} />
+            <ProjectDot color={p.color} />
             <span className="truncate" data-project-name>{p.name}</span>
           </Link>
         ))}

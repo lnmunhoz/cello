@@ -55,6 +55,9 @@ const toolOf = (env: Env): "Claude Code" | "Codex" | null => {
   return null
 }
 
+/** Cello chat's source (CEL-153): the desktop app's board assistant, whatever terminal launched the app. */
+export const CHAT_SOURCE = "Cello chat"
+
 /** The source a CLI run reports: "Claude Code · T3 Code", "Claude Code · Terminal · WezTerm", "Codex", "CLI". */
 export const sourceOf = (env: Env): string => {
   const tool = toolOf(env)

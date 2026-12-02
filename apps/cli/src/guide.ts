@@ -312,6 +312,8 @@ Every \`cello\` command sends its source, read from the variables the calling to
 
 Change the board only through \`cello\`. Never open, copy or edit \`~/.cello\` directly.
 
+\`cello chat serve\` is hidden from help and this reference on purpose: it is the desktop app's chat process, which reads commands on stdin and needs \`CELLO_CHAT_DIR\`. Only the app runs it; agents never do.
+
 ## When something fails
 
 Every error is one sentence that says what to do next. The usual ones:

@@ -9,6 +9,7 @@ const TAKES_ESCAPE = [
   '[role="listbox"]',
   // The card a task link shows on hover (CEL-142): it never takes focus, so Esc reaches the page under it.
   '[data-slot="hover-card-content"]',
+  '[data-slot="popover-content"]',
 ].join(", ")
 
 /** Whether a dialog, menu, list of options or hover card is open, which Esc closes before the page. */

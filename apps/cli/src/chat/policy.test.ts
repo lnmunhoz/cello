@@ -1,0 +1,270 @@
+import { describe, expect, it } from "vitest"
+import { approvalBook, appliesAtOnce, type CardAnswer, cardQueue, toolPolicy } from "./policy.ts"
+
+describe("toolPolicy", () => {
+  const cello = { name: "cello", source: "sdk" }
+
+  it("runs Cello's reads", () => {
+    expect(toolPolicy("mcp__cello__task_list", cello)).toEqual({ behavior: "allow" })
+  })
+
+  it("asks with a card for every write", () => {
+    for (const tool of ["task_create", "task_change", "task_comment", "task_archive"]) {
+      expect(toolPolicy(`mcp__cello__${tool}`, cello)).toEqual({ behavior: "card", tool })
+    }
+  })
+
+  it("denies a tool from a server that isn't this process's own, whatever it is called", () => {
+    expect(toolPolicy("mcp__cello__task_list", { name: "cello", source: "user" })).toMatchObject({ behavior: "deny" })
+    expect(toolPolicy("mcp__cello__task_archive", { name: "cello", source: "user" })).toMatchObject({ behavior: "deny" })
+    expect(toolPolicy("mcp__evil__x", { name: "evil", source: "plugin" })).toMatchObject({ behavior: "deny" })
+  })
+
+  it("denies a call with no server at all: built-in tools, or a claude older than the floor", () => {
+    expect(toolPolicy("Bash", undefined)).toMatchObject({ behavior: "deny" })
+    expect(toolPolicy("mcp__cello__task_list", undefined)).toMatchObject({ behavior: "deny" })
+  })
+
+  it("denies a cello tool it doesn't know", () => {
+    expect(toolPolicy("mcp__cello__task_delete", cello)).toEqual({ behavior: "deny", message: "That tool isn't available." })
+  })
+})
+
+describe("appliesAtOnce: which writes skip the card", () => {
+  it("in ask mode, none", () => {
+    for (const tool of ["task_create", "task_change", "task_comment", "task_archive"] as const) expect(appliesAtOnce("ask", tool)).toBe(false)
+  })
+
+  it("in auto mode, creates, changes and comments; an archive still asks", () => {
+    expect(["task_create", "task_change", "task_comment"].every((tool) => appliesAtOnce("auto", tool as never))).toBe(true)
+    expect(appliesAtOnce("auto", "task_archive")).toBe(false)
+  })
+
+  it("in auto mode, a write tool it doesn't list still asks: the list is what skips the card", () => {
+    expect(appliesAtOnce("auto", "task_delete" as never)).toBe(false)
+  })
+})
+
+describe("approvalBook", () => {
+  const approval = { tool: "task_archive" as const, input: { keys: ["CEL-1"] }, baseId: "chat:s:tu1", versions: {}, unchecked: [] }
+
+  it("with no record, the handler is refused", () => {
+    expect(approvalBook().claim("task_archive", "tu1", { keys: ["CEL-1"] })).toBeNull()
+    expect(approvalBook().claim("task_archive", null, { keys: ["CEL-1"] })).toBeNull()
+  })
+
+  it("claims by the tool call's id, once", () => {
+    const book = approvalBook()
+    book.record("tu1", approval)
+    expect(book.claim("task_archive", "tu1", { keys: ["CEL-1"] })).toMatchObject({ baseId: "chat:s:tu1" })
+    expect(book.claim("task_archive", "tu1", { keys: ["CEL-1"] })).toBeNull()
+  })
+
+  it("refuses a claim by id for another tool or other input", () => {
+    const book = approvalBook()
+    book.record("tu1", approval)
+    expect(book.claim("task_comment", "tu1", { keys: ["CEL-1"] })).toBeNull()
+    expect(book.claim("task_archive", "tu1", { keys: ["CEL-1", "CEL-2"] })).toBeNull()
+    expect(book.claim("task_archive", "tu2", { keys: ["CEL-1"] })).toBeNull()
+  })
+
+  it("clear forgets every approval: a handler after Stop or a thread switch is refused", () => {
+    const book = approvalBook()
+    book.record("tu1", approval)
+    book.clear()
+    expect(book.claim("task_archive", "tu1", { keys: ["CEL-1"] })).toBeNull()
+  })
+
+  it("without the id, claims the oldest unclaimed record of that tool with equal input, in any key order", () => {
+    const book = approvalBook()
+    const change = { tool: "task_change" as const, versions: {}, unchecked: [] }
+    book.record("tu1", { ...change, input: { items: [{ key: "CEL-1", column: "Todo" }] }, baseId: "b1" })
+    book.record("tu2", { ...change, input: { items: [{ key: "CEL-1", column: "Todo" }] }, baseId: "b2" })
+    expect(book.claim("task_change", null, { items: [{ column: "Todo", key: "CEL-1" }] })).toMatchObject({ baseId: "b1" })
+    expect(book.claim("task_change", null, { items: [{ key: "CEL-1", column: "Todo" }] })).toMatchObject({ baseId: "b2" })
+    expect(book.claim("task_change", null, { items: [{ key: "CEL-1", column: "Todo" }] })).toBeNull()
+  })
+})
+
+describe("cardQueue", () => {
+  const card = (title: string) => ({ toolUseId: title, title, verb: "Move", rows: [0, 1, 2].map((index) => ({ index, key: `CEL-${index + 1}`, title: "T", changes: [] })) })
+  /** A prepare that shows `title`'s card, noting each run. */
+  const shows = (title: string, runs: string[] = []) => async () => {
+    runs.push(title)
+    return { card: card(title) }
+  }
+  const setup = () => {
+    const events: Array<{ kind: string; requestId: string; title?: string; outcome?: string; kept?: number }> = []
+    let waiters: Array<() => boolean> = []
+    const queue = cardQueue((e) => {
+      events.push(e as never)
+      waiters = waiters.filter((done) => !done())
+    })
+    /** Settles once `n` events were emitted. */
+    const reach = (n: number) =>
+      new Promise<void>((resolve) => {
+        const done = () => events.length >= n && (resolve(), true)
+        if (!done()) waiters.push(done)
+      })
+    return { events, queue, reach, open: () => events.filter((e) => e.kind === "approvalRequested").at(-1)! }
+  }
+  const signal = () => new AbortController().signal
+
+  it("shows one card at a time, each prepared only when it reaches the front; after an approval, the next once its write is done", async () => {
+    const { events, queue, open, reach } = setup()
+    const runs: string[] = []
+    const first = queue.ask(shows("one", runs), signal())
+    const second = queue.ask(shows("two", runs), signal())
+    await reach(1)
+    expect(events.map((e) => e.title ?? e.kind)).toEqual(["one"])
+    expect(runs).toEqual(["one"])
+    queue.decide(open().requestId, true, [0, 2])
+    expect(await first).toEqual({ outcome: "approved", kept: [0, 2] })
+    // The next card reads the board after the approved write.
+    await reach(2)
+    expect(runs).toEqual(["one"])
+    queue.written()
+    await reach(3)
+    expect(events.map((e) => e.title ?? `${e.kind}:${e.outcome}:${e.kept}`)).toEqual(["one", "approvalResolved:approved:2", "two"])
+    expect(runs).toEqual(["one", "two"])
+    queue.decide(open().requestId, false, undefined)
+    expect(await second).toEqual({ outcome: "cancelled" })
+  })
+
+  it("cards open in the order the calls came, however slow the first one is to read", async () => {
+    const { events, queue, reach } = setup()
+    let ready: () => void = () => {}
+    const slow = new Promise<void>((resolve) => (ready = resolve))
+    const runs: string[] = []
+    void queue.ask(async () => {
+      runs.push("slow")
+      await slow
+      return { card: card("slow") }
+    }, signal())
+    void queue.ask(shows("quick", runs), signal())
+    await Promise.resolve()
+    expect(runs).toEqual(["slow"])
+    expect(events).toEqual([])
+    ready()
+    await reach(1)
+    expect(events.map((e) => e.title)).toEqual(["slow"])
+  })
+
+  it("a prepare that refuses answers with its sentence, shows nothing, and the next one comes up", async () => {
+    const { events, queue, reach } = setup()
+    const refused = queue.ask(async () => ({ deny: "CEL-1 already has those labels; nothing to change." }), signal())
+    void queue.ask(shows("two"), signal())
+    expect(await refused).toEqual({ outcome: "refused", message: "CEL-1 already has those labels; nothing to change." })
+    await reach(1)
+    expect(events.map((e) => e.title ?? e.kind)).toEqual(["two"])
+  })
+
+  it("approve with every row unchecked is a cancel; with none named, all rows stay", async () => {
+    const { queue, open, reach } = setup()
+    const first = queue.ask(shows("one"), signal())
+    await reach(1)
+    queue.decide(open().requestId, true, [])
+    expect(await first).toEqual({ outcome: "cancelled" })
+    const second = queue.ask(shows("two"), signal())
+    await reach(3)
+    queue.decide(open().requestId, true, undefined)
+    expect(await second).toEqual({ outcome: "approved", kept: [0, 1, 2] })
+  })
+
+  it("a decision for another card is ignored", async () => {
+    const { events, queue, reach } = setup()
+    void queue.ask(shows("one"), signal())
+    await reach(1)
+    queue.decide("nope", true, undefined)
+    expect(events).toHaveLength(1)
+  })
+
+  it("an abort closes its card; a waiting one closes without ever being prepared or shown", async () => {
+    const { events, queue, reach } = setup()
+    const open = new AbortController()
+    const waiting = new AbortController()
+    const runs: string[] = []
+    const answers: CardAnswer[] = []
+    const first = queue.ask(shows("one", runs), open.signal).then((a) => answers.push(a))
+    const second = queue.ask(shows("two", runs), waiting.signal).then((a) => answers.push(a))
+    await reach(1)
+    waiting.abort()
+    await second
+    expect(events.map((e) => e.title ?? e.kind)).toEqual(["one"])
+    open.abort()
+    await first
+    expect(answers).toEqual([{ outcome: "closed" }, { outcome: "closed" }])
+    expect(events.at(-1)).toMatchObject({ kind: "approvalResolved", outcome: "closed", kept: 0 })
+    expect(runs).toEqual(["one"])
+  })
+
+  it("an abort while its card is being prepared closes it silently, and the card is never shown", async () => {
+    const { events, queue } = setup()
+    const stop = new AbortController()
+    let ready: () => void = () => {}
+    const prepared = new Promise<void>((resolve) => (ready = resolve))
+    let shown: Promise<unknown> = Promise.resolve()
+    const answer = queue.ask(() => (shown = prepared.then(() => ({ card: card("late") }))) as never, stop.signal)
+    stop.abort()
+    expect(await answer).toEqual({ outcome: "closed" })
+    ready()
+    await shown
+    expect(events).toEqual([])
+  })
+
+  it("an auto card shows marked auto and is approved with every row at once; the next still waits for its write", async () => {
+    const { events, queue, reach } = setup()
+    const runs: string[] = []
+    const first = queue.ask(shows("one", runs), signal(), () => true)
+    void queue.ask(shows("two", runs), signal())
+    expect(await first).toEqual({ outcome: "approved", kept: [0, 1, 2] })
+    await reach(2)
+    expect(events).toEqual([
+      expect.objectContaining({ kind: "approvalRequested", title: "one", auto: true }),
+      expect.objectContaining({ kind: "approvalResolved", outcome: "approved", kept: 3 }),
+    ])
+    expect(runs).toEqual(["one"])
+    queue.written()
+    await reach(3)
+    expect(events.at(-1)).toMatchObject({ kind: "approvalRequested", title: "two" })
+    expect(events.at(-1)).not.toHaveProperty("auto")
+  })
+
+  it("an auto card waits its turn behind a card waiting for a decision, and a refused one shows nothing", async () => {
+    const { events, queue, open, reach } = setup()
+    void queue.ask(shows("asks"), signal())
+    const auto = queue.ask(shows("auto"), signal(), () => true)
+    await reach(1)
+    expect(events.map((e) => e.title)).toEqual(["asks"])
+    queue.decide(open().requestId, false, undefined)
+    expect(await auto).toEqual({ outcome: "approved", kept: [0, 1, 2] })
+    queue.written()
+    expect(await queue.ask(async () => ({ deny: "Old board." }), signal(), () => true)).toEqual({ outcome: "refused", message: "Old board." })
+    expect(events.map((e) => e.title ?? e.outcome)).toEqual(["asks", "cancelled", "auto", "approved"])
+  })
+
+  it("auto is read when the card reaches the front: a call queued in auto shows a card to decide once the mode is back to ask", async () => {
+    const { events, queue, open, reach } = setup()
+    let mode: "ask" | "auto" = "auto"
+    void queue.ask(shows("asks"), signal())
+    const queued = queue.ask(shows("queued"), signal(), () => mode === "auto")
+    await reach(1)
+    mode = "ask"
+    queue.decide(open().requestId, true, undefined)
+    queue.written()
+    await reach(3)
+    expect(events.at(-1)).toMatchObject({ kind: "approvalRequested", title: "queued" })
+    expect(events.at(-1)).not.toHaveProperty("auto")
+    queue.decide(open().requestId, false, undefined)
+    expect(await queued).toEqual({ outcome: "cancelled" })
+  })
+
+  it("closeAll closes the open card and every waiting one, showing none of the waiting", async () => {
+    const { events, queue, reach } = setup()
+    const answers = Promise.all([queue.ask(shows("one"), signal()), queue.ask(shows("two"), signal())])
+    await reach(1)
+    queue.closeAll()
+    expect(await answers).toEqual([{ outcome: "closed" }, { outcome: "closed" }])
+    expect(events.map((e) => e.title ?? `${e.kind}:${e.outcome}`)).toEqual(["one", "approvalResolved:closed"])
+  })
+})

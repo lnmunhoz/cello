@@ -3,7 +3,7 @@
 import { contextBridge, ipcRenderer } from "electron"
 import type { DesktopBoardState } from "@cello/domain/desktopBoard"
 import type { UpdateState } from "@cello/release/updates"
-import type { CelloDesktop, DesktopAppNotice, OpenMessage } from "../../web/src/lib/desktop.ts"
+import type { CelloDesktop, DesktopAppNotice, DesktopChatEvent, OpenMessage } from "../../web/src/lib/desktop.ts"
 import type { OpenTaskMessage } from "../../web/src/viewer/viewer.ts"
 import {
   APP_NOTICE,
@@ -12,6 +12,9 @@ import {
   BOARD_OPEN,
   BOARD_OPEN_TASK,
   BOARD_STATE,
+  CHAT_COMMAND,
+  CHAT_EVENT,
+  CHAT_SNAPSHOT,
   PANEL_CLOSE,
   PANEL_OPEN,
   UPDATE_COMMAND,
@@ -42,6 +45,12 @@ const boardListeners: Array<(state: DesktopBoardState) => void> = []
 ipcRenderer.on(BOARD_STATE, (_event, next: DesktopBoardState) => {
   boardState = next
   for (const listener of boardListeners) listener(next)
+})
+
+// Cello chat (CEL-153): events go to the listeners there are now; a page catches up with `snapshot`.
+const chatListeners: Array<(entry: DesktopChatEvent) => void> = []
+ipcRenderer.on(CHAT_EVENT, (_event, next: DesktopChatEvent) => {
+  for (const listener of chatListeners) listener(next)
 })
 
 const bridge: CelloDesktop = {
@@ -86,6 +95,19 @@ const bridge: CelloDesktop = {
     },
     // Main checks every field (parseDesktopBoardCommand, then the folder and port); only plain data crosses.
     command: (command) => ipcRenderer.send(BOARD_COMMAND, JSON.parse(JSON.stringify(command ?? null))),
+  },
+  chat: {
+    onEvent: (listener) => {
+      if (typeof listener !== "function") return () => {}
+      chatListeners.push(listener)
+      return () => {
+        const index = chatListeners.indexOf(listener)
+        if (index >= 0) chatListeners.splice(index, 1)
+      }
+    },
+    snapshot: () => ipcRenderer.invoke(CHAT_SNAPSHOT),
+    // Main checks every field (parseChatCommand); only plain data crosses.
+    command: (command) => ipcRenderer.send(CHAT_COMMAND, JSON.parse(JSON.stringify(command ?? null))),
   },
 }
 

@@ -5,7 +5,7 @@
 // its pid and port before opening the database (@cello/host/serverLock), so the app
 // never starts a second one against a folder a live server holds; it joins that server instead.
 import * as path from "node:path"
-import { type ConfigFile, type Endpoint, EndpointError, REMOTE_ENV, resolveEndpoint } from "@cello/host/endpoint"
+import { type ConfigFile, type Endpoint, EndpointError, resolveEndpoint, withoutRemoteEnv } from "@cello/host/endpoint"
 import { parsePlist } from "@cello/host/launchAgent"
 import { type LockInfo, serverUrl } from "@cello/host/serverLock"
 import { SERVER_NETWORK_ENV } from "@cello/server/server/listen"
@@ -15,8 +15,6 @@ type Env = Readonly<Record<string, string | undefined>>
 /** A board on another machine (CEL-237): its address, token and pinned root, as @cello/host/endpoint resolves it. */
 export type RemoteBoard = Extract<Endpoint, { readonly kind: "remote" }>
 
-
-const withoutKeys = (env: Env, keys: ReadonlyArray<string>): Env => Object.fromEntries(Object.entries(env).filter(([name]) => !keys.includes(name)))
 
 /**
  * The board the app opens. `remote`: ~/.config/cello/config.json names a board on another machine (`cello remote
@@ -29,7 +27,7 @@ export type BoardPlan = { readonly kind: "local" } | RemoteBoard | { readonly ki
 
 export const planBoard = (env: Env, readFile: (path: string) => ConfigFile | undefined): BoardPlan => {
   try {
-    const endpoint = resolveEndpoint(withoutKeys(env, REMOTE_ENV), readFile)
+    const endpoint = resolveEndpoint(withoutRemoteEnv(env), readFile)
     return endpoint.kind === "remote" ? endpoint : { kind: "local" }
   } catch (error) {
     if (error instanceof EndpointError) return { kind: "problem", message: error.message }
@@ -38,7 +36,18 @@ export const planBoard = (env: Env, readFile: (path: string) => ConfigFile | und
 }
 
 /** The environment for a `cello` the app runs for its own board: its board stays this Mac's, on loopback. */
-export const sidecarEnv = (env: Env): Env => withoutKeys(env, [...REMOTE_ENV, ...SERVER_NETWORK_ENV])
+export const sidecarEnv = (env: Env): Env => withoutRemoteEnv(env, SERVER_NETWORK_ENV)
+
+/**
+ * The environment for `cello chat serve` (CEL-153): this Mac's board by the port its server answers on (`url`) and its
+ * folder, as the sidecar starts it; for a board on another machine (null) none, so the child reads
+ * ~/.config/cello/config.json like every `cello`.
+ */
+export const chatEnv = (env: Env, local: { readonly url: string; readonly dataDir: string } | null, chatDir: string): Env => ({
+  ...sidecarEnv(env),
+  ...(local ? { CELLO_PORT: new URL(local.url).port, CELLO_DATA_DIR: local.dataDir } : {}),
+  CELLO_CHAT_DIR: chatDir,
+})
 
 /** What a launch finds: does CELLO_PORT answer, and who holds the data folder's server lock. */
 export interface ServerSurvey {

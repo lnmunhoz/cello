@@ -3,9 +3,25 @@
 // window-state.json; the panel's URL lives only as long as the app runs.
 import * as fs from "node:fs"
 import { BaseWindow, nativeTheme, screen, shell, webContents, WebContentsView, type WebContents } from "electron"
+import type { ChatEvent } from "@cello/domain/chat"
 import type { DesktopBoardState } from "@cello/domain/desktopBoard"
 import type { UpdateState } from "@cello/release/updates"
-import { APP_NOTICE, APP_RESTART, BOARD_COMMAND, BOARD_OPEN, BOARD_OPEN_TASK, BOARD_STATE, PANEL_CLOSE, PANEL_OPEN, UPDATE_COMMAND, UPDATE_STATE } from "../ipc.ts"
+import type { ChatSnapshot } from "../chat/ChatHost.ts"
+import {
+  APP_NOTICE,
+  APP_RESTART,
+  BOARD_COMMAND,
+  BOARD_OPEN,
+  BOARD_OPEN_TASK,
+  BOARD_STATE,
+  CHAT_COMMAND,
+  CHAT_EVENT,
+  CHAT_SNAPSHOT,
+  PANEL_CLOSE,
+  PANEL_OPEN,
+  UPDATE_COMMAND,
+  UPDATE_STATE,
+} from "../ipc.ts"
 import { FindBar } from "../find/FindBar.ts"
 import { findShortcut, type FindKey } from "../find/find.ts"
 import { Panel } from "../panel/Panel.ts"
@@ -38,6 +54,10 @@ export interface MainWindowOptions {
   readonly updateCommand: (message: unknown) => void
   /** A command from Settings → Board (CEL-149), unchecked: main.ts checks it. */
   readonly boardCommand: (message: unknown) => void
+  /** A command from Cello chat (CEL-153), unchecked: main.ts checks it. */
+  readonly chatCommand: (message: unknown) => void
+  /** The chat's state and sequence number now, for a page that asks (ChatHost keeps it). */
+  readonly chatSnapshot: () => ChatSnapshot
   /** The window's title: the app's name (Cello, or Cello Dev). */
   readonly title: string
 }
@@ -260,7 +280,7 @@ export class MainWindow {
       if (this.#board) board.send(BOARD_STATE, this.#board)
     })
     // Commands that change the app come only from the board's own page (window/sender.ts).
-    const fromBoard = (event: Electron.IpcMainEvent) => {
+    const fromBoard = (event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent) => {
       const frame = event.senderFrame
       return isBoardPage(frame ? { url: frame.url, top: frame.parent === null } : null, this.#origin)
     }
@@ -270,6 +290,10 @@ export class MainWindow {
     board.ipc.on(BOARD_COMMAND, (event, message: unknown) => {
       if (fromBoard(event)) this.options.boardCommand(message)
     })
+    board.ipc.on(CHAT_COMMAND, (event, message: unknown) => {
+      if (fromBoard(event)) this.options.chatCommand(message)
+    })
+    board.ipc.handle(CHAT_SNAPSHOT, (event) => (fromBoard(event) ? this.options.chatSnapshot() : null))
     // Links that want a new window, and links off the board's origin, open in the panel.
     board.setWindowOpenHandler(({ url }) => {
       this.#route(url, boardWindowOpenAction(url, this.#origin))
@@ -301,6 +325,11 @@ export class MainWindow {
   showBoardState(state: DesktopBoardState): void {
     this.#board = state
     if (!this.board.webContents.isDestroyed()) this.board.webContents.send(BOARD_STATE, state)
+  }
+
+  /** A Cello chat event (CEL-153) with its sequence number; a page loaded later catches up with `snapshot`. */
+  showChatEvent(event: ChatEvent, seq: number): void {
+    if (!this.board.webContents.isDestroyed()) this.board.webContents.send(CHAT_EVENT, { seq, event })
   }
 
   /** A task clicked in the panel: the board opens it (its router, no reload) and takes the focus; the panel stays. */
