@@ -14,6 +14,7 @@ import {
   EyeOffIcon,
   KanbanIcon,
   ListIcon,
+  PanelLeftCloseIcon,
   PanelRightCloseIcon,
   SquareArrowOutUpRightIcon,
   XIcon,
@@ -181,7 +182,8 @@ export function DockedBoard({
               <ArrowUpRightIcon className="size-3.5" />
             </LinkButton>
             <Button variant="ghost" size="icon" aria-label="Hide board" title="Hide board" onClick={onHide}>
-              <PanelRightCloseIcon className="size-3.5" />
+              {/* Folds toward the board's own edge: the right one when the chat is on the left. */}
+              {chatSide === "left" ? <PanelRightCloseIcon className="size-3.5" /> : <PanelLeftCloseIcon className="size-3.5" />}
             </Button>
           </header>
 

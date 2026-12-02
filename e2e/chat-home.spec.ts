@@ -552,6 +552,9 @@ test("Chat side: left of the board by default on a project page and Chat home, t
   await expect(docked).toBeVisible()
   expect((await edges(docked)).right).toBeLessThanOrEqual((await edges(composer)).left)
   await expect(page.getByRole("button", { name: "Dock to the board" })).toBeVisible()
+  // Hide board's icon folds toward the board's own edge: the left one here.
+  const hideIcon = docked.getByRole("button", { name: "Hide board" }).locator("svg")
+  await expect(hideIcon).toHaveClass(/panel-left-close/)
 
   await caption(page, "Settings → Chat → Chat side: Left puts the chat back, on Chat home too")
   await page.goto("/settings")
@@ -562,6 +565,7 @@ test("Chat side: left of the board by default on a project page and Chat home, t
   await page.goto(`/chat/${SESSION_1}?project=${key}`)
   await expect(docked).toBeVisible()
   expect((await edges(composer)).right).toBeLessThanOrEqual((await edges(docked)).left)
+  await expect(hideIcon).toHaveClass(/panel-right-close/)
 })
 
 test("Chat home failures: a send that fails keeps the draft with Try again, a bad or rejected address says it can't open, an unknown ?project reads as All projects", async ({
