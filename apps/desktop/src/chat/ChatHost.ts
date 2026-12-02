@@ -4,10 +4,24 @@
 // card resolves as "closed" when the window closes, the board changes, the app quits or the child exits. The child
 // starts with the first command (Settings → Chat or the panel asks for status) and stops when chat is turned off
 // (<userData>/chat.json), on a board switch and on quit: stdin closed, then killed by its pid if it hangs. The approval
-// mode is saved there too, and ChatHost tells each new child the saved one.
+// mode, model and effort are saved there too, and ChatHost tells each new child the saved ones.
 import { spawn } from "node:child_process"
 import * as readline from "node:readline"
-import { applyChatEvent, type ApprovalMode, type ChatCommand, type ChatEvent, type ChatState, initialChatState, parseChatEvent } from "@cello/domain/chat"
+import {
+  applyChatEvent,
+  type ApprovalMode,
+  type ChatCommand,
+  type ChatEffort,
+  type ChatEvent,
+  type ChatModel,
+  type ChatState,
+  DEFAULT_EFFORT,
+  DEFAULT_MODEL,
+  initialChatState,
+  isChatEffort,
+  isChatModel,
+  parseChatEvent,
+} from "@cello/domain/chat"
 
 /** The running `cello chat serve`, as ChatHost drives it. */
 export interface ChatChild {
@@ -34,7 +48,7 @@ export interface ChatSnapshot {
 export interface ChatHostOptions {
   /** Starts `cello chat serve`, or says why it can't (no cello binary, no board open yet). */
   readonly start: (handlers: ChildHandlers) => ChatChild | string
-  /** <userData>/chat.json: `{ "enabled": boolean, "approvalMode": "ask" | "auto" }`. */
+  /** <userData>/chat.json: `{ "enabled": boolean, "approvalMode": "ask" | "auto", "model": ChatModel, "effort": ChatEffort }`. */
   readonly settings: { read(): string | null; write(text: string): void }
   /** Each event, stamped with a strictly increasing `seq`, to the window. */
   readonly emit: (event: ChatEvent, seq: number) => void
@@ -47,13 +61,30 @@ const OFF: ChatEvent = { kind: "status", status: "off", detail: null, claude: nu
 
 const ndjson = (command: ChatCommand) => `${JSON.stringify(command)}\n`
 
-/** On unless chat.json says `"enabled": false`, and ask unless it says `"approvalMode": "auto"`; so for a file that's missing or unreadable. */
-const settingsIn = (text: string | null): { enabled: boolean; approvalMode: ApprovalMode } => {
+interface Settings {
+  enabled: boolean
+  approvalMode: ApprovalMode
+  model: ChatModel
+  effort: ChatEffort
+}
+
+const DEFAULTS: Settings = { enabled: true, approvalMode: "ask", model: DEFAULT_MODEL, effort: DEFAULT_EFFORT }
+
+/**
+ * On unless chat.json says `"enabled": false`, ask unless it says `"approvalMode": "auto"`, and the default model
+ * and effort unless it names ones chat knows; so for a file that's missing or unreadable.
+ */
+const settingsIn = (text: string | null): Settings => {
   try {
-    const saved = JSON.parse(text ?? "{}") as { enabled?: unknown; approvalMode?: unknown } | null
-    return { enabled: saved?.enabled !== false, approvalMode: saved?.approvalMode === "auto" ? "auto" : "ask" }
+    const saved = JSON.parse(text ?? "{}") as { enabled?: unknown; approvalMode?: unknown; model?: unknown; effort?: unknown } | null
+    return {
+      enabled: saved?.enabled !== false,
+      approvalMode: saved?.approvalMode === "auto" ? "auto" : "ask",
+      model: isChatModel(saved?.model) ? saved.model : DEFAULT_MODEL,
+      effort: isChatEffort(saved?.effort) ? saved.effort : DEFAULT_EFFORT,
+    }
   } catch {
-    return { enabled: true, approvalMode: "ask" }
+    return DEFAULTS
   }
 }
 
@@ -61,6 +92,8 @@ export class ChatHost {
   readonly #options: ChatHostOptions
   #enabled: boolean
   #approvalMode: ApprovalMode
+  #model: ChatModel
+  #effort: ChatEffort
   #state: ChatState
   /** Strictly increasing stamp on every emitted event; snapshots carry the seq they were taken at. */
   #seq = 0
@@ -77,6 +110,8 @@ export class ChatHost {
     const saved = settingsIn(options.settings.read())
     this.#enabled = saved.enabled
     this.#approvalMode = saved.approvalMode
+    this.#model = saved.model
+    this.#effort = saved.effort
     this.#state = this.#initial()
   }
 
@@ -94,6 +129,7 @@ export class ChatHost {
   command(command: ChatCommand): void {
     if (command.kind === "setEnabled") return this.#setEnabled(command.on)
     if (command.kind === "setApprovalMode") return this.#setApprovalMode(command.mode)
+    if (command.kind === "setModel") return this.#setModel(command.model, command.effort)
     if (!this.#enabled) return this.#emit(OFF)
     const fresh = this.#child === null
     const child = this.#ensure()
@@ -126,7 +162,7 @@ export class ChatHost {
   }
 
   #initial(): ChatState {
-    const initial = { ...initialChatState, approvalMode: this.#approvalMode }
+    const initial = { ...initialChatState, approvalMode: this.#approvalMode, model: this.#model, effort: this.#effort }
     return this.#enabled ? initial : applyChatEvent(initial, OFF)
   }
 
@@ -147,7 +183,9 @@ export class ChatHost {
   /** Not saved, a setting still holds until the app quits. */
   #save(): void {
     try {
-      this.#options.settings.write(JSON.stringify({ enabled: this.#enabled, approvalMode: this.#approvalMode }))
+      this.#options.settings.write(
+        JSON.stringify({ enabled: this.#enabled, approvalMode: this.#approvalMode, model: this.#model, effort: this.#effort }),
+      )
     } catch {}
   }
 
@@ -157,6 +195,15 @@ export class ChatHost {
     this.#save()
     this.#emit({ kind: "approvalModeChanged", mode })
     this.#child?.write(ndjson({ kind: "setApprovalMode", mode }))
+  }
+
+  /** Like the approval mode: saved and shown here; a running child uses it from the next message, a new one from its first. */
+  #setModel(model: ChatModel, effort: ChatEffort): void {
+    this.#model = model
+    this.#effort = effort
+    this.#save()
+    this.#emit({ kind: "modelChanged", model, effort })
+    this.#child?.write(ndjson({ kind: "setModel", model, effort }))
   }
 
   #setEnabled(on: boolean): void {
@@ -192,6 +239,10 @@ export class ChatHost {
     started.write(ndjson({ kind: "status" }))
     // A child starts in ask mode.
     if (this.#approvalMode !== "ask") started.write(ndjson({ kind: "setApprovalMode", mode: this.#approvalMode }))
+    // And on the default model and effort.
+    if (this.#model !== DEFAULT_MODEL || this.#effort !== DEFAULT_EFFORT) {
+      started.write(ndjson({ kind: "setModel", model: this.#model, effort: this.#effort }))
+    }
     // A new child starts a new session: the thread on screen is resumed, so claude has what the screen shows.
     const { sessionId, items } = this.#state
     if (sessionId !== null && items.length > 0) {
@@ -211,8 +262,8 @@ export class ChatHost {
       return
     }
     const event = parseChatEvent(value)
-    // A snapshot is ChatHost's own, to a reloaded page; so is the approval mode, which it said when it changed.
-    if (event === null || event.kind === "snapshot" || event.kind === "approvalModeChanged") return
+    // A snapshot is ChatHost's own, to a reloaded page; so are the approval mode and the model, said when they changed.
+    if (event === null || event.kind === "snapshot" || event.kind === "approvalModeChanged" || event.kind === "modelChanged") return
     this.#heard = true
     if (this.#resuming !== null && (event.kind === "threadOpened" || event.kind === "error")) {
       this.#resuming = null

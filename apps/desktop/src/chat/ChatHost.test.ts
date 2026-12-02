@@ -261,7 +261,7 @@ describe("ChatHost", () => {
     say(READY)
     host.command({ kind: "setEnabled", on: false })
     const run = children.runs[0]!
-    expect(JSON.parse(settings.text!)).toEqual({ enabled: false, approvalMode: "ask" })
+    expect(JSON.parse(settings.text!)).toEqual({ enabled: false, approvalMode: "ask", model: "sonnet", effort: "low" })
     expect(host.state.status.status).toBe("off")
     expect(run).toMatchObject({ ended: true, killed: false })
     // setEnabled never reaches the child.
@@ -282,7 +282,7 @@ describe("ChatHost", () => {
     expect(children.runs).toHaveLength(0)
     expect(host.state.status.status).toBe("off")
     host.command({ kind: "setEnabled", on: true })
-    expect(JSON.parse(settings.text!)).toEqual({ enabled: true, approvalMode: "ask" })
+    expect(JSON.parse(settings.text!)).toEqual({ enabled: true, approvalMode: "ask", model: "sonnet", effort: "low" })
     expect(children.runs[0]!.written).toEqual([{ kind: "status" }])
   })
 
@@ -298,7 +298,7 @@ describe("ChatHost", () => {
       const { host, children, settings, events } = setup()
       host.command({ kind: "status" })
       host.command({ kind: "setApprovalMode", mode: "auto" })
-      expect(JSON.parse(settings.text!)).toEqual({ enabled: true, approvalMode: "auto" })
+      expect(JSON.parse(settings.text!)).toEqual({ enabled: true, approvalMode: "auto", model: "sonnet", effort: "low" })
       expect(events.at(-1)).toEqual({ kind: "approvalModeChanged", mode: "auto" })
       expect(host.state.approvalMode).toBe("auto")
       expect(children.runs[0]!.written).toEqual([{ kind: "status" }, { kind: "setApprovalMode", mode: "auto" }])
@@ -308,7 +308,7 @@ describe("ChatHost", () => {
       const { host, children, settings } = setup(JSON.stringify({ enabled: false }))
       host.command({ kind: "setApprovalMode", mode: "auto" })
       expect(children.runs).toHaveLength(0)
-      expect(JSON.parse(settings.text!)).toEqual({ enabled: false, approvalMode: "auto" })
+      expect(JSON.parse(settings.text!)).toEqual({ enabled: false, approvalMode: "auto", model: "sonnet", effort: "low" })
       expect(host.state).toMatchObject({ approvalMode: "auto", status: { status: "off" } })
     })
 
@@ -325,7 +325,7 @@ describe("ChatHost", () => {
       host.command({ kind: "listThreads" })
       expect(children.runs[1]!.written).toEqual([{ kind: "status" }, { kind: "setApprovalMode", mode: "auto" }, { kind: "listThreads" }])
       host.command({ kind: "setEnabled", on: false })
-      expect(JSON.parse(settings.text!)).toEqual({ enabled: false, approvalMode: "auto" })
+      expect(JSON.parse(settings.text!)).toEqual({ enabled: false, approvalMode: "auto", model: "sonnet", effort: "low" })
       host.command({ kind: "setEnabled", on: true })
       expect(children.runs[2]!.written).toEqual([{ kind: "status" }, { kind: "setApprovalMode", mode: "auto" }])
     })
@@ -339,6 +339,66 @@ describe("ChatHost", () => {
 
     it("an unknown saved mode reads as ask", () => {
       expect(setup(JSON.stringify({ approvalMode: "yolo" })).host.state.approvalMode).toBe("ask")
+    })
+  })
+
+  describe("model and effort", () => {
+    it("are sonnet and low with none saved, and a new child hears nothing about them", () => {
+      const { host, children } = setup()
+      expect(host.state).toMatchObject({ model: "sonnet", effort: "low" })
+      host.command({ kind: "status" })
+      expect(children.runs[0]!.written).toEqual([{ kind: "status" }])
+    })
+
+    it("setModel saves both in chat.json beside the mode, tells the panel, and goes to a running child", () => {
+      const { host, children, settings, events } = setup()
+      host.command({ kind: "status" })
+      host.command({ kind: "setModel", model: "opus", effort: "high" })
+      expect(JSON.parse(settings.text!)).toEqual({ enabled: true, approvalMode: "ask", model: "opus", effort: "high" })
+      expect(events.at(-1)).toEqual({ kind: "modelChanged", model: "opus", effort: "high" })
+      expect(host.state).toMatchObject({ model: "opus", effort: "high" })
+      expect(children.runs[0]!.written).toEqual([{ kind: "status" }, { kind: "setModel", model: "opus", effort: "high" }])
+    })
+
+    it("with no child, they're saved and shown, and start none", () => {
+      const { host, children, settings } = setup(JSON.stringify({ enabled: false }))
+      host.command({ kind: "setModel", model: "haiku", effort: "medium" })
+      expect(children.runs).toHaveLength(0)
+      expect(JSON.parse(settings.text!)).toEqual({ enabled: false, approvalMode: "ask", model: "haiku", effort: "medium" })
+      expect(host.state).toMatchObject({ model: "haiku", effort: "medium", status: { status: "off" } })
+    })
+
+    it("saved ones reach each new child right after status, after the mode: after the app restarts, a crash, and off and on", () => {
+      const saved = { enabled: true, approvalMode: "auto", model: "opus", effort: "max" }
+      const { host, children, settings, events } = setup(JSON.stringify(saved))
+      expect(host.state).toMatchObject({ model: "opus", effort: "max" })
+      host.command({ kind: "status" })
+      const start = [{ kind: "status" }, { kind: "setApprovalMode", mode: "auto" }, { kind: "setModel", model: "opus", effort: "max" }]
+      expect(children.runs[0]!.written).toEqual(start)
+      // The child's own echo isn't news: ChatHost already said it.
+      const before = events.length
+      children.runs[0]!.handlers.line(JSON.stringify({ kind: "modelChanged", model: "opus", effort: "max" }))
+      expect(events).toHaveLength(before)
+      children.runs[0]!.handlers.exit(1, "boom")
+      host.command({ kind: "listThreads" })
+      expect(children.runs[1]!.written).toEqual([...start, { kind: "listThreads" }])
+      host.command({ kind: "setEnabled", on: false })
+      expect(JSON.parse(settings.text!)).toEqual({ ...saved, enabled: false })
+      host.command({ kind: "setEnabled", on: true })
+      expect(children.runs[2]!.written).toEqual(start)
+    })
+
+    it("a board switch keeps them", () => {
+      const { host } = setup(JSON.stringify({ model: "haiku", effort: "high" }))
+      host.command({ kind: "status" })
+      host.stop("board")
+      expect(host.state).toMatchObject({ model: "haiku", effort: "high" })
+    })
+
+    it("an unknown saved model or effort reads as the default, each on its own", () => {
+      expect(setup(JSON.stringify({ model: "gpt-5", effort: "high" })).host.state).toMatchObject({ model: "sonnet", effort: "high" })
+      expect(setup(JSON.stringify({ model: "opus", effort: "ultra" })).host.state).toMatchObject({ model: "opus", effort: "low" })
+      expect(setup(JSON.stringify({ model: 3, effort: null })).host.state).toMatchObject({ model: "sonnet", effort: "low" })
     })
   })
 
