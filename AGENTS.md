@@ -60,7 +60,7 @@ bun run test                 # unit + integration (Vitest)
 bun run typecheck            # tsc over all packages
 bun run lint                 # oxlint over the repo, one folder at a time (scripts/lint.ts)
 bun run lint:fix             # the same, fixing what oxlint can
-bun run check:effect         # Effect's diagnostics (@effect/tsgo); warnings and suggestions don't fail it
+bun run check:effect         # Effect's diagnostics (@effect/tsgo), with --strict: errors and warnings fail it, messages don't
 bun run dev                  # server on 4748 with data in ./.cello, Vite on 5199
 bun run test:e2e             # web e2e (Playwright) in Docker; -- e2e/board.spec.ts picks a spec
 bun run test:docker          # everything in Docker: unit + integration, typecheck, lint, check:effect, web and desktop e2e
