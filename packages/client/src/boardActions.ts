@@ -85,6 +85,13 @@ export const milestoneOrFail = (milestones: ReadonlyArray<Milestone>, name: stri
   return "found" in match ? Effect.succeed(match.found) : Effect.fail(new CliFailure({ message: `${match.problem}.` }))
 }
 
+/** The milestone of that name, or undefined when there's none. */
+export const findMilestoneNamed = (client: Client, ref: ProjectRef, name: string) =>
+  Effect.map(client["milestone.list"]({ project: ref }), (list): Milestone | undefined => {
+    const match = findMilestone(list.milestones.map((s) => s.milestone), name, { projectKey: list.project.key, allowNone: false })
+    return "found" in match ? match.found ?? undefined : undefined
+  })
+
 /** The project's milestones with progress, and one of them by name, or a failure listing them. */
 export const milestoneIn = (client: Client, ref: ProjectRef, name: string) =>
   Effect.gen(function* () {
