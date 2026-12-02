@@ -32,6 +32,7 @@ export type ChatModel = typeof ChatModel.Type
 /** The Agent SDK's effort levels (0.3.333's EffortLevel). A model without a level runs the nearest one it has. */
 export const ChatEffort = Schema.Literals(["low", "medium", "high", "xhigh", "max"])
 export type ChatEffort = typeof ChatEffort.Type
+export const isApprovalMode = Schema.is(ApprovalMode)
 export const isChatModel = Schema.is(ChatModel)
 export const isChatEffort = Schema.is(ChatEffort)
 export const DEFAULT_MODEL: ChatModel = "sonnet"
@@ -250,6 +251,18 @@ export const initialChatState: ChatState = {
   effort: DEFAULT_EFFORT,
   error: null,
 }
+
+/**
+ * A state from the desktop app, with an approval mode, model and effort this build knows: the app's main process can
+ * be older than the web bundle it loads from the board (none of the three) or newer (one this build doesn't list).
+ * Those read as the defaults.
+ */
+export const withChatDefaults = (state: ChatState): ChatState => ({
+  ...state,
+  approvalMode: isApprovalMode(state.approvalMode) ? state.approvalMode : initialChatState.approvalMode,
+  model: isChatModel(state.model) ? state.model : DEFAULT_MODEL,
+  effort: isChatEffort(state.effort) ? state.effort : DEFAULT_EFFORT,
+})
 
 /** An open card resolves as "closed": a thread switch, the child's exit, the end of a turn. */
 const closeCard = (state: ChatState): ChatState =>

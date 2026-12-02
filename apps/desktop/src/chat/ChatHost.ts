@@ -19,6 +19,7 @@ import {
   DEFAULT_EFFORT,
   DEFAULT_MODEL,
   initialChatState,
+  isApprovalMode,
   isChatEffort,
   isChatModel,
   parseChatEvent,
@@ -72,15 +73,15 @@ interface Settings {
 const DEFAULTS: Settings = { enabled: true, approvalMode: "ask", model: DEFAULT_MODEL, effort: DEFAULT_EFFORT }
 
 /**
- * On unless chat.json says `"enabled": false`, ask unless it says `"approvalMode": "auto"`, and the default model
- * and effort unless it names ones chat knows; so for a file that's missing or unreadable.
+ * On unless chat.json says `"enabled": false`, and the default approval mode, model and effort unless it names ones
+ * chat knows; so for a file that's missing or unreadable.
  */
 const settingsIn = (text: string | null): Settings => {
   try {
     const saved = JSON.parse(text ?? "{}") as { enabled?: unknown; approvalMode?: unknown; model?: unknown; effort?: unknown } | null
     return {
       enabled: saved?.enabled !== false,
-      approvalMode: saved?.approvalMode === "auto" ? "auto" : "ask",
+      approvalMode: isApprovalMode(saved?.approvalMode) ? saved.approvalMode : DEFAULTS.approvalMode,
       model: isChatModel(saved?.model) ? saved.model : DEFAULT_MODEL,
       effort: isChatEffort(saved?.effort) ? saved.effort : DEFAULT_EFFORT,
     }

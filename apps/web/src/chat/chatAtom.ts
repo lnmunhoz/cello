@@ -1,9 +1,10 @@
 // Shared desktop chat store (CEL-153): one Effect Atom holding the live ChatState for both the docked
 // chat panel and Settings → Chat, so only one `celloDesktop.chat.onEvent` subscription ever runs.
 // Listens first, buffers events until `snapshot()` resolves, then applies only events with `seq > snapshot.seq`,
-// folding every event with `applyChatEvent`. Adds a quiet `checking` flag while the first status
+// folding every event with `applyChatEvent`. What the app sends is read with `withChatDefaults`, as an older or newer
+// desktop app may not have this bundle's approval modes, models or efforts. Adds a quiet `checking` flag while the first status
 // probe (or an explicit Retry/Restart/turn-on) is in flight so the UI never flashes "Not running".
-import { applyChatEvent, initialChatState, type ChatCommand, type ChatEvent, type ChatState } from "@cello/domain/chat"
+import { applyChatEvent, initialChatState, withChatDefaults, type ChatCommand, type ChatEvent, type ChatState } from "@cello/domain/chat"
 import { useAtomValue } from "@effect/atom-react"
 import * as Atom from "effect/reactivity/Atom"
 import type { DesktopChat, DesktopChatEvent } from "../lib/desktop.ts"
@@ -69,7 +70,7 @@ export const createChatStore = (getBridge: () => DesktopChat | undefined, now: (
     }
 
     const fold = (prev: ChatStoreState, event: ChatEvent): ChatStoreState => {
-      const chat = applyChatEvent(prev.chat, event)
+      const chat = withChatDefaults(applyChatEvent(prev.chat, event))
       if (event.kind === "snapshot") {
         // Keep checking across ChatHost.#ensure()'s immediate snapshot until a status event arrives.
         return {
@@ -121,7 +122,7 @@ export const createChatStore = (getBridge: () => DesktopChat | undefined, now: (
         lastSeq = snap.seq
         const pending = buffered.splice(0)
         let next: ChatStoreState = {
-          chat: snap.state,
+          chat: withChatDefaults(snap.state),
           checking: false,
           checkedAt: snap.state.status.status === "off" || isUncheckedInitial(snap.state) ? null : now(),
           lastSend: null,

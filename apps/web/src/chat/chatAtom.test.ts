@@ -58,6 +58,23 @@ describe("createChatStore: shared desktop chat atom (CEL-153)", () => {
     expect(registry.get(store.atom)).toBeNull()
   })
 
+  it("a desktop app older than this page (no approval mode, model or effort) or newer (ones this page doesn't know) reads as ask, sonnet and low", async () => {
+    const { approvalMode: _mode, model: _model, effort: _effort, ...older } = initialChatState
+    const fake = fakeBridge(older as unknown as ChatState)
+    const registry = AtomRegistry.make()
+    const store = createChatStore(() => fake.bridge)
+    registry.get(store.atom)
+    fake.settleSnapshot()
+    await flush()
+    expect(registry.get(store.atom)?.chat).toMatchObject({ approvalMode: "ask", model: "sonnet", effort: "low" })
+    fake.emit({ kind: "snapshot", state: { ...initialChatState, approvalMode: "yolo", model: "gpt", effort: "ultra" } as unknown as ChatState })
+    expect(registry.get(store.atom)?.chat).toMatchObject({ approvalMode: "ask", model: "sonnet", effort: "low" })
+    fake.emit({ kind: "snapshot", state: { ...initialChatState, approvalMode: "auto", model: "opus", effort: "max" } })
+    expect(registry.get(store.atom)?.chat).toMatchObject({ approvalMode: "auto", model: "opus", effort: "max" })
+    fake.emit({ kind: "modelChanged", model: "gpt", effort: "ultra" } as unknown as ChatEvent)
+    expect(registry.get(store.atom)?.chat).toMatchObject({ model: "sonnet", effort: "low" })
+  })
+
   it("subscribes once, ignores events before snapshot, enters quiet checking for initial stopped state, and clears checking on status", async () => {
     const fake = fakeBridge(initialChatState)
     const registry = AtomRegistry.make()
