@@ -323,8 +323,12 @@ test("CEL-234: light and dark screenshots of the board at rest, column menu subm
     await animationsSettled(page)
     await page.screenshot({ path: path.join(SHOTS, `columns-menu-color-${colorScheme}.png`) })
 
-    // 4. Delete dialog open with multi-project counts
+    // 4. Delete dialog open with multi-project counts. Escape closes one level at a time: the Colour submenu
+    // first, then the menu (the menu pattern; @ui-sdk/react does it for a hovered-open submenu since beta.23).
     await page.keyboard.press("Escape")
+    await expect(page.getByRole("menuitemradio", { name: "Cyan" })).toHaveCount(0)
+    await page.keyboard.press("Escape")
+    await expect(page.getByRole("menu")).toHaveCount(0)
     await openColumnMenu(page, "Review")
     await page.getByRole("menuitem", { name: "Delete column…" }).click()
     const dialog = page.getByRole("dialog")
