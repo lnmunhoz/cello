@@ -11,6 +11,7 @@ import * as Atom from "effect/reactivity/Atom"
 import { openImageModal } from "../viewer/imageModal.ts"
 import { showInViewer } from "../viewer/store.ts"
 import { openTarget, taskRoute, type OpenTarget, type OpenTaskMessage, type ViewerItem } from "../viewer/viewer.ts"
+import { isHTMLElement } from "./dom.ts"
 
 /**
  * The desktop app asks for a restart (CEL-75): its own build on disk changed since it started
@@ -125,8 +126,7 @@ export interface OpenMessage {
 const showInModal = (item: ViewerItem) => {
   // No document outside a browser (the unit tests), so no HTMLElement either: it's checked first.
   const active = globalThis.document?.activeElement
-  // oxlint-disable-next-line @nkzw/no-instanceof -- a DOM node in the page's own realm, where instanceof is the check
-  openImageModal([{ url: item.url, title: item.title }], 0, active !== undefined && active instanceof HTMLElement ? active : null)
+  openImageModal([{ url: item.url, title: item.title }], 0, active !== undefined && isHTMLElement(active) ? active : null)
 }
 
 /**

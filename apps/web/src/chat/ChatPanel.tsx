@@ -34,6 +34,7 @@ import {
 } from "./panelState.ts"
 import { panelThreadsAtom } from "./homeFlow.ts"
 import { ThreadsMenu } from "./ThreadsMenu.tsx"
+import { isNode } from "../lib/dom.ts"
 
 const panelThreads = panelThreadsAtom(chatAtom, chatCommand)
 
@@ -119,8 +120,7 @@ export function ChatPanel({
     if (!running) return
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return
-      // oxlint-disable-next-line @nkzw/no-instanceof -- a DOM node in the page's own realm, where instanceof is the check
-      const target = e.target instanceof Node ? e.target : null
+      const target = isNode(e.target) ? e.target : null
       if (!chatTakesEscape(target, panelRef.current, document)) return
       e.preventDefault()
       e.stopPropagation()

@@ -27,6 +27,7 @@ import { readRecent, RECENT_KEY, recentOf, targetOf, withRecent, type RecentItem
 import { ActionPreview, Marked, Preview } from "./Preview.tsx"
 import { hitValue, SCOPES, scopeCounts, sectionsOf, type Scope, type Section } from "./sections.ts"
 import { useActions, type ActionOutcome } from "./useActions.ts"
+import { isKeyOrMouseEvent } from "../lib/dom.ts"
 
 /** Hits per kind asked of the server: Peek lists them all, Palette the first few. */
 const LIMIT = 12
@@ -149,8 +150,7 @@ function Bar({ chosen, layout, onClose, onToggleSidebar }: { chosen: BarLayout; 
 
   const run = (value: string, event: Event | undefined) => {
     // ⌘Enter, or ⌘-click on a row: the task's board, as ⌘-click on a task link.
-    // oxlint-disable-next-line @nkzw/no-instanceof -- a DOM event from the page's own realm, where instanceof is the check
-    const toBoard = event instanceof KeyboardEvent || event instanceof MouseEvent ? event.metaKey || event.ctrlKey : false
+    const toBoard = isKeyOrMouseEvent(event) ? event.metaKey || event.ctrlKey : false
     const row = rowByValue.get(value)
     if (row) {
       const target = targetOf(row.hit, toBoard)

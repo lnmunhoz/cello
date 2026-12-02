@@ -28,6 +28,7 @@ import {
   cardOutcomeLabel,
   singleLineText,
 } from "./approval.ts"
+import { isElement } from "../lib/dom.ts"
 
 function CardVerbIcon({ verb }: { readonly verb: string }) {
   const cls = "mt-0.5 size-3.5 shrink-0 text-accent"
@@ -142,8 +143,7 @@ export function ApprovalCard({
               data-chat-approval-row={row.index}
               data-checked={checked ? "true" : "false"}
               onClick={(e) => {
-                // oxlint-disable-next-line @nkzw/no-instanceof -- a DOM node in the page's own realm, where instanceof is the check
-                if (e.target instanceof Element && e.target.closest("a, button, input, [data-chat-change-body], [data-chat-change-links]")) return
+                if (isElement(e.target) && e.target.closest("a, button, input, [data-chat-change-body], [data-chat-change-links]")) return
                 toggleRow(row.index)
               }}
               className="grid min-h-[52px] cursor-pointer grid-cols-[16px_1fr] items-start gap-x-2.5 px-3 py-2.5 transition-colors hover:bg-hover"

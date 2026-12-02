@@ -57,6 +57,7 @@ import { busyThread, homeFlowOf } from "./homeFlow.ts"
 import { chatTakesEscape, retryPayload, setChatOpen, useChatSide } from "./panelState.ts"
 import { ThreadRow } from "./ThreadRow.tsx"
 import { ThreadsMenu } from "./ThreadsMenu.tsx"
+import { isNode } from "../lib/dom.ts"
 
 const HOME_PROMPTS = [
   { icon: ListIcon, label: "What's stuck?", fill: "What's in progress, and what's stuck?" },
@@ -217,8 +218,7 @@ function DesktopChatHome() {
     if (!running || routeSessionId === null) return
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return
-      // oxlint-disable-next-line @nkzw/no-instanceof -- a DOM node in the page's own realm, where instanceof is the check
-      const target = e.target instanceof Node ? e.target : null
+      const target = isNode(e.target) ? e.target : null
       if (!chatTakesEscape(target, chatColRef.current, document)) return
       e.preventDefault()
       e.stopPropagation()

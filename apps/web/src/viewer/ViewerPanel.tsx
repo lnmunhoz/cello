@@ -60,6 +60,7 @@ import {
   type ViewerItem,
   type ViewerKind,
 } from "./viewer.ts"
+import { isHTMLElement } from "../lib/dom.ts"
 
 /**
  * The side panel (the viewer), docked on the right of the main area at full height while something is
@@ -103,8 +104,7 @@ export function ViewerPanel() {
 /** Esc closes the viewer, unless you're typing or a dialog, menu or hover card is open (Esc closes that first). */
 const closesOnEscape = (e: KeyboardEvent, doc: Document) => {
   if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return false
-  // oxlint-disable-next-line @nkzw/no-instanceof -- a DOM node in the page's own realm, where instanceof is the check
-  const target = e.target instanceof HTMLElement ? e.target : null
+  const target = isHTMLElement(e.target) ? e.target : null
   if (target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target?.tagName ?? "")) return false
   return !popupTakesEscape(doc)
 }
@@ -169,8 +169,7 @@ function Viewer({ item }: { item: ViewerItem }) {
   // Focus moves into the viewer (it may cover what you clicked), and back when it closes.
   useEffect(() => {
     const el = ref.current
-    // oxlint-disable-next-line @nkzw/no-instanceof -- a DOM node in the page's own realm, where instanceof is the check
-    const before = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const before = isHTMLElement(document.activeElement) ? document.activeElement : null
     el?.focus({ preventScroll: true })
     return () => {
       const now = document.activeElement

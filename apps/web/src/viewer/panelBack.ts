@@ -10,6 +10,7 @@ import { useLayoutEffect, useSyncExternalStore, type RefObject } from "react"
 import { backOf, closeMove, recordMove, rememberScroll, type Hops, type Spot } from "./panelHistory.ts"
 import { viewerItemOf, viewerSearchOf, withoutViewer } from "./search.ts"
 import type { ViewerDriver } from "./store.ts"
+import { isElement } from "../lib/dom.ts"
 
 const HOPS_KEY = "cello:panel-hops"
 
@@ -81,8 +82,7 @@ export const installPanelHistory = (router: RegisteredRouter): (() => void) => {
   const spotOf = (location: RegisteredRouter["history"]["location"]): Spot => ({ pathname: location.pathname, search: router.options.parseSearch(location.search) })
   let last = { key: keyOf(router.history.location.state), spot: spotOf(router.history.location) }
   const onClick = (e: MouseEvent) => {
-    // oxlint-disable-next-line @nkzw/no-instanceof -- a DOM node in the page's own realm, where instanceof is the check
-    fromPanel = e.target instanceof Element && isBackPanelTarget(e.target)
+    fromPanel = isElement(e.target) && isBackPanelTarget(e.target)
   }
   const onKeyDown = () => {
     fromPanel = false

@@ -49,6 +49,7 @@ import {
   type DockedBoardView,
   type TouchedTask,
 } from "./chatHomeState.ts"
+import { isHTMLElement } from "../lib/dom.ts"
 
 export interface DockedTaskRef {
   readonly projectKey: string
@@ -112,8 +113,7 @@ export function DockedBoard({
     if (openTask === null) return
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return
-      // oxlint-disable-next-line @nkzw/no-instanceof -- a DOM node in the page's own realm, where instanceof is the check
-      const target = e.target instanceof HTMLElement ? e.target : null
+      const target = isHTMLElement(e.target) ? e.target : null
       if (target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target?.tagName ?? "")) return
       if (popupTakesEscape(document)) return
       if (target !== null && asideRef.current && !asideRef.current.contains(target) && target !== document.body) return
