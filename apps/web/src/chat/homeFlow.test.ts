@@ -264,6 +264,14 @@ describe("createHomeFlow: Chat home's flows, out of the page", () => {
     expect(failed.went).toEqual([])
   })
 
+  it("stays where the address went when it moves before a new chat started from here opens (the Chat link, Back)", () => {
+    const t = setup(ready({ sessionId: A, mode: "read-only" }), A)
+    t.flow.startFrom(A, "CEL")
+    t.moveTo(null)
+    t.setChat(ready({ sessionId: B }))
+    expect(t.went).toEqual([])
+  })
+
   it("does nothing off the chat pages, and ends its subscriptions and state when the page goes", () => {
     const t = setup(ready({ sessionId: B }), "off")
     expect(t.commands).toEqual([])

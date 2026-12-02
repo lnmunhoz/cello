@@ -147,8 +147,12 @@ export const createHomeFlow = (deps: {
     const address = deps.route.current()
     const moved = address !== seenAddress
     seenAddress = address
-    // A send from Chat home belongs to Chat home: on another thread it would land in that one.
-    if (moved) update({ openRequest: null, openFailure: null, homeSend: null })
+    // A send from Chat home belongs to Chat home: on another thread it would land in that one. "Start a new chat from
+    // here" belongs to the thread it started from: after the Chat link or Back, landing on the new one would undo that.
+    if (moved) {
+      update({ openRequest: null, openFailure: null, homeSend: null })
+      seeded = null
+    }
     if (address === undefined || store === null) return
     const chat = store.chat
     const status = statusOf(store)
