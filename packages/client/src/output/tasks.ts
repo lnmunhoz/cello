@@ -47,6 +47,10 @@ export const contextText = (ctx: ProjectContext, now: number): string => {
   return lines.join("\n")
 }
 
+/** `cello task archive` and `unarchive`: a line per task. */
+export const archivedTasksText = (tasks: ReadonlyArray<{ readonly result: Task }>, archived: boolean): string =>
+  tasks.map(({ result: t }) => `${archived ? "Archived" : "Restored"} ${t.key}  ${t.title}`).join("\n")
+
 /** `cello task list`: a row per task, or which tasks there are none of. */
 export const taskListText = (
   list: TaskList,

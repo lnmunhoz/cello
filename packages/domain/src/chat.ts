@@ -159,8 +159,9 @@ export const READ_TOOLS = [
   "milestone_list",
   "doc_list",
   "doc_get",
+  "activity_list",
 ] as const
-export const LEGACY_READ_TOOLS = ["search", "activity_list"] as const
+export const LEGACY_READ_TOOLS = ["search"] as const
 
 /** Whether a Cello tool only reads, by its name, old threads' names too. */
 export const isReadTool = (tool: string): boolean => (READ_TOOLS as ReadonlyArray<string>).includes(tool) || (LEGACY_READ_TOOLS as ReadonlyArray<string>).includes(tool)

@@ -1,6 +1,6 @@
 ---
 title: Cello over MCP
-summary: Cello's 20 MCP tools and the two ways to reach them, `cello mcp` over stdio and the board's /mcp over HTTP. Setup for Claude Code, Codex, T3 Code and mcpproxy, the tool list, what stays in the CLI, and who a change is credited to.
+summary: Cello's 28 MCP tools and the two ways to reach them, `cello mcp` over stdio and the board's /mcp over HTTP. Setup for Claude Code, Codex, T3 Code and mcpproxy, the tool list, what stays in the CLI, and who a change is credited to.
 ---
 
 # Cello over MCP
@@ -9,7 +9,7 @@ Cello's MCP tools let an agent read and change the board without a shell. They c
 
 ## The two doors
 
-The same 20 tools are served in two ways. Both go through the board's RPCs, as every `cello` command does.
+The same 28 tools are served in two ways. Both go through the board's RPCs, as every `cello` command does.
 
 ```mermaid
 flowchart TD
@@ -63,14 +63,22 @@ Add the board as an upstream server in mcpproxy's config, with the board's token
 | `task_update` | `task edit`, `task move`, `task label`, as a batch | write |
 | `task_comment` | `task comment`, with files | write |
 | `task_react` | `task react` | write |
-| `task_archive` | none; the board's RPC, which Cello chat also uses | destructive |
+| `task_archive` | `task archive` | destructive |
+| `task_unarchive` | `task unarchive` | write |
+| `comment_update` | `comment edit`, your own comments only | write |
+| `comment_delete` | `comment delete`, your own comments only | destructive |
+| `activity_list` | `activity` | read |
 | `label_list` | `label list` | read |
 | `label_save` | `label create`, `label update` | write |
 | `label_archive` | `label archive` | destructive |
 | `milestone_list` | `milestone list`, `milestone show` | read |
 | `milestone_save` | `milestone create`, `milestone edit` | write |
 | `milestone_close` | `milestone close`, `milestone reopen` | write |
-| `doc_list` | `doc list` | read |
+| `column_save` | `column create`, `column edit` (`column list` is in `cello_context`) | write |
+| `column_delete` | `column delete` | destructive |
+| `project_save` | `project create`, `project edit` | write |
+| `workspace_save` | `workspace create` | write |
+| `doc_list` | `doc list`, and `doc history` with `slug` | read |
 | `doc_get` | `doc get` | read |
 | `doc_publish` | `doc publish` | write |
 | `doc_archive` | `doc archive` | destructive |
@@ -88,11 +96,13 @@ The server's instructions give the agent the workflow in short. The text of `cel
 
 ## What an agent can do
 
-An agent with these tools can change anything a `cello` command can. Three tools are marked destructive, and they differ in what you can undo:
+An agent with these tools can change anything a `cello` command can. Five tools are marked destructive, and they differ in what you can undo:
 
 | Tool | Can you undo it? |
 |---|---|
-| `task_archive` | Yes. Unarchive the task on the board. |
+| `task_archive` | Yes. `task_unarchive` brings the task back. |
+| `comment_delete` | Only by restoring a backup. An agent can delete only its own comments. |
+| `column_delete` | Only by restoring a backup. Its tasks went to the `moveTo` column, which a column with tasks needs. |
 | `doc_archive` | Yes. Publishing the page again brings it back, and its link keeps working meanwhile. |
 | `label_archive` | Only by restoring a backup. The label's name stays taken. |
 

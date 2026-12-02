@@ -1,12 +1,23 @@
-// Cello's MCP tools (CEL-239): every board action the CLI has, as 20 tools. Each decodes its input (Effect Schema),
+// Cello's MCP tools (CEL-239, CEL-244): every board action the CLI has, as 28 tools. Each decodes its input (Effect Schema),
 // calls one TaskActions method or shared step (@cello/client/boardActions) or one RPC, and answers the text the CLI
 // prints plus the --json shape, with the cello:// links to put in replies. Failures are the CLI's sentences.
 import { type BatchResult, batchResult, changeSummary, failureText, itemResultText } from "@cello/client/batch"
 import {
+  activityOf,
   archiveLabel,
+  createColumn,
   createLabel,
   createMilestone,
+  createProject,
+  createWorkspace,
+  deleteColumn,
+  deleteComment,
+  docHistory,
+  editColumn,
+  editComment,
   editMilestone,
+  editProject,
+  findColumn,
   findLabel,
   findMilestoneNamed,
   type Hints,
@@ -15,7 +26,19 @@ import {
   updateLabel,
 } from "@cello/client/boardActions"
 import { CelloClient, newCommandId } from "@cello/client/client"
-import { archivedDocText, docListText, publishedText, replyLine } from "@cello/client/output/docs"
+import {
+  activityTaskKeys,
+  activityText,
+  columnCreatedText,
+  columnDeletedText,
+  columnEditedText,
+  commentDeletedText,
+  commentEditedText,
+  projectCreatedText,
+  projectEditedText,
+  workspaceCreatedText,
+} from "@cello/client/output/board"
+import { archivedDocText, docHistoryText, docListText, publishedText, replyLine } from "@cello/client/output/docs"
 import { CliFailure, namesFailure, tooBigText } from "@cello/client/output/errors"
 import { labelArchivedText, labelLine, labelListText, labelUpdatedText } from "@cello/client/output/labels"
 import { milestoneEditedText, milestoneLine, milestoneListText, milestoneShowText, milestoneStateText } from "@cello/client/output/milestones"
@@ -23,7 +46,7 @@ import { relatedText } from "@cello/client/output/related"
 import { kindsOf, searchText } from "@cello/client/output/search"
 import { commentedText, contextText, createdText, reactedText, taskDetailText, taskListText } from "@cello/client/output/tasks"
 import { type ChangeItem, commandIds, limitsFor, TaskActions } from "@cello/client/TaskActions"
-import { DocumentKind, LABEL_GROUPS, type ProjectRef } from "@cello/contract/entities"
+import { DocumentKind, LABEL_GROUPS, type ProjectRef, STATUS_KINDS } from "@cello/contract/entities"
 import type { UploadedFile } from "@cello/contract/rpcs"
 import { cleanReaction } from "@cello/domain/reaction"
 import { celloOpenLink, celloTaskLink } from "@cello/release/celloLink"
@@ -59,6 +82,7 @@ export const RENAMED_FLAGS = new Map<string, { readonly field: string; readonly 
   ["kind", { field: "kinds", why: "cello_search takes a list of kinds, where the CLI takes them comma-separated" }],
   ["attach", { field: "files", why: "files go as data or a path, one field for both" }],
   ["asset", { field: "files", why: "files go as data or a path, one field for both" }],
+  ["move-to", { field: "moveTo", why: "fields are camelCase" }],
 ])
 
 /** Every field name in a JSON schema (a tool's input), at any depth. */
@@ -190,7 +214,7 @@ const taskLinks = (keys: ReadonlyArray<string>) =>
 const now = Clock.currentTimeMillis
 
 /** Where to look next, named as tools and fields. */
-const HINTS: Hints = { labelList: "label_list", color: "color", taskGet: (key) => `task_get ${key}` }
+const HINTS: Hints = { labelList: "label_list", color: "color", taskGet: (key) => `task_get ${key}`, moveTo: "moveTo" }
 
 /**
  * A task write's command ids' base and limits: Cello chat's tool call (ToolCall) when there is one, else fresh. The
@@ -427,7 +451,7 @@ export const TOOLS: ReadonlyArray<CelloTool> = [
   tool(
     "task_archive",
     "destructive",
-    "Archive tasks: they leave the board and lists, and can be brought back from the board. Stops at the first that fails.",
+    "Archive tasks: they leave the board and lists, and task_unarchive brings them back. Stops at the first that fails.",
     TASK_INPUTS.task_archive.fields,
     Effect.fn("task_archive")(function* (input) {
       const { base, limits } = yield* callIds
@@ -435,6 +459,60 @@ export const TOOLS: ReadonlyArray<CelloTool> = [
       const done = outcome.result.map(({ result: t }) => ({ key: t.key, title: t.title, summary: `Archived ${t.key}` }))
       const board = yield* McpBoard
       return batchReply(batchResult(input.keys.map((k) => k.toUpperCase()), done, outcome, base, (k) => celloTaskLink(k, board.flavor), board.explain))
+    }),
+  ),
+  tool(
+    "task_unarchive",
+    "write",
+    "Bring archived tasks back to the board, in the column they left. Stops at the first that fails.",
+    { keys: batch(key) },
+    Effect.fn("task_unarchive")(function* (input) {
+      const { base, limits } = yield* callIds
+      const outcome = yield* (yield* TaskActions).unarchive(commandIds.fromBase(base), { keys: input.keys, limits })
+      const done = outcome.result.map(({ result: t }) => ({ key: t.key, title: t.title, summary: `Restored ${t.key}` }))
+      const board = yield* McpBoard
+      return batchReply(batchResult(input.keys.map((k) => k.toUpperCase()), done, outcome, base, (k) => celloTaskLink(k, board.flavor), board.explain))
+    }),
+  ),
+  tool(
+    "comment_update",
+    "write",
+    "Replace the text of one of your comments on a task. Only your own: another's is refused.",
+    {
+      key,
+      comment: described(Schema.NonEmptyString, "The comment's id (task_get shows it), or last: your newest comment."),
+      body: described(Schema.NonEmptyString, "The new text, in markdown."),
+    },
+    Effect.fn("comment_update")(function* (input) {
+      const { written, detail } = yield* editComment(yield* CelloClient, { ...input, source: (yield* McpBoard).source }, HINTS)
+      const link = yield* taskLink(detail.task.key)
+      return linked(commentEditedText(detail.task.key, written), written, { [detail.task.key]: link }, link)
+    }),
+  ),
+  tool(
+    "comment_delete",
+    "destructive",
+    "Delete one of your comments on a task. Only your own: another's is refused.",
+    { key, comment: described(Schema.NonEmptyString, "The comment's id (task_get shows it), or last: your newest comment.") },
+    Effect.fn("comment_delete")(function* (input) {
+      const { written, detail } = yield* deleteComment(yield* CelloClient, { ...input, source: (yield* McpBoard).source }, HINTS)
+      const link = yield* taskLink(detail.task.key)
+      return linked(commentDeletedText(detail.task.key, written.result), written, { [detail.task.key]: link }, link)
+    }),
+  ),
+  tool(
+    "activity_list",
+    "read",
+    "What happened in the project, newest first: tasks, comments, pages, milestones and columns, and who did it. One person's quick run of changes to a task is one row.",
+    {
+      project,
+      limit: optional(Schema.Int, "How many changes to read, 1 to 200. Default: 50."),
+      before: optional(Schema.Number, "The next, older page: the number the last page's More: line gave."),
+    },
+    Effect.fn("activity_list")(function* (input) {
+      const { activity, board } = yield* activityOf(yield* CelloClient, yield* projectOf(input.project), input)
+      const text = activityText(activity, board, yield* now, (next) => `More: activity_list with before ${next}`)
+      return { text, data: { ...activity, links: yield* taskLinks(activityTaskKeys(activity, board)) } }
     }),
   ),
   tool(
@@ -534,11 +612,97 @@ export const TOOLS: ReadonlyArray<CelloTool> = [
     }),
   ),
   tool(
+    "column_save",
+    "write",
+    "Make a board column (Active and last, unless category, before or after say otherwise), or change the one with that name: rename, recolour, " +
+      "change its kind, hide or show it, or move it. Columns are the workspace's, so its projects share them.",
+    {
+      project,
+      name: described(Schema.NonEmptyString, "The column's name; any case."),
+      rename: optional(Schema.NonEmptyString, "A new name for an existing column."),
+      color: optional(Schema.String, "A colour like #3B82F6. A new column without one gets one picked from its name."),
+      category: optional(Schema.Literals(STATUS_KINDS), "Its kind: where tasks in it count as not started, active, done or canceled."),
+      hidden: optional(Schema.Boolean, "Hide it from the board (false shows it); its tasks stay in it."),
+      before: optional(Schema.NonEmptyString, "Put it right before (left of) this column."),
+      after: optional(Schema.NonEmptyString, "Put it right after (right of) this column."),
+    },
+    Effect.fn("column_save")(function* (input) {
+      const client = yield* CelloClient
+      const ref = yield* projectOf(input.project)
+      if (input.rename !== undefined || (yield* findColumn(client, ref, input.name)) !== undefined) {
+        const written = yield* editColumn(client, ref, input.name, input)
+        return { text: columnEditedText(written), data: { ...written, links: {} } }
+      }
+      const written = yield* createColumn(client, ref, input.name, input)
+      return { text: columnCreatedText(written), data: { ...written, links: {} } }
+    }),
+  ),
+  tool(
+    "column_delete",
+    "destructive",
+    "Delete a board column. One with tasks needs moveTo: its tasks, in every project on the board (archived ones too), go to the end of that column first. " +
+      "The last column, and the last Done one, stay.",
+    {
+      project,
+      name: described(Schema.NonEmptyString, "The column's name; any case."),
+      moveTo: optional(Schema.NonEmptyString, "The column its tasks go to. Needed when it has tasks."),
+    },
+    Effect.fn("column_delete")(function* (input) {
+      const { written, movedTo } = yield* deleteColumn(yield* CelloClient, yield* projectOf(input.project), input.name, input.moveTo, HINTS)
+      return { text: columnDeletedText(written, movedTo), data: { ...written, links: {} } }
+    }),
+  ),
+  tool(
+    "project_save",
+    "write",
+    "Make a project with no repository (leave project out), or change the one project names: its name, colour or description.",
+    {
+      project: optional(Schema.NonEmptyString, "The project to change, by key. Left out: make a new one."),
+      name: optional(Schema.NonEmptyString, "Its name; needed to make one. Changing it keeps the key."),
+      key: optional(Schema.NonEmptyString, "A new project's task key: 2 to 10 letters or digits, starting with a letter. Default: one made from the name."),
+      color: optional(Schema.String, "A colour like #3B82F6."),
+      description: optional(Schema.String, "What the project is, in a line or two."),
+      workspace: optional(Schema.NonEmptyString, "The workspace to put a new project in, by name. Default: the first one."),
+    },
+    Effect.fn("project_save")(function* (input) {
+      const client = yield* CelloClient
+      if (input.project !== undefined) {
+        if (input.key !== undefined || input.workspace !== undefined) {
+          return yield* new CliFailure({ message: "key and workspace are a new project's: leave project out to make one." })
+        }
+        if (input.name === undefined && input.color === undefined && input.description === undefined) {
+          return yield* new CliFailure({ message: "Say what to change: name, color, description, or several." })
+        }
+        const written = yield* editProject(client, { key: input.project }, input)
+        return { text: projectEditedText(written), data: { ...written, links: {} } }
+      }
+      if (input.name === undefined) return yield* new CliFailure({ message: "Give name to make a project, or project to change one." })
+      const written = yield* createProject(client, { ...input, name: input.name })
+      return { text: projectCreatedText(written.result), data: { ...written, links: {} } }
+    }),
+  ),
+  tool(
+    "workspace_save",
+    "write",
+    "Make a workspace: projects in it share their columns. A name another workspace has is refused. Put a project in it with project_save.",
+    { name: described(Schema.NonEmptyString, "The workspace's name.") },
+    Effect.fn("workspace_save")(function* (input) {
+      const written = yield* createWorkspace(yield* CelloClient, input.name)
+      return { text: workspaceCreatedText(written.result), data: { ...written, links: {} } }
+    }),
+  ),
+  tool(
     "doc_list",
     "read",
-    "The project's docs, specs and pages, newest first.",
-    { project, kind: Schema.optionalKey(DocumentKind) },
+    "The project's docs, specs and pages, newest first. With slug: that page's versions, newest first (doc_get's version reads one).",
+    { project, kind: Schema.optionalKey(DocumentKind), slug: optional(Schema.NonEmptyString, "One page, by slug: its versions.") },
     Effect.fn("doc_list")(function* (input) {
+      if (input.slug !== undefined) {
+        const ref = yield* projectOf(input.project)
+        const { doc, versions } = yield* docHistory(yield* CelloClient, ref, input.slug)
+        const { link } = yield* pageLinks(yield* projectKeyOf(ref), doc.slug)
+        return { text: docHistoryText(versions, yield* now), data: { versions, links: { [doc.slug]: link } } }
+      }
       const result = yield* (yield* CelloClient)["document.list"]({ project: yield* projectOf(input.project), ...(input.kind ? { kind: input.kind } : {}) })
       const links: Record<string, string> = {}
       for (const d of result.documents) links[d.slug] = (yield* pageLinks(result.project.key, d.slug)).link

@@ -63,13 +63,13 @@ describe("upload", () => {
 })
 
 describe("TOOLS", () => {
-  it("has 20 tools, each with a description and a name MCP accepts", () => {
-    expect(TOOLS).toHaveLength(20)
+  it("has 28 tools, each with a description and a name MCP accepts", () => {
+    expect(TOOLS).toHaveLength(28)
     for (const tool of TOOLS) {
       expect(tool.name).toMatch(/^[a-z_]{1,64}$/)
       expect(tool.description.length).toBeGreaterThan(20)
     }
-    expect(TOOLS.filter((t) => t.kind === "destructive").map((t) => t.name)).toEqual(["task_archive", "label_archive", "doc_archive"])
+    expect(TOOLS.filter((t) => t.kind === "destructive").map((t) => t.name)).toEqual(["task_archive", "comment_delete", "label_archive", "column_delete", "doc_archive"])
   })
 })
 

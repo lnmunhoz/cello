@@ -1,4 +1,4 @@
-// Cello's MCP server (CEL-239): the 20 tools registered on McpServer, the guide as `cello://guide`, and the
+// Cello's MCP server (CEL-239): the 28 tools registered on McpServer, the guide as `cello://guide`, and the
 // instructions a client shows its model. The door provides McpCallers, the board's services for each call:
 // `cello mcp` (stdio) has one caller, the board's /mcp one per MCP client.
 import { CelloClient } from "@cello/client/client"
@@ -150,7 +150,7 @@ const register = Effect.fnUntraced(function* (tool: CelloTool, guard: Guard) {
   })
 })
 
-/** The 20 tools and the guide, for McpServer.layerStdio and layerHttp, and McpTest. Needs McpCallers. */
+/** The 28 tools and the guide, for McpServer.layerStdio and layerHttp, and McpTest. Needs McpCallers. */
 export const registrations = Layer.mergeAll(
   Layer.effectDiscard(Effect.flatMap(versionGuard, (guard) => Effect.forEach(TOOLS, (tool) => register(tool, guard), { discard: true }))),
   McpServer.resource({
