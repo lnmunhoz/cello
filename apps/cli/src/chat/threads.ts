@@ -6,7 +6,7 @@ import * as path from "node:path"
 import { type ChatItem, isWriteDenial, MAX_TITLE, parseItemResult, WRITE_TOOLS } from "@cello/domain/chat"
 import * as Predicate from "effect/Predicate"
 import { plain } from "./boardContext.ts"
-import { cut, externalSummary, splitToolName, startSummary, stringField } from "./tools.ts"
+import { externalError, externalSummary, oneLine, splitToolName, startSummary, stringField } from "./tools.ts"
 import { writeRowSummary } from "./writeTools.ts"
 
 /** The board's origin as a folder name: `127.0.0.1-4747`, `cello.box`. localhost is 127.0.0.1. */
@@ -25,8 +25,8 @@ export const chatFolder = (chatDir: string, httpUrl: string): string => {
   return folder
 }
 
-/** A new thread's title: the user's first message on one line, cut to 60 characters. */
-export const threadTitle = (text: string): string => text.trim().replaceAll(/\s+/g, " ").slice(0, MAX_TITLE)
+/** A new thread's title: the user's first message on one line, at most 60 characters. */
+export const threadTitle = (text: string): string => oneLine(text, MAX_TITLE - 1)
 
 /** The thread list: newest first, 50 shown. */
 export const threadsOf = (sessions: ReadonlyArray<{ readonly sessionId: string; readonly summary: string; readonly lastModified: number }>) =>
@@ -74,7 +74,7 @@ export const itemsOf = (messages: ReadonlyArray<{ readonly type: string; readonl
         const text = blocksOf(block.content).map((b) => b.text ?? "").join("")
         // A failed call to one of the user's servers says why, as live.
         if (row.server !== undefined && block.is_error === true) {
-          items[at] = { ...row, ok: false, summary: cut(text.replaceAll(/\s+/g, " ").trim(), 300) || row.summary }
+          items[at] = { ...row, ok: false, summary: externalError(text) || row.summary }
           continue
         }
         const written = isWrite ? parseItemResult(text) : null

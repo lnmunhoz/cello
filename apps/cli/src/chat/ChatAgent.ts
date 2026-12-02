@@ -48,7 +48,7 @@ import { appliesAtOnce, approvalBook, CANCELLED, cardQueue, CLOSED, runsAtOnce, 
 import { type Preview, previewOf } from "./preview.ts"
 import { systemPrompt } from "./prompt.ts"
 import { chatFolder, itemsOf, seedText, threadsOf, threadTitle } from "./threads.ts"
-import { type ChatTool, cut, externalSummary, readTools, splitToolName, startSummary, stringField, toolErrorText, ToolProblem, type WriteResult } from "./tools.ts"
+import { type ChatTool, cut, externalError, externalSummary, readTools, splitToolName, startSummary, stringField, toolErrorText, ToolProblem, type WriteResult } from "./tools.ts"
 import { keptInput, parseWriteInput, type WriteInput, writeTools } from "./writeTools.ts"
 
 type Env = Readonly<Record<string, string | undefined>>
@@ -580,7 +580,7 @@ export class ChatAgent extends Context.Service<ChatAgent, {
               resultSent.add(block.tool_use_id)
               // A write's own line beats its result text, which is the items' JSON.
               // An error from one of the user's servers is its text, cut to a line.
-              const failed = ok ? undefined : found?.server === undefined ? textOf(block.content) : cut(textOf(block.content).replaceAll(/\s+/g, " ").trim(), 300)
+              const failed = ok ? undefined : found?.server === undefined ? textOf(block.content) : externalError(textOf(block.content))
               const summary = (found?.write ? found.summary : undefined) || failed || found?.summary || ""
               toolFinished(block.tool_use_id, ok, summary, found?.write)
             }

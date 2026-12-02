@@ -1,7 +1,7 @@
 import type { BoardState } from "@cello/client/sync/applyEvents"
 import * as Effect from "effect/Effect"
 import { describe, expect, it } from "vitest"
-import { cut, externalSummary, readTools, splitToolName, startSummary } from "./tools.ts"
+import { cut, externalError, externalSummary, oneLine, readTools, splitToolName, startSummary } from "./tools.ts"
 import { keptInput, parseWriteInput, writeRowSummary } from "./writeTools.ts"
 
 describe("cut: long board text for the model", () => {
@@ -9,6 +9,13 @@ describe("cut: long board text for the model", () => {
     expect(cut("ab", 5)).toBe("ab")
     expect(cut("😀😀😀", 2)).toBe("😀😀…")
     expect(cut("a😀b", 2)).toBe("a😀…")
+  })
+})
+
+describe("oneLine", () => {
+  it("collapses whitespace, trims and cuts", () => {
+    expect(oneLine("  a\n\tb   c ", 10)).toBe("a b c")
+    expect(oneLine("abc def", 3)).toBe("abc…")
   })
 })
 
@@ -93,6 +100,12 @@ describe("a call to one of the user's servers (CEL-241)", () => {
     expect(splitToolName("mcp__a___tool", ["a"])).toEqual({ server: "a", tool: "_tool" })
     expect(splitToolName("mcp__my-server__a__b", ["my-server"])).toEqual({ server: "my-server", tool: "a__b" })
     expect(splitToolName("mcp__cello__task_get", ["proxy"])).toEqual({ server: null, tool: "task_get" })
+  })
+
+  it("externalError: every address is its host only, before the cut, so no key, path or sign-in reaches the thread", () => {
+    expect(externalError("Failed: https://user:pw@api.example.com:8443/v1/x?key=sk-9 and\nhttp://b.example/p")).toBe("Failed: api.example.com:8443 and b.example")
+    expect(externalError(`${"x".repeat(290)} https://a.example/?key=sk-9`)).not.toContain("sk-9")
+    expect(externalError("https://a.example/" + "y".repeat(400))).toBe("a.example")
   })
 
   it("externalSummary: its input on one line, cut", () => {

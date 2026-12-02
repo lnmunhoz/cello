@@ -119,6 +119,24 @@ export const cut = (text: string, max: number) => {
   return chars.length > max ? `${chars.slice(0, max).join("")}…` : text
 }
 
+/** `text` on one line: every run of whitespace one space, trimmed, then cut to `max`. */
+export const oneLine = (text: string, max: number) => cut(text.replaceAll(/\s+/g, " ").trim(), max)
+
+const URL_IN_TEXT = /\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]+/gi
+
+/**
+ * An error from one of the user's servers as the thread shows and keeps it: each address cut to its host (no
+ * userinfo, path or query, where a key can sit), then on one line.
+ */
+export const externalError = (text: string) =>
+  oneLine(text.replaceAll(URL_IN_TEXT, (url) => {
+    try {
+      return new URL(url).host || "a link"
+    } catch {
+      return "a link"
+    }
+  }), 300)
+
 /** task_get's longest subtask and doc lists. */
 const MAX_LISTED = 20
 
@@ -181,7 +199,7 @@ export const splitToolName = (name: string, servers: ReadonlyArray<string> = [])
 }
 
 /** A call to one of the user's servers, on one line: its input as JSON, cut. Untrusted text, shown as text. */
-export const externalSummary = (input: unknown): string => cut((JSON.stringify(input) ?? "").replaceAll(/\s+/g, " "), 120)
+export const externalSummary = (input: unknown): string => oneLine(JSON.stringify(input) ?? "", 120)
 
 /** `input[name]` of a value not yet checked, when it's a string. */
 export const stringField = (input: unknown, name: string): string | undefined => {

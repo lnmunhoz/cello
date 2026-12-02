@@ -1399,7 +1399,14 @@ describe("Cello chat with the user's MCP servers (CEL-241)", () => {
   it.live("loads only the names switched on that the config has, never one named cello, and no secret leaves the child", () =>
     Effect.gen(function* () {
       const seen: Array<{ allowed: boolean; message?: string }> = []
-      const { agent, claude, next, send, events, dataDir } = yield* setup([externalCall("call_tool_read", { q: "x" }, seen)], { servers: SERVERS, serverStatus: status })
+      // A failed call whose error names an address with a key in its query and a sign-in in its userinfo.
+      const failing: Script = async function* ({ callExternal }) {
+        yield externalUse("ext2", "proxy", "call_tool_read", { q: "y" })
+        seen.push(await callExternal("ext2", "proxy", "call_tool_read", { q: "y" }))
+        yield toolResult("ext2", { text: `GET https://me:${SECRET}@api.example.com/v1?key=${SECRET} failed`, isError: true })
+        yield* reply("Done.")({} as Turn)
+      }
+      const { agent, claude, next, send, events, dataDir } = yield* setup([externalCall("call_tool_read", { q: "x" }, seen), failing], { servers: SERVERS, serverStatus: status })
       yield* agent.setMcpServers([])
       expect((yield* next("mcpServers")).servers.map((s) => [s.name, s.status])).toEqual([["proxy", "off"], ["local", "off"], ["Cello", "reserved"]])
       yield* agent.setMcpServers(["proxy", "nope", "Cello", "cello"])
@@ -1418,6 +1425,9 @@ describe("Cello chat with the user's MCP servers (CEL-241)", () => {
       expect(options.systemPrompt).toContain("MCP servers the user switched on: proxy.")
       const listed = events.filter((e) => e.kind === "mcpServers").at(-1)!
       expect(listed.servers[0]).toEqual({ name: "proxy", transport: "http", summary: "mcp.example.com", status: "connected" })
+      yield* send("Again")
+      expect(yield* next("toolFinished")).toMatchObject({ toolUseId: "ext2", ok: false, summary: "GET api.example.com failed" })
+      yield* next("turnEnded")
       // The secret reaches claude (its options), and nothing else: no event, no file Cello keeps.
       expect(JSON.stringify(events)).not.toContain(SECRET)
       expect(JSON.stringify(events)).not.toContain("--key")
