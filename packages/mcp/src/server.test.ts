@@ -4,6 +4,7 @@ import { TaskActions } from "@cello/client/TaskActions"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
+import * as Logger from "effect/Logger"
 import * as McpProtocol from "effect/ai/McpProtocol"
 import * as McpTest from "effect/ai/McpTest"
 import { McpBoard } from "./McpBoard.ts"
@@ -49,13 +50,44 @@ describe("the caller", () => {
     }).pipe(Effect.scoped))
 })
 
+/** What the server logged, as text: the detail an agent never reads. */
+const logs = () => {
+  const lines: Array<string> = []
+  const layer = Logger.layer([Logger.map(Logger.formatSimple, (line) => void lines.push(line))])
+  return { lines, layer }
+}
+
+const UNEXPECTED = "Something went wrong on the board's side; Cello logged the detail. Try again, and tell the human if it keeps failing."
+
 describe("a defect in a tool", () => {
-  it.effect("becomes that call's error result, and the server goes on answering", () =>
+  it.effect("becomes that call's error result, its detail in the log only, and the server goes on answering", () =>
     Effect.gen(function* () {
-      const call = yield* clientOn(LABELS)
+      const log = logs()
+      const call = yield* clientOn(LABELS).pipe(Effect.provide(log.layer))
       // context isn't on this board: the call dies.
-      expect(yield* call("cello_context", {})).toEqual({ isError: true, text: expect.stringContaining("no context") })
+      expect(yield* call("cello_context", {})).toEqual({ isError: true, text: UNEXPECTED })
+      expect(log.lines.join("\n")).toContain("no context")
       expect(yield* call("label_list", {})).toMatchObject({ isError: false })
+    }).pipe(Effect.scoped))
+})
+
+// CEL-239: a SQLite or file system message can name the server's paths; an agent that may be prompt-injected
+// reads only that something went wrong.
+describe("an error with no sentence", () => {
+  it.effect("reaches the agent as a plain sentence, with its message in the log", () =>
+    Effect.gen(function* () {
+      const log = logs()
+      const call = yield* clientOn({ "label.list": () => Effect.fail(new Error("SQLITE_IOERR: disk I/O error at /srv/cello/cello.db")) })
+        .pipe(Effect.provide(log.layer))
+      expect(yield* call("label_list", { project: "CEL" })).toEqual({ isError: true, text: UNEXPECTED })
+      expect(log.lines.join("\n")).toContain("/srv/cello/cello.db")
+    }).pipe(Effect.scoped))
+
+  it.effect("a board error keeps its own sentence", () =>
+    Effect.gen(function* () {
+      const notFound = { _tag: "NotFound", entity: "project", id: "NOPE" }
+      const call = yield* clientOn({ "label.list": () => Effect.fail(notFound) })
+      expect(yield* call("label_list", { project: "NOPE" })).toEqual({ isError: true, text: `explained ${JSON.stringify(notFound)}` })
     }).pipe(Effect.scoped))
 })
 

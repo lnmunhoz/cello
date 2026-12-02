@@ -66,8 +66,16 @@ const BOARD_ERRORS: ReadonlySet<string> = new Set<BoardError["_tag"]>([
   "CliFailure",
 ])
 
-const isBoardError = (error: unknown): error is BoardError =>
+/** Whether `boardErrorText` has a sentence for `error`; for anything else it passes the error's own message on. */
+export const isBoardError = (error: unknown): error is BoardError =>
   Predicate.hasProperty(error, "_tag") && typeof error._tag === "string" && BOARD_ERRORS.has(error._tag)
+
+/**
+ * What an agent over MCP reads for an error with no sentence (CEL-239), in place of its message: a SQLite or file
+ * system message can name the server's paths. The detail goes to the log instead; the CLI prints it to its own user.
+ */
+export const UNEXPECTED_FOR_AGENT =
+  "Something went wrong on the board's side; Cello logged the detail. Try again, and tell the human if it keeps failing."
 
 /** The message of a WebSocket's failure, when it has one. */
 const socketMessage = (cause: unknown): string | null =>

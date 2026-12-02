@@ -2,6 +2,7 @@
 // instructions a client shows its model. The door provides McpCallers, the board's services for each call:
 // `cello mcp` (stdio) has one caller, the board's /mcp one per MCP client.
 import { CelloClient } from "@cello/client/client"
+import { isBoardError, UNEXPECTED_FOR_AGENT } from "@cello/client/output/errors"
 import { olderBoardText } from "@cello/release/updates"
 import * as Cause from "effect/Cause"
 import * as Context from "effect/Context"
@@ -111,14 +112,15 @@ const register = Effect.fnUntraced(function* (tool: CelloTool, guard: Guard) {
             return older === null ? callResult(yield* run) : failed(older)
           }).pipe(
             // A defect too: McpServer would answer it as a JSON-RPC internal error, which tells the model nothing.
-            Effect.catchCause((cause) =>
-              Cause.hasInterrupts(cause)
-                ? Effect.interrupt
-                : Effect.andThen(
-                  Cause.hasDies(cause) ? Effect.logError(`${tool.name} died`, cause) : Effect.void,
-                  Effect.map(McpBoard, (board) => failed(board.explain(Cause.squash(cause)))),
-                )
-            ),
+            // A defect or an error with no sentence reaches the agent as a plain sentence, its detail in the log only:
+            // stderr for `cello mcp`, the server's log for /mcp.
+            Effect.catchCause((cause) => {
+              if (Cause.hasInterrupts(cause)) return Effect.interrupt
+              const error = Cause.squash(cause)
+              return Cause.hasDies(cause) || !isBoardError(error)
+                ? Effect.as(Effect.logError(`${tool.name} failed`, cause), failed(UNEXPECTED_FOR_AGENT))
+                : Effect.map(McpBoard, (board) => failed(board.explain(error)))
+            }),
           ),
       }),
     )
