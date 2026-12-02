@@ -12,7 +12,7 @@ import {
 import { ArrowRightLeftIcon, ChevronDownIcon, ChevronRightIcon, ListIcon, PlusIcon, SearchIcon } from "lucide-react"
 import { useEffect, useState } from "react"
 import { Button } from "../components/ui/Button.tsx"
-import { Markdown } from "../components/ui/Markdown.tsx"
+import { Markdown } from "../markdown/Markdown.tsx"
 import { ErrorNotice } from "./ChatStatusViews.tsx"
 import { ApprovalCard, DecidedCardRow } from "./ApprovalCard.tsx"
 import { ChatMark } from "./ChatMark.tsx"

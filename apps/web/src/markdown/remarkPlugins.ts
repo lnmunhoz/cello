@@ -1,6 +1,6 @@
 import type { Options } from "react-markdown"
 import remarkGfm from "remark-gfm"
-import { linkifyTasks } from "../../task/TaskKey.tsx"
+import { linkifyTasks } from "../task/TaskKey.tsx"
 import { remarkLinkify } from "./remarkLinkify.ts"
 
 /**

@@ -5,7 +5,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult"
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it, vi } from "vitest"
-import { boardAtom } from "../../lib/cello.ts"
+import { boardAtom } from "../lib/cello.ts"
 import { Markdown } from "./Markdown.tsx"
 
 // lib/cello.ts builds the socket's address from the page's location when it loads.

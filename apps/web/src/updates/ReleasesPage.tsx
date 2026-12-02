@@ -10,7 +10,7 @@ import { Breadcrumb } from "../app/Breadcrumb.tsx"
 import { Centered } from "../app/Home.tsx"
 import { Button, ButtonLink } from "../components/ui/Button.tsx"
 import { Chip } from "../components/ui/Chip.tsx"
-import { Markdown } from "../components/ui/Markdown.tsx"
+import { Markdown } from "../markdown/Markdown.tsx"
 import { formatDay, relativeTime } from "../lib/format.ts"
 import { downloadLabel, updateCommand, useUpdateState } from "./updates.ts"
 
