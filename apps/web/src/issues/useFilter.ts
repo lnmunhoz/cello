@@ -94,12 +94,14 @@ export const useFiltered = (): Filtered => {
   const { filter, active } = useFilter()
   const board = useBoard()
   const workspaceId = useWorkspaceId()
+  // The clock useFilter sanitized the filter with, so a date filter keeps the cards its facets count.
+  const now = useNow()
   return {
     filter,
     active,
     keep: (tasks) =>
       active && board && workspaceId
-        ? applyFilter(tasks, filter, matchContext(board, labelScope(board, workspaceId, projectKey), Date.now()))
+        ? applyFilter(tasks, filter, matchContext(board, labelScope(board, workspaceId, projectKey), now))
         : [...tasks],
   }
 }
