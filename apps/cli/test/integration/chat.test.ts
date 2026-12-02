@@ -1113,23 +1113,36 @@ describe("Cello chat writes", () => {
       expect(events.some((e) => e.kind === "approvalRequested")).toBe(false)
     }).pipe(Effect.scoped))
 
-  it.live("a write that finishes after its turn ended, with no tool result, still reports its row", () =>
+  it.live("a write approved before its turn ended, whose handler runs after, still reports its row, and writes nothing", () =>
     Effect.gen(function* () {
       const args = { keys: ["CEL-1"] }
       let pending: Promise<ToolAnswer> | null = null
+      let decided = () => {}
+      const approved = new Promise<void>((resolve) => {
+        decided = resolve
+      })
+      let ended = () => {}
+      const turnOver = new Promise<void>((resolve) => {
+        ended = resolve
+      })
       const { agent, next, send, human } = yield* setup([
         async function* ({ call }) {
           yield toolUse("tu1", "task_archive", args)
-          pending = call("tu1", "task_archive", args)
+          // canUseTool answers once the card is approved; the handler waits until the turn is over.
+          pending = call("tu1", "task_archive", args, { before: turnOver })
+          await approved
           yield result("error_during_execution")
         },
       ])
       yield* send("Archive it")
-      yield* next("turnEnded")
       yield* agent.decide({ kind: "decide", requestId: (yield* next("approvalRequested")).requestId, allow: true })
-      expect(yield* next("toolFinished")).toMatchObject({ toolUseId: "tu1", ok: true, summary: "Archived CEL-1", items: { done: [{ key: "CEL-1" }] } })
+      decided()
+      yield* next("turnEnded")
+      ended()
+      // Its turn's signal aborted with the turn: the write stops before its first RPC, as after Stop.
+      expect(yield* next("toolFinished")).toMatchObject({ toolUseId: "tu1", ok: false, items: { done: [], notRun: ["CEL-1"] } })
       yield* Effect.promise(() => pending!)
-      expect((yield* human["task.get"]({ key: "CEL-1" })).task.archivedAt).not.toBeNull()
+      expect((yield* human["task.get"]({ key: "CEL-1" })).task.archivedAt).toBeNull()
     }).pipe(Effect.scoped))
 })
 
@@ -1653,6 +1666,128 @@ describe("Cello chat with the user's MCP servers (CEL-241)", () => {
       expect(events.some((e) => e.kind === "approvalRequested")).toBe(false)
       // The annotations came from the query that made the call.
       expect(claude.chats().map((q) => q.statusAsks)).toEqual([1, 0])
+    }).pipe(Effect.scoped))
+
+  /** A promise and the function that settles it. */
+  const gate = () => {
+    let open = () => {}
+    const opened = new Promise<void>((resolve) => {
+      open = resolve
+    })
+    return { open, opened }
+  }
+
+  it.live("a turn that ends with a card still open closes it, and the next turn's card isn't stuck behind it", () =>
+    Effect.gen(function* () {
+      const shown = gate()
+      const seen: Array<{ allowed: boolean; message?: string }> = []
+      const settled = gate()
+      const { agent, next, send, events } = yield* setup([
+        async function* ({ callExternal }) {
+          yield init([["proxy", "connected"]], ["mcp__proxy__call_tool_write"])
+          yield externalUse("ext1", "proxy", "call_tool_write", {})
+          const asked = callExternal("ext1", "proxy", "call_tool_write", {})
+          await shown.opened
+          // Claude Code gave up on the turn (a server timeout) without aborting the card's signal.
+          yield result("error_during_execution")
+          seen.push(await asked)
+          settled.open()
+        },
+        externalCall("plain", { a: 1 }, seen, "ext2"),
+      ], { servers: SERVERS, serverStatus: status })
+      yield* agent.setMcpServers(["proxy"], [])
+      yield* send("File it")
+      const card = yield* next("approvalRequested")
+      shown.open()
+      expect(yield* next("turnEnded")).toEqual({ kind: "turnEnded", reason: "error" })
+      yield* Effect.promise(() => settled.opened)
+      expect(seen).toEqual([{ allowed: false, message: CLOSED }])
+      const resolved = events.findIndex((e) => e.kind === "approvalResolved")
+      expect(events[resolved]).toEqual({ kind: "approvalResolved", requestId: card.requestId, outcome: "closed", kept: 0 })
+      expect(resolved).toBeLessThan(events.findIndex((e) => e.kind === "turnEnded"))
+      yield* send("Try the other")
+      const second = yield* next("approvalRequested")
+      expect(second).toMatchObject({ toolUseId: "ext2" })
+      yield* agent.decide({ kind: "decide", requestId: second.requestId, allow: true })
+      yield* next("turnEnded")
+      expect(seen[1]).toEqual({ allowed: true })
+    }).pipe(Effect.scoped))
+
+  it.live("a call whose turn ended while its tool's annotations were read opens no card", () =>
+    Effect.gen(function* () {
+      const asked = gate()
+      const answer = gate()
+      const settled = gate()
+      const seen: Array<{ allowed: boolean; message?: string }> = []
+      const { agent, next, send, events } = yield* setup([
+        async function* ({ callExternal }) {
+          yield init([["proxy", "connected"]], ["mcp__proxy__call_tool_write"])
+          yield externalUse("ext1", "proxy", "call_tool_write", {})
+          const call = callExternal("ext1", "proxy", "call_tool_write", {})
+          await asked.opened
+          yield result("error_during_execution")
+          answer.open()
+          seen.push(await call)
+          settled.open()
+        },
+      ], { servers: SERVERS, serverStatus: status, statusGate: { asked: asked.open, answer: answer.opened } })
+      yield* agent.setMcpServers(["proxy"], [])
+      yield* send("File it")
+      yield* next("turnEnded")
+      yield* Effect.promise(() => settled.opened)
+      expect(seen).toEqual([{ allowed: false, message: CLOSED }])
+      expect(events.some((e) => e.kind === "approvalRequested")).toBe(false)
+    }).pipe(Effect.scoped))
+
+  it.live("Stop while a call's annotations are read opens no card, even when the SDK doesn't abort its signal", () =>
+    Effect.gen(function* () {
+      const asked = gate()
+      const answer = gate()
+      const seen: Array<{ allowed: boolean; message?: string }> = []
+      const { agent, next, send, events } = yield* setup([
+        async function* ({ callExternal, interrupted }) {
+          yield init([["proxy", "connected"]], ["mcp__proxy__call_tool_write"])
+          yield externalUse("ext1", "proxy", "call_tool_write", {})
+          const call = callExternal("ext1", "proxy", "call_tool_write", {})
+          await interrupted
+          answer.open()
+          seen.push(await call)
+          yield toolResult("ext1", { text: "Interrupted by user", isError: true })
+          yield result("error_during_execution")
+        },
+      ], { servers: SERVERS, serverStatus: status, statusGate: { asked: asked.open, answer: answer.opened }, interruptAborts: false })
+      yield* agent.setMcpServers(["proxy"], [])
+      yield* send("File it")
+      yield* Effect.promise(() => asked.opened)
+      yield* agent.stop()
+      expect(yield* next("turnEnded")).toEqual({ kind: "turnEnded", reason: "stopped" })
+      expect(seen).toEqual([{ allowed: false, message: CLOSED }])
+      expect(events.some((e) => e.kind === "approvalRequested")).toBe(false)
+    }).pipe(Effect.scoped))
+
+  it.live("a turn that ends with a board card open closes it too, and the write never runs", () =>
+    Effect.gen(function* () {
+      const shown = gate()
+      const settled = gate()
+      const change = { items: [{ key: "CEL-1", column: "Todo" }] }
+      const answers: Array<{ text: string; denied: boolean }> = []
+      const { next, send, events } = yield* setup([
+        async function* ({ call }) {
+          yield toolUse("tu1", "task_change", change)
+          const asked = call("tu1", "task_change", change)
+          await shown.opened
+          yield result("error_during_execution")
+          answers.push(await asked)
+          settled.open()
+        },
+      ])
+      yield* send("Move it")
+      const card = yield* next("approvalRequested")
+      shown.open()
+      yield* next("turnEnded")
+      yield* Effect.promise(() => settled.opened)
+      expect(answers).toMatchObject([{ text: CLOSED, denied: true }])
+      expect(events).toContainEqual({ kind: "approvalResolved", requestId: card.requestId, outcome: "closed", kept: 0 })
     }).pipe(Effect.scoped))
 
   it.live("a server that fails to connect doesn't stop the chat; Settings says which", () =>

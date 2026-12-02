@@ -385,10 +385,13 @@ export class ChatAgent extends Context.Service<ChatAgent, {
        * it is when the card reaches the front) the card approves itself with every row, on the same path, so the
        * handler's checks and the queue's order hold.
        */
-      const approve = async (tool: WriteTool, raw: unknown, toolUseId: string, signal: AbortSignal) => {
+      const approve = async (tool: WriteTool, raw: unknown, toolUseId: string, sdkSignal: AbortSignal) => {
         const parsed = parseWriteInput(tool, raw)
         if ("problem" in parsed) return { behavior: "deny" as const, message: parsed.problem }
         const turnSignal = turn?.aborts.signal
+        // A call after its turn ended has no card to wait on.
+        if (turnSignal === undefined) return { behavior: "deny" as const, message: CLOSED }
+        const signal = AbortSignal.any([sdkSignal, turnSignal])
         let preview: Preview | null = null
         const answer = await cards.ask(async () => {
           const read = await Effect.runPromiseWith(services)(Effect.exit(cardOf(tool, parsed.input, signal)))
@@ -401,7 +404,7 @@ export class ChatAgent extends Context.Service<ChatAgent, {
         const { rows, versions } = preview as Preview
         const input = keptInput(tool, (preview as Preview).input, answer.kept)
         const unchecked = rows.filter((r) => !answer.kept.includes(r.index)).map((r) => r.key ?? r.title)
-        book.record(toolUseId, { tool, input, baseId: `chat:${sessionId}:${toolUseId}`, versions, unchecked, ...(turnSignal ? { signal: turnSignal } : {}) })
+        book.record(toolUseId, { tool, input, baseId: `chat:${sessionId}:${toolUseId}`, versions, unchecked, signal: turnSignal })
         return { behavior: "allow" as const, updatedInput: input }
       }
 
@@ -412,9 +415,11 @@ export class ChatAgent extends Context.Service<ChatAgent, {
        */
       const external = async (handle: Live, server: string, tool: string, input: Parameters<CanUseTool>[1], options: Parameters<CanUseTool>[2]) => {
         handle.asked.add(options.toolUseID)
+        const turnSignal = turn?.aborts.signal
         const status = await handle.query.mcpServerStatus().catch(() => [])
-        // Closed while it was read (a thread switch, the lockdown): its card would land on whatever comes next.
-        if (handle.closed) return { behavior: "deny" as const, message: CLOSED }
+        // Closed or its turn over while it was read (a thread switch, the lockdown, Stop, a result): its card would
+        // land on whatever comes next.
+        if (handle.closed || turnSignal === undefined || turnSignal.aborted) return { behavior: "deny" as const, message: CLOSED }
         const annotations = status.find((s) => s.name === server && s.source !== "sdk")?.tools?.find((t) => t.name === tool)?.annotations
         if (runsAtOnce(annotations, serverReads.includes(server))) return { behavior: "allow" as const, updatedInput: input }
         // All of it is the server's or the model's text: what doesn't show is written out, so the card reads as it runs.
@@ -428,7 +433,7 @@ export class ChatAgent extends Context.Service<ChatAgent, {
           label: label === undefined ? null : cut(showHidden(label), 200),
           annotation: annotations?.destructive === true ? "destructive" : annotations?.readOnly === true ? "read-only" : "none",
           ...cardInput(input),
-        }, options.signal)
+        }, AbortSignal.any([options.signal, turnSignal]))
         if (answer.outcome === "approved") return { behavior: "allow" as const, updatedInput: input }
         return { behavior: "deny" as const, message: answer.outcome === "cancelled" ? EXTERNAL_DENIED : CLOSED }
       }
@@ -502,12 +507,18 @@ export class ChatAgent extends Context.Service<ChatAgent, {
         results.clear()
       }
 
+      /** The turn is over: its signal aborts, so every card it asked for closes (refused as closed) and none opens later. */
+      const finish = (t: Turn) => {
+        t.aborts.abort()
+        cards.closeAll()
+      }
+
       const endTurn = (handle: Live, subtype: string) => {
         const t = turn
         turn = null
         if (t === null) return
+        finish(t)
         awaitLate()
-        cards.written()
         if (!listed) {
           listed = true
           fork(emitThreads)
@@ -553,6 +564,7 @@ export class ChatAgent extends Context.Service<ChatAgent, {
         cards.closeAll()
         emit(otherError(why))
         if (turn !== null) {
+          finish(turn)
           turn = null
           emit({ kind: "turnEnded", reason: "error" })
         }
@@ -644,6 +656,7 @@ export class ChatAgent extends Context.Service<ChatAgent, {
             if (handle.closed || live !== handle) return
             live = null
             if (turn === null) return
+            finish(turn)
             turn = null
             emit(otherError(`Claude Code ${shortReason(error)}. Try again.`))
             emit({ kind: "turnEnded", reason: "error" })
