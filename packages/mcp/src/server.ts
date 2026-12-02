@@ -12,7 +12,7 @@ import * as McpServer from "effect/ai/McpServer"
 import * as Tool from "effect/ai/Tool"
 import { GUIDE } from "./guide.ts"
 import { McpBoard } from "./McpBoard.ts"
-import { type CelloTool, RENAMED_FLAGS, type Reply, TOOLS, type ToolNeeds } from "./tools.ts"
+import { type CelloTool, fieldsIn, RENAMED_FLAGS, type Reply, TOOLS, type ToolNeeds } from "./tools.ts"
 
 export const SERVER_NAME = "cello"
 
@@ -36,13 +36,6 @@ export const callResult = (reply: Reply) =>
   })
 
 const failed = (text: string) => new McpSchema.CallToolResult({ content: [{ type: "text", text }], isError: true })
-
-/** Every field name in a JSON schema, at any depth. */
-const fieldsIn = (schema: unknown): ReadonlyArray<string> => {
-  if (typeof schema !== "object" || schema === null) return []
-  const { properties, ...rest } = schema as { properties?: Record<string, unknown> }
-  return [...Object.keys(properties ?? {}), ...Object.values(properties ?? {}).flatMap(fieldsIn), ...Object.values(rest).flatMap(fieldsIn)]
-}
 
 const UNKNOWN_FIELD = "unknown field"
 const issues = SchemaIssue.makeFormatterStandardSchemaV1({

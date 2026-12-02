@@ -47,6 +47,13 @@ export const RENAMED_FLAGS: Readonly<Record<string, { readonly field: string; re
   asset: { field: "files", why: "files go as data or a path, one field for both" },
 }
 
+/** Every field name in a JSON schema (a tool's input), at any depth. */
+export const fieldsIn = (schema: unknown): ReadonlyArray<string> => {
+  if (typeof schema !== "object" || schema === null) return []
+  const { properties, ...rest } = schema as { properties?: Record<string, unknown> }
+  return [...Object.keys(properties ?? {}), ...Object.values(properties ?? {}).flatMap(fieldsIn), ...Object.values(rest).flatMap(fieldsIn)]
+}
+
 /** read: changes nothing. write: changes the board. destructive: archives (hides) something. */
 export type ToolKind = "read" | "write" | "destructive"
 

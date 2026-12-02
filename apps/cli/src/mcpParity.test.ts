@@ -1,7 +1,8 @@
 // CEL-239: every board action the CLI has is an MCP tool. Each command maps to the tool that does the same, or
 // to the reason it stays CLI-only; a new command fails here until it gets one or the other.
-import { TOOLS } from "@cello/mcp/tools"
+import { fieldsIn, RENAMED_FLAGS, TOOLS } from "@cello/mcp/tools"
 import * as Effect from "effect/Effect"
+import * as Tool from "effect/ai/Tool"
 import { describe, expect, it } from "vitest"
 import { commandPages } from "./reference.ts"
 
@@ -54,6 +55,18 @@ const TOOL_ONLY: Readonly<Record<string, string>> = {
   task_archive: "Cello chat archives tasks (CEL-153); the CLI has no command for it yet",
 }
 
+/** Flags no tool takes, and why. */
+const LEFT_OUT: Readonly<Record<string, string>> = {
+  json: "every tool answers the text and the --json shape both",
+  "body-file": "reads the text from a file; a tool takes the text itself",
+}
+
+/** A flag one command names as another of its tool's fields, and why; checked before the tool's own fields. */
+const RENAMED_HERE: Readonly<Record<string, { readonly field: string; readonly why: string }>> = {
+  "label update --name": { field: "rename", why: "label_save's name picks the label, so the new name is rename" },
+  "milestone edit --name": { field: "rename", why: "milestone_save's name picks the milestone, so the new name is rename" },
+}
+
 describe("MCP parity", () => {
   it("every CLI command maps to a tool or a reason it stays in the CLI, and every tool to a command", async () => {
     const { pages } = await Effect.runPromise(commandPages)
@@ -65,5 +78,28 @@ describe("MCP parity", () => {
     expect(named.filter((t) => !tools.has(t)), "COVERED names a tool that doesn't exist").toEqual([])
     expect([...tools].filter((t) => !named.includes(t)), "a tool no command matches").toEqual([])
     expect(tools.size).toBe(20)
+  })
+
+  it("every flag of a covered command is a field of its tool, under its own name, a rename, or a reason it's left out", async () => {
+    const { pages } = await Effect.runPromise(commandPages)
+    const used = new Set<string>()
+    const missing: string[] = []
+    for (const { path, page } of pages) {
+      const command = path.join(" ")
+      const tool = TOOLS.find((t) => t.name === COVERED[command])
+      if (tool === undefined) continue
+      const fields = fieldsIn(Tool.getJsonSchemaFromSchema(tool.params))
+      for (const row of page.flags) {
+        const flag = row.name.split(" ")[0]!.replace(/^--/, "")
+        const key = `${command} --${flag}`
+        const field = RENAMED_HERE[key]?.field ?? (fields.includes(flag) ? flag : RENAMED_FLAGS[flag]?.field)
+        const by = key in RENAMED_HERE ? key : field !== flag && field !== undefined ? flag : flag in LEFT_OUT && field === undefined ? flag : null
+        if (by !== null) used.add(by)
+        if (field === undefined ? !(flag in LEFT_OUT) : !fields.includes(field)) missing.push(`${key} (${tool.name})`)
+      }
+    }
+    expect(missing, "a flag with no field in its tool: add the field, or a rename or reason here").toEqual([])
+    const named = [...Object.keys(LEFT_OUT), ...Object.keys(RENAMED_FLAGS), ...Object.keys(RENAMED_HERE)]
+    expect(named.filter((n) => !used.has(n)), "a rename or reason no flag needs any more").toEqual([])
   })
 })
