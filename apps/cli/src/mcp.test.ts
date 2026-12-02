@@ -2,6 +2,7 @@
 import { MAX_ATTACHMENT_BYTES } from "@cello/text/attachment"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
+import { execFileSync } from "node:child_process"
 import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
@@ -84,5 +85,13 @@ describe("readLocalFile", () => {
           `${file} is a dotfile or in a dot-folder, which \`cello mcp\` never sends by path. Send it as data (base64) with its name.`,
         )
       }
+    }))
+
+  // Opening a FIFO for reading waits for a writer, so `cello mcp` would hang for good on one.
+  it.effect.skipIf(process.platform === "win32")("refuses a FIFO without opening it, as it does a folder", () =>
+    Effect.gen(function* () {
+      const { cwd, read } = setup()
+      execFileSync("mkfifo", [path.join(cwd, "pipe")])
+      expect(yield* refusal(read("pipe"))).toBe(`There's no file at ${path.join(cwd, "pipe")}.`)
     }))
 })

@@ -59,9 +59,16 @@ export const readLocalFile = (cwd: string) => (file: string) =>
       if (!fs.existsSync(wanted)) throw missing()
       const full = fs.realpathSync(wanted)
       allowed(path.relative(root, full))
-      const fd = fs.openSync(full, "r")
+      // A FIFO or a device isn't opened at all: opening a FIFO waits for a writer, forever.
+      const seen = fs.statSync(full)
+      if (!seen.isFile()) throw missing()
+      // `full` has no links left, so the open follows none (O_NOFOLLOW) and never waits (O_NONBLOCK); the handle
+      // must be the file just checked, not one swapped in since.
+      const { O_RDONLY, O_NOFOLLOW = 0, O_NONBLOCK = 0 } = fs.constants
+      const fd = fs.openSync(full, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
       try {
-        if (!fs.fstatSync(fd).isFile()) throw missing()
+        const opened = fs.fstatSync(fd)
+        if (!opened.isFile() || opened.dev !== seen.dev || opened.ino !== seen.ino) throw missing()
         const chunks: Buffer[] = []
         let total = 0
         for (let n = -1; n !== 0;) {
