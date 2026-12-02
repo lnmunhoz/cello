@@ -725,6 +725,8 @@ export class ChatAgent extends Context.Service<ChatAgent, {
         const probe = yield* Effect.promise(config.findClaude)
         claude = probe.kind === "found" ? probe : null
         ready = false
+        // Settings says again whether the servers switched on can load: Retry after claude update clears "Needs …".
+        if (serverNames.length > 0) emitServers(yield* Effect.promise(config.readMcpServers))
         // A claude that's gone, broken or too old can't carry on the chat's query either.
         if (probe.kind !== "found") yield* closeLive
         if (probe.kind === "not-found") return emit({ kind: "status", status: "not-found", detail: STATUS_TEXT["not-found"], claude: null })
@@ -820,7 +822,8 @@ export class ChatAgent extends Context.Service<ChatAgent, {
       const send = Effect.fn("ChatAgent.send")(function* (command: Extract<ChatCommand, { kind: "send" }>) {
         if (turn !== null) return emit(otherError("A reply is still running. Stop it first."))
         if (mode !== "live") return emit(otherError("This chat can't continue. Start a new chat from here."))
-        if (!ready) yield* status()
+        // A claude too old for the servers switched on is looked up again each message, so claude update needs no Retry.
+        if (!ready || (claude !== null && serverNames.length > 0 && !atLeast(claude.version, MCP_FLOOR))) yield* status()
         if (!ready || claude === null) return
         const state = yield* Effect.result(boardState(command.workspaceId))
         if (state._tag === "Failure") return emit({ kind: "error", error: "board", message: "Can't reach the Cello board.", resetsAt: null })

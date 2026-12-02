@@ -1792,17 +1792,16 @@ describe("Cello chat with the user's MCP servers (CEL-241)", () => {
 
   it.live("a server that fails to connect doesn't stop the chat; Settings says which", () =>
     Effect.gen(function* () {
-      const { agent, next, send } = yield* setup([
+      const { agent, next, send, events } = yield* setup([
         async function* () {
           yield init([["proxy", "failed"]])
           yield* reply("Hi.")({} as Turn)
         },
       ], { servers: SERVERS })
       yield* agent.setMcpServers(["proxy"], [])
-      yield* next("mcpServers")
       yield* send("hi")
-      expect((yield* next("mcpServers")).servers[0]).toMatchObject({ name: "proxy", status: "failed" })
       expect(yield* next("turnEnded")).toEqual({ kind: "turnEnded", reason: "done" })
+      expect(events.filter((e) => e.kind === "mcpServers").at(-1)!.servers[0]).toMatchObject({ name: "proxy", status: "failed" })
     }).pipe(Effect.scoped))
 
   it.live("new instructions or servers start a new query on the same thread at the next message", () =>
@@ -1841,6 +1840,48 @@ describe("Cello chat with the user's MCP servers (CEL-241)", () => {
       expect(first!.closed).toBe(true)
       expect(second!.options.userServers.proxy).toMatchObject({ url: "https://mcp.example.com/v2" })
       expect(second!.texts).toHaveLength(2)
+    }).pipe(Effect.scoped))
+
+  it.live("after claude update, Retry says the servers can load, and the next message loads them", () =>
+    Effect.gen(function* () {
+      let version = "2.1.300"
+      const { agent, claude, next, send } = yield* setup([reply("Old."), reply("New.")], { servers: SERVERS, findClaude: async () => ({ ...CLAUDE, version }) })
+      yield* agent.setMcpServers(["proxy"], [])
+      yield* agent.status()
+      expect((yield* next("mcpServers")).servers[0]).toMatchObject({ name: "proxy", status: "waiting" })
+      expect((yield* next("mcpServers")).servers[0]).toMatchObject({ name: "proxy", status: "outdated" })
+      yield* send("hi")
+      yield* next("turnEnded")
+      version = "2.1.333"
+      yield* agent.status()
+      expect((yield* next("mcpServers")).servers[0]).toMatchObject({ name: "proxy", status: "waiting" })
+      yield* send("again")
+      yield* next("turnEnded")
+      expect(claude.chats().map((q) => Object.keys(q.options.userServers))).toEqual([[], ["proxy"]])
+    }).pipe(Effect.scoped))
+
+  it.live("after claude update with no Retry, the next message finds the new version and loads the servers", () =>
+    Effect.gen(function* () {
+      let version = "2.1.300"
+      const { agent, claude, next, send } = yield* setup([reply("Old."), reply("New.")], { servers: SERVERS, findClaude: async () => ({ ...CLAUDE, version }) })
+      yield* agent.setMcpServers(["proxy"], [])
+      yield* send("hi")
+      yield* next("turnEnded")
+      version = "2.1.333"
+      yield* send("again")
+      yield* next("turnEnded")
+      expect(claude.chats().map((q) => Object.keys(q.options.userServers))).toEqual([[], ["proxy"]])
+    }).pipe(Effect.scoped))
+
+  it.live("with no servers on, a claude below the floor isn't probed again at each message", () =>
+    Effect.gen(function* () {
+      let finds = 0
+      const { next, send } = yield* setup([reply("One."), reply("Two.")], { servers: SERVERS, findClaude: async () => (finds++, { ...CLAUDE, version: "2.1.300" }) })
+      yield* send("hi")
+      yield* next("turnEnded")
+      yield* send("again")
+      yield* next("turnEnded")
+      expect(finds).toBe(1)
     }).pipe(Effect.scoped))
 
   it.live("a Claude Code too old to take servers loads none, and Settings says so", () =>
