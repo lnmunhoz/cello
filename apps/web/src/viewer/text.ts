@@ -11,7 +11,7 @@ import { parseUnifiedDiff, type ParsedDiff } from "@cello/text/diff"
 const ANSI = /\u001b\[[0-?]*[ -/]*[@-~]|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)|\u001b[@-Z\\-_]/g
 
 /** `text` without its ANSI escape codes. */
-export const stripAnsi = (text: string): string => text.replace(ANSI, "")
+export const stripAnsi = (text: string): string => text.replaceAll(ANSI, "")
 
 export type TextFormat = "markdown" | "json" | "diff" | "plain"
 

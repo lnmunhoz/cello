@@ -98,7 +98,7 @@ describe("openRemote", () => {
     const main = fakeSession()
     expect(await openRemote(board, [main.session], answering(401).fetch)).toContain("refused this Mac's token")
     expect(main.state).toMatchObject({ verify: null, listener: null })
-    const unreachable = async () => Promise.reject(new Error("net::ERR_CERT_INVALID"))
+    const unreachable = async () => { throw new Error("net::ERR_CERT_INVALID"); }
     expect(await openRemote(board, [main.session], unreachable)).toContain("Can't reach the board at https://cello.box:8443 (net::ERR_CERT_INVALID)")
     expect(main.state).toMatchObject({ verify: null, listener: null })
   })

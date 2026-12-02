@@ -77,7 +77,7 @@ const NOT_REWRITTEN = new Set(["scripts/split-shared.ts", "scripts/split-shared.
 const TEXT_FILE = /\.(?:ts|tsx|mts|cts|js|mjs|cjs|json|md|css|html|yml|yaml|sh|txt)$/
 
 // Longest names first, so `diff.fixture` wins over `diff` and `testingProfile` over `testRun`'s prefix.
-const NAMES = [...TARGETS.keys()].sort((a, b) => b.length - a.length).map((name) => name.replace(/\./g, "\\."))
+const NAMES = [...TARGETS.keys()].sort((a, b) => b.length - a.length).map((name) => name.replaceAll(".", String.raw`\.`))
 const NAME = `(${NAMES.join("|")})(?![A-Za-z0-9])`
 const QUOTED_AGENT_MARK = /(["'])@cello\/shared\/agentMark\1/g
 const PACKAGE_SPECIFIER = new RegExp(`@cello/shared/${NAME}`, "g")
@@ -87,13 +87,13 @@ const ART_URL = /(`)\.\.\/\.\.\/\.\.\/art\/icon\//g
 
 /** The new text of `text`, a file at repo-relative `file`, with every old path and import rewritten. */
 export const rewriteText = (text: string, file: string): string => {
-  let out = text.replace(QUOTED_AGENT_MARK, (_, quote: string) => {
+  let out = text.replaceAll(QUOTED_AGENT_MARK, (_, quote: string) => {
     const relative = path.posix.relative(path.posix.dirname(file), `${WEB_DIR}/agentMark.ts`)
     return `${quote}${relative.startsWith(".") ? relative : `./${relative}`}${quote}`
   })
-  out = out.replace(PACKAGE_SPECIFIER, (_, name: string) => importPath(name, TARGETS.get(name)!.group))
-  out = out.replace(PATH_MENTION, (_, name: string) => `${TARGETS.get(name)!.dir}/${name}`)
-  if (file === `${WEB_DIR}/agentMark.test.ts`) out = out.replace(ART_URL, "$1../../../../art/icon/")
+  out = out.replaceAll(PACKAGE_SPECIFIER, (_, name: string) => importPath(name, TARGETS.get(name)!.group))
+  out = out.replaceAll(PATH_MENTION, (_, name: string) => `${TARGETS.get(name)!.dir}/${name}`)
+  if (file === `${WEB_DIR}/agentMark.test.ts`) out = out.replaceAll(ART_URL, "$1../../../../art/icon/")
   return out
 }
 
@@ -102,7 +102,7 @@ const RELATIVE_IMPORT = /(from\s*|import\s*\(?\s*)(["'])\.\/([A-Za-z.]+?)(?:\.ts
 /** A moved file's `./x` imports of modules that now live in another package become `@cello/<package>/x`. */
 export const rewriteRelativeImports = (text: string, file: string): string => {
   const own = ownerOf(file)
-  return text.replace(RELATIVE_IMPORT, (whole, lead: string, quote: string, name: string) => {
+  return text.replaceAll(RELATIVE_IMPORT, (whole, lead: string, quote: string, name: string) => {
     const target = TARGETS.get(name)
     const inNewPackage = PACKAGES.some((name) => own === `packages/${name}`)
     if (target === undefined || !inNewPackage || target.group === "web" || own === `packages/${target.group}`) return whole

@@ -100,7 +100,7 @@ export function NewProjectDialog({ open, onOpenChange, workspaceId }: { open: bo
               onChange={(e) => {
                 setKeyEdited(true)
                 setServerError(null)
-                setKey(e.currentTarget.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 10))
+                setKey(e.currentTarget.value.toUpperCase().replaceAll(/[^A-Z0-9]/g, "").slice(0, 10))
               }}
               placeholder="THAI"
               aria-invalid={problem || serverError ? true : undefined}

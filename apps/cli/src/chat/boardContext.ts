@@ -16,7 +16,7 @@ export interface ChatScope {
 }
 
 /** Text goes in as data: on one line and without angle brackets, it can't close the block or open another. */
-export const plain = (text: string) => text.replace(/[<>]/g, "").replace(/\s*[\r\n]+\s*/g, " ")
+export const plain = (text: string) => text.replaceAll(/[<>]/g, "").replaceAll(/\s*[\r\n]+\s*/g, " ")
 
 /** "2026-12-01 22:00". */
 const localTime = (now: number, timeZone: string) =>

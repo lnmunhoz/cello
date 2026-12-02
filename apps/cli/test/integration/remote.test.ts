@@ -102,7 +102,7 @@ describe("CELLO_URL", () => {
       const url = `http://127.0.0.1:${box.port}`
       const result = yield* run({ CELLO_URL: url })("task", "list", "--project", "CEL")
       expect(seen).toEqual([`Bearer ${TOKEN}`])
-      expect(result.failure).toMatch(new RegExp(`^Can't reach the board at ${url.replace(/\./g, "\\.")}\\b.*401.*\`cello remote status\`\\.$`))
+      expect(result.failure).toMatch(new RegExp(`^Can't reach the board at ${url.replaceAll(".", String.raw`\.`)}\\b.*401.*\`cello remote status\`\\.$`))
     }).pipe(Effect.scoped))
 })
 
@@ -223,7 +223,7 @@ describe("cello remote", () => {
       expect(spaced.failure).not.toContain("sec ret")
       expect(fs.existsSync(configPath(home))).toBe(false)
       yield* stop
-      expect((yield* run("t")("remote", "set", url)).failure).toMatch(new RegExp(`^Saved ${url.replace(/\./g, "\\.")} in .*, but: Can't reach the board at `))
+      expect((yield* run("t")("remote", "set", url)).failure).toMatch(new RegExp(`^Saved ${url.replaceAll(".", String.raw`\.`)} in .*, but: Can't reach the board at `))
       expect(fs.existsSync(configPath(home))).toBe(true)
     }).pipe(Effect.scoped))
 
@@ -284,7 +284,7 @@ describe("a pinned certificate", () => {
       fs.writeFileSync(path.join(dir, "root.pem"), TEST_ROOT)
       const saved = yield* set("--ca", "root.pem")
       // Past TLS: the server answers the handshake with its 404.
-      expect(saved.failure).toMatch(new RegExp(`^Saved ${url.replace(/\./g, "\\.")} in .*, but: Can't reach the board at .*101`))
+      expect(saved.failure).toMatch(new RegExp(`^Saved ${url.replaceAll(".", String.raw`\.`)} in .*, but: Can't reach the board at .*101`))
       // The token went out once, over the connection that trusts only the pinned root.
       expect(box.seen).toEqual([`Bearer ${TOKEN}`])
       expect(JSON.parse(fs.readFileSync(configPath(home), "utf8"))).toEqual({ url, token: TOKEN, ca: parseCa(TEST_ROOT) })

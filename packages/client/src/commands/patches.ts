@@ -8,7 +8,7 @@ type Collection = Exclude<keyof BoardState, "seq">
 type Row<K extends Collection> = BoardState[K][string]
 
 const put = <K extends Collection>(state: BoardState, key: K, row: Row<K>): BoardState =>
-  ({ ...state, [key]: { ...state[key], [row.id]: row } }) as BoardState
+  ({ ...state, [key]: { ...state[key], [row.id]: row } })
 
 const change = <K extends Collection>(key: K, id: string, f: (row: Row<K>) => Row<K>): Patch => (state) => {
   const row = state[key][id] as Row<K> | undefined

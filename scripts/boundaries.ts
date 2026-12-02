@@ -66,7 +66,7 @@ export const importsOf = (source: string, file = "x.ts"): ReadonlyArray<string> 
   try {
     scanned = transpiler.scanImports(source)
   } catch (error) {
-    throw new Error(`${file} can't be parsed: ${error instanceof Error ? error.message : String(error)}`)
+    throw new Error(`${file} can't be parsed: ${error instanceof Error ? error.message : String(error)}`, { cause: error })
   }
   for (const { kind, path: specifier } of scanned) {
     // The JSX runtime Bun adds to a .tsx file's imports is not something the file wrote.

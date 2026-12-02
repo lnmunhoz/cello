@@ -14,7 +14,7 @@ import * as Effect from "effect/Effect"
 import type * as SqlClient from "effect/sql/SqlClient"
 import { newId } from "../persistence/ids.ts"
 import { toAttachment } from "../persistence/rows.ts"
-import * as AssetStore from "../attachment/AssetStore.ts"
+import type * as AssetStore from "../attachment/AssetStore.ts"
 
 /** The image types the human can paste. */
 export const UPLOAD_TYPES: Readonly<Record<string, string>> = {

@@ -96,7 +96,7 @@ const make = Effect.gen(function* () {
           yield* sql`INSERT INTO command_receipts (command_id, rpc, result, last_seq, created_at)
             VALUES (${command.commandId}, ${command.rpc}, ${JSON.stringify(result)}, ${seq}, ${now})`
         }
-        return { written: { result, seq } as Written<A>, events }
+        return { written: { result, seq }, events }
       })).pipe(Effect.tap((outcome) => log.publish(outcome.events))))
       return outcome.written
     }).pipe(

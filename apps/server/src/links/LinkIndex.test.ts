@@ -245,7 +245,7 @@ describe("LinkIndex never fails on odd data", () => {
     })))
 
   it("jsonStrings collects every string in a JSON text, at any depth, and nothing from text that isn't JSON", () => {
-    expect(LinkIndex.jsonStrings('[{"prompt":"Which?","options":[{"label":"A","because":"x\\nCEL-3"}],"n":1,"ok":true,"none":null}]'))
+    expect(LinkIndex.jsonStrings(String.raw`[{"prompt":"Which?","options":[{"label":"A","because":"x\nCEL-3"}],"n":1,"ok":true,"none":null}]`))
       .toEqual(["Which?", "A", "x\nCEL-3"])
     expect(LinkIndex.jsonStrings('"just a string"')).toEqual(["just a string"])
     expect(LinkIndex.jsonStrings(null)).toEqual([])

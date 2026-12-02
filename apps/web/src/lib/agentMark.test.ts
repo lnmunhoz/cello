@@ -51,7 +51,7 @@ describe("the agent mark", () => {
   it("squashes along its axis, tip to centre, without moving: only rotations and scales, back where it started", () => {
     expect(AGENT_SQUASH[0]!.transform).toBe("rotate(46.1deg) scale(1, 1) rotate(-46.1deg)")
     for (const frame of AGENT_SQUASH) expect(frame.transform).not.toMatch(/translate/)
-    expect(AGENT_SQUASH[0]!.transform).toBe(AGENT_SQUASH[AGENT_SQUASH.length - 1]!.transform)
+    expect(AGENT_SQUASH[0]!.transform).toBe(AGENT_SQUASH.at(-1)!.transform)
   })
 
   it("draws the body in the given colour with the eyes over it, and an outline only when asked", () => {

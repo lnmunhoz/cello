@@ -71,7 +71,7 @@ export const githubFeed = (
           },
         })
       } catch (error) {
-        throw new Error(`Couldn't reach GitHub (${error instanceof Error ? error.message : String(error)})`)
+        throw new Error(`Couldn't reach GitHub (${error instanceof Error ? error.message : String(error)})`, { cause: error })
       }
       if (response.status === 304 && last !== null) return last
       const retry = retryAt(response, now())

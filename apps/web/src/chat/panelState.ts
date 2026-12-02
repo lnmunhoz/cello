@@ -39,7 +39,7 @@ export const currentThreadTitle = (state: ChatState): string => {
   }
   const firstUser = state.items.find((item): item is Extract<ChatItem, { kind: "user" }> => item.kind === "user")
   if (firstUser) {
-    const clean = firstUser.text.trim().replace(/\s+/g, " ").slice(0, MAX_TITLE)
+    const clean = firstUser.text.trim().replaceAll(/\s+/g, " ").slice(0, MAX_TITLE)
     if (clean) return clean
   }
   return "New chat"

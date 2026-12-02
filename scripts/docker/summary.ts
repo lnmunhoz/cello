@@ -21,7 +21,7 @@ const PLAYWRIGHT_TOTAL = /^\s+(\d+ (?:failed|flaky|interrupted|skipped|did not r
 
 /** The totals a step's log ends with: Vitest's files and tests, or Playwright's counts. Empty when it has none. */
 export const countsFrom = (log: string): string => {
-  const lines = log.replace(ANSI, "").split("\n")
+  const lines = log.replaceAll(ANSI, "").split("\n")
   const files = lines.map((line) => line.match(/^\s*Test Files\s+.*\((\d+)\)\s*$/)).find(Boolean)
   const tests = lines.map((line) => line.match(/^\s*Tests\s+(.*?)\s*\(\d+\)\s*$/)).find(Boolean)
   if (files && tests) return `${files[1]} files, ${tests[1]!.split(" | ").join(", ")}`

@@ -75,7 +75,7 @@ describe.skipIf(process.env.CELLO_CHAT_SMOKE !== "1")("Cello chat with the real 
             mcpServerStatus: () => query.mcpServerStatus(),
             setModel: (model) => query.setModel(model),
             applyFlagSettings: (settings) => query.applyFlagSettings(settings),
-            [Symbol.asyncIterator]: async function* () {
+            async *[Symbol.asyncIterator]() {
               for await (const m of query) {
                 if (m.type === "system" && m.subtype === "init") inits.push(m)
                 if (m.type === "result") results.push(m)

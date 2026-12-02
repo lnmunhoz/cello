@@ -148,7 +148,7 @@ describe("sections", () => {
     expect(blocks[1]!.markdown).toBe("## What we found\nText one.\n\n```md\n## Not a heading\n```")
     expect(blocks[3]!.markdown).toBe("Setext heading\n--------------\nUnder setext.")
     // The blocks put back together are the content.
-    expect(blocks.map((b) => b.markdown).join("\n\n")).toBe(content.replace(/\n\n+/g, "\n\n"))
+    expect(blocks.map((b) => b.markdown).join("\n\n")).toBe(content.replaceAll(/\n\n+/g, "\n\n"))
     expect(splitSections("## Only\n\nbody").map((b) => b.id)).toEqual(["only"])
   })
 

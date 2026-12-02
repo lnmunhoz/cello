@@ -31,6 +31,6 @@ export const REACTION_QUOTE = 80
 
 /** The start of a comment on one line: what a reaction was to (`cello task react`). */
 export const commentStart = (body: string) => {
-  const line = body.replace(/\s+/g, " ").trim()
+  const line = body.replaceAll(/\s+/g, " ").trim()
   return line.length <= REACTION_QUOTE ? line : `${line.slice(0, REACTION_QUOTE).trimEnd()}…`
 }

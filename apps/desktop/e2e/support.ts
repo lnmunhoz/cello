@@ -137,7 +137,7 @@ export const startCello = async (
   onCleanup(() => stopChild(child))
   const url = await new Promise<string>((resolve, reject) => {
     let output = ""
-    child.stdout!.setEncoding("utf8").on("data", (chunk: string) => {
+    child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
       output += chunk
       const found = parseBanner(output)
       if (found) resolve(found)
@@ -255,7 +255,7 @@ export const answerQuitQuestion = (app: ElectronApplication, response: number, r
     dialog.showMessageBox = (async (...args: unknown[]) => {
       fs.appendFileSync(record, `${JSON.stringify(args.at(-1))}\n`)
       return { response, checkboxChecked: false }
-    }) as typeof dialog.showMessageBox
+    })
   }, { response, record })
 
 /**
@@ -276,11 +276,11 @@ export const answerQuitThenShowNext = (app: ElectronApplication, response: numbe
       const options = args.at(-1) as Electron.MessageBoxOptions
       fs.appendFileSync(record, `${JSON.stringify(options)}\n`)
       if (calls++ === 0) return { response, checkboxChecked: false }
-      dialog.showMessageBox = original as typeof dialog.showMessageBox
+      dialog.showMessageBox = original
       const result = original(...args.slice(0, -1), { ...options, signal: controller.signal })
       shown()
       return result
-    }) as typeof dialog.showMessageBox
+    })
   }, { response, record })
 
 /**
@@ -299,18 +299,18 @@ export const showNextDialogAnswering = (app: ElectronApplication, response: numb
     dialog.showMessageBox = (async (...args: unknown[]) => {
       const options = args.at(-1) as Electron.MessageBoxOptions
       fs.appendFileSync(record, `${JSON.stringify(options)}\n`)
-      dialog.showMessageBox = original as typeof dialog.showMessageBox
+      dialog.showMessageBox = original
       const closed = original(...args.slice(0, -1), { ...options, signal: controller.signal })
       shown()
       await closed
       return { response, checkboxChecked: false }
-    }) as typeof dialog.showMessageBox
+    })
   }, { response, record })
 
 /** Answers the next folder picker with `folder`, as if it had been chosen in it (CEL-149). */
 export const pickFolderNext = (app: ElectronApplication, folder: string) =>
   app.evaluate(({ dialog }, folder) => {
-    dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [folder] })) as typeof dialog.showOpenDialog
+    dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [folder] }))
   }, folder)
 
 /** A board in `dataDir` made by this build's `cello start`, then stopped cleanly (its lock released). */
@@ -319,7 +319,7 @@ export const makeBoard = async (dataDir: string): Promise<void> => {
   onCleanup(() => stopChild(child))
   await new Promise<void>((resolve, reject) => {
     let output = ""
-    child.stdout!.setEncoding("utf8").on("data", (chunk: string) => {
+    child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
       output += chunk
       if (parseBanner(output)) resolve()
     })
@@ -359,12 +359,12 @@ export const showQuitQuestion = (app: ElectronApplication) =>
       const controller = new AbortController()
       ;(globalThis as { closeQuitQuestion?: () => void }).closeQuitQuestion = () => controller.abort()
       dialog.showMessageBox = ((...args: unknown[]) => {
-        dialog.showMessageBox = original as typeof dialog.showMessageBox
+        dialog.showMessageBox = original
         const options = args.at(-1) as Electron.MessageBoxOptions
         const shown = original(...args.slice(0, -1), { ...options, signal: controller.signal })
         resolve()
         return shown
-      }) as typeof dialog.showMessageBox
+      })
       electronApp.quit()
     }))
 
@@ -515,4 +515,4 @@ export const relaunchedApp = async (port: number, boardUrl: string): Promise<{ p
 }
 
 /** "Joins a running server: the board loads" → "joins-a-running-server-the-board-loads" */
-export const slug = (title: string) => title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 80).replace(/-$/, "")
+export const slug = (title: string) => title.toLowerCase().replaceAll(/[^a-z0-9]+/g, "-").replaceAll(/^-|-$/g, "").slice(0, 80).replace(/-$/, "")

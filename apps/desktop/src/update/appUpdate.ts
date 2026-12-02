@@ -62,7 +62,7 @@ export const appNotice = (facts: UpdateFacts): AppNotice | null => {
   if (facts.loaded !== null && facts.onDisk !== null && facts.onDisk !== facts.loaded) {
     return { kind: "updated", key: `updated:${facts.onDisk}`, restartInto }
   }
-  if (elsewhere) return { kind: "elsewhere", key: `elsewhere:${facts.bundle}`, running: facts.bundle!, restartInto }
+  if (elsewhere) return { kind: "elsewhere", key: `elsewhere:${facts.bundle}`, running: facts.bundle, restartInto }
   return null
 }
 

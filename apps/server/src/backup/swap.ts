@@ -46,8 +46,8 @@ export const swapIn = (dataDir: string, staging: string, rename: Rename = fs.ren
     const undo = (from: string, to: string) => {
       try {
         rename(from, to)
-      } catch (failure) {
-        rollbackError ??= failure
+      } catch (error_) {
+        rollbackError ??= error_
       }
     }
     for (const name of placed.reverse()) undo(path.join(dataDir, name), path.join(staging, name))

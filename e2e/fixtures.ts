@@ -59,8 +59,8 @@ const overlay = (mark: typeof pointer) => {
     const style = getComputedStyle(frame)
     relay({
       kind: point.kind,
-      x: point.x + rect.left + frame.clientLeft + parseFloat(style.paddingLeft),
-      y: point.y + rect.top + frame.clientTop + parseFloat(style.paddingTop),
+      x: point.x + rect.left + frame.clientLeft + Number.parseFloat(style.paddingLeft),
+      y: point.y + rect.top + frame.clientTop + Number.parseFloat(style.paddingTop),
     })
   })
   if (!isTop) return
@@ -189,11 +189,11 @@ export const caption = async (
 export const captionWithUrl = (page: Page, text: string) => caption(page, text, { url: true })
 
 /** A project key no other test uses. */
-export const uniqueKey = (prefix: string) => `${prefix}${Date.now().toString(36).toUpperCase().slice(-5)}`.replace(/[^A-Z0-9]/g, "").slice(0, 10)
+export const uniqueKey = (prefix: string) => `${prefix}${Date.now().toString(36).toUpperCase().slice(-5)}`.replaceAll(/[^A-Z0-9]/g, "").slice(0, 10)
 
 /** "17: drag a card in tab 1; it moves in tab 2" → "17-drag-a-card-in-tab-1-it-moves-in-tab-2" */
 const slug = (title: string) => {
-  const full = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")
+  const full = title.toLowerCase().replaceAll(/[^a-z0-9]+/g, "-").replaceAll(/^-|-$/g, "")
   return full.length <= 80 ? full : full.slice(0, 80).replace(/-[^-]*$/, "")
 }
 

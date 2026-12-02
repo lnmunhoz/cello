@@ -97,7 +97,7 @@ describe("cardQueue", () => {
     const events: Array<{ kind: string; requestId: string; title?: string; outcome?: string; kept?: number }> = []
     let waiters: Array<() => boolean> = []
     const queue = cardQueue((e) => {
-      events.push(e as never)
+      events.push(e)
       waiters = waiters.filter((done) => !done())
     })
     /** Settles once `n` events were emitted. */

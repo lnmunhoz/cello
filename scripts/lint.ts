@@ -17,7 +17,7 @@ import * as path from "node:path"
 const repo = path.resolve(import.meta.dir, "..")
 
 /** Top-level folders that are output, data or someone else's, so nothing to lint. oxlint.config.ts ignores them too. */
-const SKIPPED = new Set(["node_modules", "spikes", "release", "test-results", "playwright-report", "evidence"])
+const SKIPPED = new Set(["node_modules", "spikes", "art", "release", "test-results", "playwright-report", "evidence"])
 /** Folders whose children are linted one by one. */
 const SPLIT = new Set(["apps", "packages"])
 const SOURCE = /\.(?:ts|tsx|mts|cts|js|mjs|cjs)$/

@@ -40,7 +40,7 @@ import { TaskInViewer } from "../task/TaskPanel.tsx"
 import { ReleaseNotes } from "../updates/ReleasesPage.tsx"
 import { markPanelClick, routerViewerDriver, useBackTarget } from "./panelBack.ts"
 import { sideOf, type Spot } from "./panelHistory.ts"
-import { viewerItemOf, type ViewerSearch } from "./search.ts"
+import { viewerItemOf } from "./search.ts"
 import { closeViewer, setViewerDriver, showInViewer, useViewerItem } from "./store.ts"
 import { asDiff, downloadName, MAX_SHOWN_LABEL, readShown, shownText, textFormat } from "./text.ts"
 import {
@@ -128,7 +128,7 @@ const useDocumentTitle = (item: ViewerItem | null): string | undefined => {
 /** What the side panel showed at `spot`, in a few words: the task's key, or the item's title. */
 const useSideLabel = (spot: Spot | undefined): string | undefined => {
   const side = spot ? sideOf(spot) : null
-  const item = spot && side?.type === "viewer" ? viewerItemOf(spot.search as ViewerSearch, location.origin) : null
+  const item = spot && side?.type === "viewer" ? viewerItemOf(spot.search, location.origin) : null
   const title = useDocumentTitle(item)
   return side?.type === "task" ? side.key : (title ?? item?.title)
 }

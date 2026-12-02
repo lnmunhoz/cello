@@ -60,7 +60,7 @@ const CREAM = "#FBF3E3"
 
 const SANS = `-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif`
 const MONO = `ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`
-const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
+const esc = (s: string) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;")
 
 const text = (x: number, y: number, s: string, o: { size?: number; weight?: number; fill: string; anchor?: string; mono?: boolean; italic?: boolean }) =>
   `<text x="${x}" y="${y}" font-family="${o.mono ? MONO : SANS}" font-size="${o.size ?? 16}" font-weight="${o.weight ?? 400}"${o.italic ? ` font-style="italic"` : ""} fill="${o.fill}" text-anchor="${o.anchor ?? "start"}">${esc(s)}</text>`

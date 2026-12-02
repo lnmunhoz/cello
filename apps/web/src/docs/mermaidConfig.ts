@@ -23,7 +23,7 @@ export const mermaidConfig = ({ dark, background }: { readonly dark: boolean; re
     elk: { cycleBreakingStrategy: "MODEL_ORDER" },
   }) satisfies MermaidConfig
 
-const transparent = (color: string) => color === "transparent" || /^rgba\(.*,\s*0\)$/.test(color.replace(/\s+/g, " "))
+const transparent = (color: string) => color === "transparent" || /^rgba\(.*,\s*0\)$/.test(color.replaceAll(/\s+/g, " "))
 
 /** The color behind a diagram: the first background, from its figure outward, that isn't transparent. */
 export const backgroundOf = (colors: ReadonlyArray<string>, fallback = "transparent") => colors.find((c) => !transparent(c)) ?? fallback

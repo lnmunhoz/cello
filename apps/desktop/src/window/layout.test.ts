@@ -73,7 +73,7 @@ describe("isTogglePanelShortcut", () => {
   const key = (over: Partial<Parameters<typeof isTogglePanelShortcut>[0]>) =>
     ({ type: "keyDown", key: "\\", code: "Backslash", meta: false, control: false, alt: false, shift: false, ...over }) as const
 
-  it("is ⌘\\ on macOS", () => {
+  it(String.raw`is ⌘\ on macOS`, () => {
     expect(isTogglePanelShortcut(key({ meta: true }), "darwin")).toBe(true)
     expect(isTogglePanelShortcut(key({ meta: true, key: "«" }), "darwin")).toBe(true)
     expect(isTogglePanelShortcut(key({}), "darwin")).toBe(false)
@@ -81,7 +81,7 @@ describe("isTogglePanelShortcut", () => {
     expect(isTogglePanelShortcut(key({ meta: true, type: "keyUp" }), "darwin")).toBe(false)
   })
 
-  it("is Ctrl+\\ elsewhere", () => {
+  it(String.raw`is Ctrl+\ elsewhere`, () => {
     expect(isTogglePanelShortcut(key({ control: true }), "linux")).toBe(true)
     expect(isTogglePanelShortcut(key({ meta: true }), "linux")).toBe(false)
   })

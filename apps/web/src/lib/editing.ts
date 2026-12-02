@@ -38,7 +38,7 @@ export const holdsDraft = (fields: ReadonlyArray<DraftField>): boolean =>
 
 /** Typing in a field, a dialog open (a new project, a send-back note), or unsaved text in a field. */
 export const isEditing = (doc: Document = document): boolean =>
-  isTextEntry(doc.activeElement as (Element & FieldLike) | null) ||
+  isTextEntry(doc.activeElement) ||
   doc.querySelector('[role="dialog"], [role="alertdialog"]') !== null ||
   holdsDraft(
     [...doc.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")].map((f) => ({

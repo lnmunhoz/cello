@@ -66,7 +66,7 @@ test.afterEach(async () => {
   await cleanup()
 })
 
-test("joins a running server: the board loads, openPanel shows a local page, ⌘\\ (Ctrl+\\ on Linux) toggles the panel", async ({}, testInfo) => {
+test(String.raw`joins a running server: the board loads, openPanel shows a local page, ⌘\ (Ctrl+\ on Linux) toggles the panel`, async ({}, testInfo) => {
   const site = await testSite()
   const dataDir = tempDir("cello-desktop-e2e-")
   const server = await startCello(dataDir)
@@ -327,7 +327,7 @@ test("CEL-24: ⌘B in the board collapses the sidebar to a rail and expands it a
     return all
   })
   // Every spelling Electron takes for ⌘B or Ctrl+B.
-  expect(accelerators.filter((a) => /^(cmdorctrl|commandorcontrol|cmd|command|ctrl|control|super|meta)\+b$/i.test(a.replace(/\s/g, "")))).toEqual([])
+  expect(accelerators.filter((a) => /^(cmdorctrl|commandorcontrol|cmd|command|ctrl|control|super|meta)\+b$/i.test(a.replaceAll(/\s/g, "")))).toEqual([])
 
   await video.caption("⌘B: the sidebar collapses to a rail of icons")
   await pressKey(app, VIEW.board, "b", [mod])

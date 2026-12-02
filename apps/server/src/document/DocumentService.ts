@@ -127,7 +127,7 @@ const make = Effect.gen(function* () {
     )
 
   const publish = Effect.fn("DocumentService.publish")(function* (input: PublishDocument) {
-    const body = input.body.replace(/\r\n?/g, "\n")
+    const body = input.body.replaceAll(/\r\n?/g, "\n")
     if (body.trim() === "") return yield* new Invalid({ field: "body", reason: "the document is empty" })
     const slug = input.slug?.trim()
     if (slug !== undefined && !isSlug(slug)) {

@@ -30,7 +30,7 @@ describe("cello builds", () => {
       const run = cello({ port, cwd: dir, env: { CELLO_DATA_DIR: dataDir } })
 
       const text = (yield* run("builds")).out.split("\n")
-      expect(text[0]).toMatch(new RegExp(`^#2  build bbbbbbb  Cello ${APP_VERSION.replaceAll(".", "\\.")}  live since \\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d, for under a minute  running$`))
+      expect(text[0]).toMatch(new RegExp(`^#2  build bbbbbbb  Cello ${APP_VERSION.replaceAll(".", String.raw`\.`)}  live since \\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d, for under a minute  running$`))
       expect(text[1]).toBe("    merge: build history (CEL-50)")
       expect(text[2]).toMatch(/^#1  build aaaaaaa  /)
       expect(text[2]).not.toContain("running")

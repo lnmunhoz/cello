@@ -12,7 +12,7 @@ import { writeRowSummary } from "./writeTools.ts"
 export const boardKey = (httpUrl: string): string => {
   const url = new URL(httpUrl)
   const host = url.hostname.toLowerCase() === "localhost" ? "127.0.0.1" : url.hostname.toLowerCase()
-  return (url.port ? `${host}-${url.port}` : host).replace(/[^a-z0-9.-]/g, "-")
+  return (url.port ? `${host}-${url.port}` : host).replaceAll(/[^a-z0-9.-]/g, "-")
 }
 
 /** `<chat dir>/<board key>/work`: the empty folder chat runs `claude` in for this board. */
@@ -25,7 +25,7 @@ export const chatFolder = (chatDir: string, httpUrl: string): string => {
 }
 
 /** A new thread's title: the user's first message on one line, cut to 60 characters. */
-export const threadTitle = (text: string): string => text.trim().replace(/\s+/g, " ").slice(0, MAX_TITLE)
+export const threadTitle = (text: string): string => text.trim().replaceAll(/\s+/g, " ").slice(0, MAX_TITLE)
 
 /** The thread list: newest first, 50 shown. */
 export const threadsOf = (sessions: ReadonlyArray<{ readonly sessionId: string; readonly summary: string; readonly lastModified: number }>) =>

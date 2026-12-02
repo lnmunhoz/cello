@@ -4,7 +4,8 @@
 import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
-import { CelloClient, newCommandId } from "@cello/client/client"
+import type { CelloClient } from "@cello/client/client"
+import { newCommandId } from "@cello/client/client"
 import type { HistoryNames } from "@cello/client/history"
 import type { Backup } from "@cello/contract/backups"
 import {
@@ -14,7 +15,6 @@ import {
   LABEL_GROUPS,
   type LabelGroup,
   type Milestone,
-  type Priority,
   type Project,
   type ProjectRef,
   type Status,
@@ -23,7 +23,6 @@ import {
 import { configPath, type Endpoint, localEndpoint } from "@cello/host/endpoint"
 import { homeOf, portOf } from "@cello/host/serverLock"
 import { BACKUPS_DIR } from "@cello/server/backup/BackupService"
-import { isAlive } from "@cello/server/process/isAlive"
 import { BackupFailed, backupOffline, listBackups, reasonOf, restore } from "@cello/server/backup/offline"
 import { ACCEPTED, MAX_ATTACHMENT_BYTES, megabytes } from "@cello/text/attachment"
 import { celloOpenLink } from "@cello/release/celloLink"
@@ -53,7 +52,7 @@ import { CliFailure, explain, uploadRefused } from "./errors.ts"
 import { editFields, priorityProblem } from "./edit.ts"
 import { ago, andList, author, columns, eventCells, localTime, type Names, plural } from "./format.ts"
 import { GUIDE } from "./guide.ts"
-import { type Env, identityHeaders } from "./identity.ts"
+import { identityHeaders } from "./identity.ts"
 import { groupWord, labelArgs, labelListText, labelNames, parseChanges, parseGroup, unknownLabelsText } from "./labels.ts"
 import { contextMilestones, milestoneHeader, milestoneLine, milestoneListText, parseDue } from "./milestones.ts"
 import { openTarget } from "./open.ts"
@@ -496,7 +495,7 @@ const saveScreenshots = (shots: ReadonlyArray<ScreenshotFile>) =>
       })
       if (ok) saved.set(attachment.id, file)
     }
-    return saved as ReadonlyMap<string, string>
+    return saved
   })
 
 // ── uploads ─────────────────────────────────────────────────────────────────────────────────────

@@ -45,7 +45,7 @@ async function expectFills(page: Page, probe: Locator, { panels = [], sideways =
         bottom: areaBox.bottom,
         overflowX: area.scrollWidth - area.clientWidth,
         // What the borders don't explain is the horizontal scrollbar.
-        scrollbar: area.offsetHeight - area.clientHeight - area.clientTop - (parseFloat(getComputedStyle(area).borderBottomWidth) || 0),
+        scrollbar: area.offsetHeight - area.clientHeight - area.clientTop - (Number.parseFloat(getComputedStyle(area).borderBottomWidth) || 0),
       },
     }
   })

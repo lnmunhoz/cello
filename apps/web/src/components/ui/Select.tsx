@@ -63,7 +63,7 @@ export function Select(props: SingleProps | MultipleProps) {
     : { value: props.value, onValueChange: (v: unknown) => props.onValueChange(v as string | null) }
   return (
     <BaseSelect
-      {...(rest as object)}
+      {...rest}
       items={options.map((o) => ({ value: o.value, label: o.label }))}
       placeholder={placeholder}
       modal="pointer"

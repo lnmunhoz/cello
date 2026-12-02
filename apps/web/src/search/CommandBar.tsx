@@ -31,7 +31,7 @@ import { jumpKeys, withoutTasks } from "./jumps.ts"
 import { BAR_LAYOUT_KEY, LAYOUT_NAMES, PEEK_MIN_WIDTH, shownLayout, useBarLayout, type BarLayout } from "./layout.ts"
 import { readRecent, RECENT_KEY, recentOf, targetOf, withRecent, type RecentItem, type Target } from "./open.ts"
 import { ActionPreview, Marked, Preview } from "./Preview.tsx"
-import { hitValue, SCOPES, scopeCounts, scopeOf, sectionsOf, type Scope, type Section } from "./sections.ts"
+import { hitValue, SCOPES, scopeCounts, sectionsOf, type Scope, type Section } from "./sections.ts"
 import { useActions, type ActionOutcome } from "./useActions.ts"
 
 /** Hits per kind asked of the server: Peek lists them all, Palette the first few. */
@@ -310,7 +310,7 @@ function Bar({ chosen, layout, onClose, onToggleSidebar }: { chosen: BarLayout; 
       </div>
       {peek && typed !== "" && page === null && results && results.key === null && counts.all > 0 ? (
         <div className="flex items-center gap-1 border-b border-line px-3 py-1.5">
-          <Tabs value={scope} onValueChange={(value) => value && setScope(value as Scope)}>
+          <Tabs value={scope} onValueChange={(value) => value && setScope(value)}>
             <TabsList aria-label="Search in">
               {SCOPES.map((s) =>
                 s.id !== "all" && counts[s.id] === 0 ? null : (
@@ -380,7 +380,7 @@ const taskHit = (board: BoardState, taskId: string): SearchHit | null => {
     taskKey: task.key,
     title: task.title,
     titleRanges: [],
-    snippet: task.description.replace(/\s+/g, " ").trim().slice(0, 160),
+    snippet: task.description.replaceAll(/\s+/g, " ").trim().slice(0, 160),
     snippetRanges: [],
     text: task.description,
     textRanges: [],

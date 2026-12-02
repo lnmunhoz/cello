@@ -3,14 +3,13 @@
 // that already holds the data folder and leaves it running.
 import * as fs from "node:fs"
 import * as path from "node:path"
-import { fileURLToPath } from "node:url"
 import { startServer, tempDataDir } from "@cello/server/testing/servers"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import { LOCK_FILE, parseLock } from "@cello/host/serverLock"
 import { connectServer, probe } from "../../src/server/sidecar.ts"
 
-const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), "../../../cli/src/bin.ts")
+const CLI = path.join(import.meta.dirname, "../../../cli/src/bin.ts")
 /** `cello start` from source: the same command as the compiled binary. */
 const command = [process.execPath, CLI]
 const env = { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "" }
@@ -54,7 +53,7 @@ describe("connectServer", () => {
       const error = yield* Effect.promise(() =>
         connectServer({ port, dataDir: fresh, command, env, defaultBoard: false }).then(
           () => null,
-          (e: Error) => e,
+          (error_: Error) => error_,
         ))
       expect(error?.message).toBe(`Port ${port} is already used by another Cello board or another program; pick another port for this board.`)
       expect(fs.readdirSync(fresh)).toEqual([])
@@ -73,7 +72,7 @@ describe("connectServer", () => {
   it.live("says why when there's no cello binary to start", () =>
     Effect.gen(function* () {
       const dataDir = yield* tempDataDir
-      const error = yield* Effect.promise(() => connectServer({ port: 0, dataDir, command: null, env, defaultBoard: false }).catch((e: Error) => e))
+      const error = yield* Effect.promise(() => connectServer({ port: 0, dataDir, command: null, env, defaultBoard: false }).catch((error_: Error) => error_))
       expect(String(error)).toContain("No Cello server is running")
     }).pipe(Effect.scoped))
 })

@@ -823,8 +823,8 @@ describe("Cello chat writes", () => {
           yield assistant([{ type: "tool_use", id: "tu1", name: "mcp__cello__task_archive", input: archive }, { type: "tool_use", id: "tu2", name: "mcp__cello__task_comment", input: comment }])
           const both = await Promise.all([call("tu1", "task_archive", archive), call("tu2", "task_comment", comment)])
           seen.push(...both)
-          yield toolResult("tu1", both[0]!)
-          yield toolResult("tu2", both[1]!)
+          yield toolResult("tu1", both[0])
+          yield toolResult("tu2", both[1])
           yield* reply("Done.")({} as Turn)
         },
       ])

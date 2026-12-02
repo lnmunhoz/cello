@@ -1,6 +1,6 @@
 // The thin atom layer over the pure sync and command code: one synced atom fed by `follow`,
 // a list of optimistic patches, the view the screens read, and command atoms for writes.
-import type { Comment, Document, DocumentVersion, KnownStatusCategory, LabelGroup, Priority, Scope } from "@cello/contract/entities"
+import type { Comment, KnownStatusCategory, LabelGroup, Priority, Scope } from "@cello/contract/entities"
 import type { CelloEvent } from "@cello/contract/events"
 import type { SearchResults } from "@cello/contract/search"
 import type { TaskTimeline } from "@cello/contract/views"
@@ -567,7 +567,7 @@ export const makeCelloAtoms = (runtime: Atom.AtomRuntime<CelloClient, any>, opti
           project: { key: page.slice(0, slash) },
           slug: page.slice(slash + 1),
           ...(pinned === undefined ? {} : { version: pinned }),
-        })) as Document
+        }))
       })
     }))
 
@@ -578,7 +578,7 @@ export const makeCelloAtoms = (runtime: Atom.AtomRuntime<CelloClient, any>, opti
       return Effect.gen(function* () {
         void version
         const client = yield* CelloClient
-        return (yield* client["document.history"]({ id: documentId })) as ReadonlyArray<DocumentVersion>
+        return (yield* client["document.history"]({ id: documentId }))
       })
     }))
 

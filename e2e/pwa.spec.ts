@@ -29,7 +29,7 @@ const pixelsAroundCircle = (page: Page, src: string, radius: number, background:
       const context = canvas.getContext("2d")!
       context.drawImage(image, 0, 0)
       const { data, width, height } = context.getImageData(0, 0, canvas.width, canvas.height)
-      const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
+      const rgb = (hex: string) => [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16))
       const is = (i: number, colour: number[]) => colour.every((c, k) => Math.abs(data[i + k]! - c) <= 2)
       const [bg, fg] = [rgb(background), rgb(ink)]
       const r = width * radius

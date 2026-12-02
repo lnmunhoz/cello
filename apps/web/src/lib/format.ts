@@ -13,7 +13,7 @@ export const formatDay = (ms: number, now = Date.now()): string => {
 /** A `YYYY-MM-DD` due date as a local calendar day. */
 export const formatDue = (day: string, now = Date.now()): string => {
   const [y, m, d] = day.split("-").map(Number)
-  return formatDay(new Date(y!, m! - 1, d!).getTime(), now)
+  return formatDay(new Date(y!, m! - 1, d).getTime(), now)
 }
 
 export const relativeTime = (ms: number, now = Date.now()): string => {

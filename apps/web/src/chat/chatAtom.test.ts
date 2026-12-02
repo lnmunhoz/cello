@@ -49,6 +49,7 @@ const fakeBridge = (initial: ChatState = initialChatState, initialSeq = 0) => {
   }
 }
 
+// oxlint-disable-next-line unicorn/no-useless-promise-resolve-reject -- the extra promise adds microtask ticks the tests wait for; `.then(() => {})` would be shorter
 const flush = () => Promise.resolve().then(() => Promise.resolve())
 
 describe("createChatStore: shared desktop chat atom (CEL-153)", () => {

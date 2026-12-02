@@ -76,7 +76,7 @@ describe("EventLog.subscribe", () => {
  * The real EventStore, with a hook that runs a commit right before or right after the subscriber
  * reads the table: the two moments a commit can race the replay.
  */
-const race = { before: Effect.void as Effect.Effect<void>, after: Effect.void as Effect.Effect<void> }
+const race = { before: Effect.void, after: Effect.void }
 const racingStore = Layer.effect(EventStore.EventStore, Effect.gen(function* () {
   const real = yield* EventStore.EventStore
   return EventStore.EventStore.of({

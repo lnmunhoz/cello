@@ -38,7 +38,7 @@ export const formatApproveLabel = (card: ApprovalRequested, checkedIndexes: Read
 
 /** Collapses embedded newlines, tabs and runs of spaces so a row title stays plain text on one line. */
 export const singleLineText = (text: string): string =>
-  text.replace(/[\r\n\t]+/g, " ").replace(/ {2,}/g, " ").trim()
+  text.replaceAll(/[\r\n\t]+/g, " ").replaceAll(/ {2,}/g, " ").trim()
 
 const CREATE_TITLE_PROJECT = new RegExp(`\\bin (${PROJECT_KEY_PATTERN})$`)
 

@@ -201,8 +201,8 @@ export class Animator implements Player<CursorStep> {
       try {
         const c = changeOf(e, at.projectId, (id) => synced.state.actors[id]?.kind === "agent")
         if (c) this.enqueue(c)
-      } catch (err) {
-        console.error(err)
+      } catch (error) {
+        console.error(error)
       }
     }
   }
@@ -326,8 +326,8 @@ export class Animator implements Player<CursorStep> {
       this.blinkLater(step.lane)
       done()
     }
-    this.perform(step, phases, run).then(finish, (err: unknown) => {
-      console.error(err)
+    this.perform(step, phases, run).then(finish, (error: unknown) => {
+      console.error(error)
       finish()
     })
     return {
@@ -451,7 +451,7 @@ export class Animator implements Player<CursorStep> {
     if (!unhide && !close) return
     this.change((pending, holes) => {
       if (unhide) pending.delete(step.card)
-      if (close) holes.splice(0, holes.length, ...closeHole(holes, holeId!))
+      if (close) holes.splice(0, holes.length, ...closeHole(holes, holeId))
     })
   }
 

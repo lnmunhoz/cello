@@ -154,14 +154,14 @@ const startServer = (options: ConnectOptions, command: ReadonlyArray<string>): P
       resolve(result)
     }
     // Keep draining both pipes for the server's whole life, or it blocks once a pipe fills.
-    child.stdout!.setEncoding("utf8").on("data", (chunk: string) => {
+    child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
       log(chunk)
       if (settled) return
       stdout += chunk
       const url = parseBanner(stdout)
       if (url) settle({ kind: "started", server: { url, startedByUs: true, stop: () => stopChild(child) } })
     })
-    child.stderr!.setEncoding("utf8").on("data", (chunk: string) => {
+    child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
       log(chunk)
       if (!settled) stderr += chunk
     })
@@ -220,8 +220,8 @@ export const installService = (options: {
       stdio: ["ignore", "pipe", "pipe"],
     })
     let output = ""
-    child.stdout!.setEncoding("utf8").on("data", (chunk: string) => (output += chunk))
-    child.stderr!.setEncoding("utf8").on("data", (chunk: string) => (output += chunk))
+    child.stdout.setEncoding("utf8").on("data", (chunk: string) => (output += chunk))
+    child.stderr.setEncoding("utf8").on("data", (chunk: string) => (output += chunk))
     child.on("error", (error) => resolve({ ok: false, output: `Couldn't run ${options.command}: ${error.message}` }))
     child.on("close", (code) => resolve({ ok: code === 0, output: output.trim() }))
   })

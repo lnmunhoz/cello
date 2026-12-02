@@ -78,7 +78,7 @@ const readState = (file: string): WindowState => {
 /** A small page shown in the board's place while the server starts, or when it couldn't. */
 const messagePage = (text: string, dark: boolean) => {
   const [bg, ink] = dark ? ["#0e0e10", "#8b8f98"] : ["#f4f4f5", "#6b6f76"]
-  const escaped = text.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!)
+  const escaped = text.replaceAll(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!)
   const html = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>Cello</title><style>html,body{height:100%;margin:0}body{display:grid;place-items:center;background:${bg};color:${ink};font:14px/1.5 system-ui,-apple-system,sans-serif;-webkit-user-select:none}p{max-width:480px;padding:0 24px;text-align:center;white-space:pre-wrap}</style><p>${escaped}</p>`
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`
 }
@@ -244,7 +244,7 @@ export class MainWindow {
    */
   find(key: FindKey, focused: WebContents | null): void {
     const fromBar = focused === this.findBar.view.webContents && this.findBar.target !== null
-    const contents = fromBar ? this.findBar.target! : this.focusedContents(focused)
+    const contents = fromBar ? this.findBar.target : this.focusedContents(focused)
     const view = contents === this.panel.page.webContents ? this.panel.page : this.board
     void this.#boardIsDark().then((dark) => {
       // The panel may have closed while the theme was read: nothing to search there now.

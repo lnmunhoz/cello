@@ -90,7 +90,7 @@ describe("readShown: the text view reads at most MAX_SHOWN_BYTES of a file, and 
     const body = new ReadableStream<Uint8Array>({
       pull(controller) {
         if (pulled === chunks.length) return controller.close()
-        controller.enqueue(encoder.encode(chunks[pulled++]!))
+        controller.enqueue(encoder.encode(chunks[pulled++]))
       },
       cancel() {
         cancelled = true

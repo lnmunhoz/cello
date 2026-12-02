@@ -81,7 +81,7 @@ const unquote = (quoted: string): string => {
     }
     const octal = /^[0-7]{1,3}/.exec(quoted.slice(i + 1, i + 4))?.[0]
     if (octal) {
-      bytes.push(parseInt(octal, 8))
+      bytes.push(Number.parseInt(octal, 8))
       i += octal.length
       continue
     }

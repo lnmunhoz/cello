@@ -32,7 +32,7 @@ const ev = (body: EventBody, options: { ts?: number; actor?: string; project?: s
     projectId: options.project === undefined ? "p" : options.project,
     schemaVersion: 1,
     ...body,
-  }) as CelloEvent
+  })
 
 const move = (id: string, from: string, to: string, options: Parameters<typeof ev>[1] = {}) =>
   ev({ type: "task.moved", id, from: { statusId: from, position: "a" }, to: { statusId: to, position: "b" }, version: 2, task: {} as never }, options)

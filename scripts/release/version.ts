@@ -96,7 +96,7 @@ const sharedVersion = (root: string): string => {
 // bun.lock records each versioned workspace's version under "workspaces": `"apps/desktop": {` then its
 // "name" line, then `"version": "…"`. A release rewrites those lines too, or the next bun install would.
 const LOCK = "bun.lock"
-const escapeRegExp = (text: string) => text.replace(/[.*+?^$()|[\]{}\\]/g, "\\$&")
+const escapeRegExp = (text: string) => text.replaceAll(/[.*+?^$()|[\]{}\\]/g, String.raw`\$&`)
 const lockEntry = (dir: string) =>
   new RegExp(`(\n    "${escapeRegExp(dir)}": \\{\n\\s*"name": "[^"]*",\n\\s*"version": ")([^"]*)(")`)
 const lockDirs = (root: string) => versionedPackages(root).map((file) => path.dirname(file))

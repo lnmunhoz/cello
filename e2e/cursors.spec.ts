@@ -66,8 +66,8 @@ const record = (page: Page) =>
       if (ghosts.length === 1 && cursors.length === 1 && body && eyes) {
         const g = ghosts[0]!
         const r = g.getBoundingClientRect()
-        const w = parseFloat(g.style.width)
-        const h = parseFloat(g.style.height)
+        const w = Number.parseFloat(g.style.width)
+        const h = Number.parseFloat(g.style.height)
         const start = body.getPointAtLength(0)
         const tip = new DOMPoint(start.x, start.y).matrixTransform(body.getScreenCTM()!)
         const hold = { x: r.left + r.width / 2 - 0.2 * w, y: r.top + r.height / 2 + 0.05 * h }

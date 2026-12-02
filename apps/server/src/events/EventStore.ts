@@ -131,6 +131,7 @@ const make = Effect.gen(function* () {
       VALUES (${context.ts}, ${type}, ${entity.type}, ${entity.id}, ${context.workspaceId}, ${context.projectId},
               ${context.commandId}, ${context.actorId}, ${context.source}, ${CURRENT_SCHEMA_VERSION}, ${JSON.stringify(payload)}, ${context.ts})
       RETURNING seq`
+    // oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- tsc needs this cast (without it, TS2719); oxlint's type-aware pass (tsrs) disagrees and its fix would remove it
     return { ...context, ...body, seq: rows[0]!.seq, schemaVersion: CURRENT_SCHEMA_VERSION } as CelloEvent
   })
 

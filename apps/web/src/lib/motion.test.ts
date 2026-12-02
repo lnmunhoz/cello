@@ -13,7 +13,7 @@ const motionVars = (block: string) => {
   return vars
 }
 const root = motionVars(css)
-const kebab = (name: string) => name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)
+const kebab = (name: string) => name.replaceAll(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)
 
 describe("motion tokens", () => {
   it("gives every duration a CSS variable of the same value", () => {

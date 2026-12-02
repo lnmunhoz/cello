@@ -72,7 +72,7 @@ export const previewOf = <T extends WriteTool>(
           verb: "Create",
           versions: {},
           // The project the card names, so the write can't land in another one.
-          input: { ...input, project: key } as WriteInput<T>,
+          input: { ...input, project: key },
           rows: plan.items.map((p, index) => ({
             index,
             key: null,

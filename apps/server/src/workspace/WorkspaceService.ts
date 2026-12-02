@@ -1,6 +1,7 @@
 // Workspaces: groups of projects that share statuses and views (labels are per project, CEL-80).
 import type { Workspace } from "@cello/contract/entities"
-import { Invalid, NotFound } from "@cello/contract/errors"
+import type { Invalid } from "@cello/contract/errors"
+import { NotFound } from "@cello/contract/errors"
 import type { Caller } from "@cello/contract/rpcs"
 import { positionBetween } from "@cello/domain/position"
 import * as Context from "effect/Context"
@@ -19,7 +20,7 @@ import { requireText } from "../validation.ts"
  * and may be empty. This one keeps the rules existing workspaces were named with, so their slugs don't change.
  */
 export const workspaceSlug = (name: string): string =>
-  name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "workspace"
+  name.toLowerCase().normalize("NFKD").replaceAll(/[^a-z0-9]+/g, "-").replaceAll(/^-+|-+$/g, "") || "workspace"
 
 export class WorkspaceService extends Context.Service<WorkspaceService, {
   readonly create: (input: { readonly commandId: string; readonly name: string }) => Effect.Effect<

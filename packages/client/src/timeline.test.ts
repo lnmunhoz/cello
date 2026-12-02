@@ -13,7 +13,7 @@ const statuses = {
 }
 
 const ev = (seq: number, ts: number, body: EventBody): StreamedEvent =>
-  ({ seq, ts, commandId: "c", actorId: "me", source: null, workspaceId: "w", projectId: "p", schemaVersion: 1, ...body }) as StreamedEvent
+  ({ seq, ts, commandId: "c", actorId: "me", source: null, workspaceId: "w", projectId: "p", schemaVersion: 1, ...body })
 
 const moved = (seq: number, ts: number, from: string, to: string) =>
   ev(seq, ts, { type: "task.moved", id: "t", from: { statusId: from, position: "a" }, to: { statusId: to, position: "b" }, version: seq, task: {} as never })
@@ -51,14 +51,14 @@ describe("timelineOf", () => {
       history: [
         moved(1, 1, "todo", "doing"),
         moved(5, 5, "todo", "todo"),
-        ev(6, 6, { type: "task.labels_changed", id: "t", added: ["x"], removed: [], version: 2 } as EventBody),
-        ev(7, 7, { type: "task.updated", id: "t", before: {}, after: { title: "b" }, version: 2 } as EventBody),
-        ev(8, 8, { type: "task.milestone_changed", id: "t", version: 2, before: null, after: "m" } as EventBody),
-        ev(9, 9, { type: "comment.added", comment: {} as never } as EventBody),
-        ev(10, 10, { type: "reaction.added", reaction: {} as never } as EventBody),
+        ev(6, 6, { type: "task.labels_changed", id: "t", added: ["x"], removed: [], version: 2 }),
+        ev(7, 7, { type: "task.updated", id: "t", before: {}, after: { title: "b" }, version: 2 }),
+        ev(8, 8, { type: "task.milestone_changed", id: "t", version: 2, before: null, after: "m" }),
+        ev(9, 9, { type: "comment.added", comment: {} as never }),
+        ev(10, 10, { type: "reaction.added", reaction: {} as never }),
         ev(11, 11, { type: "task.claimed" } as unknown as EventBody),
         ev(12, 12, { type: "task.stage_changed" } as unknown as EventBody),
-        { type: "unreadable", seq: 13, ts: 13, sentType: "task.future" } as StreamedEvent,
+        { type: "unreadable", seq: 13, ts: 13, sentType: "task.future" },
       ],
     }))
     expect(shape(items)).toEqual(["status @1"])

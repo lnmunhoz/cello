@@ -1,7 +1,7 @@
 // Projects: one product each, with a globally unique task key (`THAI`) and its own task numbers.
 import type { Project, ProjectRef } from "@cello/contract/entities"
 import { Invalid, KeyTaken, NotFound } from "@cello/contract/errors"
-import { Caller } from "@cello/contract/rpcs"
+import type { Caller } from "@cello/contract/rpcs"
 import { freeProjectKey, isValidProjectKey, reservedKeyProblem } from "@cello/domain/taskKey"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"

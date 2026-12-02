@@ -98,7 +98,7 @@ export const commandPages = Effect.gen(function* () {
   return { pages, globalFlags: root.globalFlags }
 })
 
-const cell = (text: string) => text.replaceAll("|", "\\|")
+const cell = (text: string) => text.replaceAll("|", String.raw`\|`)
 
 const table = (rows: ReadonlyArray<Row>) =>
   ["| | |", "| --- | --- |", ...rows.map((r) => `| \`${cell(r.name)}\` | ${cell(r.description) || "(no description yet)"} |`)].join("\n")
@@ -129,7 +129,7 @@ export const withReference = (doc: string, reference: string): string => {
 
 /** guide.ts: `cello guide` prints docs/cli.md, so it reads the same in any repository. */
 export const guideModule = (doc: string): string => {
-  const escaped = doc.replaceAll("\\", "\\\\").replaceAll("`", "\\`").replaceAll("${", "\\${")
+  const escaped = doc.replaceAll("\\", String.raw`\\`).replaceAll("`", "\\`").replaceAll("${", "\\${")
   return [
     "// Generated from docs/cli.md by `bun run docs:cli`; edit docs/cli.md, not this file.",
     "// `cello guide` prints it, so agents in any repository read the same reference.",

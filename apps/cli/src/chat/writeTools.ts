@@ -2,7 +2,7 @@
 // canUseTool), and the handler runs only the input that was approved, under command ids from its tool call, with
 // the versions the card showed: an SDK replay of the call writes nothing twice, and a change someone made since is
 // refused.
-import { CelloClient } from "@cello/client/client"
+import type { CelloClient } from "@cello/client/client"
 import type { ItemResult } from "@cello/domain/chat"
 import { nameOf, PRIORITY_LABELS, sameName } from "@cello/domain/names"
 import { plural } from "@cello/domain/words"

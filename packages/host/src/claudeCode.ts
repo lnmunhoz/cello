@@ -78,7 +78,7 @@ const isExecutableFile = (file: string): boolean => {
 const runFile: Run = (command, args, env) =>
   new Promise((resolve) => {
     // shortcut: a fixed 10 s limit for a shell or `claude --version`; raise it if slow machines report cannot-start.
-    execFile(command, [...args], { env: env as NodeJS.ProcessEnv, timeout: 10_000, encoding: "utf8" }, (error, stdout, stderr) =>
+    execFile(command, [...args], { env, timeout: 10_000, encoding: "utf8" }, (error, stdout, stderr) =>
       resolve({ ok: error === null, stdout, stderr }))
   })
 

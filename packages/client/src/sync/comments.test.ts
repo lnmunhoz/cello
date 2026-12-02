@@ -7,7 +7,7 @@ const comment = (id: string, taskId = "t1", body = id): Comment => ({
   id, taskId, body, actorId: "me", createdAt: 1, updatedAt: 1, deletedAt: null,
 })
 const ev = (seq: number, body: EventBody): CelloEvent =>
-  ({ seq, ts: 100 + seq, commandId: `c${seq}`, actorId: "me", workspaceId: "w1", projectId: "p1", schemaVersion: 1, ...body }) as CelloEvent
+  ({ seq, ts: 100 + seq, commandId: `c${seq}`, actorId: "me", workspaceId: "w1", projectId: "p1", schemaVersion: 1, ...body })
 
 describe("applyCommentEvents", () => {
   it("adds this task's comments, edits and deletes by id, and ignores other tasks", () => {

@@ -65,7 +65,7 @@ class Draft {
 
   finish(seq: number): BoardState {
     if (this.copies.size === 0 && seq === this.base.seq) return this.base
-    return { ...this.base, ...Object.fromEntries(this.copies), seq } as BoardState
+    return { ...this.base, ...Object.fromEntries(this.copies), seq }
   }
 }
 

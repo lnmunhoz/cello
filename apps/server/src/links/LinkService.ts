@@ -12,7 +12,8 @@
 // - At most 200 nodes: past that the walk stops adding and `truncated` says so.
 // - Fixed order: nodes by step, kind (task, page) and key or title; edges by kind and ids.
 import type { StatusCategory } from "@cello/contract/entities"
-import { Invalid, NotFound } from "@cello/contract/errors"
+import type { NotFound } from "@cello/contract/errors"
+import { Invalid } from "@cello/contract/errors"
 import { LINK_KINDS, type GraphEdge, type GraphNode, type GraphNodeType, type MentionVia, type TaskGraph } from "@cello/contract/links"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"

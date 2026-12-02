@@ -176,6 +176,7 @@ const SEEDED = ["CEL-1", "CEL-2", "CEL-3", "CEL-4", "CEL-5", "THAI-1"]
 const seed = (human: CelloClient["Service"]) =>
   Effect.gen(function* () {
     const snapshot = yield* human["snapshot.get"]({})
+    // oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- this folder is outside the root tsconfig, so oxlint doesn't see noUncheckedIndexedAccess; the `!` is needed
     const workspaceId = snapshot.workspaces[0]!.id
     const column = (name: string) => snapshot.statuses.find((s) => s.name === name)!.id
     const project = (name: string, key: string) => Effect.map(human["project.create"]({ commandId: newCommandId(), workspaceId, name, key }), (w) => w.result)
@@ -224,7 +225,7 @@ const program = Effect.gen(function* () {
       })
     for (const t of snapshot.tasks) add(t)
     for (const key of SEEDED) if (!after.has(key)) add((yield* human["task.get"]({ key })).task)
-    return after as After
+    return after
   })
   const boardUrl = `http://127.0.0.1:${port}`
   const chatDir = path.join(dataDir, "chat")
@@ -290,7 +291,7 @@ const program = Effect.gen(function* () {
   if (after !== before) console.log("FAIL  the questions changed the board")
   for (const scenario of WRITES((key, title) => codexEdit(key, title))) yield* play(scenario)
 
-  const out = path.join("test-results", "evals", `chat-${new Date().toISOString().replace(/[:.]/g, "-")}.json`)
+  const out = path.join("test-results", "evals", `chat-${new Date().toISOString().replaceAll(/[:.]/g, "-")}.json`)
   fs.mkdirSync(path.dirname(out), { recursive: true })
   fs.writeFileSync(out, JSON.stringify(results, null, 2))
   console.log(`\n${results.filter((r) => r.failures.length === 0).length} of ${results.length} passed. Transcripts: ${out}`)

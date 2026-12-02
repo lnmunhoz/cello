@@ -81,7 +81,7 @@ function MilestoneView({ board, workspaceId, project, milestone, openNumber }: {
       void navigate({ to: "/$projectKey/milestones/$milestoneId", params: { projectKey: project.key, milestoneId: id } })
       return
     }
-    const current = (event.currentTarget as HTMLElement).dataset["rowId"] ?? null
+    const current = event.currentTarget.dataset["rowId"] ?? null
     const next = nextRow(rows, current, event.key)
     if (next === null) return
     event.preventDefault()

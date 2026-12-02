@@ -115,7 +115,7 @@ export const CHANGELOG_HEADER = [
 ].join("\n")
 
 // A release's heading in CHANGELOG.md: `## [0.3.1](…compare…) (date)` or, for the first, `## 0.3.0 (date)`.
-const sectionHeading = (version: string) => new RegExp(`^## \\[?${version.replace(/\./g, "\\.")}[\\] ].*$`, "m")
+const sectionHeading = (version: string) => new RegExp(`^## \\[?${version.replaceAll(".", String.raw`\.`)}[\\] ].*$`, "m")
 
 /** CHANGELOG.md with `section` added above the earlier releases; refuses a version it already has. */
 export const prependSection = (existing: string | null, section: string, version: string): string => {
@@ -162,8 +162,8 @@ export const latestTag = (cwd: string, options: { readonly stable?: boolean } = 
   return result.status === 0 ? result.stdout.trim() || null : null
 }
 
-const FIELD = "\x1f"
-const RECORD = "\x1e"
+const FIELD = "\u001f"
+const RECORD = "\u001e"
 
 /** Main's own commits (first parents) since `from` (a tag), or the whole history; each merge with its branch's subjects. */
 export const readCommits = (cwd: string, from: string | null): Commit[] => {

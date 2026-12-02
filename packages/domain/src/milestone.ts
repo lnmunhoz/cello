@@ -132,7 +132,7 @@ const DAY_MS = 86_400_000
 /** A `YYYY-MM-DD` day as a count of days, by the calendar (UTC), so a daylight-saving change doesn't shift it. */
 const dayNumber = (day: string): number => {
   const [y, m, d] = day.split("-").map(Number)
-  return Math.round(Date.UTC(y!, m! - 1, d!) / DAY_MS)
+  return Math.round(Date.UTC(y!, m! - 1, d) / DAY_MS)
 }
 
 /** The local calendar day of a moment, as `YYYY-MM-DD`: what "today" is for a due date. */

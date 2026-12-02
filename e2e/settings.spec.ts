@@ -12,7 +12,6 @@ import {
   openNewWorkspace,
   projectLink,
   projectLinks,
-  sidebarSettings,
   switchWorkspace,
   test,
   uniqueKey,

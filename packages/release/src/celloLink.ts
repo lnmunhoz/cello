@@ -34,7 +34,7 @@ export const parseCelloLink = (raw: string): CelloTarget | null => {
   const link = URL.parse(raw.trim())
   if (!link) return null
   // `cello://CEL-3` has the key as its host; `cello:CEL-3` as its path.
-  const target = (link.host || link.pathname).replace(/^\/+|\/+$/g, "")
+  const target = (link.host || link.pathname).replaceAll(/^\/+|\/+$/g, "")
   if (target.toLowerCase() === "open") {
     const url = link.searchParams.get("url")?.trim()
     return url ? { kind: "open", url } : null

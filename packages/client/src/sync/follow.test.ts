@@ -61,7 +61,7 @@ const ev = (seq: number, body: EventBody, commandId = `c${seq}`): CelloEvent =>
     projectId: "p1",
     schemaVersion: 1,
     ...body,
-  }) as CelloEvent
+  })
 
 const created = (seq: number, id: string) => ev(seq, { type: "task.created", task: task(id) })
 /** An event of a type this build doesn't know, as the stream hands it over (CEL-131). */
