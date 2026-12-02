@@ -25,15 +25,9 @@ const RAW_BUTTON_ALLOWED = new Set([
 
 // Entries may only be removed: wrap what the file uses from @ui-sdk in a @cello/ui export, then delete its line.
 const UI_SDK_ALLOWED = new Set([
-  "apps/web/src/app/AppShell.tsx", // shortcuts
-  "apps/web/src/app/Sidebar.tsx", // shortcuts
-  "apps/web/src/board/kanban.tsx", // core's transfer and roving focus: the board's own drag and drop primitive
-  "apps/web/src/chat/ChatThread.tsx", // scroll-area
-  "apps/web/src/issues/FilterRail.tsx", // shortcuts
-  "apps/web/src/search/CommandBar.tsx", // shortcuts
-  "apps/web/src/search/Preview.tsx", // shortcuts
-  "apps/web/src/task/TaskPanel.tsx", // shortcuts
-  "apps/web/src/viewer/ViewerPanel.tsx", // shortcuts
+  // The board's drag and drop primitive, built on @ui-sdk/core's transfer and roving focus. packages/ui may not import
+  // @ui-sdk/core (scripts/boundaries.ts), and the file is the board's behaviour, not a look to wrap.
+  "apps/web/src/board/kanban.tsx",
 ])
 
 const read = (file: string) => fs.readFileSync(path.join(repoRoot, file), "utf8")

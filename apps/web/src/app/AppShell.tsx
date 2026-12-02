@@ -1,6 +1,5 @@
-import { NoticeStack, Toaster } from "@cello/ui"
+import { NoticeStack, Toaster, useShortcut } from "@cello/ui"
 import { Outlet, useLocation, useMatch, useNavigate, useParams, useRouter, useSearch } from "@tanstack/react-router"
-import { useShortcut } from "@ui-sdk/react/shortcuts"
 import { createContext, useEffect, useState } from "react"
 import { hasDesktopChat, useChatWaiting } from "../chat/chatAtom.ts"
 import { CHAT_SHORTCUT, setChatOpen, useChatOpen } from "../chat/panelState.ts"

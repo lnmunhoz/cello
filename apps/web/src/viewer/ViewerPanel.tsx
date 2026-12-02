@@ -2,9 +2,8 @@ import { documentBySlug } from "@cello/client/sync/documents"
 import { projectByKey } from "@cello/client/sync/selectors"
 import { embedUrl } from "@cello/text/embed"
 import { formatTaskKey } from "@cello/domain/taskKey"
-import { Button, ButtonLink, readWidth, ResizeHandle, widthLimits, withSibling } from "@cello/ui"
+import { Button, ButtonLink, readWidth, ResizeHandle, useShortcut, widthLimits, withSibling } from "@cello/ui"
 import { useNavigate, useRouter } from "@tanstack/react-router"
-import { useShortcut } from "@ui-sdk/react/shortcuts"
 import {
   ArrowLeftIcon,
   CopyIcon,

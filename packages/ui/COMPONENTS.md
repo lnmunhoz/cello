@@ -156,6 +156,16 @@ Import everything from `@cello/ui`. Read [AGENTS.md](AGENTS.md) before adding to
 | --- | --- | --- | --- |
 | `ResizeHandle` |  | own | The edge of a panel you drag, or move with ← and →, to resize it: the viewer's left edge, the sidebar's right one. |
 
+## ScrollArea.tsx
+
+| Export | Variants and sizes | Built on | When to use |
+| --- | --- | --- | --- |
+| `ScrollArea` |  | `@ui-sdk/react/scroll-area` | A region that fills the rest of its column and scrolls, and can stay at its end as content arrives (`stickToEnd`, the chat stream). |
+| `ScrollAreaViewport` |  | `@ui-sdk/react/scroll-area` | The part of a ScrollArea that scrolls; give it the region's role and name. |
+| `ScrollAreaContent` | layout: stream, streamPage | `@ui-sdk/react/scroll-area` | What a ScrollAreaViewport scrolls, laid out by `layout`. |
+| `ScrollAreaScrollToEnd` |  | `@ui-sdk/react/scroll-area` | The round button at a ScrollArea's bottom right that jumps to the end; it shows only while the view is away from it. |
+| `createScrollAreaController` |  | `@ui-sdk/react/scroll-area` | Scrolls a ScrollArea from code (`controller.scrollToEnd()`); make one per area with `useState(createScrollAreaController)`. |
+
 ## SegmentedControl.tsx
 
 | Export | Variants and sizes | Built on | When to use |
@@ -212,6 +222,14 @@ Import everything from `@cello/ui`. Read [AGENTS.md](AGENTS.md) before adding to
 | `widthLimits` |  | own | `clampWidth`'s limits as CSS against the container, so a window made narrower keeps them too. |
 | `widthTrack` |  | own | A grid column (`grid-template-columns`) at `width`, within `widthLimits`, for a panel whose width its grid sets: a percentage there is of the grid, where one on the panel itself wouldn't resolve. |
 | `withSibling` |  | own | Reserves room for another panel open beside this one in the same container so the board keeps `minRest`. |
+
+## shortcuts.ts
+
+| Export | Variants and sizes | Built on | When to use |
+| --- | --- | --- | --- |
+| `useShortcut` |  | `@ui-sdk/react/shortcuts` | Binds keys like "mod+shift+c" to a handler while the component is mounted; `null` binds nothing. |
+| `useShortcutHint` |  | `@ui-sdk/react/shortcuts` | A shortcut's keys as this platform writes them (⌘S on a Mac, Ctrl+S elsewhere) and its `aria-keyshortcuts`, for a hint by its action. |
+| `formatShortcut` |  | `@ui-sdk/react/shortcuts` | A shortcut's keys as this platform writes them, outside a component (a list of commands, a handler). |
 
 ## variants.ts
 

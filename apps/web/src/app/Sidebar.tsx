@@ -1,5 +1,5 @@
 import { projectsOf, byPosition } from "@cello/client/sync/selectors"
-import { Button, createTooltipController, Menu, MenuContent, MenuItem, MenuTrigger, ProjectDot, ResizeHandle, Tooltip, TooltipContent, TooltipShortcut, TooltipTrigger, widthLimits } from "@cello/ui"
+import { Button, createTooltipController, Menu, MenuContent, MenuItem, MenuTrigger, ProjectDot, ResizeHandle, Tooltip, TooltipContent, TooltipShortcut, TooltipTrigger, useShortcutHint, widthLimits } from "@cello/ui"
 import { WorkspaceMark } from "./WorkspaceMark.tsx"
 import { useAtomSet } from "@effect/atom-react"
 import { Link, useNavigate } from "@tanstack/react-router"
@@ -15,7 +15,6 @@ import {
   SettingsIcon,
   SunIcon,
 } from "lucide-react"
-import { useShortcutHint } from "@ui-sdk/react/shortcuts"
 import { createContext, useState, type ReactElement } from "react"
 import { ChatMark } from "../chat/ChatMark.tsx"
 import { CHAT_SHORTCUT } from "../chat/panelState.ts"

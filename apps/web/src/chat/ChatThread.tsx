@@ -2,15 +2,19 @@
 // empty state with example prompts, user messages, folded read rows, approval cards and decided card
 // outcomes, write rows with live task links, streaming markdown, inline error notice, and expired view.
 import type { ChatCommand, ChatState } from "@cello/domain/chat"
-import { Button, Collapsible, CollapsibleChevron, CollapsiblePanel, CollapsibleTrigger } from "@cello/ui"
 import {
+  Button,
+  Collapsible,
+  CollapsibleChevron,
+  CollapsiblePanel,
+  CollapsibleTrigger,
   createScrollAreaController,
   ScrollArea,
   ScrollAreaContent,
   ScrollAreaScrollToEnd,
   ScrollAreaViewport,
-} from "@ui-sdk/react/scroll-area"
-import { ArrowRightLeftIcon, ChevronDownIcon, ListIcon, PlusIcon, SearchIcon } from "lucide-react"
+} from "@cello/ui"
+import { ArrowRightLeftIcon, ListIcon, PlusIcon, SearchIcon } from "lucide-react"
 import { useEffect, useState } from "react"
 import { Markdown } from "../markdown/Markdown.tsx"
 import { ErrorNotice } from "./ChatStatusViews.tsx"
@@ -70,7 +74,6 @@ export function ChatThread({
   }, [controller, scrollTrigger])
 
   const centered = layout === "centered"
-  const innerClass = centered ? "mx-auto flex min-h-full w-full max-w-[700px] flex-col justify-end gap-3.5 px-6 pt-5 pb-3" : "flex min-h-full flex-col justify-end gap-3.5 px-4 pt-4 pb-2"
 
   const showError = state.error !== null && state.error.error !== "child-exited"
   if (state.mode === "expired") {
@@ -137,16 +140,15 @@ export function ChatThread({
     !(lastBlock?.kind === "write" && lastBlock.tool.ok === null)
 
   return (
-    <ScrollArea stickToEnd controller={controller} className="relative flex min-h-0 flex-1 flex-col">
+    <ScrollArea stickToEnd controller={controller}>
       <ScrollAreaViewport
         role="log"
         aria-label="Chat messages"
         aria-live="polite"
         data-chat-stream=""
         data-chat-layout={layout}
-        className="min-h-0 flex-1 overflow-y-auto outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
       >
-        <ScrollAreaContent className={innerClass}>
+        <ScrollAreaContent layout={centered ? "streamPage" : "stream"}>
           {blocks.map((block, index) => {
             const fresh = index >= settledCount
             switch (block.kind) {
@@ -209,11 +211,7 @@ export function ChatThread({
           ) : null}
         </ScrollAreaContent>
       </ScrollAreaViewport>
-      <div className="pointer-events-none absolute right-3 bottom-2 z-10">
-        <ScrollAreaScrollToEnd aria-label="Scroll to latest" render={<Button variant="scrollToEnd" size="iconPill" />}>
-          <ChevronDownIcon aria-hidden className="size-4" />
-        </ScrollAreaScrollToEnd>
-      </div>
+      <ScrollAreaScrollToEnd aria-label="Scroll to latest" />
     </ScrollArea>
   )
 }

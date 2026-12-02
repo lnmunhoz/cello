@@ -2,8 +2,7 @@
 // on, and a dot on each section that filters. A click on any of them, or ⌘⇧F, opens the panel again.
 // Open or folded, and which sections are folded, are kept on this device (./panelState.ts).
 import { type FilterField, isActive, type TaskFilter } from "@cello/client/sync/filters"
-import { Button, createTooltipController, Tooltip, TooltipContent, TooltipShortcut, TooltipTrigger } from "@cello/ui"
-import { useShortcut, useShortcutHint } from "@ui-sdk/react/shortcuts"
+import { Button, createTooltipController, Tooltip, TooltipContent, TooltipShortcut, TooltipTrigger, useShortcut, useShortcutHint } from "@cello/ui"
 import {
   CalendarIcon,
   ClockIcon,
