@@ -23,7 +23,7 @@
     "@cello/server": "workspace:*",
     "@cello/text": "workspace:*",
     "@effect/platform-bun": "4.1.4",
-    "@modelcontextprotocol/sdk": "1.29.0",
+    "@modelcontextprotocol/sdk": "1.32.0",
     "effect": "4.1.4",
     "zod": "4.1.12"
   }
