@@ -1087,3 +1087,55 @@ test("model picker: Sonnet · Low by default, a Model group with hints and an Ef
   await page.getByRole("menu").getByRole("menuitemradio", { name: /^Haiku/ }).click()
   expect((await setModels()).at(-1)).toEqual({ kind: "setModel", model: "haiku", effort: "high" })
 })
+
+test("at its narrowest the panel's composer keeps Send and Stop in view: with Opus · Extra high, Auto and a task chip, the pickers shrink instead", async ({
+  page,
+  cello,
+}) => {
+  const key = uniqueKey("NARW")
+  await seedProject(cello, "Dictionary for travellers abroad", key)
+  await installFakeChat(page, {
+    ...initialChatState,
+    status: { status: "ready", detail: null, claude: { path: "/Users/me/.local/bin/claude", version: "2.1.333" } },
+    approvalMode: "auto",
+    model: "opus",
+    effort: "xhigh",
+  })
+  await page.goto(`/${key}/issues`)
+  await addTasks(page, "Todo", ["Autocomplete flickers on slow 3G"])
+  await page.keyboard.press(modE)
+  const panel = chatPanel(page)
+  await expect(panel).toBeVisible()
+
+  await caption(page, "The panel at its 320px minimum, a task open so its chip rides in the toolbar")
+  await animationsSettled(page)
+  await dragChatEdge(page, -200)
+  await expect(panel.getByRole("separator", { name: "Resize chat" })).toHaveAttribute("aria-valuenow", "320")
+  await page.locator(`[data-task-key="${key}-1"]`).first().click()
+  await expect(panel.locator(`[data-chat-task-chip="${key}-1"]`)).toBeVisible()
+  await expect(panel.locator("[data-chat-model-picker]")).toHaveAttribute("data-chat-model-picker", "opus xhigh")
+  await expect(panel.locator("[data-chat-approval-mode]")).toHaveAttribute("data-chat-approval-mode", "auto")
+  const composer = panel.getByLabel("Message Cello chat")
+  const box = panel.locator("[data-chat-composer]")
+  const fits = async (name: string) => {
+    const button = (await panel.getByRole("button", { name, exact: true }).boundingBox())!
+    const frame = (await box.boundingBox())!
+    expect(button.x).toBeGreaterThanOrEqual(frame.x)
+    expect(button.x + button.width).toBeLessThanOrEqual(frame.x + frame.width)
+  }
+  await composer.fill("What's left in Todo?")
+  await fits("Send")
+  // The model and effort stay readable whole; the project picker and the chip give way.
+  const modelPicker = panel.locator("[data-chat-model-picker]")
+  expect(await modelPicker.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await expect(modelPicker).toHaveText("Opus · Extra high")
+  await page.mouse.move(0, 0)
+  await snapPair(page, "composer-320")
+
+  await caption(page, "While a reply runs, Stop takes Send's place and fits too")
+  await emit(page, { kind: "userMessage", id: "u1", text: "What's left in Todo?" })
+  await fits("Stop")
+  expect(await modelPicker.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await page.mouse.move(0, 0)
+  await snapPair(page, "composer-320-running")
+})

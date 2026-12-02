@@ -155,7 +155,7 @@ export function ChatComposer({
               ) : (
                 <>
                   <LayoutGridIcon aria-hidden className="size-3 shrink-0" />
-                  <span>All projects</span>
+                  <span className="truncate">All projects</span>
                 </>
               )}
               <ChevronDownIcon aria-hidden className="size-3 shrink-0 text-faint" />
@@ -205,7 +205,7 @@ export function ChatComposer({
 
           <Menu>
             <MenuTrigger
-              variant="scope"
+              variant="setting"
               disabled={disabled}
               aria-label={`Model: ${modelLabel(model, effort)}`}
               title="Model and effort, from the next message"
@@ -266,11 +266,11 @@ export function ChatComposer({
             </span>
           ) : null}
 
-          <div className="ml-auto flex items-center">
+          <div className="ml-auto flex shrink-0 items-center">
             {running ? (
-              <Button variant="secondary" size="sm" aria-label="Stop" onClick={onStop}>
-                <span aria-hidden className="size-2 rounded-[1.5px] bg-current" />
-                Stop
+              // Send's size, in Send's place: the swap doesn't move the toolbar, and a narrow panel keeps it in view.
+              <Button variant="secondary" size="iconMd" aria-label="Stop" title="Stop" onClick={onStop}>
+                <span aria-hidden className="size-2.5 rounded-[2px] bg-current" />
               </Button>
             ) : (
               <Button variant="primary" size="iconMd" aria-label="Send" title="Send" disabled={!canSend} onClick={onSend}>

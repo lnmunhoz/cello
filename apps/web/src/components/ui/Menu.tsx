@@ -28,6 +28,9 @@ export function MenuGroupLabel(props: Omit<ComponentProps<typeof BaseGroupLabel>
   return <BaseGroupLabel {...props} className="flex h-7 items-center px-2 text-[11px] font-medium tracking-wide text-faint uppercase" />
 }
 
+/** The chat composer's quiet pickers. */
+const QUIET = "h-6 px-2 text-xs font-medium text-muted hover:bg-hover hover:text-ink data-open:bg-hover data-open:text-ink"
+
 const trigger = variants(
   "inline-flex items-center justify-center gap-1.5 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring",
   {
@@ -40,8 +43,10 @@ const trigger = variants(
       chip: "h-7 rounded-full border border-line bg-raised px-2.5 text-[13px] font-medium text-ink shadow-card hover:bg-hover data-open:bg-hover",
       /** The workspace switcher in the collapsed sidebar: just the workspace's mark. */
       rail: "size-7 hover:bg-hover data-open:bg-hover",
-      /** Quiet scope picker inside the chat composer (project dot + name + chevron). */
-      scope: "h-6 px-2 text-xs font-medium text-muted hover:bg-hover hover:text-ink data-open:bg-hover data-open:text-ink",
+      /** Quiet scope picker inside the chat composer (project dot + name + chevron). It gives way first in a narrow toolbar: its name truncates. */
+      scope: `${QUIET} min-w-0 overflow-hidden`,
+      /** Quiet setting picker inside the chat composer (the model and effort): it keeps its whole label. */
+      setting: `${QUIET} shrink-0`,
     },
   },
   { variant: "icon" },
