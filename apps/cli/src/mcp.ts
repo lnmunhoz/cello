@@ -13,6 +13,7 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as McpServer from "effect/ai/McpServer"
 import * as fs from "node:fs"
+import * as os from "node:os"
 import * as path from "node:path"
 import { boardSocket, endpointOf, postUpload } from "./connect.ts"
 import { CliEnv, flavorOf, stderrLogger } from "./env.ts"
@@ -20,23 +21,37 @@ import { explain, isCliFailure } from "./errors.ts"
 import { identityHeaders } from "./identity.ts"
 import { repoRootFor } from "./repo.ts"
 
+/** A path from a folder that leaves it. */
+const outside = (from: string) => from.startsWith("..") || path.isAbsolute(from)
+
 /**
  * A file under `cwd` (the folder `cello mcp` runs in), by its path from there. Links are followed first, so nothing
- * outside it goes up (the board's token sits in ~/.config). Read through one handle, capped on the bytes read, so a
+ * outside it goes up (the board's token sits in ~/.config). Nothing goes up by path when `cwd` holds the home folder,
+ * and no dotfile or dot-folder ever does (.env, .git, .ssh). Read through one handle, capped on the bytes read, so a
  * file that grows after a size check can't pass the cap. A missing, outside or too-big file fails with its sentence.
  */
 export const readLocalFile = (cwd: string) => (file: string) =>
   Effect.try({
     try: () => {
       const root = fs.realpathSync(cwd)
+      if (!outside(path.relative(root, fs.realpathSync(os.homedir())))) {
+        throw new CliFailure({
+          message: `\`cello mcp\` runs in ${cwd}, which holds your home folder: it sends no file by path from there. Start it in a project folder, or send the file as data (base64) with its name.`,
+        })
+      }
       const wanted = path.resolve(cwd, file)
       const missing = () => new CliFailure({ message: `There's no file at ${wanted}.` })
       if (!fs.existsSync(wanted)) throw missing()
       const full = fs.realpathSync(wanted)
       const from = path.relative(root, full)
-      if (from.startsWith("..") || path.isAbsolute(from)) {
+      if (outside(from)) {
         throw new CliFailure({
           message: `${file} isn't under ${cwd}, the folder \`cello mcp\` runs in: only files there go up by path. Send another as data (base64) with its name.`,
+        })
+      }
+      if ([path.relative(path.resolve(cwd), wanted), from].some((p) => p.split(path.sep).some((segment) => segment.startsWith(".")))) {
+        throw new CliFailure({
+          message: `${file} is a dotfile or in a dot-folder, which \`cello mcp\` never sends by path. Send it as data (base64) with its name.`,
         })
       }
       const fd = fs.openSync(full, "r")

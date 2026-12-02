@@ -51,4 +51,29 @@ describe("readLocalFile", () => {
       expect(yield* refusal(read("nope.png"))).toBe(`There's no file at ${path.join(cwd, "nope.png")}.`)
       expect(yield* refusal(read("shots"))).toBe(`There's no file at ${path.join(cwd, "shots")}.`)
     }))
+
+  // Some apps start `cello mcp` in / or the home folder, where the CLI's config (the board's token) is "under" it.
+  it.effect("refuses every path when the folder is /, the home folder or one above it", () =>
+    Effect.gen(function* () {
+      for (const cwd of ["/", os.homedir(), path.dirname(os.homedir())]) {
+        expect(yield* refusal(readLocalFile(cwd)("notes.md"))).toBe(
+          `\`cello mcp\` runs in ${cwd}, which holds your home folder: it sends no file by path from there. Start it in a project folder, or send the file as data (base64) with its name.`,
+        )
+      }
+    }))
+
+  it.effect("refuses a dotfile or anything in a dot-folder, by its path or by a link to it", () =>
+    Effect.gen(function* () {
+      const { cwd, read } = setup()
+      fs.mkdirSync(path.join(cwd, ".git"))
+      fs.writeFileSync(path.join(cwd, ".git", "config"), "secret")
+      fs.writeFileSync(path.join(cwd, ".env"), "TOKEN=x")
+      fs.symlinkSync(path.join(cwd, ".env"), path.join(cwd, "shots", "env.txt"))
+      fs.symlinkSync(path.join(cwd, "shots", "shot.png"), path.join(cwd, ".alias"))
+      for (const file of [".env", ".git/config", "./.git/config", "shots/../.env", "shots/env.txt", ".alias"]) {
+        expect(yield* refusal(read(file))).toBe(
+          `${file} is a dotfile or in a dot-folder, which \`cello mcp\` never sends by path. Send it as data (base64) with its name.`,
+        )
+      }
+    }))
 })

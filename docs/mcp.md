@@ -101,7 +101,7 @@ Every agent behind mcpproxy reaches `/mcp` as the same client, so the board's ac
 |---|---|---|
 | Source of a change | the agent's environment | "via" plus the client's name |
 | A call without `project` | the working folder's project | refused: pass `project` |
-| A file by `path` | read from the folder `cello mcp` started in | refused: send `data` (base64) with a `name` |
+| A file by `path` | read from the folder `cello mcp` started in, never a dotfile or a dot-folder's file; refused when that folder is `/` or holds the home folder | refused: send `data` (base64) with a `name` |
 | Uploads | POST /uploads, as the CLI sends them | straight to the board's upload store |
 | Links | the board `cello` connects to | `https://` plus the first allowed host, else `http://127.0.0.1:<port>` |
 | A request with an `Origin` header | not applicable | refused with 403 |

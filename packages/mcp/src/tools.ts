@@ -109,7 +109,7 @@ const batch = <S extends Schema.Top>(item: S) => Schema.Array(item).check(Schema
 const FileInput = Schema.Struct({
   path: optional(
     Schema.NonEmptyString,
-    "A file under the folder `cello mcp` was started in, by its path from there; files elsewhere go as data. Only with `cello mcp` on your machine.",
+    "A file under the folder `cello mcp` was started in, by its path from there; files elsewhere, dotfiles and files in dot-folders go as data. Only with `cello mcp` on your machine, started in a project folder (not / or your home folder).",
   ),
   data: optional(Schema.String, "The file's bytes, base64. Send with name."),
   name: optional(Schema.NonEmptyString, "The file's name with its extension, e.g. shot.png; links in the markdown find it by this name."),
