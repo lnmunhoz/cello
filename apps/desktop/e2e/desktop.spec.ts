@@ -277,7 +277,8 @@ test("CEL-25: the board fills the window with a wide board: in a short window, i
   await board.getByLabel("Key").fill("WIDE")
   await board.getByRole("button", { name: "Create project" }).click()
   await board.waitForURL(`${server.url}/WIDE/issues`)
-  for (let i = 1; i <= 16; i++) celloAsAgent(server.port, "task", "create", `Task ${i}`, "--project", "WIDE")
+  // A task with no column goes to Backlog, which a new board hides (CEL-234): these go to Todo, on the board.
+  for (let i = 1; i <= 16; i++) celloAsAgent(server.port, "task", "create", `Task ${i}`, "--project", "WIDE", "--status", "Todo")
   await expect(board.locator('[data-task-key="WIDE-16"]')).toBeVisible()
   await expectBoardFills(app, board)
 
@@ -310,7 +311,7 @@ test("CEL-24: ⌘B in the board collapses the sidebar to a rail and expands it a
   await board.getByLabel("Key").fill("SIDE")
   await board.getByRole("button", { name: "Create project" }).click()
   await board.waitForURL(`${server.url}/SIDE/issues`)
-  celloAsAgent(server.port, "task", "create", "Collapse the sidebar with ⌘B", "--project", "SIDE")
+  celloAsAgent(server.port, "task", "create", "Collapse the sidebar with ⌘B", "--project", "SIDE", "--status", "Todo")
   await expect(board.locator('[data-task-key="SIDE-1"]')).toBeVisible()
   await expect(sidebar).toHaveAttribute("data-sidebar", "expanded")
   // No menu item claims ⌘B (⌘\ is the panel's), so the key reaches the board.
@@ -356,7 +357,7 @@ test("CEL-203: ⌘F (Ctrl+F on Linux) finds text in the board and in the panel's
   await board.getByLabel("Key").fill("FIND")
   await board.getByRole("button", { name: "Create project" }).click()
   await board.waitForURL(`${server.url}/FIND/issues`)
-  celloAsAgent(server.port, "task", "create", "Timer spec", "--project", "FIND", "--description",
+  celloAsAgent(server.port, "task", "create", "Timer spec", "--project", "FIND", "--status", "Todo", "--description",
     "The pancake timer flips each pancake after 90 seconds.\n\nA second pancake waits for the first.")
   await board.locator('[data-task-key="FIND-1"]').click()
   await expect(board.getByText("A second pancake waits for the first.")).toBeVisible()
@@ -455,7 +456,7 @@ test("CEL-12, CEL-44, CEL-60: a comment's screenshot opens in the image modal, a
   const evidence = tempDir("cello-desktop-evidence-")
   const shot = path.join(evidence, "board.png")
   await screenshotWindow(app, shot)
-  celloAsAgent(server.port, "task", "create", "Evidence in the native panel", "--project", "DSK")
+  celloAsAgent(server.port, "task", "create", "Evidence in the native panel", "--project", "DSK", "--status", "Todo")
   celloAsAgent(server.port, "task", "comment", "DSK-1", `Opens in the **native panel**: [The local page](${site.url})`, "--attach", shot)
 
   await video.caption("Open the card, then click the screenshot: it opens in the image modal, over the board")
