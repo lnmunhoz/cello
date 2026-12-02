@@ -81,12 +81,18 @@ const board = (options: { readonly token?: boolean } = {}) =>
     return { port, human, sources }
   })
 
-/** Sends a request's head exactly as written, with no body, and reads the status the server answers before reading one. */
-const headStatus = (port: number, lines: ReadonlyArray<string>) =>
+/**
+ * Sends a request's head exactly as written, then `body` if given (written as is), and reads the status the server
+ * answers, whether or not it read the body.
+ */
+const headStatus = (port: number, lines: ReadonlyArray<string>, body?: Buffer) =>
   Effect.promise(() =>
     new Promise<number>((resolve, reject) => {
       let text = ""
-      const socket = net.connect(port, "127.0.0.1", () => socket.write([...lines, `Host: 127.0.0.1:${port}`, "", ""].join("\r\n")))
+      const socket = net.connect(port, "127.0.0.1", () => {
+        socket.write([...lines, `Host: 127.0.0.1:${port}`, "", ""].join("\r\n"))
+        if (body) socket.write(body)
+      })
       socket.on("data", (chunk) => {
         text += chunk.toString()
         const status = /^HTTP\/1\.1 (\d{3})/.exec(text)
@@ -184,6 +190,20 @@ describe("the board's /mcp", () => {
         "Accept: application/json, text/event-stream",
         `Content-Length: ${MAX_MCP_BODY + 1}`,
       ])
+      expect(status).toBe(413)
+    }).pipe(Effect.scoped))
+
+  it.live("answers 413 to a chunked body over the cap too, once its reading reaches the cap", () =>
+    Effect.gen(function* () {
+      const { port } = yield* board()
+      const size = MAX_MCP_BODY + 1
+      const status = yield* headStatus(port, [
+        "POST /mcp HTTP/1.1",
+        `Authorization: Bearer ${TOKEN}`,
+        "Content-Type: application/json",
+        "Accept: application/json, text/event-stream",
+        "Transfer-Encoding: chunked",
+      ], Buffer.concat([Buffer.from(`${size.toString(16)}\r\n`), Buffer.alloc(size, " "), Buffer.from("\r\n0\r\n\r\n")]))
       expect(status).toBe(413)
     }).pipe(Effect.scoped))
 })

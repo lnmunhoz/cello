@@ -28,12 +28,23 @@ export const MCP_PATH = "/mcp"
 /** The largest request /mcp reads: a file at the upload cap as base64 (4/3 of it), plus room for the rest of the call. */
 export const MAX_MCP_BODY = Math.ceil((MAX_ATTACHMENT_BYTES * 4) / 3) + 64 * 1024
 
-/** 413 for a body its Content-Length says is over the cap, before it's read; a chunked one stops reading at the cap. */
+const tooLarge = HttpServerResponse.text(`Too large: /mcp takes up to ${MAX_MCP_BODY} bytes.`, { status: 413 })
+
+/**
+ * 413 for a body its Content-Length says is over the cap, before it's read. A chunked one is read here up to the cap,
+ * and 413 too when it goes over; the request keeps the bytes read, so MCP's handler reads them, not the socket, again.
+ */
 const bodyCap = HttpRouter.middleware((httpEffect) =>
   Effect.flatMap(Effect.service(HttpServerRequest.HttpServerRequest), (request) =>
     Number(request.headers["content-length"] ?? 0) > MAX_MCP_BODY
-      ? Effect.succeed(HttpServerResponse.text(`Too large: /mcp takes up to ${MAX_MCP_BODY} bytes.`, { status: 413 }))
-      : Effect.provideService(httpEffect, HttpIncomingMessage.MaxBodySize, ByteSize.bytes(MAX_MCP_BODY)))
+      ? Effect.succeed(tooLarge)
+      : request.arrayBuffer.pipe(
+        Effect.matchEffect({
+          onFailure: (e) => e.reason._tag === "RequestParseError" && e.reason.reason === "BodyTooLarge" ? Effect.succeed(tooLarge) : httpEffect,
+          onSuccess: () => httpEffect,
+        }),
+        Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(MAX_MCP_BODY)),
+      ))
 ).layer
 
 /** Each MCP client's board: an in-process client sending its source, no project and no local files. */
