@@ -8,6 +8,7 @@ import { parseUnifiedDiff, type ParsedDiff } from "@cello/text/diff"
  * ANSI escape sequences: CSI (colours, cursor moves, line clears: ESC [ … letter), OSC (window titles,
  * links: ESC ] … BEL or ESC \), and the two-character ones (ESC followed by one character).
  */
+// oxlint-disable-next-line no-control-regex -- ESC is what an ANSI colour code starts with, and that's what this strips
 const ANSI = /\u001b\[[0-?]*[ -/]*[@-~]|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)|\u001b[@-Z\\-_]/g
 
 /** `text` without its ANSI escape codes. */

@@ -21,7 +21,9 @@ export const reloadedFor = (memory: TabMemory = browser): string | null => {
   try {
     const saved = memory.session().getItem(KEY)
     if (saved !== null) return saved
-  } catch {}
+  } catch {
+    // sessionStorage is blocked: window.name may still say.
+  }
   const name = memory.name.get()
   return name.startsWith(NAME_PREFIX) ? name.slice(NAME_PREFIX.length) : null
 }
@@ -31,7 +33,9 @@ export const rememberReload = (key: string, memory: TabMemory = browser): void =
   try {
     memory.session().setItem(KEY, key)
     return
-  } catch {}
+  } catch {
+    // sessionStorage is blocked: fall back to window.name.
+  }
   // Only take window.name when it's empty or already ours: a named window keeps its name.
   const name = memory.name.get()
   if (name === "" || name.startsWith(NAME_PREFIX)) memory.name.set(`${NAME_PREFIX}${key}`)

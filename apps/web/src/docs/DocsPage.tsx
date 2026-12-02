@@ -9,6 +9,7 @@ import { Centered } from "../app/Home.tsx"
 import { useBoard } from "../lib/hooks.ts"
 import { relativeTime } from "../lib/format.ts"
 import { KIND_LABELS, KindIcon } from "./kinds.tsx"
+import { isDocumentKind } from "./search.ts"
 
 const FILTERS: ReadonlyArray<{ value: DocumentKind | "all"; label: string }> = [
   { value: "all", label: "All" },
@@ -38,7 +39,7 @@ export function DocsPage() {
             aria-label="Kind"
             value={kind ?? "all"}
             onValueChange={(value) => {
-              if (value) void navigate({ search: (s) => ({ ...s, kind: value === "all" ? undefined : (value as DocumentKind) }) })
+              if (value) void navigate({ search: (s) => ({ ...s, kind: isDocumentKind(value) ? value : undefined }) })
             }}
           >
             {FILTERS.map((f) => (

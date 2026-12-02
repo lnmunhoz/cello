@@ -5,6 +5,7 @@
 import { YOU } from "@cello/client/activity"
 import type { BoardState } from "@cello/client/sync/applyEvents"
 import type { Option } from "@cello/ui"
+import type { SearchParams } from "../lib/searchParams.ts"
 
 export interface ActivitySearch {
   readonly source?: string
@@ -17,7 +18,7 @@ export const ALL = "all"
  * The Activity routes' `validateSearch`: a non-empty `source`, and nothing else. All and You read in any
  * case: All is no `source`, You is `YOU`.
  */
-export const parseActivitySearch = (search: Record<string, unknown>): ActivitySearch => {
+export const parseActivitySearch = (search: SearchParams): ActivitySearch => {
   const source = search["source"]
   if (typeof source !== "string" || source === "" || source.toLowerCase() === ALL) return {}
   return { source: source.toLowerCase() === YOU ? YOU : source }

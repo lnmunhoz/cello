@@ -57,7 +57,7 @@ export function AppShell() {
   const workspaceId = useWorkspaceId()
   const navigate = useNavigate()
   const location = useLocation()
-  const params = useParams({ strict: false }) as { projectKey?: string; number?: string }
+  const params = useParams({ strict: false })
   const [newProject, setNewProject] = useState(false)
   const [saved, setSaved] = useState(() => readSidebar(readStored(SIDEBAR_KEY)))
   const [width, resize] = useStoredWidth(SIDEBAR_WIDTH_KEY, SIDEBAR_WIDTH)

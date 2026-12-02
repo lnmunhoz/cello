@@ -20,13 +20,13 @@ const linkOf = (html: string) => html.match(/<a [^>]*>/)?.[0] ?? ""
 
 describe("TaskLink", () => {
   it("is a link to the task on its board that opens a card about it on hover or focus", () => {
-    const link = linkOf(renderToStaticMarkup(createElement(TaskLink, { taskKey: "THAI-96", children: "THAI-96" })))
+    const link = linkOf(renderToStaticMarkup(createElement(TaskLink, { taskKey: "THAI-96" }, "THAI-96")))
     expect(link).toContain('href="/THAI/96"')
     expect(link).toContain('data-slot="hover-card-trigger"')
   })
 
   it("preview={false}: a plain link, for a place that already shows the task (the card's own title, an Agents card)", () => {
-    const link = linkOf(renderToStaticMarkup(createElement(TaskLink, { taskKey: "THAI-96", preview: false, children: "THAI-96" })))
+    const link = linkOf(renderToStaticMarkup(createElement(TaskLink, { taskKey: "THAI-96", preview: false }, "THAI-96")))
     expect(link).toContain('href="/THAI/96"')
     expect(link).not.toContain("hover-card")
     expect(link).not.toContain("preview")

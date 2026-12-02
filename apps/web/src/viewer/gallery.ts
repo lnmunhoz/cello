@@ -20,7 +20,7 @@ export const zoomableItem = ({ zoomable, url, title = "", name, source }: Datase
 }
 
 /** The items of a gallery's elements (their datasets, in document order), and where the clicked one landed. */
-export const galleryOf = (entries: ReadonlyArray<Dataset>, clicked: number): { items: ModalItem[]; index: number } => {
+export const galleryOf = (entries: ReadonlyArray<Dataset>, clicked: number) => {
   const items: ModalItem[] = []
   let index = 0
   entries.forEach((entry, i) => {

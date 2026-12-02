@@ -6,11 +6,12 @@
 // panelBack.ts feeds it the router's history.
 import { dockedTaskPath, parseTaskPath } from "@cello/domain/taskKey"
 import { withoutViewer } from "./search.ts"
+import type { SearchParams } from "../lib/searchParams.ts"
 
 /** A place in the app: its path and its (parsed) search params. */
 export interface Spot {
   readonly pathname: string
-  readonly search: Readonly<Record<string, unknown>>
+  readonly search: SearchParams
 }
 
 /**

@@ -55,14 +55,14 @@ export const sectionsOf = (results: SearchResults | null, layout: BarLayout, sco
     if (hits.length === 0) return []
     return [{ id: "mentions", label: `Mentions ${results.key}`, hits: layout === "palette" ? hits.slice(0, 6) : hits, total }]
   }
-  const sections: Section[] = []
+  const sections: Array<Section & { readonly id: Exclude<Scope, "all"> }> = []
   for (const g of wanted) {
     const id = scopeOf(g.kind)
     const at = sections.findIndex((s) => s.id === id)
     if (at === -1) sections.push({ id, label: LABELS[id], hits: g.hits, total: g.total })
     else sections[at] = { ...sections[at]!, hits: [...sections[at]!.hits, ...g.hits], total: sections[at]!.total + g.total }
   }
-  return layout === "palette" ? sections.map((s) => ({ ...s, hits: s.hits.slice(0, PALETTE_CAP[s.id as Exclude<Scope, "all">]) })) : sections
+  return layout === "palette" ? sections.map((s) => ({ ...s, hits: s.hits.slice(0, PALETTE_CAP[s.id]) })) : sections
 }
 
 /** A hit's value in the list: unique across kinds. */

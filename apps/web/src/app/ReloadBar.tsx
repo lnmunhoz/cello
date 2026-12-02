@@ -23,13 +23,15 @@ export function ReloadBar() {
   const served = useServerBuild()?.web ?? null
   const [action, setAction] = useState<ReloadAction>("none")
   const [left, setLeft] = useState(NOTICE_SECONDS)
+  const [decidedFor, setDecidedFor] = useState<WebBuild | null | undefined>(undefined)
   const refresh = useAtomRefresh(serverBuildAtom)
 
-  // Each answer from the server decides afresh.
-  useEffect(() => {
+  // Each answer from the server decides afresh, during the render that brings it.
+  if (served !== decidedFor) {
+    setDecidedFor(served)
     setAction(reloadAction({ loaded: loadedBuild, served, editing: isEditing(), reloadedFor: reloadedFor() }))
     setLeft(NOTICE_SECONDS)
-  }, [served])
+  }
 
   // A lazy chunk of the old build that the new server no longer has (a diagram's renderer, say): ask
   // which build the server runs now.
@@ -39,10 +41,19 @@ export function ReloadBar() {
     return () => window.removeEventListener("vite:preloadError", ask)
   }, [refresh])
 
-  // The notice counts down; starting to type stops it and leaves the button.
+  // The notice counts down, then reloads, unless something is being edited by then; starting to type
+  // stops it and leaves the button. An effect: it runs a timer and listens on the document.
   useEffect(() => {
-    if (action !== "reload") return
-    const tick = setInterval(() => setLeft((n) => n - 1), 1000)
+    if (action !== "reload" || served === null) return
+    let n = NOTICE_SECONDS
+    const tick = setInterval(() => {
+      n -= 1
+      setLeft(n)
+      if (n > 0) return
+      clearInterval(tick)
+      if (isEditing()) setAction("offer")
+      else reloadInto(served)
+    }, 1000)
     const stop = () => {
       if (isEditing()) setAction("offer")
     }
@@ -53,13 +64,7 @@ export function ReloadBar() {
       document.removeEventListener("focusin", stop)
       document.removeEventListener("input", stop)
     }
-  }, [action])
-
-  useEffect(() => {
-    if (action !== "reload" || left > 0 || served === null) return
-    if (isEditing()) setAction("offer")
-    else reloadInto(served)
-  }, [action, left, served])
+  }, [action, served])
 
   if (action === "none" || served === null || loadedBuild === null) return null
   return (

@@ -28,7 +28,7 @@ export type ActionOutcome = "done" | "stay" | "projects" | "workspaces" | "new-t
 
 /** The project an action is about: the one on screen, else the workspace's first. */
 export const useCurrentProject = (board: BoardState | null, workspaceId: string | null): Project | null => {
-  const params = useParams({ strict: false }) as { projectKey?: string }
+  const params = useParams({ strict: false })
   const projects = board && workspaceId ? projectsOf(board, workspaceId) : []
   return projects.find((p) => p.key === params.projectKey?.toUpperCase()) ?? projects[0] ?? null
 }

@@ -61,7 +61,6 @@ const HEADING_CLASS: Record<DiffVariant, string> = {
  */
 export function DiffView({ diff, mode, label, variant = "panel" }: { diff: ParsedDiff; mode: "unified" | "split"; label: string; variant?: DiffVariant }) {
   const folded = foldedAtStart(diff.files)
-  let fileIndex = -1
   return (
     <div
       role="region"
@@ -79,7 +78,8 @@ export function DiffView({ diff, mode, label, variant = "panel" }: { diff: Parse
             </div>
           )
         }
-        fileIndex++
+        // parseUnifiedDiff puts the same file object in `parts` and `files`.
+        const fileIndex = diff.files.indexOf(part.file)
         return <FileSection key={`${fileIndex}:${part.file.path}`} file={part.file} startFolded={folded[fileIndex] ?? false} mode={mode} variant={variant} />
       })}
     </div>

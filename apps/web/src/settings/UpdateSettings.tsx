@@ -37,7 +37,7 @@ export function UpdateSettings({ state }: { state: UpdateState }) {
           <Switch checked={state.autoDownload} onCheckedChange={(on) => updateCommand({ kind: "auto-download", on })} />
         </label>
         <p className="mt-1 text-[13px] text-muted">
-          A new version's disk image downloads to your Downloads folder in the background, so Download opens it at once. Installing stays yours:
+          A new version&apos;s disk image downloads to your Downloads folder in the background, so Download opens it at once. Installing stays yours:
           drag Cello onto Applications.
         </p>
       </li>

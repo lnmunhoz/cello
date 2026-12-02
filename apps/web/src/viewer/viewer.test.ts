@@ -8,6 +8,7 @@ import {
   nextFrameState,
   openRoute,
   openTarget,
+  openTargetFrom,
   openTaskFrom,
   pageRef,
   releaseRef,
@@ -329,6 +330,23 @@ describe("openTaskFrom: what the board's window accepts from a page asking it to
     expect(openTaskFrom({ origin: ORIGIN, data: { type: "cello:open", key: "CEL-12" } }, ORIGIN)).toBeNull()
     for (const key of ["CEL", "../../settings", 12, null]) expect(openTaskFrom({ origin: ORIGIN, data: { type: "cello:task", key } }, ORIGIN)).toBeNull()
     expect(openTaskFrom({ origin: ORIGIN, data: null }, ORIGIN)).toBeNull()
+  })
+})
+
+describe("openTargetFrom: what the board's window accepts from a page asking it to open something", () => {
+  it("the URL and what the page knows about it, from the board's own origin", () => {
+    const item = { url: "/CEL/pages/notes", title: "Notes", kind: "text", name: "notes.md", place: "viewer" }
+    expect(openTargetFrom({ origin: ORIGIN, data: { type: "cello:open", item } }, ORIGIN)).toEqual(item)
+  })
+  it("drops a field it can't read, but still opens the URL", () => {
+    const item = { url: "/a.png", title: 12, kind: "pdf", name: null, place: "modal" }
+    expect(openTargetFrom({ origin: ORIGIN, data: { type: "cello:open", item } }, ORIGIN)).toEqual({ url: "/a.png" })
+  })
+  it("nothing from another origin, another kind of message, or without a URL", () => {
+    expect(openTargetFrom({ origin: "https://evil.dev", data: { type: "cello:open", item: { url: "/a" } } }, ORIGIN)).toBeNull()
+    expect(openTargetFrom({ origin: ORIGIN, data: { type: "cello:task", item: { url: "/a" } } }, ORIGIN)).toBeNull()
+    for (const item of [{ url: 12 }, {}, null, "/a"]) expect(openTargetFrom({ origin: ORIGIN, data: { type: "cello:open", item } }, ORIGIN)).toBeNull()
+    expect(openTargetFrom({ origin: ORIGIN, data: null }, ORIGIN)).toBeNull()
   })
 })
 

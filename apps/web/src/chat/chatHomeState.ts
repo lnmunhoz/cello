@@ -9,6 +9,7 @@ import type { Status } from "@cello/contract/entities"
 import type { ApprovalRequested, ChatItem } from "@cello/domain/chat"
 import { formatTaskKey, isValidProjectKey, parseTaskKey } from "@cello/domain/taskKey"
 import type { WidthRule } from "@cello/ui"
+import type { SearchParams } from "../lib/searchParams.ts"
 
 export type DockedBoardView = "list" | "board"
 
@@ -26,7 +27,7 @@ export interface ChatRouteSearch {
 }
 
 /** Validates `/chat?project=KEY` and `/chat/$sessionId?project=KEY`: keeps only a valid project key, uppercased. */
-export const parseChatSearch = (search: Record<string, unknown>): ChatRouteSearch => {
+export const parseChatSearch = (search: SearchParams): ChatRouteSearch => {
   if (typeof search.project !== "string") return {}
   const key = search.project.trim().toUpperCase()
   return isValidProjectKey(key) ? { project: key } : {}
@@ -183,8 +184,8 @@ export const dockedFolds = (
   groups: ReadonlyArray<ListGroup>,
   chosen: Readonly<Record<string, boolean>>,
   touchedKeys: ReadonlySet<string>,
-): Readonly<Record<string, boolean>> => ({
-  ...Object.fromEntries(groups.filter((g) => holdsTouched(g, touchedKeys)).map((g) => [g.status.id, false])),
+) => ({
+  ...Object.fromEntries(groups.flatMap((g) => (holdsTouched(g, touchedKeys) ? [[g.status.id, false] as const] : []))),
   ...chosen,
 })
 

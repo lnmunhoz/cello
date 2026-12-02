@@ -3,7 +3,7 @@ import { isBackPanelTarget } from "./panelBack.ts"
 import { backOf, closeMove, isHop, MAX_HOPS, MAX_SCROLLS, recordMove, rememberScroll, sameSpot, sideOf, type Hops, type Spot } from "./panelHistory.ts"
 
 const board: Spot = { pathname: "/FE/issues", search: {} }
-const task = (n: number, search: Record<string, unknown> = {}): Spot => ({ pathname: `/FE/${n}`, search })
+const task = (n: number, search: Spot["search"] = {}): Spot => ({ pathname: `/FE/${n}`, search })
 const PAGE = "/FE/pages/saved-library"
 /** Task 73 in the main area, its page in the side panel. */
 const taskWithPage = task(73, { viewer: PAGE })

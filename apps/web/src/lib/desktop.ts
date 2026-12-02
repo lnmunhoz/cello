@@ -33,7 +33,7 @@ export interface CelloDesktop {
    */
   onAppNotice?(listener: (notice: DesktopAppNotice | null) => void): () => void
   /** Quits and starts the app again, from /Applications when it ran from another copy. */
-  restartApp?(): void
+  readonly restartApp?: () => void
   /** The app's update check (CEL-140); missing in desktop builds before it. */
   readonly updates?: DesktopUpdates
   /** Settings → Board: the data folder and port the app's server uses (CEL-149); missing in desktop builds before it. */
@@ -123,8 +123,10 @@ export interface OpenMessage {
 
 /** The image modal, for an image link: just that image, the focus going back to what was clicked. */
 const showInModal = (item: ViewerItem) => {
-  const active = globalThis.document?.activeElement as HTMLElement | null | undefined
-  openImageModal([{ url: item.url, title: item.title }], 0, active?.focus ? active : null)
+  // No document outside a browser (the unit tests), so no HTMLElement either: it's checked first.
+  const active = globalThis.document?.activeElement
+  // oxlint-disable-next-line @nkzw/no-instanceof -- a DOM node in the page's own realm, where instanceof is the check
+  openImageModal([{ url: item.url, title: item.title }], 0, active !== undefined && active instanceof HTMLElement ? active : null)
 }
 
 /**

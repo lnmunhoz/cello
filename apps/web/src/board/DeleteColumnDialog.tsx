@@ -90,7 +90,7 @@ export function DeleteColumnDialog({
     >
       <DialogContent size="sm">
         {status ? (
-          <form onSubmit={submit} className="flex flex-col gap-4">
+          <form onSubmit={(e) => void submit(e)} className="flex flex-col gap-4">
             <div className="flex flex-col gap-1">
               <DialogTitle>Delete {status.name}?</DialogTitle>
               {taskSummary ? (

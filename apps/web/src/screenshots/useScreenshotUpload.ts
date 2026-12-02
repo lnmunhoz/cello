@@ -17,7 +17,7 @@ export const useScreenshotUpload = (url: string) => {
       try {
         onUploaded(await uploadScreenshot(url, files[index]!, name))
       } catch (error) {
-        toast.error((error as Error).message)
+        toast.error(error instanceof Error ? error.message : String(error))
       } finally {
         setUploading((n) => n - 1)
       }

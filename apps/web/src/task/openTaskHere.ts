@@ -8,6 +8,7 @@ import type { RegisteredRouter } from "@tanstack/react-router"
 import { parseActivitySearch } from "../activity/source.ts"
 import { openInPanel } from "../lib/desktop.ts"
 import { taskOpenFrom, taskViewerPath } from "../viewer/viewer.ts"
+import type { SearchParams } from "../lib/searchParams.ts"
 
 /**
  * When a task created from ⌘K or a milestone's Add a task lands in a hidden column (Backlog, CEL-234),
@@ -44,7 +45,7 @@ export const openTaskHere = (
       void router.navigate({
         to: "/$projectKey/activity/$number",
         params: { projectKey, number },
-        search: { ...parseActivitySearch(router.state.location.search as Record<string, unknown>), ...(comment ? { comment } : {}) },
+        search: { ...parseActivitySearch(router.state.location.search as SearchParams), ...(comment ? { comment } : {}) },
       })
       return
     case "milestone":

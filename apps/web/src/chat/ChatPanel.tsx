@@ -69,7 +69,7 @@ export function ChatPanel({
   const workspaceId = useWorkspaceId()
   const viewerItem = useViewerItem()
   const navigate = useNavigate()
-  const params = useParams({ strict: false }) as { projectKey?: string; number?: string }
+  const params = useParams({ strict: false })
   const [draft, setDraft] = useState("")
   const [scrollTrigger, setScrollTrigger] = useState(0)
   // Default to the board page's project; reset only when the route's project key changes (case-insensitively).
@@ -119,6 +119,7 @@ export function ChatPanel({
     if (!running) return
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return
+      // oxlint-disable-next-line @nkzw/no-instanceof -- a DOM node in the page's own realm, where instanceof is the check
       const target = e.target instanceof Node ? e.target : null
       if (!chatTakesEscape(target, panelRef.current, document)) return
       e.preventDefault()

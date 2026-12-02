@@ -7,6 +7,7 @@ import { shortUrl } from "@cello/text/linkify"
 import { parseTaskKey, parseTaskPath, taskPath } from "@cello/domain/taskKey"
 import { parseVersion } from "@cello/release/updates"
 import type { WidthRule } from "@cello/ui"
+import * as Predicate from "effect/Predicate"
 import type { CelloDesktop } from "../lib/desktop.ts"
 
 /**
@@ -223,9 +224,27 @@ export const taskOpenFrom = (pathname: string, task: { readonly projectKey: stri
 
 /** The task a message asks the board's window to open: only a well-formed key, only from the board's own origin. */
 export const openTaskFrom = (message: { readonly origin: string; readonly data: unknown }, origin: string): { projectKey: string; number: number } | null => {
-  const data = message.data as Partial<OpenTaskMessage> | null
-  if (message.origin !== origin || data?.type !== "cello:task" || typeof data.key !== "string") return null
-  return parseTaskKey(data.key)
+  const { data } = message
+  if (message.origin !== origin || !Predicate.hasProperty(data, "type") || data.type !== "cello:task") return null
+  return Predicate.hasProperty(data, "key") && typeof data.key === "string" ? parseTaskKey(data.key) : null
+}
+
+/** What a message (lib/desktop.ts's OpenMessage) asks the board's window to open: only from its own origin, and only with a URL; a field it can't read is dropped. */
+export const openTargetFrom = (message: { readonly origin: string; readonly data: unknown }, origin: string): OpenTarget | null => {
+  const { data } = message
+  if (message.origin !== origin || !Predicate.hasProperty(data, "type") || data.type !== "cello:open" || !Predicate.hasProperty(data, "item")) return null
+  const { item } = data
+  if (!Predicate.hasProperty(item, "url") || typeof item.url !== "string") return null
+  const title = Predicate.hasProperty(item, "title") ? item.title : undefined
+  const kind = Predicate.hasProperty(item, "kind") ? item.kind : undefined
+  const name = Predicate.hasProperty(item, "name") ? item.name : undefined
+  return {
+    url: item.url,
+    title: typeof title === "string" ? title : undefined,
+    kind: kind === "image" || kind === "video" || kind === "text" ? kind : undefined,
+    name: typeof name === "string" ? name : undefined,
+    place: Predicate.hasProperty(item, "place") && item.place === "viewer" ? "viewer" : undefined,
+  }
 }
 
 

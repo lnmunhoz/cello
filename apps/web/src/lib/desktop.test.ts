@@ -5,9 +5,20 @@ import { closeViewer, viewerItem } from "../viewer/store.ts"
 import { bridgeAtom, openInPanel, openTask } from "./desktop.ts"
 
 const ORIGIN = "http://localhost:4747"
+type Fn = ReturnType<typeof vi.fn>
+/** As much of a window as desktop.ts reads. */
+interface StubWindow {
+  location: { readonly origin: string; readonly search: string }
+  open?: Fn
+  parent?: { readonly postMessage: Fn }
+  celloDesktop?: { readonly isDesktop: boolean; readonly openPanel: Fn; readonly closePanel: Fn }
+  self?: StubWindow
+  top?: StubWindow | StubWindow["parent"]
+}
+
 /** A top-level page on the board's origin, plus whatever the test adds. */
-const stubWindow = (extra: object = {}) => {
-  const win: Record<string, unknown> = { location: { origin: ORIGIN, search: "" }, open: vi.fn(), ...extra }
+const stubWindow = (extra: Partial<StubWindow> = {}) => {
+  const win: StubWindow = { location: { origin: ORIGIN, search: "" }, open: vi.fn(), ...extra }
   win.self = win
   win.top = win
   vi.stubGlobal("window", win)
@@ -53,7 +64,7 @@ describe("openInPanel", () => {
 
   it("from a Cello page framed in the viewer, asks the board's window to open it", () => {
     const postMessage = vi.fn()
-    const win: Record<string, unknown> = { location: { origin: ORIGIN, search: "?embed=1" }, parent: { postMessage } }
+    const win: StubWindow = { location: { origin: ORIGIN, search: "?embed=1" }, parent: { postMessage } }
     win.self = win
     win.top = win.parent
     vi.stubGlobal("window", win)
@@ -82,7 +93,7 @@ describe("openTask", () => {
 
   it("from a Cello page framed in the viewer, asks the board's window to open it", () => {
     const postMessage = vi.fn()
-    const win: Record<string, unknown> = { location: { origin: ORIGIN, search: "?embed=1" }, parent: { postMessage } }
+    const win: StubWindow = { location: { origin: ORIGIN, search: "?embed=1" }, parent: { postMessage } }
     win.self = win
     win.top = win.parent
     vi.stubGlobal("window", win)

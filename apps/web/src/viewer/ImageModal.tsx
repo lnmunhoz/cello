@@ -43,7 +43,7 @@ function Content({ state }: { state: ImageModalState }) {
   const zoom = useZoom(key)
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return
-    const action = KEYS[e.key]
+    const action = KEYS.get(e.key)
     if (!action) return
     e.preventDefault()
     if (action === "previous") stepImage(-1)
@@ -112,14 +112,14 @@ function Content({ state }: { state: ImageModalState }) {
   )
 }
 
-const KEYS: Record<string, "previous" | "next" | "in" | "out" | "fit"> = {
-  ArrowLeft: "previous",
-  ArrowRight: "next",
-  "+": "in",
-  "=": "in",
-  "-": "out",
-  "0": "fit",
-}
+const KEYS = new Map<string, "previous" | "next" | "in" | "out" | "fit">([
+  ["ArrowLeft", "previous"],
+  ["ArrowRight", "next"],
+  ["+", "in"],
+  ["=", "in"],
+  ["-", "out"],
+  ["0", "fit"],
+])
 
 function Step({ side, disabled }: { side: "previous" | "next"; disabled: boolean }) {
   const Icon = side === "previous" ? ChevronLeftIcon : ChevronRightIcon

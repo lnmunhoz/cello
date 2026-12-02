@@ -5,7 +5,7 @@ import { useState, type ReactNode } from "react"
 import { copyText } from "../lib/clipboard.ts"
 import { useElementWidth } from "../lib/useElementWidth.ts"
 import { DiffSummary, DiffView } from "./DiffView.tsx"
-import { canSplit, inlineControls, shownMode, type DiffMode } from "./rules.ts"
+import { canSplit, inlineControls, isDiffMode, shownMode, type DiffMode } from "./rules.ts"
 
 /**
  * A diff with its "Show as" choice: Unified, Split or Raw. Split is offered only while this view is wide
@@ -31,7 +31,7 @@ export function DiffText(props: DiffTextProps) {
     <div ref={measure} {...(inline ? { "data-diff-block": "" } : {})} className={inline ? "overflow-hidden rounded-md border border-line" : "flex min-h-0 flex-1 flex-col"}>
       <DiffSummary diff={diff}>
         {controls.showAs ? (
-          <SegmentedControl size="sm" aria-label="Show as" value={mode} onValueChange={(value) => value && setChosen(value as DiffMode)}>
+          <SegmentedControl size="sm" aria-label="Show as" value={mode} onValueChange={(value) => isDiffMode(value) && setChosen(value)}>
             <SegmentedControlItem value="unified">Unified</SegmentedControlItem>
             {controls.split ? <SegmentedControlItem value="split">Split</SegmentedControlItem> : null}
             <SegmentedControlItem value="raw">Raw</SegmentedControlItem>

@@ -183,6 +183,7 @@ export function ChatThread({
                   </div>
                 )
             }
+            return block satisfies never
           })}
 
           {state.openCard !== null ? (

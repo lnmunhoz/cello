@@ -96,7 +96,7 @@ export const actionSpecs = (ctx: ActionContext): ActionSpec[] => {
  */
 export const matchActions = (specs: ReadonlyArray<ActionSpec>, query: string): Array<ActionSpec & { readonly titleRanges: ReadonlyArray<Range> }> => {
   const terms = searchTerms(query.replace(/^\s*>/, ""))
-  return specs.filter((a) => matchesAll([a.label, ...a.keywords], terms)).map((a) => ({ ...a, titleRanges: wordPrefixRanges(a.label, terms) }))
+  return specs.flatMap((a) => (matchesAll([a.label, ...a.keywords], terms) ? [{ ...a, titleRanges: wordPrefixRanges(a.label, terms) }] : []))
 }
 
 /** `>` first: only actions, no search. */

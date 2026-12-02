@@ -4,13 +4,14 @@
 // theme changes. A rendered diagram is a button that opens it in the image modal (`useDiagram` draws
 // the modal's copy), with the other images and diagrams of its page or packet.
 import { ImageButton } from "@cello/ui"
+import type * as MermaidModule from "mermaid"
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react"
 import { openGallery, zoomable } from "../viewer/gallery.ts"
 import { diagramTitle } from "./diagram.ts"
 import { backgroundOf, mermaidConfig } from "./mermaidConfig.ts"
 import { RenderSkipped, renderQueue } from "./renderQueue.ts"
 
-type MermaidApi = (typeof import("mermaid"))["default"]
+type MermaidApi = typeof MermaidModule.default
 
 let library: Promise<MermaidApi> | null = null
 let renders = 0
@@ -84,6 +85,7 @@ export function useDiagram(source: string, surface: RefObject<HTMLElement | null
     renderDiagram(source, dark, backgroundOf(backgroundsFrom(surface.current), dark ? "#1c1c1f" : "#ffffff"), () => current).then(
       (svg) => current && setRendered({ svg, title: diagramTitle(firstLabel(svg)), theme }),
       (error: unknown) =>
+        // oxlint-disable-next-line @nkzw/no-instanceof -- RenderSkipped is this folder's own Error subclass; the rule only lets names ending in "Error" through
         current && !(error instanceof RenderSkipped) && setRendered({ error: error instanceof Error ? error.message : String(error), theme }),
     )
     return () => {

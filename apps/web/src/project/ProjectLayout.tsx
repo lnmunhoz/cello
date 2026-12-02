@@ -2,7 +2,7 @@ import { documentBySlug } from "@cello/client/sync/documents"
 import { projectByKey, taskByKey } from "@cello/client/sync/selectors"
 import { ProjectDot, widthTrack, withSibling } from "@cello/ui"
 import { Outlet, useMatch, useParams, useSearch } from "@tanstack/react-router"
-import { useContext, type CSSProperties, type ReactNode } from "react"
+import { useContext, type ReactNode } from "react"
 import { parseActivitySearch } from "../activity/source.ts"
 import { ChatPanelContext } from "../app/AppShell.tsx"
 import { Breadcrumb, type Crumb } from "../app/Breadcrumb.tsx"
@@ -28,8 +28,9 @@ import { projectColumns } from "./columns.ts"
  * full-height column beside the board, on the side you chose: left of it, or between it and the task.
  */
 export function ProjectLayout() {
-  const params = useParams({ strict: false }) as { projectKey: string; number?: string; slug?: string; milestoneId?: string }
-  const { projectKey, slug, milestoneId } = params
+  const { projectKey } = useParams({ from: "/$projectKey" })
+  const params = useParams({ strict: false })
+  const { slug, milestoneId } = params
   // Only a number is a task; anything else there (`/CEL/demo.mp4`) is the router's Not found.
   const number = params.number !== undefined && /^\d+$/.test(params.number) ? params.number : undefined
   const board = useBoard()
@@ -60,16 +61,14 @@ export function ProjectLayout() {
   const grid = (header: ReactNode) => (
     <div
       className="grid min-h-0 flex-1 grid-cols-(--columns) grid-rows-[auto_auto_minmax(0,1fr)] md:grid-cols-(--columns-wide)"
-      style={
-        {
-          "--columns": columns.narrow,
-          "--columns-wide": columns.wide,
-          "--board-column": columns.board,
-          "--task-column": columns.task,
-          ...(chatShown ? { "--chat-panel-width": widthTrack(chatWidth, chatRule) } : {}),
-          ...(docked ? { "--task-panel-width": widthTrack(width, taskRule) } : {}),
-        } as CSSProperties
-      }
+      style={{
+        "--columns": columns.narrow,
+        "--columns-wide": columns.wide,
+        "--board-column": columns.board,
+        "--task-column": columns.task,
+        ...(chatShown ? { "--chat-panel-width": widthTrack(chatWidth, chatRule) } : {}),
+        ...(docked ? { "--task-panel-width": widthTrack(width, taskRule) } : {}),
+      }}
     >
       {header ? <div className="col-start-(--board-column) row-span-2 row-start-1 flex min-w-0 flex-col">{header}</div> : null}
       <div data-project-page="" className="col-start-(--board-column) row-start-3 flex min-h-0 min-w-0 flex-col">

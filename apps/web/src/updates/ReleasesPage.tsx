@@ -83,7 +83,7 @@ function NotInApp() {
       <div className="flex flex-col items-center gap-2 text-center">
         <p>Releases and updates show in the Cello app for Mac.</p>
         <a href={GITHUB_RELEASES} target="_blank" rel="noreferrer" className="font-medium text-ink hover:underline">
-          See Cello's releases on GitHub →
+          See Cello&apos;s releases on GitHub →
         </a>
       </div>
     </Centered>

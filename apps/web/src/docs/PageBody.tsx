@@ -42,7 +42,7 @@ export function PageBody({
               <span
                 key={flash.version}
                 className="page-flash"
-                style={{ "--flash": flash.color } as React.CSSProperties}
+                style={{ "--flash": flash.color }}
                 aria-hidden="true"
                 onAnimationEnd={() => onFlashEnd(block.id)}
               />

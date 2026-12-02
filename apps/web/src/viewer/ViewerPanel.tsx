@@ -18,6 +18,7 @@ import {
   Maximize2Icon,
   SquareArrowOutUpRightIcon,
   XIcon,
+  type LucideIcon,
 } from "lucide-react"
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type SyntheticEvent } from "react"
 import { StatusIcon } from "../components/StatusIcon.tsx"
@@ -26,7 +27,7 @@ import type { ParsedDiff } from "@cello/text/diff"
 import { DiffText } from "../diff/DiffText.tsx"
 import { PageBody } from "../docs/PageBody.tsx"
 import { DocumentReader } from "../docs/PageReader.tsx"
-import { openInPanel, type OpenMessage } from "../lib/desktop.ts"
+import { openInPanel } from "../lib/desktop.ts"
 import { popupTakesEscape } from "../lib/escape.ts"
 import { useBoard, useKeyedTask, useProjectKeys } from "../lib/hooks.ts"
 import { useStored } from "../lib/storage.ts"
@@ -45,6 +46,7 @@ import {
   FRAME_TIMEOUT_MS,
   fullPageHref,
   nextFrameState,
+  openTargetFrom,
   openTaskFrom,
   pageRef,
   refusesFraming,
@@ -86,18 +88,11 @@ export function ViewerPanel() {
       if (e.source !== null && [...frames].some((frame) => frame.contentWindow === e.source)) markPanelClick()
       const task = openTaskFrom(e, location.origin)
       if (task) return openTaskHere(router, task)
-      const data = e.data as Partial<OpenMessage> | null
-      if (e.origin !== location.origin || data?.type !== "cello:open" || typeof data.item?.url !== "string") return
-      const { url, title, kind, name, place } = data.item
-      const linked = taskOfHref(url, location.origin)
+      const target = openTargetFrom(e, location.origin)
+      if (target === null) return
+      const linked = taskOfHref(target.url, location.origin)
       if (linked) return openOnBoard(linked)
-      openInPanel({
-        url,
-        title: typeof title === "string" ? title : undefined,
-        kind: kind === "image" || kind === "video" || kind === "text" ? kind : undefined,
-        name: typeof name === "string" ? name : undefined,
-        place: place === "viewer" ? place : undefined,
-      })
+      openInPanel(target)
     }
     window.addEventListener("message", onMessage)
     return () => window.removeEventListener("message", onMessage)
@@ -108,12 +103,13 @@ export function ViewerPanel() {
 /** Esc closes the viewer, unless you're typing or a dialog, menu or hover card is open (Esc closes that first). */
 const closesOnEscape = (e: KeyboardEvent, doc: Document) => {
   if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return false
-  const target = e.target as HTMLElement | null
+  // oxlint-disable-next-line @nkzw/no-instanceof -- a DOM node in the page's own realm, where instanceof is the check
+  const target = e.target instanceof HTMLElement ? e.target : null
   if (target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target?.tagName ?? "")) return false
   return !popupTakesEscape(doc)
 }
 
-const KIND_ICON = { image: ImageIcon, video: FilmIcon, text: FileCodeIcon, page: FileTextIcon, external: GlobeIcon } satisfies Record<ViewerKind, unknown>
+const KIND_ICON = { image: ImageIcon, video: FilmIcon, text: FileCodeIcon, page: FileTextIcon, external: GlobeIcon } satisfies Record<ViewerKind, LucideIcon>
 
 /** A document's own title, live from the board, for the header (a `cello://open` link names only its address). */
 const useDocumentTitle = (item: ViewerItem | null): string | undefined => {
@@ -173,6 +169,7 @@ function Viewer({ item }: { item: ViewerItem }) {
   // Focus moves into the viewer (it may cover what you clicked), and back when it closes.
   useEffect(() => {
     const el = ref.current
+    // oxlint-disable-next-line @nkzw/no-instanceof -- a DOM node in the page's own realm, where instanceof is the check
     const before = document.activeElement instanceof HTMLElement ? document.activeElement : null
     el?.focus({ preventScroll: true })
     return () => {
@@ -326,7 +323,9 @@ const closeOnEscapeIn = (e: SyntheticEvent<HTMLIFrameElement>) => {
     frame?.addEventListener("keydown", (k) => {
       if (closesOnEscape(k, frame.document)) closeViewer()
     })
-  } catch {}
+  } catch {
+    // Another origin's page: its keys can't be listened to, and Esc on the board still closes the viewer.
+  }
 }
 
 /**
@@ -379,25 +378,28 @@ type TextFile =
 function TextView({ item }: { item: ViewerItem }) {
   const [file, setFile] = useState<TextFile>({ state: "loading" })
   const projectKeys = useProjectKeys()
+  const { url, title, kind, name } = item
 
+  // An effect: it fetches the file. The item is read from the URL on each render, so it's rebuilt here from
+  // the fields that name the file, and it's the same file while these are.
   useEffect(() => {
+    const shownItem: ViewerItem = { url, title, kind, ...(name === undefined ? {} : { name }) }
     const request = new AbortController()
-    fetch(item.url, { signal: request.signal })
+    fetch(url, { signal: request.signal })
       .then(async (response) => {
         if (!response.ok) throw new Error(`HTTP ${response.status}`)
         const mime = response.headers.get("content-type")
         const media = mime?.startsWith("image/") ? "image" : mime?.startsWith("video/") ? "video" : null
-        if (media) return showInViewer({ ...item, kind: media }, { replace: true })
+        if (media) return showInViewer({ ...shownItem, kind: media }, { replace: true })
         const read = response.body ? await readShown(response.body) : { text: await response.text(), clipped: false }
-        const diff = asDiff(textFormat(mime, nameOf(item)), read.text)
+        const diff = asDiff(textFormat(mime, nameOf(shownItem)), read.text)
         setFile({ state: "shown", ...read, mime, diff })
       })
       .catch(() => {
         if (!request.signal.aborted) setFile({ state: "failed" })
       })
     return () => request.abort()
-    // The item is read from the URL on each render; it's the same file while these are.
-  }, [item.url, item.kind, item.name, item.title])
+  }, [url, title, kind, name])
 
   // A `.diff` that doesn't parse is plain text, as any other file.
   const textKind = file.state === "shown" ? textFormat(file.mime, nameOf(item)) : "plain"
@@ -477,7 +479,7 @@ function ExternalView({ item }: { item: ViewerItem }) {
   return (
     <>
       <p className="flex shrink-0 items-center gap-3 border-b border-line bg-sunken py-1.5 pr-2 pl-4 text-xs text-muted">
-        <span className="min-w-0 flex-1">Blank? Some sites can't be shown inside Cello.</span>
+        <span className="min-w-0 flex-1">Blank? Some sites can’t be shown inside Cello.</span>
         <ButtonLink href={item.url} variant="secondary" size="sm">
           Open in browser
         </ButtonLink>
@@ -503,7 +505,7 @@ function FrameFallback({ item }: { item: ViewerItem }) {
           <GlobeLockIcon aria-hidden className="size-5" />
         </span>
         <div className="flex flex-col gap-1">
-          <h3 className="text-[15px] font-semibold text-ink">This site can't be shown inside Cello</h3>
+          <h3 className="text-[15px] font-semibold text-ink">This site can’t be shown inside Cello</h3>
           <p className="text-[13px] text-muted">
             <span className="font-medium text-ink">{host}</span>{" "}
             {refusesFraming(item.url) ? "doesn't allow other apps to show its pages." : "didn't load in the viewer."}

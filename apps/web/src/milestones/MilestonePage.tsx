@@ -40,11 +40,13 @@ const NONE = "none"
  * Everything comes from the board's own tasks, so it follows cards as they move.
  */
 export function MilestonePage() {
-  const { projectKey, milestoneId, number } = useParams({ strict: false }) as { projectKey: string; milestoneId: string; number?: string }
+  const { projectKey } = useParams({ from: "/$projectKey" })
+  const { milestoneId, number } = useParams({ strict: false })
   const board = useBoard()
   const workspaceId = useWorkspaceId()
   const project = board ? projectByKey(board, projectKey) : undefined
-  if (!board || !workspaceId || !project) return <Centered>Loading…</Centered>
+  // milestoneId is always there: this page renders only on the milestone routes.
+  if (!board || !workspaceId || !project || milestoneId === undefined) return <Centered>Loading…</Centered>
   const milestone = milestoneId === NONE ? null : board.milestones[milestoneId]
   if (milestone === undefined || (milestone !== null && milestone.projectId !== project.id)) {
     return <NotFound title={`No milestone here in ${project.key}`} projectKey={project.key} />

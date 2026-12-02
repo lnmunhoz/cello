@@ -72,7 +72,7 @@ export function NewProjectDialog({ open, onOpenChange, workspaceId }: { open: bo
           <DialogTitle>New project</DialogTitle>
           <DialogDescription>A project is one product, usually one repository, with its own task key.</DialogDescription>
         </div>
-        <form onSubmit={submit} className="flex flex-col gap-4">
+        <form onSubmit={(e) => void submit(e)} className="flex flex-col gap-4">
           <div className="flex items-end gap-2">
             <div className="flex-1">
               <Field label="Name" error={submitted && name.trim() === "" ? "Give it a name" : undefined}>

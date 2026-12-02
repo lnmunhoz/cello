@@ -24,6 +24,7 @@ import { isEmbedded } from "../viewer/viewer.ts"
 import { AppShell, EmbeddedShell } from "./AppShell.tsx"
 import { Home } from "./Home.tsx"
 import { RouteNotFound } from "./NotFound.tsx"
+import type { SearchParams } from "../lib/searchParams.ts"
 
 // Inside a panel (the viewer's iframe, the desktop app's native panel), pages show without the sidebar,
 // and every navigation keeps `?embed` (so their task keys still open the task in the main window).
@@ -31,7 +32,7 @@ const embedded = isEmbedded({ self: window.self, top: window.top, search: window
 // `?viewer=…` (CEL-117): what the side panel shows, on any route; navigations drop it unless they keep it.
 const root = createRootRoute({
   component: embedded ? EmbeddedShell : AppShell,
-  validateSearch: (search: Record<string, unknown>) => ({ ...embedSearch.validateSearch(search), ...parseViewerSearch(search) }),
+  validateSearch: (search: SearchParams) => ({ ...embedSearch.validateSearch(search), ...parseViewerSearch(search) }),
   search: embedSearch.search,
 })
 
@@ -43,7 +44,7 @@ const settings = createRoute({
   component: Settings,
   validateSearch: parseSettingsSearch,
   beforeLoad: ({ search }) => {
-    if (search.project) throw redirect({ to: "/$projectKey/settings", params: { projectKey: search.project }, replace: true })
+    if (search.project) redirect({ to: "/$projectKey/settings", params: { projectKey: search.project }, replace: true, throw: true })
   },
 })
 // Settings → Builds (CEL-50). Static routes win over `$projectKey`; each top-level word is reserved as a
@@ -85,9 +86,9 @@ const activityTask = createRoute({
   getParentRoute: () => project,
   path: "activity/$number",
   component: ActivityPage,
-  validateSearch: (search: Record<string, unknown>) => ({ ...parseActivitySearch(search), ...parseTaskSearch(search) }),
+  validateSearch: (search: SearchParams) => ({ ...parseActivitySearch(search), ...parseTaskSearch(search) }),
   beforeLoad: ({ params }) => {
-    if (!/^\d+$/.test(params.number)) throw notFound()
+    if (!/^\d+$/.test(params.number)) notFound({ throw: true })
   },
 })
 // A project's own settings (CEL-164): its labels.
@@ -100,7 +101,7 @@ const task = createRoute({
   validateSearch: parseTaskSearch,
   // Only numbers are tasks; anything else here (`/CEL/demo.mp4`) is an address with nothing at it.
   beforeLoad: ({ params }) => {
-    if (!/^\d+$/.test(params.number)) throw notFound()
+    if (!/^\d+$/.test(params.number)) notFound({ throw: true })
   },
 })
 
@@ -114,7 +115,7 @@ const milestoneTask = createRoute({
   component: MilestonePage,
   validateSearch: parseTaskSearch,
   beforeLoad: ({ params }) => {
-    if (!/^\d+$/.test(params.number)) throw notFound()
+    if (!/^\d+$/.test(params.number)) notFound({ throw: true })
   },
 })
 

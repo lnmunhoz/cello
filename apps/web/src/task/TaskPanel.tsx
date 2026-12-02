@@ -1,13 +1,13 @@
 import type { BoardState } from "@cello/client/sync/applyEvents"
 import { boardColumns, placement, projectByKey, statusesOf, taskByKey } from "@cello/client/sync/selectors"
-import type { Priority, Project, Task } from "@cello/contract/entities"
+import { Priority, type Project, type Task } from "@cello/contract/entities"
+import * as Schema from "effect/Schema"
 import { Button, Input, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, ResizeHandle, Select, Tabs, TabsList, TabsPanel, TabsTab, Textarea, useShortcut, type WidthRule } from "@cello/ui"
 import { exitMotion } from "@cello/ui/motion"
 import { useAtomSet } from "@effect/atom-react"
 import { useMatch, useNavigate, useParams, useSearch } from "@tanstack/react-router"
 import { ChevronRightIcon, Maximize2Icon, Minimize2Icon, MoreHorizontalIcon, XIcon } from "lucide-react"
-import { useEffect, useRef, useState } from "react"
-import type { ActivitySearch } from "../activity/source.ts"
+import { useEffect, useEffectEvent, useRef, useState } from "react"
 import { NotFound } from "../app/NotFound.tsx"
 import { NARROW_WIDTH } from "../app/sidebarState.ts"
 import { isOptimisticStatus } from "../board/columns.ts"
@@ -28,10 +28,10 @@ import { COPY_KEY_SHORTCUT, taskForAgent } from "./copy.ts"
 import { History } from "./History.tsx"
 import { MilestonePicker } from "./MilestonePicker.tsx"
 import { TaskPages } from "./TaskPages.tsx"
-import { searchForView, TASK_PANEL_WIDTH, TASK_VIEW_SHORTCUT, taskPlacement, taskViewOf, viewToggle, type TaskPlacement, type TaskSearch, type TaskView } from "./view.ts"
+import { searchForView, TASK_PANEL_WIDTH, TASK_VIEW_SHORTCUT, taskPlacement, taskViewOf, viewToggle, type TaskPlacement, type TaskView } from "./view.ts"
 
 /** How the open task shows (`?view=full`, view.ts); the board and the list hide behind a full page. */
-export const useTaskView = (): TaskView => taskViewOf(useSearch({ strict: false }) as TaskSearch)
+export const useTaskView = (): TaskView => taskViewOf(useSearch({ strict: false }))
 
 /** Where the open task sits (view.ts's `taskPlacement`): it follows the view, whether the viewer is open and whether the window is narrow. */
 export const useTaskPlacement = (taskOpen: boolean): TaskPlacement =>
@@ -72,7 +72,7 @@ export function TaskPanel({
   const navigate = useNavigate()
   const view = useTaskView()
   // Opened at a comment from ⌘K (`?comment=<id>`, CEL-43).
-  const { comment } = useSearch({ strict: false }) as TaskSearch
+  const { comment } = useSearch({ strict: false })
   // With the viewer open the task moves to the main area, the viewer beside it; closing the viewer
   // docks it again. In a narrow window the viewer covers it instead. It's one element either way, so
   // scroll and drafts stay.
@@ -83,9 +83,9 @@ export function TaskPanel({
   const narrow = useMediaQuery(`(max-width: ${NARROW_WIDTH - 1}px)`)
   // Opened from a milestone's page (CEL-132), closing goes back to it; from the Activity tab (CEL-45), to it
   // with its filter; otherwise to the Issues tab.
-  const { milestoneId } = useParams({ strict: false }) as { milestoneId?: string }
+  const { milestoneId } = useParams({ strict: false })
   const fromActivity = useMatch({ from: "/$projectKey/activity/$number", shouldThrow: false }) !== undefined
-  const { source } = useSearch({ strict: false }) as ActivitySearch
+  const { source } = useSearch({ strict: false })
   const leave = () => {
     if (milestoneId !== undefined) void navigate({ to: "/$projectKey/milestones/$milestoneId", params: { projectKey: project.key, milestoneId } })
     else if (fromActivity) void navigate({ to: "/$projectKey/activity", params: { projectKey: project.key }, search: source ? { source } : {} })
@@ -105,19 +105,22 @@ export function TaskPanel({
     else setClosing(number)
   }
   const aside = useRef<HTMLElement>(null)
+  // Leaving goes where the panel came from at that moment, so it doesn't restart the effect below.
+  const leaveNow = useEffectEvent(leave)
+  // An effect: React has no animationcancel prop, so the panel listens for a slide cut short itself.
   useEffect(() => {
     const el = aside.current
     if (!el || closing !== number) return
     if (placement === "covered") {
-      leave()
+      leaveNow()
       return
     }
     const cut = (e: AnimationEvent) => {
-      if (e.target === el && e.animationName === "task-panel-out") leave()
+      if (e.target === el && e.animationName === "task-panel-out") leaveNow()
     }
     el.addEventListener("animationcancel", cut)
     return () => el.removeEventListener("animationcancel", cut)
-  })
+  }, [closing, number, placement])
   // Expand from the panel; collapse from the main area, closing the viewer beside it. It stays on the
   // page it was opened from (the Issues tab, a milestone's page, the Activity tab).
   const toggle = () => {
@@ -347,6 +350,7 @@ function TaskDetails({ board, project, task, full, comment }: { board: BoardStat
 }
 
 const PRIORITIES: Priority[] = [0, 1, 2, 3, 4]
+const isPriority = Schema.is(Priority)
 
 function Properties({ board, project, task }: { board: BoardState; project: Project; task: Task }) {
   const update = useAtomSet(commands.updateTask)
@@ -382,8 +386,8 @@ function Properties({ board, project, task }: { board: BoardState; project: Proj
           value={String(task.priority)}
           options={PRIORITIES.map((p) => ({ value: String(p), label: PRIORITY_LABELS[p], icon: <PriorityIcon priority={p} /> }))}
           onValueChange={(value) => {
-            const priority = Number(value) as Priority
-            if (value !== null && priority !== task.priority) update({ id: task.id, expectedVersion: task.version, priority })
+            const priority = Number(value)
+            if (value !== null && isPriority(priority) && priority !== task.priority) update({ id: task.id, expectedVersion: task.version, priority })
           }}
         />
       </dd>

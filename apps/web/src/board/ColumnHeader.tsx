@@ -1,18 +1,21 @@
 // Board column header (CEL-234): StatusIcon with kind tooltip, inline rename, task count,
 // optional Fold button, the ⋯ column menu (and right-click context trigger), and the + task button.
 import { describeError } from "@cello/client/commands/describeError"
-import { STATUS_KIND_HINTS, STATUS_KIND_NAMES, STATUS_KINDS, type KnownStatusCategory, type Status } from "@cello/contract/entities"
+import { STATUS_KIND_HINTS, STATUS_KIND_NAMES, STATUS_KINDS, type Status } from "@cello/contract/entities"
 import { deleteRefusal, hideRefusal, kindChangeRefusal } from "@cello/domain/status"
 import { Button, type createTooltipController, Input, Menu, MenuContent, MenuContextTrigger, MenuItem, MenuItemIndicator, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger, PALETTE_SWATCHES, TooltipTrigger } from "@cello/ui"
 import { useAtomSet } from "@effect/atom-react"
 import * as Cause from "effect/Cause"
 import * as Exit from "effect/Exit"
 import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
 import { CheckIcon, EyeOffIcon, MoreHorizontalIcon, PlusIcon } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { StatusIcon } from "../components/StatusIcon.tsx"
 import { commands } from "../lib/cello.ts"
 import { isOptimisticStatus, kindName, moveColumnPlacement } from "./columns.ts"
+
+const isStatusKind = Schema.is(Schema.Literals(STATUS_KINDS))
 
 type KindTips = ReturnType<typeof createTooltipController<string>>
 
@@ -259,7 +262,7 @@ export function ColumnHeader({
                 name="kind"
                 value={status.category}
                 onValueChange={(category) => {
-                  if (category && category !== status.category) void update({ id: status.id, category: category as KnownStatusCategory })
+                  if (isStatusKind(category) && category !== status.category) void update({ id: status.id, category })
                 }}
               >
                 {STATUS_KINDS.map((kind) => {

@@ -13,7 +13,11 @@ describe("renderQueue", () => {
     const run = renderQueue(10_000)
     const order: string[] = []
     let finishFirst = () => {}
-    const first = run(() => new Promise<string>((resolve) => (finishFirst = () => resolve("a"))).then((v) => (order.push(v), v)))
+    const first = run(() =>
+      new Promise<string>((resolve) => {
+        finishFirst = () => resolve("a")
+      }).then((v) => (order.push(v), v)),
+    )
     const second = run(async () => (order.push("b"), "b"))
     await vi.advanceTimersByTimeAsync(0)
     expect(order).toEqual([])
@@ -43,7 +47,12 @@ describe("renderQueue", () => {
   it("skips a queued render nobody wants any more (unmounted, or the theme changed)", async () => {
     const run = renderQueue(10_000)
     let finishFirst = () => {}
-    const first = run(() => new Promise<void>((resolve) => (finishFirst = resolve)))
+    const first = run(
+      () =>
+        new Promise<void>((resolve) => {
+          finishFirst = resolve
+        }),
+    )
     let wanted = true
     const task = vi.fn(async () => "svg")
     const stale = run(task, () => wanted)

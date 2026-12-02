@@ -87,7 +87,7 @@ function BrowserOnlyChatPage() {
         </span>
         <h2 className="text-[15px] font-semibold text-ink">Chat runs in the desktop app</h2>
         <p className="mt-1.5 max-w-[360px] text-[13px] leading-relaxed text-muted">
-          Cello chat drives the Claude Code installed on your Mac, so it isn't available in a browser.
+          Cello chat drives the Claude Code installed on your Mac, so it isn&apos;t available in a browser.
         </p>
       </div>
     </div>
@@ -103,8 +103,8 @@ function DesktopChatHome() {
   const setChatDocked = useContext(ChatDockedContext)
   const viewerItem = useViewerItem()
   const sidebarHidden = useContext(SidebarContext) === "hidden"
-  const params = useParams({ strict: false }) as { sessionId?: string }
-  const search = useSearch({ strict: false }) as ChatRouteSearch
+  const params = useParams({ strict: false })
+  const search = useSearch({ strict: false })
   const routeSessionId = params.sessionId ?? null
   const now = useNow()
   // Opening a thread, a send from here, a new chat started from a thread: the flow runs them as chat and the address change.
@@ -217,6 +217,7 @@ function DesktopChatHome() {
     if (!running || routeSessionId === null) return
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return
+      // oxlint-disable-next-line @nkzw/no-instanceof -- a DOM node in the page's own realm, where instanceof is the check
       const target = e.target instanceof Node ? e.target : null
       if (!chatTakesEscape(target, chatColRef.current, document)) return
       e.preventDefault()

@@ -3,6 +3,7 @@
 // and which filter shows: a link's, or the one kept for the project.
 import { facetGroup, filterFromSearch, hasFilter, type MatchContext, milestoneKey, NO_MILESTONE, type TaskFilter } from "@cello/client/sync/filters"
 import { type Label, LABEL_GROUP_NAMES, type LabelGroup, type Milestone, type Task } from "@cello/contract/entities"
+import type { SearchParams } from "../lib/searchParams.ts"
 
 /** How many areas show before "Show all". */
 export const TOP_AREAS = 6
@@ -67,7 +68,7 @@ export const filterSummary = (shown: number, total: number): string => `Filtered
 export const filterKey = (projectKey: string): string => `cello:filter:${projectKey.toUpperCase()}`
 
 /** The filter on screen: the URL's when it has one (a link wins), else the one kept for the project. */
-export const shownFilter = (search: Record<string, unknown>, kept: TaskFilter): TaskFilter => {
+export const shownFilter = (search: SearchParams, kept: TaskFilter): TaskFilter => {
   const linked = filterFromSearch(search)
   return hasFilter(linked) ? linked : kept
 }

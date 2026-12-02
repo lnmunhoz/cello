@@ -9,7 +9,7 @@ import { Centered } from "./Home.tsx"
 
 /** An address no route matches: `/CEL/pages/a/b`, `/CEL/demo.mp4`. Inside a project, its board is the way out. */
 export function RouteNotFound() {
-  const { projectKey } = useParams({ strict: false }) as { projectKey?: string }
+  const { projectKey } = useParams({ strict: false })
   const board = useBoard()
   const project = board && projectKey ? projectByKey(board, projectKey) : undefined
   const { pathname } = useLocation()

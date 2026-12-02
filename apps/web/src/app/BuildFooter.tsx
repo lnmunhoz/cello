@@ -3,6 +3,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@cello/ui"
 import { Link } from "@tanstack/react-router"
 import { useState } from "react"
 import { runningBuild, useServerBuild } from "../lib/build.ts"
+import { useNow } from "../lib/useNow.ts"
 import { Linkified } from "../viewer/ViewerLink.tsx"
 
 /**
@@ -13,9 +14,9 @@ import { Linkified } from "../viewer/ViewerLink.tsx"
 export function BuildFooter() {
   const build = useServerBuild()
   const [open, setOpen] = useState(false)
+  const now = useNow()
   if (build === null) return null
   const running = runningBuild(build)
-  const now = Date.now()
   const { name, since } = buildParts(running, now)
   const changes = build.web?.changes ?? []
   return (

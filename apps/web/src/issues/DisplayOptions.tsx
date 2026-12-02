@@ -26,7 +26,7 @@ export function DisplayOptions() {
 
   return (
     <DisplayMenu note={ordering === "manual" ? null : ORDERING_LABELS[ordering]}>
-      <SegmentedControl aria-label="Layout" value={layout} onValueChange={(value) => value && pickLayout(value as Layout)}>
+      <SegmentedControl aria-label="Layout" value={layout} onValueChange={(value) => value && pickLayout(value === "list" ? "list" : "board")}>
         <SegmentedControlItem value="list">
           <ListIcon aria-hidden className="size-3.5" />
           List

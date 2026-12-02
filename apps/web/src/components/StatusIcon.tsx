@@ -12,8 +12,8 @@ export function StatusIcon({ category, color, size = 14 }: { category: StatusCat
           <circle cx="7" cy="7" r="5.5" fill="none" stroke={color} strokeWidth="1.5" strokeDasharray="1.6 1.9" />
         </svg>
       )
+    // "other" is a category a newer server added (CEL-178): a plain ring until this build learns it.
     case "unstarted":
-    // A category a newer server added (CEL-178): a plain ring until this build learns it.
     case "other":
       return (
         <svg {...common}>

@@ -86,7 +86,7 @@ export function MilestoneDialog({ open, onOpenChange, board, mode }: { open: boo
               : `A goal for ${project?.name ?? "the project"}, last in its order.${task ? ` ${task.key} goes in it.` : ""}`}
           </DialogDescription>
         </div>
-        <form onSubmit={submit} className="flex flex-col gap-4">
+        <form onSubmit={(e) => void submit(e)} className="flex flex-col gap-4">
           <Field label="Name" error={error}>
             <Input
               autoFocus

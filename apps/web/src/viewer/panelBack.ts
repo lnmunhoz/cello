@@ -2,18 +2,21 @@
 // sessionStorage, so a reload keeps it, as the browser keeps the entries), drives the viewer through
 // the URL (search.ts), and keeps the side panel's scroll position per history entry, so Back lands
 // where you were reading.
-import { useRouter, useRouterState, type AnyRouter } from "@tanstack/react-router"
+import { useRouter, useRouterState, type RegisteredRouter } from "@tanstack/react-router"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
 import { useLayoutEffect, useSyncExternalStore, type RefObject } from "react"
-import { backOf, closeMove, recordMove, rememberScroll, type Hops, type Move, type Spot } from "./panelHistory.ts"
-import { viewerItemOf, viewerSearchOf, withoutViewer, type ViewerSearch } from "./search.ts"
+import { backOf, closeMove, recordMove, rememberScroll, type Hops, type Spot } from "./panelHistory.ts"
+import { viewerItemOf, viewerSearchOf, withoutViewer } from "./search.ts"
 import type { ViewerDriver } from "./store.ts"
 
 const HOPS_KEY = "cello:panel-hops"
 
+const decodeHops = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Struct({ pathname: Schema.String, search: Schema.Record(Schema.String, Schema.Json) })))
+
 const load = (): Hops => {
   try {
-    const stored = JSON.parse(sessionStorage.getItem(HOPS_KEY) ?? "{}") as unknown
-    return stored && typeof stored === "object" ? (stored as Hops) : {}
+    return Option.getOrElse(decodeHops(JSON.parse(sessionStorage.getItem(HOPS_KEY) ?? "{}")), () => ({}))
   } catch {
     return {}
   }
@@ -22,7 +25,9 @@ const load = (): Hops => {
 const save = (hops: Hops) => {
   try {
     sessionStorage.setItem(HOPS_KEY, JSON.stringify(hops))
-  } catch {}
+  } catch {
+    // sessionStorage is blocked: Back still works until the page reloads.
+  }
 }
 
 let hops: Hops = {}
@@ -50,7 +55,7 @@ let restore: { readonly key: string; readonly top: number } | null = null
 const BACK_PANELS = '[data-side-panel="viewer"], [data-side-panel="task"]'
 
 /** True when a click target sits inside the viewer or docked task panel (not chat or the board). */
-export const isBackPanelTarget = (target: { readonly closest: (selector: string) => unknown } | null): boolean =>
+export const isBackPanelTarget = (target: { readonly closest: (selector: string) => object | null } | null): boolean =>
   target !== null && target.closest(BACK_PANELS) !== null
 
 /** The last click or key press was inside the viewer or the open task; set by a click there. */
@@ -66,23 +71,25 @@ export const markPanelClick = (): void => {
  * side panel's scroll is saved as it scrolls (by the time the history notifies, the router may have
  * rendered the new location already).
  */
-export const installPanelHistory = (router: AnyRouter): (() => void) => {
+export const installPanelHistory = (router: RegisteredRouter): (() => void) => {
   hops = load()
-  const spotOf = (location: AnyRouter["history"]["location"]): Spot => ({ pathname: location.pathname, search: router.options.parseSearch(location.search) })
+  const spotOf = (location: RegisteredRouter["history"]["location"]): Spot => ({ pathname: location.pathname, search: router.options.parseSearch(location.search) })
   let last = { key: keyOf(router.history.location.state), spot: spotOf(router.history.location) }
   const onClick = (e: MouseEvent) => {
+    // oxlint-disable-next-line @nkzw/no-instanceof -- a DOM node in the page's own realm, where instanceof is the check
     fromPanel = e.target instanceof Element && isBackPanelTarget(e.target)
   }
   const onKeyDown = () => {
     fromPanel = false
   }
   const onScroll = (e: Event) => {
-    if (last.key !== undefined && e.target instanceof HTMLElement && e.target === sideScroller()) rememberScroll(scrolls, last.key, e.target.scrollTop)
+    const scroller = sideScroller()
+    if (last.key !== undefined && scroller !== null && e.target === scroller) rememberScroll(scrolls, last.key, scroller.scrollTop)
   }
   document.addEventListener("click", onClick, true)
   document.addEventListener("keydown", onKeyDown, true)
   document.addEventListener("scroll", onScroll, { capture: true, passive: true })
-  const stop = router.history.subscribe(({ location, action }: { location: AnyRouter["history"]["location"]; action: { type: Move["type"] } }) => {
+  const stop = router.history.subscribe(({ location, action }) => {
     const to = { key: keyOf(location.state), spot: spotOf(location) }
     if (last.key !== undefined && to.key !== undefined) setHops(recordMove(hops, { type: action.type, from: { key: last.key, spot: last.spot }, to: { key: to.key, spot: to.spot }, fromPanel }))
     const top = to.key === undefined || action.type === "PUSH" ? undefined : scrolls.get(to.key)
@@ -127,14 +134,14 @@ export const useRestoredSideScroll = (ref: RefObject<HTMLElement | null>): void 
 }
 
 /** The viewer, through the URL: opening pushes `?viewer=…` beside the page; closing goes back or replaces (panelHistory's `closeMove`). */
-export const routerViewerDriver = (router: AnyRouter): ViewerDriver => ({
-  current: () => viewerItemOf(router.state.location.search as ViewerSearch, location.origin),
+export const routerViewerDriver = (router: RegisteredRouter): ViewerDriver => ({
+  current: () => viewerItemOf(router.state.location.search, location.origin),
   show: (item, replace) => {
-    void router.navigate({ to: ".", search: (prev: Record<string, unknown>) => ({ ...withoutViewer(prev), ...viewerSearchOf(item, location.origin) }), replace })
+    void router.navigate({ to: ".", search: (prev) => ({ ...withoutViewer(prev), ...viewerSearchOf(item, location.origin) }), replace })
   },
   close: () => {
     const { state, pathname, search } = router.state.location
     if (closeMove(hops, keyOf(state), { pathname, search }) === "back") return router.history.back()
-    void router.navigate({ to: ".", search: (prev: Record<string, unknown>) => withoutViewer(prev), replace: true })
+    void router.navigate({ to: ".", search: (prev) => withoutViewer(prev), replace: true })
   },
 })

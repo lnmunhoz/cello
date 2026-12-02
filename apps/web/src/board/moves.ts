@@ -1,6 +1,7 @@
 // Which card a drop moved, from the board's lists before and after it, and what that changes.
 import type { Ordering } from "@cello/client/sync/ordering"
 import { placement, placementAtEnd } from "@cello/client/sync/selectors"
+import * as Predicate from "effect/Predicate"
 
 export type Lists = Readonly<Record<string, ReadonlyArray<string>>>
 
@@ -17,6 +18,10 @@ const locate = (lists: Lists, key: string) => {
   }
   return null
 }
+
+/** The key a drop's details name, when they name one (the kanban's details aren't typed with it). */
+export const movedKeyOf = (details: unknown): string | undefined =>
+  Predicate.hasProperty(details, "key") && typeof details.key === "string" ? details.key : undefined
 
 /** The moved card and where it landed. `hint` is the key the drag reported, when it did. */
 export const findMove = (prev: Lists, next: Lists, hint?: string): Move | null => {

@@ -202,6 +202,7 @@ export class Animator implements Player<CursorStep> {
         const c = changeOf(e, at.projectId, (id) => synced.state.actors[id]?.kind === "agent")
         if (c) this.enqueue(c)
       } catch (error) {
+        // oxlint-disable-next-line no-console -- a change the cursors can't show is skipped, and the console is where that's seen
         console.error(error)
       }
     }
@@ -281,9 +282,9 @@ export class Animator implements Player<CursorStep> {
     if (!column) return null
     const r = el.getBoundingClientRect()
     if (!insideBoard(r)) return null
-    let prev = el.previousElementSibling as HTMLElement | null
-    while (prev && !keyOf(prev)) prev = prev.previousElementSibling as HTMLElement | null
-    const siblings = [...(el.parentElement?.children ?? [])].filter((x) => keyOf(x as HTMLElement))
+    let prev = el.previousElementSibling
+    while (prev && !keyOf(prev)) prev = prev.previousElementSibling
+    const siblings = [...(el.parentElement?.children ?? [])].filter((x) => keyOf(x))
     const id = this.nextId++
     return {
       hole: { id, card, statusId: column.dataset.statusId!, after: prev ? keyOf(prev) : null, index: siblings.indexOf(el), hidden: false },
@@ -306,7 +307,7 @@ export class Animator implements Player<CursorStep> {
     const known = this.colors.get(lane)
     if (known) return known
     const taken = new Set([...this.cursors.keys()].map((l) => this.colors.get(l)))
-    const start = AGENT_COLORS.indexOf(colorFromSeed(lane) as (typeof AGENT_COLORS)[number])
+    const start = (AGENT_COLORS as ReadonlyArray<string>).indexOf(colorFromSeed(lane))
     const free = AGENT_COLORS.map((_, i) => AGENT_COLORS[(start + i) % AGENT_COLORS.length]!).find((c) => !taken.has(c))
     const color = free ?? colorFromSeed(lane)
     this.colors.set(lane, color)
@@ -327,6 +328,7 @@ export class Animator implements Player<CursorStep> {
       done()
     }
     this.perform(step, phases, run).then(finish, (error: unknown) => {
+      // oxlint-disable-next-line no-console -- a step that fails lands its card anyway, and the console is where that's seen
       console.error(error)
       finish()
     })
@@ -466,7 +468,7 @@ export class Animator implements Player<CursorStep> {
     return el
   }
 
-  private cursorFor(step: CursorStep): { cursor: Cursor; fresh: boolean } {
+  private cursorFor(step: CursorStep) {
     const existing = this.cursors.get(step.lane)
     if (existing) {
       stopBlink(existing)
@@ -523,7 +525,10 @@ export class Animator implements Player<CursorStep> {
   /** One timed step on Motion's frame loop, at the run's speed. Resolves false if the run stopped. */
   private phase(run: Run, ms: number, frame: (t: number) => void): Promise<boolean> {
     return new Promise<boolean>((resolve) => {
-      if (run.cancelled) return resolve(false)
+      if (run.cancelled) {
+        resolve(false)
+        return
+      }
       let settled = false
       const settle = (ok: boolean) => {
         if (settled) return
@@ -556,7 +561,8 @@ export class Animator implements Player<CursorStep> {
   private targetOf(step: CursorStep): HTMLElement | null {
     const held = this.held.get(step)
     if (held?.ghost) return held.ghost
-    const hole = held?.holeId != null ? holeEl(held.holeId) : null
+    const holeId = held?.holeId ?? null
+    const hole = holeId !== null ? holeEl(holeId) : null
     if (hole) return hole
     if (this.pending.get(step.card) === "queued") return holeOfCard(step.card)
     return cardEl(step.card)
@@ -648,7 +654,7 @@ export class Animator implements Player<CursorStep> {
           const held = this.held.get(step)
           if (!held) break
           // The old slot closes while the ghost flies to the space the card holds in its new one.
-          if (held.holeId != null) {
+          if (held.holeId !== null) {
             const id = held.holeId
             held.holeId = null
             this.change((_, holes) => holes.splice(0, holes.length, ...closeHole(holes, id)))
@@ -775,14 +781,14 @@ export class Animator implements Player<CursorStep> {
   /** Waiting → flying: a ghost takes over from the hole, which keeps its space until the travel. */
   private takeOff(step: CursorStep, held: Held) {
     if (!held.ghost) {
-      const src = held.holeId != null ? holeEl(held.holeId) : null
+      const src = held.holeId !== null ? holeEl(held.holeId) : null
       if (src) {
         const r = src.getBoundingClientRect()
         held.g = { ...held.g, x: r.left, y: r.top, w: r.width, h: r.height }
       }
       const from = src ?? cardEl(step.card)
       if (from) {
-        const ghost = from.cloneNode(true) as HTMLElement
+        const ghost = document.importNode(from, true)
         for (const a of COPY_STRIPS) ghost.removeAttribute(a)
         ghost.setAttribute("aria-hidden", "true")
         ghost.dataset.agentGhost = step.card
@@ -840,9 +846,12 @@ const plusOf = (statusId: string | undefined, milestoneId: string | null) => {
   const lane = document.querySelector<HTMLElement>(`[data-lane-key="${esc(milestoneId ?? "none")}"]`) ?? document.querySelector<HTMLElement>(`[data-lane-key="none"]`)
   return (lane ?? document).querySelector<HTMLElement>(`[data-status-id="${esc(statusId)}"] [data-column-plus]`)
 }
-const keyOf = (el: HTMLElement): string | null => el.dataset?.cardId ?? el.dataset?.agentHoleCard ?? null
+const keyOf = (el: Element): string | null => el.getAttribute("data-card-id") ?? el.getAttribute("data-agent-hole-card")
 const boardRect = () => document.querySelector<HTMLElement>("[data-agent-board]")?.getBoundingClientRect() ?? null
-const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+const nextFrame = () =>
+  new Promise<void>((resolve) => {
+    requestAnimationFrame(() => resolve())
+  })
 
 const insideBoard = (r: DOMRect) => {
   const b = boardRect()

@@ -11,7 +11,7 @@ import { ChevronRightIcon, GripVerticalIcon, MilestoneIcon, PlusIcon } from "luc
 import { useState } from "react"
 import { Centered } from "../app/Home.tsx"
 import { Kanban, KanbanCard, KanbanColumn } from "../board/kanban.tsx"
-import { findMove } from "../board/moves.ts"
+import { findMove, movedKeyOf } from "../board/moves.ts"
 import { commands } from "../lib/cello.ts"
 import { useBoard, useWorkspaceId } from "../lib/hooks.ts"
 import { useNow } from "../lib/useNow.ts"
@@ -49,7 +49,7 @@ function Milestones({ board, workspaceId, project }: { board: BoardState; worksp
   // A drop names the row and where it landed; the server places it between its new neighbors, and the
   // row shows there at once.
   const onListsChange = (next: Record<string, string[]>, details: unknown) => {
-    const found = findMove(lists, next, (details as { key?: string } | null)?.key)
+    const found = findMove(lists, next, movedKeyOf(details))
     if (!found) return
     const others = open.filter((m) => m.id !== found.key)
     update({ id: found.key, ...placement(others, found.index) })
@@ -206,7 +206,7 @@ function EmptyState({ project, onCreate }: { project: Project; onCreate: () => v
       <MilestoneIcon aria-hidden className="size-6 text-faint" />
       <h2 className="text-[15px] font-semibold">No milestones yet</h2>
       <p className="max-w-sm text-[13px] text-muted">
-        A milestone is a goal for {project.name}, with an optional target date. Put tasks in it, and its bar fills as they're done.
+        A milestone is a goal for {project.name}, with an optional target date. Put tasks in it, and its bar fills as they&apos;re done.
       </p>
       <Button variant="secondary" onClick={onCreate}>
         <PlusIcon aria-hidden className="size-3.5" />

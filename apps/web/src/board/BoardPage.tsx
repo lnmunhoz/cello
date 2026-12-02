@@ -33,7 +33,7 @@ import { useAgentCursors } from "./cursors/useAgentCursors.ts"
 import { DeleteColumnDialog } from "./DeleteColumnDialog.tsx"
 import { InlineCreate } from "./InlineCreate.tsx"
 import { Kanban, KanbanCard, KanbanColumn } from "./kanban.tsx"
-import { dropOf, findMove, indexAmong } from "./moves.ts"
+import { dropOf, findMove, indexAmong, movedKeyOf } from "./moves.ts"
 import { readUnfolded, unfoldedKey } from "./unfolded.ts"
 
 /** A swimlane of the board under Grouping: Milestone (CEL-132), or the whole board as one lane (key ""). */
@@ -45,7 +45,7 @@ const WHOLE_BOARD: Lane = { key: "", milestone: null, has: () => true }
 const listKey = (lane: Lane, statusId: string) => (lane.key === "" ? statusId : `${lane.key}|${statusId}`)
 
 /** The lane and status a list key names. */
-const laneOfList = (lanes: ReadonlyArray<Lane>, key: string): { lane: Lane; statusId: string } => {
+const laneOfList = (lanes: ReadonlyArray<Lane>, key: string) => {
   const bar = key.indexOf("|")
   if (bar === -1) return { lane: WHOLE_BOARD, statusId: key }
   return { lane: lanes.find((l) => l.key === key.slice(0, bar)) ?? WHOLE_BOARD, statusId: key.slice(bar + 1) }
@@ -132,7 +132,7 @@ function Board({
   }
 
   const onListsChange = (next: Record<string, string[]>, details: unknown) => {
-    const found = findMove(lists, next, (details as { key?: string } | null)?.key)
+    const found = findMove(lists, next, movedKeyOf(details))
     if (!found) return
     const task = board.tasks[found.key]
     if (!task || task.number === 0) return
@@ -245,7 +245,7 @@ function Board({
     <MotionConfig reducedMotion="user">
       <LayoutGroup>
         <Tooltip controller={kindTips}>
-          <TooltipContent side="bottom">{(state) => state.payload as string | undefined}</TooltipContent>
+          <TooltipContent side="bottom">{(state) => (typeof state.payload === "string" ? state.payload : undefined)}</TooltipContent>
         </Tooltip>
         <div data-column-announce role="status" aria-live="polite" aria-atomic="true" className="sr-only">
           {announcement}

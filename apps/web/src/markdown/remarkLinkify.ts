@@ -88,6 +88,7 @@ const walk = (node: MdNode, options: LinkifyOptions) => {
             children: [{ type: "text", value: part.text }],
           }
       }
+      return part satisfies never
     })
   })
 }

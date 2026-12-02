@@ -32,7 +32,8 @@ export function ThreadsMenu({
   const [query, setQuery] = useState("")
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [draftTitle, setDraftTitle] = useState("")
-  const [focusTarget, setFocusTarget] = useState<string | "filter" | null>(null)
+  // The row to focus once renaming ends and it shows again; a ref, as setting it shouldn't render.
+  const focusAfterRename = useRef<string | null>(null)
   const filterInputRef = useRef<HTMLInputElement>(null)
   const renameInputRef = useRef<HTMLInputElement>(null)
   const rowRefs = useRef(new Map<string, HTMLButtonElement>())
@@ -43,24 +44,21 @@ export function ThreadsMenu({
   const title = currentThreadTitle(state)
   const filtered = filterThreads(state.threads, query)
 
+  // An effect: focus moves after the render that shows its target, the rename field or the row it ended on.
   useEffect(() => {
     if (renamingId !== null) {
       renameInputRef.current?.focus()
       renameInputRef.current?.select()
+      return
     }
+    const row = focusAfterRename.current
+    focusAfterRename.current = null
+    if (row !== null) (rowRefs.current.get(row) ?? filterInputRef.current)?.focus()
   }, [renamingId])
-
-  useEffect(() => {
-    if (renamingId !== null || focusTarget === null) return
-    const target =
-      focusTarget === "filter" ? filterInputRef.current : (rowRefs.current.get(focusTarget) ?? filterInputRef.current)
-    target?.focus()
-    setFocusTarget(null)
-  }, [renamingId, focusTarget])
 
   const handleOpenChange = (next: boolean) => {
     setOpen(next)
-    setFocusTarget(null)
+    focusAfterRename.current = null
     if (next) {
       setQuery("")
       setRenamingId(null)
@@ -70,22 +68,22 @@ export function ThreadsMenu({
 
   const startRename = (sessionId: string, current: string) => {
     renameEndedRef.current = false
-    setFocusTarget(null)
+    focusAfterRename.current = null
     setRenamingId(sessionId)
     setDraftTitle(current)
   }
 
   const cancelRename = (sessionId: string) => {
     renameEndedRef.current = true
+    focusAfterRename.current = sessionId
     setRenamingId(null)
-    setFocusTarget(sessionId)
   }
 
   const commitRename = (sessionId: string, original: string, restoreFocus = false) => {
     if (renameEndedRef.current) return
     renameEndedRef.current = true
+    if (restoreFocus) focusAfterRename.current = sessionId
     setRenamingId(null)
-    if (restoreFocus) setFocusTarget(sessionId)
     const next = nextThreadTitle(draftTitle, original)
     if (next !== null) onRenameThread(sessionId, next)
   }

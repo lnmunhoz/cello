@@ -28,8 +28,9 @@ import { ALL, type ActivitySearch, sourceLabel, sourceOptions } from "./source.t
 const LOAD_AHEAD = 600
 
 export function ActivityPage() {
-  const { projectKey, number } = useParams({ strict: false }) as { projectKey: string; number?: string }
-  const { source } = useSearch({ strict: false }) as ActivitySearch
+  const { projectKey } = useParams({ from: "/$projectKey" })
+  const { number } = useParams({ strict: false })
+  const { source } = useSearch({ strict: false })
   const board = useBoard()
   const project = board ? projectByKey(board, projectKey) : undefined
   const placement = useTaskPlacement(number !== undefined)

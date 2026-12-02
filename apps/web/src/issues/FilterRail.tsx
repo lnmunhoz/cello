@@ -13,7 +13,8 @@ import {
   SignalHighIcon,
   TagIcon,
 } from "lucide-react"
-import { type ReactElement, type ReactNode, useState } from "react"
+import { type ReactNode, useState } from "react"
+import { railHintOf, type RailHint, type RailItem } from "../app/sidebarState.ts"
 import { readStored, useStored, writeStored } from "../lib/storage.ts"
 import { FOLDED_KEY, foldedKeys, isPanelOpen, PANEL_KEY, PANEL_SHORTCUT, panelValue, toggleFold } from "./panelState.ts"
 
@@ -50,11 +51,6 @@ export function HidePanelButton() {
   )
 }
 
-interface RailHint {
-  readonly label: string
-  readonly shortcut?: string | undefined
-}
-
 const SECTIONS: ReadonlyArray<{ field: FilterField; name: string; icon: ReactNode }> = [
   { field: "labels", name: "Label", icon: <TagIcon aria-hidden className="size-4" /> },
   { field: "priority", name: "Priority", icon: <SignalHighIcon aria-hidden className="size-4" /> },
@@ -68,7 +64,7 @@ export function FilterRail({ filter, count }: { filter: TaskFilter; count: numbe
   // The rail's items share one tooltip, as the sidebar's rail does.
   const [tips] = useState(() => createTooltipController<RailHint>())
   const hint = useShortcutHint(PANEL_SHORTCUT)
-  const tip = (label: string, child: ReactElement<Record<string, unknown>>, shortcut?: string) => (
+  const tip = (label: string, child: RailItem, shortcut?: string) => (
     <TooltipTrigger controller={tips} payload={{ label, shortcut } satisfies RailHint} render={child} />
   )
   const counted = count > 0 ? `${count} ${count === 1 ? "filter" : "filters"} on` : "No filters on"
@@ -82,7 +78,7 @@ export function FilterRail({ filter, count }: { filter: TaskFilter; count: numbe
       <Tooltip controller={tips}>
         <TooltipContent>
           {(state) => {
-            const h = state.payload as RailHint | undefined
+            const h = railHintOf(state.payload)
             return (
               <>
                 {h?.label}

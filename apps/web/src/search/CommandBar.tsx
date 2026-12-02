@@ -149,6 +149,7 @@ function Bar({ chosen, layout, onClose, onToggleSidebar }: { chosen: BarLayout; 
 
   const run = (value: string, event: Event | undefined) => {
     // ⌘Enter, or ⌘-click on a row: the task's board, as ⌘-click on a task link.
+    // oxlint-disable-next-line @nkzw/no-instanceof -- a DOM event from the page's own realm, where instanceof is the check
     const toBoard = event instanceof KeyboardEvent || event instanceof MouseEvent ? event.metaKey || event.ctrlKey : false
     const row = rowByValue.get(value)
     if (row) {

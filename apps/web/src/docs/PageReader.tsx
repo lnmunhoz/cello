@@ -336,7 +336,7 @@ function TaskChips({ board, tasks }: { board: BoardState; tasks: ReadonlyArray<D
 function useCurrentSection(
   scroller: RefObject<HTMLDivElement | null>,
   sections: ReadonlyArray<Section>,
-): { readonly current: string | null; readonly choose: (id: string) => void } {
+) {
   const [current, setCurrent] = useState<string | null>(sections[0]?.id ?? null)
   const picked = useRef<string | null>(null)
   const ids = sections.map((s) => s.id).join(" ")

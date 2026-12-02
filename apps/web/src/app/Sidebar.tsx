@@ -15,7 +15,7 @@ import {
   SettingsIcon,
   SunIcon,
 } from "lucide-react"
-import { createContext, useState, type ReactElement } from "react"
+import { createContext, useState } from "react"
 import { ChatMark } from "../chat/ChatMark.tsx"
 import { CHAT_SHORTCUT } from "../chat/panelState.ts"
 import { LinkButton } from "../components/LinkButton.tsx"
@@ -26,16 +26,11 @@ import { COMMAND_BAR_SHORTCUT } from "../search/layout.ts"
 import { UpdateFooter } from "../updates/UpdateFooter.tsx"
 import { BuildFooter } from "./BuildFooter.tsx"
 import { ConnectionStatus, useConnectionText } from "./ConnectionStatus.tsx"
-import { SIDEBAR_SHORTCUT, SIDEBAR_WIDTH, type SidebarMode } from "./sidebarState.ts"
+import { railHintOf, SIDEBAR_SHORTCUT, SIDEBAR_WIDTH, type RailHint, type RailItem, type SidebarMode } from "./sidebarState.ts"
 
 /** The sidebar's mode as shown, for the pieces outside it (the breadcrumb makes room for "Show sidebar"). Null outside the app shell. */
 export const SidebarContext = createContext<SidebarMode | null>(null)
 
-/** What the rail's one tooltip says for the item under the pointer (or focused). */
-interface RailHint {
-  readonly label: string
-  readonly shortcut?: string | undefined
-}
 type RailTips = ReturnType<typeof createTooltipController<RailHint>>
 
 
@@ -114,7 +109,7 @@ export function Sidebar({
         <Tooltip controller={tips}>
           <TooltipContent>
             {(state) => {
-              const hint = state.payload as RailHint | undefined
+              const hint = railHintOf(state.payload)
               return (
                 <>
                   {hint?.label}
@@ -331,7 +326,7 @@ export function Sidebar({
 }
 
 /** A rail item, named by the rail's shared tooltip (with `shortcut`'s keys, when it has one). */
-function RailTip({ tips, label, shortcut, children }: { tips: RailTips; label: string; shortcut?: string; children: ReactElement<Record<string, unknown>> }) {
+function RailTip({ tips, label, shortcut, children }: { tips: RailTips; label: string; shortcut?: string; children: RailItem }) {
   return <TooltipTrigger controller={tips} payload={{ label, shortcut } satisfies RailHint} render={children} />
 }
 

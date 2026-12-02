@@ -26,7 +26,7 @@ const blocksOf = (source: string): string[] => {
  * out. A first paragraph past `max` is cut at a word, with an ellipsis; a first code block or table
  * stays whole, since cut it wouldn't render (the card clips its height).
  */
-export const descriptionExcerpt = (source: string, max = 280): { text: string; more: boolean } => {
+export const descriptionExcerpt = (source: string, max = 280) => {
   const blocks = blocksOf(source.trim())
   const first = blocks[0]
   if (first === undefined) return { text: "", more: false }

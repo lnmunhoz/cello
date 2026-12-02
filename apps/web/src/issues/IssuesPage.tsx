@@ -3,6 +3,7 @@ import { Button } from "@cello/ui"
 import { useParams, useSearch } from "@tanstack/react-router"
 import { BoardPage } from "../board/BoardPage.tsx"
 import { ListPage } from "../list/ListPage.tsx"
+import { useNow } from "../lib/useNow.ts"
 import { FacetPanel } from "./FacetPanel.tsx"
 import { usePanelShortcut } from "./FilterRail.tsx"
 import { filterSummary } from "./facets.ts"
@@ -16,7 +17,7 @@ import { projectTasks, useFilter, useKeepLinkedFilter, useProjectBoard } from ".
  * of mounting it again.
  */
 export function IssuesPage() {
-  const { number } = useParams({ strict: false }) as { number?: string }
+  const { number } = useParams({ strict: false })
   const layout = layoutOf(useSearch({ from: "/$projectKey" }))
   const openNumber = number === undefined ? undefined : Number(number)
   useKeepLinkedFilter()
@@ -40,10 +41,11 @@ export function IssuesPage() {
 function FilterNotice() {
   const state = useFilter()
   const loaded = useProjectBoard()
+  const now = useNow()
   if (!loaded || !state.active) return null
   const { board, workspaceId, project } = loaded
   const tasks = projectTasks(board, workspaceId, project.id).filter((t) => t.number > 0)
-  const shown = applyFilter(tasks, state.filter, matchContext(board, { projectId: project.id }, Date.now())).length
+  const shown = applyFilter(tasks, state.filter, matchContext(board, { projectId: project.id }, now)).length
   return (
     <>
       <div className="flex shrink-0 items-center gap-2 px-3 pb-2 text-[13px] text-muted md:hidden" data-filter-strip>
