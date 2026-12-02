@@ -23,7 +23,7 @@ export function NewProjectDialog({ open, onOpenChange, workspaceId }: { open: bo
   const [submitted, setSubmitted] = useState(false)
   // After creating, focus goes to the new board, not back to the button that opened the dialog.
   const [created, setCreated] = useState(false)
-  const failed = useFailureReport(open, setServerError)
+  const failureReport = useFailureReport(open, setServerError)
 
   const taken = new Map(Object.values(board?.projects ?? {}).map((p) => [p.key, p.name]))
   const effectiveKey = keyEdited ? key : suggestProjectKey(name.trim() || "")
@@ -43,6 +43,7 @@ export function NewProjectDialog({ open, onOpenChange, workspaceId }: { open: bo
     event.preventDefault()
     setSubmitted(true)
     if (name.trim() === "" || keyProblem(shownKey, taken)) return
+    const failed = failureReport()
     const exit = await create({
       workspaceId,
       name: name.trim(),

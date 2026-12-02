@@ -44,10 +44,11 @@ export function MilestoneDialog({ open, onOpenChange, board, mode }: { open: boo
     }
   }
   const close = () => onOpenChange(false)
-  const failed = useFailureReport(open, setError)
+  const failureReport = useFailureReport(open, setError)
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
+    const failed = failureReport()
     const targetDate = date === "" ? null : date
     let exit: Exit.Exit<unknown, CommandError>
     if (editing) {
