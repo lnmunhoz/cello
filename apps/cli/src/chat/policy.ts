@@ -49,7 +49,7 @@ export interface Approval {
 
 /** JSON with every object's keys sorted: the same input in any key order reads the same. */
 const canonical = (value: unknown): string =>
-  JSON.stringify(value, (_key, v) =>
+  JSON.stringify(value, (_key, v: unknown) =>
     v !== null && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b))) : v)
 
 /**
@@ -132,7 +132,10 @@ export const cardQueue = (emit: (event: ApprovalRequested | { readonly kind: "ap
   return {
     ask: (prepare: Prepare, signal: AbortSignal, auto: () => boolean = () => false): Promise<CardAnswer> =>
       new Promise((resolve) => {
-        if (signal.aborted) return resolve({ outcome: "closed" })
+        if (signal.aborted) {
+          resolve({ outcome: "closed" })
+          return
+        }
         const entry: Entry = { prepare, answer: resolve, auto, event: null, preparing: false }
         waiting.push(entry)
         signal.addEventListener("abort", () => settle(entry, { outcome: "closed" }), { once: true })

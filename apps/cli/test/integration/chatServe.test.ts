@@ -42,14 +42,20 @@ describe("cello chat serve", () => {
         JSON.stringify({ kind: "renameThread", sessionId: GONE, title: "x" }),
         JSON.stringify({ kind: "deleteThread", sessionId: GONE }),
       ]
-      proc.stdin.write(lines.map((l) => `${l}\n`).join(""))
-      proc.stdin.end()
+      yield* Effect.promise(async () => {
+        await proc.stdin.write(lines.map((l) => `${l}\n`).join(""))
+        await proc.stdin.end()
+      })
       const [stdout, stderr, code] = yield* Effect.promise(() => Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]))
       expect(code).toBe(0)
       const out = stdout.split("\n").filter(Boolean)
-      for (const line of out) expect(() => JSON.parse(line), line).not.toThrow()
+      for (const line of out) {
+        expect(() => {
+          JSON.parse(line)
+        }, line).not.toThrow()
+      }
       // A gone chat's rename and delete are done, with nothing on the panel; the SDK's errors went to the log.
-      expect(out.map((line) => JSON.parse(line).kind)).toEqual(["error", "error", "threads", "threads", "threads"])
+      expect(out.map((line) => (JSON.parse(line) as { kind: string }).kind)).toEqual(["error", "error", "threads", "threads", "threads"])
       expect(stderr).toContain("Can't rename that chat")
     }).pipe(Effect.scoped), UNDER_LOAD.timeout)
 })

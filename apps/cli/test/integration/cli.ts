@@ -56,7 +56,7 @@ export const cello = (options: {
     Effect.gen(function* () {
       const lines: string[] = []
       const errors: string[] = []
-      const console: Console.Console = Object.assign(Object.create(globalThis.console), {
+      const console: Console.Console = Object.assign(Object.create(globalThis.console) as Console.Console, {
         log: (...parts: ReadonlyArray<unknown>) => {
           lines.push(parts.join(" "))
           options.onOut?.(parts.join(" "))

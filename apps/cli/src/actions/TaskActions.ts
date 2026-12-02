@@ -43,10 +43,10 @@ export class NamesNotFound extends Data.TaggedError("NamesNotFound")<{
 }> {}
 
 /** A write whose answer didn't come in time: it may or may not have committed. */
-export class OutcomeUnknown extends Data.TaggedError("OutcomeUnknown")<{}> {}
+export class OutcomeUnknown extends Data.TaggedError("OutcomeUnknown") {}
 
 /** A read before the writes, with limits, got no answer in time (or the call's time ran out): nothing was written. */
-export class BoardTimeout extends Data.TaggedError("BoardTimeout")<{}> {}
+export class BoardTimeout extends Data.TaggedError("BoardTimeout") {}
 
 /** The board's refusals before anything is written, names that matched nothing, a read too slow and a lost connection. */
 export type ReadError = NotFound | Invalid | NamesNotFound | BoardTimeout | RpcClientError
@@ -168,6 +168,7 @@ const nameChecker = () => {
   const found = <T>(projectKey: string, match: { readonly found: T } | { readonly problem: NameProblem }): T => {
     if ("found" in match) return match.found
     problems.push({ ...match.problem, projectKey })
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a placeholder never read: every caller returns NamesNotFound once `problems` has one
     return undefined as T
   }
   return { problems, found }
@@ -220,7 +221,7 @@ const recorder = (ids: CommandIds, limits: Limits | undefined) =>
         for (const [index, item] of items.entries()) {
           const step = yield* one(item, index).pipe(
             Effect.map((value) => ({ value })),
-            Effect.catchIf((error): error is Stopped => error instanceof Stopped, (stopped) => Effect.succeed({ failure: stopped.failure })),
+            Effect.catchIf((error): error is Stopped => Predicate.isTagged(error, "Stopped"), (stopped) => Effect.succeed({ failure: stopped.failure })),
           )
           if ("failure" in step) return { result: done, used, committed, failed: step.failure } satisfies Outcome<A[]>
           done.push(step.value)

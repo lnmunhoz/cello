@@ -50,123 +50,131 @@ const refusal = (task: { readonly key: string | null; readonly id: string | null
   return parentProject === projectKey ? null : `${parent.key} is in ${parentProject}; a parent must be in ${projectKey}, the task's own project.`
 }
 
-export const previewOf = <T extends WriteTool>(
-  tool: T,
-  input: WriteInput<T>,
-  deps: { readonly board: BoardState; readonly scope: ChatScope; readonly limits?: Limits },
-): Effect.Effect<Preview<T>, unknown, TaskActions> =>
-  Effect.gen(function* () {
-    const actions = yield* TaskActions
-    switch (tool) {
-      case "task_create": {
-        const { project, items } = input as WriteInput<"task_create">
-        const plan = yield* actions.prepareCreate({ project: yield* projectRef(deps.board, deps.scope, project), items }, deps.limits)
-        const key = plan.context.project.key
-        for (const p of plan.items) {
-          const why = refusal({ key: null, id: null }, key, p.milestone, p.parent)
-          if (why !== null) return yield* refuse(why)
+type PreviewDeps = { readonly board: BoardState; readonly scope: ChatScope; readonly limits?: Limits }
+
+/** Each write tool's card. Keyed by tool, so the input's type follows the tool (writeTools.ts, WriteInputs). */
+type Previews = { readonly [K in WriteTool]: (input: WriteInput<K>, deps: PreviewDeps) => Effect.Effect<Preview<K>, unknown, TaskActions> }
+
+const PREVIEWS: Previews = {
+  task_create: (input, deps) =>
+    Effect.gen(function* () {
+      const actions = yield* TaskActions
+      const { project, items } = input
+      const plan = yield* actions.prepareCreate({ project: yield* projectRef(deps.board, deps.scope, project), items }, deps.limits)
+      const key = plan.context.project.key
+      for (const p of plan.items) {
+        const why = refusal({ key: null, id: null }, key, p.milestone, p.parent)
+        if (why !== null) return yield* refuse(why)
+      }
+      const column = defaultStatus(plan.context.statuses)?.name ?? null
+      return {
+        title: `Create ${plural(items.length, "task")} in ${key}`,
+        verb: "Create",
+        versions: {},
+        // The project the card names, so the write can't land in another one.
+        input: { ...input, project: key },
+        rows: plan.items.map((p, index) => ({
+          index,
+          key: null,
+          title: p.item.title,
+          changes: [
+            change("column", null, p.status?.name ?? column),
+            ...(p.labels.length ? [change("labels", null, p.labels.map((l) => l.name).join(", "))] : []),
+            ...(p.milestone ? [change("milestone", null, p.milestone.name)] : []),
+            ...(p.priority === undefined ? [] : [change("priority", null, PRIORITY_LABELS[p.priority])]),
+            ...(p.item.dueDate === undefined ? [] : [change("due date", null, p.item.dueDate)]),
+            ...(p.parent ? [change("parent", null, p.parent.key)] : []),
+            ...(p.item.description === undefined ? [] : [text("description", null, p.item.description)]),
+          ],
+        })),
+      }
+    }),
+  task_change: (input, deps) =>
+    Effect.gen(function* () {
+      const actions = yield* TaskActions
+      const plan = yield* actions.prepareChange(input.items, deps.limits)
+      const kept: Array<{ readonly p: (typeof plan.items)[number]; readonly item: WriteInput<"task_change">["items"][number] }> = []
+      const unchanged: string[] = []
+      for (const [i, p] of plan.items.entries()) {
+        const { task, project } = p.detail
+        const both = p.add.find((l) => p.remove.some((r) => r.id === l.id))
+        if (both) return yield* refuse(`${task.key}: "${both.name}" is in both addLabels and removeLabels; keep it in one.`)
+        const why = refusal(task, project.key, p.milestone, p.parent)
+        if (why !== null) return yield* refuse(why)
+        // A label it already has, or one it doesn't have to remove, changes nothing.
+        const adds = p.add.map((l) => !task.labelIds.includes(l.id))
+        const removes = p.remove.map((l) => task.labelIds.includes(l.id))
+        // The plan has an item for each input item, in order: this is p.item with the input's own types.
+        const { addLabels, removeLabels, ...rest } = input.items[i]!
+        const item = {
+          ...rest,
+          ...(addLabels?.some((_, j) => adds[j]) ? { addLabels: addLabels.filter((_, j) => adds[j]) } : {}),
+          ...(removeLabels?.some((_, j) => removes[j]) ? { removeLabels: removeLabels.filter((_, j) => removes[j]) } : {}),
         }
-        const column = defaultStatus(plan.context.statuses)?.name ?? null
+        if (Object.keys(item).length === 1) unchanged.push(task.key)
+        else kept.push({ p: { ...p, add: p.add.filter((_, j) => adds[j]), remove: p.remove.filter((_, j) => removes[j]) }, item })
+      }
+      if (kept.length === 0) return yield* refuse(`${andList(unchanged)} already ${unchanged.length === 1 ? "has" : "have"} those labels; nothing to change.`)
+      const rows = kept.map(({ p }, index): Row => {
+        const { task, statuses, labels, milestones } = p.detail
+        const has = (labelIds: ReadonlyArray<string>) => labels.filter((l) => labelIds.includes(l.id)).map((l) => l.name).join(", ") || null
+        const after = [...task.labelIds.filter((id) => !p.remove.some((l) => l.id === id)), ...p.add.map((l) => l.id)]
+        const parentKey = task.parentId === null ? null : deps.board.tasks[task.parentId]?.key ?? "another task"
         return {
-          title: `Create ${plural(items.length, "task")} in ${key}`,
-          verb: "Create",
-          versions: {},
-          // The project the card names, so the write can't land in another one.
-          input: { ...input, project: key },
-          rows: plan.items.map((p, index) => ({
-            index,
-            key: null,
-            title: p.item.title,
-            changes: [
-              change("column", null, p.status?.name ?? column),
-              ...(p.labels.length ? [change("labels", null, p.labels.map((l) => l.name).join(", "))] : []),
-              ...(p.milestone ? [change("milestone", null, p.milestone.name)] : []),
-              ...(p.priority === undefined ? [] : [change("priority", null, PRIORITY_LABELS[p.priority])]),
-              ...(p.item.dueDate === undefined ? [] : [change("due date", null, p.item.dueDate)]),
-              ...(p.parent ? [change("parent", null, p.parent.key)] : []),
-              ...(p.item.description === undefined ? [] : [text("description", null, p.item.description)]),
-            ],
-          })),
+          index,
+          key: task.key,
+          title: task.title,
+          changes: [
+            ...(p.item.title === undefined ? [] : [change("title", task.title, p.item.title)]),
+            ...(p.status ? [change("column", nameOf(statuses, task.statusId, null), p.status.name)] : []),
+            ...(p.add.length || p.remove.length ? [change("labels", has(task.labelIds), has([...new Set(after)]))] : []),
+            ...(p.milestone === undefined ? [] : [change("milestone", nameOf(milestones, task.milestoneId, null), p.milestone?.name ?? null)]),
+            ...(p.priority === undefined ? [] : [change("priority", PRIORITY_LABELS[task.priority], PRIORITY_LABELS[p.priority])]),
+            ...(p.item.dueDate === undefined ? [] : [change("due date", task.dueDate, p.item.dueDate)]),
+            ...(p.parent === undefined ? [] : [change("parent", parentKey, p.parent?.key ?? null)]),
+            ...(p.before ? [change("place", null, `above ${p.before.key}`)] : []),
+            ...(p.after ? [change("place", null, `below ${p.after.key}`)] : []),
+            ...(p.item.description === undefined ? [] : [text("description", cut(task.description, 300) || null, p.item.description)]),
+          ],
         }
+      })
+      const versions = Object.fromEntries(kept.map(({ p }) => [p.detail.task.key, p.detail.task.version]))
+      const trimmed = { items: kept.map((k) => k.item) }
+      // "Move": every row only changes its column, to the same one.
+      const to = rows.every((r) => r.changes.length === 1 && r.changes[0]!.field === "column") && new Set(rows.map((r) => r.changes[0]!.to)).size === 1
+        ? rows[0]!.changes[0]!.to
+        : null
+      const what = rows.length === 1 ? rows[0]!.key! : plural(rows.length, "task")
+      return to === null
+        ? { title: `Change ${what}`, verb: "Change", rows, versions, input: trimmed }
+        : { title: `Move ${what} to ${to}`, verb: "Move", rows, versions, input: trimmed }
+    }),
+  task_comment: (input) =>
+    Effect.gen(function* () {
+      const actions = yield* TaskActions
+      const { key, body } = input
+      const { task } = (yield* actions.get(key)).detail
+      return {
+        title: `Comment on ${task.key}`,
+        verb: "Comment on",
+        versions: { [task.key]: task.version },
+        input,
+        rows: [{ index: 0, key: task.key, title: task.title, changes: [text("comment", null, body)] }],
       }
-      case "task_change": {
-        const plan = yield* actions.prepareChange((input as WriteInput<"task_change">).items, deps.limits)
-        const kept: Array<{ readonly p: (typeof plan.items)[number]; readonly item: WriteInput<"task_change">["items"][number] }> = []
-        const unchanged: string[] = []
-        for (const p of plan.items) {
-          const { task, project } = p.detail
-          const both = p.add.find((l) => p.remove.some((r) => r.id === l.id))
-          if (both) return yield* refuse(`${task.key}: "${both.name}" is in both addLabels and removeLabels; keep it in one.`)
-          const why = refusal(task, project.key, p.milestone, p.parent)
-          if (why !== null) return yield* refuse(why)
-          // A label it already has, or one it doesn't have to remove, changes nothing.
-          const adds = p.add.map((l) => !task.labelIds.includes(l.id))
-          const removes = p.remove.map((l) => task.labelIds.includes(l.id))
-          const { addLabels, removeLabels, ...rest } = p.item as WriteInput<"task_change">["items"][number]
-          const item = {
-            ...rest,
-            ...(addLabels?.some((_, j) => adds[j]) ? { addLabels: addLabels.filter((_, j) => adds[j]) } : {}),
-            ...(removeLabels?.some((_, j) => removes[j]) ? { removeLabels: removeLabels.filter((_, j) => removes[j]) } : {}),
-          }
-          if (Object.keys(item).length === 1) unchanged.push(task.key)
-          else kept.push({ p: { ...p, add: p.add.filter((_, j) => adds[j]), remove: p.remove.filter((_, j) => removes[j]) }, item })
-        }
-        if (kept.length === 0) return yield* refuse(`${andList(unchanged)} already ${unchanged.length === 1 ? "has" : "have"} those labels; nothing to change.`)
-        const rows = kept.map(({ p }, index): Row => {
-          const { task, statuses, labels, milestones } = p.detail
-          const has = (labelIds: ReadonlyArray<string>) => labels.filter((l) => labelIds.includes(l.id)).map((l) => l.name).join(", ") || null
-          const after = [...task.labelIds.filter((id) => !p.remove.some((l) => l.id === id)), ...p.add.map((l) => l.id)]
-          const parentKey = task.parentId === null ? null : deps.board.tasks[task.parentId]?.key ?? "another task"
-          return {
-            index,
-            key: task.key,
-            title: task.title,
-            changes: [
-              ...(p.item.title === undefined ? [] : [change("title", task.title, p.item.title)]),
-              ...(p.status ? [change("column", nameOf(statuses, task.statusId, null), p.status.name)] : []),
-              ...(p.add.length || p.remove.length ? [change("labels", has(task.labelIds), has([...new Set(after)]))] : []),
-              ...(p.milestone === undefined ? [] : [change("milestone", nameOf(milestones, task.milestoneId, null), p.milestone?.name ?? null)]),
-              ...(p.priority === undefined ? [] : [change("priority", PRIORITY_LABELS[task.priority], PRIORITY_LABELS[p.priority])]),
-              ...(p.item.dueDate === undefined ? [] : [change("due date", task.dueDate, p.item.dueDate)]),
-              ...(p.parent === undefined ? [] : [change("parent", parentKey, p.parent?.key ?? null)]),
-              ...(p.before ? [change("place", null, `above ${p.before.key}`)] : []),
-              ...(p.after ? [change("place", null, `below ${p.after.key}`)] : []),
-              ...(p.item.description === undefined ? [] : [text("description", cut(task.description, 300) || null, p.item.description)]),
-            ],
-          }
-        })
-        const versions = Object.fromEntries(kept.map(({ p }) => [p.detail.task.key, p.detail.task.version]))
-        const trimmed = { items: kept.map((k) => k.item) } as unknown as WriteInput<T>
-        // "Move": every row only changes its column, to the same one.
-        const to = rows.every((r) => r.changes.length === 1 && r.changes[0]!.field === "column") && new Set(rows.map((r) => r.changes[0]!.to)).size === 1
-          ? rows[0]!.changes[0]!.to
-          : null
-        const what = rows.length === 1 ? rows[0]!.key! : plural(rows.length, "task")
-        return to === null
-          ? { title: `Change ${what}`, verb: "Change", rows, versions, input: trimmed }
-          : { title: `Move ${what} to ${to}`, verb: "Move", rows, versions, input: trimmed }
+    }),
+  task_archive: (input, deps) =>
+    Effect.gen(function* () {
+      const actions = yield* TaskActions
+      const found = yield* actions.prepareArchive(input.keys, deps.limits)
+      return {
+        title: `Archive ${found.length === 1 ? found[0]!.key : plural(found.length, "task")}`,
+        verb: "Archive",
+        versions: Object.fromEntries(found.map((t) => [t.key, t.version])),
+        input,
+        rows: found.map((t, index) => ({ index, key: t.key, title: t.title, changes: [] })),
       }
-      case "task_comment": {
-        const { key, body } = input as WriteInput<"task_comment">
-        const { task } = (yield* actions.get(key)).detail
-        return {
-          title: `Comment on ${task.key}`,
-          verb: "Comment on",
-          versions: { [task.key]: task.version },
-          input,
-          rows: [{ index: 0, key: task.key, title: task.title, changes: [text("comment", null, body)] }],
-        }
-      }
-      case "task_archive": {
-        const found = yield* actions.prepareArchive((input as WriteInput<"task_archive">).keys, deps.limits)
-        return {
-          title: `Archive ${found.length === 1 ? found[0]!.key : plural(found.length, "task")}`,
-          verb: "Archive",
-          versions: Object.fromEntries(found.map((t) => [t.key, t.version])),
-          input,
-          rows: found.map((t, index) => ({ index, key: t.key, title: t.title, changes: [] })),
-        }
-      }
-    }
-    return yield* Effect.die(new Error(`no preview for ${tool}`))
-  })
+    }),
+}
+
+export const previewOf = <T extends WriteTool>(tool: T, input: WriteInput<T>, deps: PreviewDeps): Effect.Effect<Preview<T>, unknown, TaskActions> =>
+  PREVIEWS[tool](input, deps)

@@ -12,7 +12,7 @@ import * as Layer from "effect/Layer"
 import * as HttpServer from "effect/http/HttpServer"
 import { portOf } from "@cello/host/serverLock"
 import { CliEnv, dataDirOf } from "./env.ts"
-import { CliFailure } from "./errors.ts"
+import { CliFailure, messageOf } from "./errors.ts"
 import { webFor } from "./web.ts"
 
 export const start = Effect.gen(function* () {
@@ -21,7 +21,7 @@ export const start = Effect.gen(function* () {
   const dataDir = dataDirOf(env)
   const listen = yield* Effect.try({
     try: () => listenFromEnv(env, (file) => fs.readFileSync(file, "utf8")),
-    catch: (error) => new CliFailure({ message: (error as Error).message }),
+    catch: (error) => new CliFailure({ message: messageOf(error) }),
   })
   const warnings: string[] = []
   const files = webFor(env, web, (message) => warnings.push(message))

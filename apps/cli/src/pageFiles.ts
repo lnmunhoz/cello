@@ -30,7 +30,7 @@ export const pageFiles = (
   baseDir: string,
   assets: ReadonlyArray<string>,
   cwd: string,
-): { files: string[]; skipped: SkippedFile[] } => {
+) => {
   const files = assets.map((asset) => path.resolve(cwd, asset))
   const skipped: SkippedFile[] = []
   for (const { target } of linkTargets(markdown)) {

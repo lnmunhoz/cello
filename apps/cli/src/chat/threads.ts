@@ -4,8 +4,9 @@
 // back into panel rows.
 import * as path from "node:path"
 import { type ChatItem, isWriteDenial, MAX_TITLE, parseItemResult, WRITE_TOOLS } from "@cello/domain/chat"
+import * as Predicate from "effect/Predicate"
 import { plain } from "./boardContext.ts"
-import { startSummary } from "./tools.ts"
+import { startSummary, stringField } from "./tools.ts"
 import { writeRowSummary } from "./writeTools.ts"
 
 /** The board's origin as a folder name: `127.0.0.1-4747`, `cello.box`. localhost is 127.0.0.1. */
@@ -39,7 +40,20 @@ const ADDED = /^(?:<earlier_chat>\n[^<>]*\n<\/earlier_chat>\n\n)?(?:<board_conte
 
 type Block = { readonly type?: string; readonly text?: string; readonly id?: string; readonly name?: string; readonly input?: unknown; readonly tool_use_id?: string; readonly is_error?: boolean; readonly content?: unknown }
 
-const blocksOf = (content: unknown): ReadonlyArray<Block> => (typeof content === "string" ? [{ type: "text", text: content }] : Array.isArray(content) ? content : [])
+/** A content block of a transcript, with each field it has of the type it should be. */
+const blockOf = (value: unknown): Block => ({
+  type: stringField(value, "type"),
+  text: stringField(value, "text"),
+  id: stringField(value, "id"),
+  name: stringField(value, "name"),
+  input: Predicate.hasProperty(value, "input") ? value.input : undefined,
+  tool_use_id: stringField(value, "tool_use_id"),
+  is_error: Predicate.hasProperty(value, "is_error") && value.is_error === true,
+  content: Predicate.hasProperty(value, "content") ? value.content : undefined,
+})
+
+const blocksOf = (content: unknown): ReadonlyArray<Block> =>
+  typeof content === "string" ? [{ type: "text", text: content }] : Array.isArray(content) ? content.map(blockOf) : []
 
 /** A transcript (getSessionMessages) as panel rows: the user's words, the replies, one row per tool call. */
 export const itemsOf = (messages: ReadonlyArray<{ readonly type: string; readonly message: unknown }>): ChatItem[] => {
@@ -52,8 +66,8 @@ export const itemsOf = (messages: ReadonlyArray<{ readonly type: string; readonl
         if (text) items.push({ kind: "user", text })
       } else if (type === "user" && block.type === "tool_result") {
         const at = items.findIndex((i) => i.kind === "tool" && i.toolUseId === block.tool_use_id)
-        if (at === -1) continue
-        const row = items[at] as Extract<ChatItem, { kind: "tool" }>
+        const row = items[at]
+        if (row?.kind !== "tool") continue
         // A write's result is its items: the row gets them back, with the line the panel showed. A denied write
         // (cancelled, closed, not approved) gets its sentence, as live, so the panel hides it the same way.
         const isWrite = (WRITE_TOOLS as ReadonlyArray<string>).includes(row.tool)
@@ -71,7 +85,7 @@ export const itemsOf = (messages: ReadonlyArray<{ readonly type: string; readonl
         else items.push({ kind: "assistant", id: messageId, text: block.text })
       } else if (type === "assistant" && block.type === "tool_use" && block.id !== undefined) {
         const tool = (block.name ?? "").replace(/^mcp__cello__/, "")
-        items.push({ kind: "tool", toolUseId: block.id, tool, summary: startSummary(tool, (block.input ?? {}) as Record<string, unknown>), ok: null, items: null })
+        items.push({ kind: "tool", toolUseId: block.id, tool, summary: startSummary(tool, block.input), ok: null, items: null })
       }
     }
   }

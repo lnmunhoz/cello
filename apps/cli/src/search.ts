@@ -13,21 +13,21 @@ const HEADINGS: Record<SearchKind, string> = {
 }
 
 /** `--kind` names: documents answer to page, doc or spec. */
-const KIND_NAMES: Record<string, SearchKind> = {
-  task: "task",
-  comment: "comment",
-  page: "document",
-  doc: "document",
-  spec: "document",
-  project: "project",
-  label: "label",
-}
+const KIND_NAMES = new Map<string, SearchKind>([
+  ["task", "task"],
+  ["comment", "comment"],
+  ["page", "document"],
+  ["doc", "document"],
+  ["spec", "document"],
+  ["project", "project"],
+  ["label", "label"],
+])
 
 /** The kinds a `--kind` value names (comma-separated), in order, once each. Throws a sentence naming the real kinds. */
 export const kindsOf = (value: string): SearchKind[] => {
   const kinds: SearchKind[] = []
   for (const name of value.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean)) {
-    const kind = KIND_NAMES[name]
+    const kind = KIND_NAMES.get(name)
     if (!kind) throw new Error(`No kind "${name}". Kinds: task, comment, page, project, label.`)
     if (!kinds.includes(kind)) kinds.push(kind)
   }

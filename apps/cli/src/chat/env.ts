@@ -22,7 +22,7 @@ const stripped = (name: string) => name.startsWith("ANTHROPIC_") || (name.starts
 export const claudeEnv = (
   env: Env,
   options: { readonly PATH: string; readonly version: string; readonly signIn?: Readonly<Record<string, string>> | undefined },
-): Record<string, string> => ({
+) => ({
   ...envWithout(env, stripped),
   ...envWithout(options.signIn ?? {}, notClaudes),
   PATH: options.PATH,

@@ -121,7 +121,9 @@ const fakeClaude = (scripts: Script[], options: FakeOptions = {}) => {
           if (queryOptions.sessionId !== undefined && !sessions.has(queryOptions.sessionId)) {
             sessions.set(queryOptions.sessionId, { summary: queryOptions.title ?? "", lastModified: sessions.size, messages: [] })
           }
-          const interrupted = new Promise<void>((resolve) => (interrupt = resolve))
+          const interrupted = new Promise<void>((resolve) => {
+            interrupt = resolve
+          })
           yield* scripts.shift()!({ text, options: queryOptions, call, run, interrupted })
         }
       }
@@ -656,14 +658,15 @@ describe("Cello chat", () => {
       yield* human["document.publish"]({ commandId: newCommandId(), project: { key: "CEL" }, title: "Zebra notes", body: "All about the zebra." })
       yield* send("zebra?")
       yield* next("turnEnded")
-      const words = JSON.parse(seen[0]!.text)
-      expect(words.hits.map((h: { kind: string }) => h.kind).sort()).toEqual(["comment", "document", "task"])
-      expect(words.hits.find((h: { kind: string }) => h.kind === "document")).toMatchObject({ project: "CEL", slug: expect.any(String) })
+      type Hits = { hits: Array<{ kind: string; key?: string }> }
+      const words = JSON.parse(seen[0]!.text) as Hits
+      expect(words.hits.map((h) => h.kind).sort()).toEqual(["comment", "document", "task"])
+      expect(words.hits.find((h) => h.kind === "document")).toMatchObject({ project: "CEL", slug: expect.any(String) })
       yield* send("CEL-1?")
       yield* next("turnEnded")
-      const key = JSON.parse(seen[1]!.text)
+      const key = JSON.parse(seen[1]!.text) as Hits
       expect(key.hits[0]).toMatchObject({ kind: "task", key: "CEL-1", link: "cello://CEL-1" })
-      expect(key.hits.filter((h: { key?: string; kind: string }) => h.kind === "task" && h.key === "CEL-1")).toHaveLength(1)
+      expect(key.hits.filter((h) => h.kind === "task" && h.key === "CEL-1")).toHaveLength(1)
     }).pipe(Effect.scoped))
 
   it.live("tasks in task_get and activity_list carry their links", () =>
@@ -920,7 +923,7 @@ describe("Cello chat writes", () => {
       yield* send("File it")
       for (let i = 0; i < 2; i++) yield* agent.decide({ kind: "decide", requestId: (yield* next("approvalRequested")).requestId, allow: true })
       yield* next("turnEnded")
-      expect(seen.map((s) => JSON.parse(s.text).done[0].key)).toEqual(["CEL-3", "CEL-3"])
+      expect(seen.map((s) => (JSON.parse(s.text) as { done: Array<{ key: string }> }).done[0]!.key)).toEqual(["CEL-3", "CEL-3"])
       expect((yield* human["task.get"]({ key: "CEL-3" })).task.title).toBe("Once")
       expect(yield* Effect.flip(human["task.get"]({ key: "CEL-4" }))).toMatchObject({ _tag: "NotFound" })
     }).pipe(Effect.scoped))
@@ -955,7 +958,7 @@ describe("Cello chat writes", () => {
       const row = second.rows[0]!.changes[0]!
       expect(row).toMatchObject({ field: "description", to: "New plan", body: description, links: ["https://spec.example"] })
       expect(row.from).toMatch(/^Old plan x+…$/)
-      expect([...row.from!].length).toBe(301)
+      expect(row.from!.length).toBe(301)
       yield* agent.decide({ kind: "decide", requestId: second.requestId, allow: false })
       yield* next("turnEnded")
     }).pipe(Effect.scoped))
@@ -1172,7 +1175,9 @@ describe("Cello chat approval modes", () => {
     Effect.gen(function* () {
       const calls = ["one", "two", "three"].map((body) => ({ args: { key: "CEL-1", body } }))
       let go: () => void = () => {}
-      const later = new Promise<void>((resolve) => (go = resolve))
+      const later = new Promise<void>((resolve) => {
+        go = resolve
+      })
       const { agent, next, send, human, events } = yield* setup([
         async function* ({ call }) {
           const first = call("tu1", "task_comment", calls[0]!.args)
@@ -1293,7 +1298,9 @@ describe("Cello chat model and effort", () => {
   it.live("a switch while a reply runs leaves that reply alone; it applies at the next message", () =>
     Effect.gen(function* () {
       let go: () => void = () => {}
-      const later = new Promise<void>((resolve) => (go = resolve))
+      const later = new Promise<void>((resolve) => {
+        go = resolve
+      })
       const { agent, claude, next, send } = yield* setup([
         async function* () {
           yield streamStart("m1")

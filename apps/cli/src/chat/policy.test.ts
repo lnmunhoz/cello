@@ -134,7 +134,9 @@ describe("cardQueue", () => {
   it("cards open in the order the calls came, however slow the first one is to read", async () => {
     const { events, queue, reach } = setup()
     let ready: () => void = () => {}
-    const slow = new Promise<void>((resolve) => (ready = resolve))
+    const slow = new Promise<void>((resolve) => {
+      ready = resolve
+    })
     const runs: string[] = []
     void queue.ask(async () => {
       runs.push("slow")
@@ -202,7 +204,9 @@ describe("cardQueue", () => {
     const { events, queue } = setup()
     const stop = new AbortController()
     let ready: () => void = () => {}
-    const prepared = new Promise<void>((resolve) => (ready = resolve))
+    const prepared = new Promise<void>((resolve) => {
+      ready = resolve
+    })
     let shown: Promise<unknown> = Promise.resolve()
     const answer = queue.ask(() => (shown = prepared.then(() => ({ card: card("late") }))) as never, stop.signal)
     stop.abort()

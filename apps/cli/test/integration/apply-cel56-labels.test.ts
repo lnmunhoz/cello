@@ -16,11 +16,11 @@ const SESSION = "2fd0505c-417a-4167-acfe-2d66080fcae0"
 describe("the CEL-56 table", () => {
   it("gives every task from CEL-1 to CEL-59 but canceled CEL-40 one kind and at least one known area", () => {
     const areas = new Set<string>(Object.values(AREA_GROUPS).flatMap((g) => g.areas))
-    const keys = Object.keys(TABLE)
+    const keys = [...TABLE.keys()]
     expect(keys).toEqual(Array.from({ length: 59 }, (_, i) => `CEL-${i + 1}`).filter((k) => k !== "CEL-40"))
-    expect(TABLE["CEL-58"]).toEqual({ kind: "feature", areas: ["search", "board"] })
-    expect(TABLE["CEL-59"]).toEqual({ kind: "chore", areas: ["tests", "data"] })
-    for (const row of Object.values(TABLE)) {
+    expect(TABLE.get("CEL-58")).toEqual({ kind: "feature", areas: ["search", "board"] })
+    expect(TABLE.get("CEL-59")).toEqual({ kind: "chore", areas: ["tests", "data"] })
+    for (const row of TABLE.values()) {
       expect(Object.keys(KIND_COLORS)).toContain(row.kind)
       expect(row.areas.length).toBeGreaterThan(0)
       for (const area of row.areas) expect(areas.has(area)).toBe(true)
@@ -253,7 +253,7 @@ describe("apply-cel56-labels against a real server", () => {
 
       const snapshot = yield* human["snapshot.get"]({})
       const name = new Map(snapshot.labels.map((l) => [l.id, l.name]))
-      const labelsOf = (key: string) => snapshot.tasks.find((t) => t.key === key)!.labelIds.map((id) => name.get(id)).sort()
+      const labelsOf = (key: string) => snapshot.tasks.find((t) => t.key === key)!.labelIds.map((id) => name.get(id)!).sort()
       expect(labelsOf("CEL-1")).toEqual(["agents", "board", "chore", "server"])
       expect(labelsOf("CEL-2")).toEqual(["M2", "board", "feature", "server"])
       expect(labelsOf("CEL-3")).toEqual(["cli", "feature"])

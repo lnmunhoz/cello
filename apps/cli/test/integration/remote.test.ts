@@ -71,9 +71,9 @@ describe("CELLO_URL", () => {
       const png = writePng(dir, "board.png")
       const published = yield* run()("doc", "publish", "notes.md", "--project", "CEL", "--asset", "run.log", "--json")
       expect(published.failure).toBeNull()
-      const page = JSON.parse(published.out).result
-      expect(page.files.map((f: { name: string }) => f.name)).toEqual(["run.log", "board.png"])
-      const image = page.files[1].id
+      const page = (JSON.parse(published.out) as { result: { body: string; files: Array<{ id: string; name: string }> } }).result
+      expect(page.files.map((f) => f.name)).toEqual(["run.log", "board.png"])
+      const image = page.files[1]!.id
       expect(page.body).toBe(`# Notes\n\n![The board](/attachments/${image})\n`)
       const served = yield* Effect.promise(() => fetch(`${url}/attachments/${image}`, { headers: { authorization: `Bearer ${TOKEN}` } }).then((r) => r.arrayBuffer()))
       expect(Buffer.from(served).equals(fs.readFileSync(png))).toBe(true)

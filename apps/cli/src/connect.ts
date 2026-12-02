@@ -10,7 +10,7 @@ import * as Layer from "effect/Layer"
 import * as Predicate from "effect/Predicate"
 import * as Socket from "effect/socket/Socket"
 import { CliEnv } from "./env.ts"
-import { CliFailure, explain } from "./errors.ts"
+import { CliFailure, explain, isCliFailure, messageOf } from "./errors.ts"
 import { boxVersionVerdict, tlsFor, webSocketWithTls } from "./remote.ts"
 
 /** The `Authorization` header a remote board needs; none for the local server. */
@@ -37,7 +37,7 @@ export const endpointOf = Effect.gen(function* () {
       tlsFor(endpoint)
       return endpoint
     },
-    catch: (error) => new CliFailure({ message: (error as Error).message }),
+    catch: (error) => new CliFailure({ message: messageOf(error) }),
   })
 })
 
@@ -75,6 +75,6 @@ export const connectTo = <A, E, B = never>(
         options.whenDown !== undefined && endpoint.kind === "local" && Predicate.isTagged(error, "RpcClientError")
           ? options.whenDown
           : Effect.fail(error)),
-      Effect.mapError((error) => error instanceof CliFailure ? error : new CliFailure({ message: explain(error, { endpoint, now: now() }) })),
+      Effect.mapError((error) => isCliFailure(error) ? error : new CliFailure({ message: explain(error, { endpoint, now: now() }) })),
     )
   })

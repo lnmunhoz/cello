@@ -56,7 +56,7 @@ export const unknownLabelsText = (problems: ReadonlyArray<NameProblem>): string 
 
 /** A task's labels by name, in its order; archived labels (missing from `labels`) are left out, as on the cards. */
 export const labelNames = (task: { readonly labelIds: ReadonlyArray<string> }, labels: ReadonlyArray<Label>): ReadonlyArray<string> =>
-  task.labelIds.flatMap((id) => labels.filter((l) => l.id === id && l.archivedAt === null).map((l) => l.name))
+  task.labelIds.flatMap((id) => labels.flatMap((l) => (l.id === id && l.archivedAt === null ? [l.name] : [])))
 
 const counts = (key: string, tasks: number) => (tasks ? `${plural(tasks, "task")} in ${key}` : "")
 

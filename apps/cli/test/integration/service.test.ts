@@ -265,7 +265,7 @@ describe("cello service install", () => {
 
   it.live("a first install that launchd won't load leaves no plist behind, and says launchctl's words", () =>
     Effect.gen(function* () {
-      const { dataDir, install, state, plist } = yield* setup()
+      const { install, state, plist } = yield* setup()
       fs.writeFileSync(path.join(state, "bootstrap-fails"), "")
       expect((yield* install()).failure).toBe(failedInstallText({ reason: "Bootstrap failed: 5: Input/output error", stopped: [], restored: null }))
       expect(fs.existsSync(plist)).toBe(false)

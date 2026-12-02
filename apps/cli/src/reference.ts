@@ -59,10 +59,11 @@ export const parseHelp = (text: string): HelpPage => {
 export const helpFor = (args: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const lines: string[] = []
-    const capture: Console.Console = Object.assign(Object.create(globalThis.console), {
+    const capture: Console.Console = {
+      ...globalThis.console,
       log: (...parts: ReadonlyArray<unknown>) => lines.push(parts.join(" ")),
       error: (...parts: ReadonlyArray<unknown>) => lines.push(parts.join(" ")),
-    })
+    }
     yield* run([...args, "--help"]).pipe(
       Effect.provideService(CliEnv, { env: {}, cwd: ROOT, now: () => 0, readStdin: () => Promise.resolve(""), web: () => undefined, open: () => Promise.resolve() }),
       Effect.provideService(Console.Console, capture),

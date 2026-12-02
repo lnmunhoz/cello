@@ -32,7 +32,7 @@ import { appliesAtOnce, approvalBook, CANCELLED, cardQueue, CLOSED, toolPolicy, 
 import { type Preview, previewOf } from "./preview.ts"
 import { SYSTEM_PROMPT } from "./prompt.ts"
 import { chatFolder, itemsOf, seedText, threadsOf, threadTitle } from "./threads.ts"
-import { type ChatTool, readTools, startSummary, toolErrorText, ToolProblem, type WriteResult } from "./tools.ts"
+import { type ChatTool, readTools, startSummary, stringField, toolErrorText, ToolProblem, type WriteResult } from "./tools.ts"
 import { keptInput, limitsFor, parseWriteInput, type WriteInput, writeTools } from "./writeTools.ts"
 
 type Env = Readonly<Record<string, string | undefined>>
@@ -143,7 +143,7 @@ export interface ChatConfig {
   readonly timeZone: string
 }
 
-class BoardUnreachable extends Data.TaggedError("BoardUnreachable")<{}> {}
+class BoardUnreachable extends Data.TaggedError("BoardUnreachable") {}
 
 /** An SDK call that failed; `message` is the panel's sentence, `cause` goes to the log only. */
 class SdkFailed extends Data.TaggedError("SdkFailed")<{ readonly message: string; readonly cause: unknown }> {}
@@ -162,7 +162,11 @@ const inbox = () => {
       const next = pending.shift()
       if (next) yield next
       else if (ended) return
-      else await new Promise<void>((resolve) => (wake = resolve))
+      else {
+        await new Promise<void>((resolve) => {
+          wake = resolve
+        })
+      }
     }
   }
   return {
@@ -215,7 +219,7 @@ const STATUS_TEXT = {
 const otherError = (message: string): ChatEvent => ({ kind: "error", error: "other", message, resetsAt: null })
 
 const textOf = (content: unknown): string =>
-  typeof content === "string" ? content : Array.isArray(content) ? content.map((b) => (b as { text?: string }).text ?? "").join("") : ""
+  typeof content === "string" ? content : Array.isArray(content) ? content.map((b) => stringField(b, "text") ?? "").join("") : ""
 
 export class ChatAgent extends Context.Service<ChatAgent, {
   readonly status: () => Effect.Effect<void>
@@ -320,7 +324,7 @@ export class ChatAgent extends Context.Service<ChatAgent, {
        * it is when the card reaches the front) the card approves itself with every row, on the same path, so the
        * handler's checks and the queue's order hold.
        */
-      const approve = async (tool: WriteTool, raw: Record<string, unknown>, toolUseId: string, signal: AbortSignal) => {
+      const approve = async (tool: WriteTool, raw: unknown, toolUseId: string, signal: AbortSignal) => {
         const parsed = parseWriteInput(tool, raw)
         if ("problem" in parsed) return { behavior: "deny" as const, message: parsed.problem }
         const turnSignal = turn?.aborts.signal
@@ -337,7 +341,7 @@ export class ChatAgent extends Context.Service<ChatAgent, {
         const input = keptInput(tool, (preview as Preview).input, answer.kept)
         const unchecked = rows.filter((r) => !answer.kept.includes(r.index)).map((r) => r.key ?? r.title)
         book.record(toolUseId, { tool, input, baseId: `chat:${sessionId}:${toolUseId}`, versions, unchecked, ...(turnSignal ? { signal: turnSignal } : {}) })
-        return { behavior: "allow" as const, updatedInput: input as Record<string, unknown> }
+        return { behavior: "allow" as const, updatedInput: input }
       }
 
       const canUseTool: CanUseTool = async (toolName, input, options) => {
@@ -456,7 +460,7 @@ export class ChatAgent extends Context.Service<ChatAgent, {
             for (const block of m.message.content) {
               if (block.type !== "tool_use") continue
               const tool = block.name.replace(/^mcp__cello__/, "")
-              const summary = startSummary(tool, (block.input ?? {}) as Record<string, unknown>)
+              const summary = startSummary(tool, block.input)
               if (!results.has(block.id)) results.set(block.id, { summary })
               emit({ kind: "toolStarted", toolUseId: block.id, tool, summary })
             }
@@ -488,6 +492,9 @@ export class ChatAgent extends Context.Service<ChatAgent, {
           case "result":
             // A "success" can still be an error (is_error): it ends the turn as one, and keeps the seed.
             return endTurn(handle, m.subtype === "success" && m.is_error ? "error_during_execution" : m.subtype)
+          // The rest (sign-in status, progress, suggestions, resets) change nothing on the panel.
+          default:
+            return
         }
       }
 
