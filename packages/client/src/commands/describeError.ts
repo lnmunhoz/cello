@@ -1,5 +1,6 @@
 // One sentence for a toast or a field, from any error a command can fail with.
 import type * as Errors from "@cello/contract/errors"
+import * as Cause from "effect/Cause"
 import * as Predicate from "effect/Predicate"
 import type { RpcClientError } from "effect/rpc/RpcClientError"
 
@@ -55,9 +56,11 @@ const isCommandError = (error: unknown): error is CommandError =>
 export const describeFailure = (error: unknown, options: DescribeOptions = {}): string =>
   isCommandError(error) ? sentence(error, options) : `Something went wrong: ${error instanceof Error ? error.message : String(error)}`
 
-export function describeError(error: CommandError, options?: DescribeOptions): string
-/** @deprecated The error isn't typed: match it as a `CommandError`, or call `describeFailure`. */
-export function describeError(error: unknown, options?: DescribeOptions): string
-export function describeError(error: unknown, options: DescribeOptions = {}): string {
-  return describeFailure(error, options)
+/** The sentence for a command's error. A new error kind fails typecheck until `sentence` has one. */
+export const describeError = (error: CommandError, options: DescribeOptions = {}): string => sentence(error, options)
+
+/** The sentence for a failed command's cause: its own error when it has one, else the defect's. */
+export const describeCause = (cause: Cause.Cause<CommandError>, options: DescribeOptions = {}): string => {
+  const error = Cause.findErrorOption(cause)
+  return error._tag === "Some" ? describeError(error.value, options) : describeFailure(Cause.squash(cause), options)
 }

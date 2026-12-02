@@ -4,7 +4,7 @@
 // go. Each handler decodes (the SDK checks the shape), calls one TaskActions method or RPC and maps the result to
 // what the model reads: keys and names, never ids. Errors come back as one sentence that says how to fix the call.
 import { CelloClient } from "@cello/client/client"
-import { describeError } from "@cello/client/commands/describeError"
+import { describeFailure } from "@cello/client/commands/describeError"
 import { activityRows } from "@cello/client/activity"
 import type { BoardState } from "@cello/client/sync/applyEvents"
 import { projectsOf } from "@cello/client/sync/selectors"
@@ -114,7 +114,7 @@ export const toolErrorText = (error: unknown): string => {
     const { entity, id } = error
     return entity === "task" ? `No task ${id}. Find it with task_list or search.` : `No ${entity} "${id}".`
   }
-  return describeError(error)
+  return describeFailure(error)
 }
 
 /** `text` cut to `max` characters, by code point so an emoji never splits in half. */

@@ -16,7 +16,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult"
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry"
 import { actorIdsOf, feedOf, withLive } from "./activity.ts"
 import { CelloClient, newCommandId } from "./client.ts"
-import { type CommandError, describeError, describeFailure } from "./commands/describeError.ts"
+import { type CommandError, describeCause } from "./commands/describeError.ts"
 import { begin, confirm, pendingOf, prune, rollback, view, type Patch, type Pending } from "./commands/optimistic.ts"
 import * as patches from "./commands/patches.ts"
 import { applyCommentEvents } from "./sync/comments.ts"
@@ -89,7 +89,7 @@ export const makeCelloAtoms = (runtime: Atom.AtomRuntime<CelloClient>, options: 
    * The synced state of the workspace asked for. While a switch loads, the synced atom still holds
    * the old workspace's state; this waits instead, so no screen acts on the old workspace's rows.
    */
-  const currentAtom = Atom.make((get): AsyncResult.AsyncResult<Synced, unknown> => {
+  const currentAtom = Atom.make((get): AsyncResult.AsyncResult<Synced, Cause.NoSuchElementError> => {
     const synced = get(syncedAtom)
     const wanted = get(workspaceIdAtom)
     if (AsyncResult.isSuccess(synced) && !followsWorkspace(synced.value, wanted)) return AsyncResult.initial(true)
@@ -168,8 +168,7 @@ export const makeCelloAtoms = (runtime: Atom.AtomRuntime<CelloClient>, options: 
           const quiet = Option.isSome(error) && spec.quiet?.(error.value) === true
           if (report === "toast" && !quiet && !Cause.hasInterruptsOnly(exit.cause)) {
             const subject = shown ? spec.subject?.(args, shown) : undefined
-            const message = Option.isSome(error) ? describeError(error.value, { subject }) : describeFailure(Cause.squash(exit.cause))
-            options.onError?.(message, Cause.squash(exit.cause))
+            options.onError?.(describeCause(exit.cause, { subject }), Cause.squash(exit.cause))
           }
           return yield* Effect.failCause(exit.cause)
         }),
@@ -191,7 +190,6 @@ export const makeCelloAtoms = (runtime: Atom.AtomRuntime<CelloClient>, options: 
     createProject: command({
       call: (c, a: { workspaceId: string; name: string; key: string; color?: string; repoPath?: string }, commandId) =>
         c["project.create"]({ commandId, ...a }),
-      quiet: (e) => e._tag === "KeyTaken",
     }),
     updateProject: command({
       patch: (a: { id: string; name?: string; color?: string; description?: string }) => patches.updateProject(a.id, a),

@@ -9,6 +9,7 @@ import { Button, Dialog, DialogClose, DialogContent, DialogDescription, DialogTi
 import { useAtomSet } from "@effect/atom-react"
 import * as Cause from "effect/Cause"
 import * as Exit from "effect/Exit"
+import * as Option from "effect/Option"
 import { useState, type FormEvent } from "react"
 import { StatusIcon } from "../components/StatusIcon.tsx"
 import { commands } from "../lib/cello.ts"
@@ -70,10 +71,10 @@ export function DeleteColumnDialog({
       onClose()
       return
     }
-    const err = Cause.squash(exit.cause)
-    if ((err as { _tag?: string })._tag === "Invalid") {
-      if ((err as { field?: string }).field === "moveTo") setNeedsTarget(true)
-      setError(describeError(err))
+    const error = Cause.findErrorOption(exit.cause)
+    if (Option.isSome(error) && error.value._tag === "Invalid") {
+      if (error.value.field === "moveTo") setNeedsTarget(true)
+      setError(describeError(error.value))
     } else {
       // NotFound (already deleted elsewhere) and connection errors are toasted by onError.
       onClose()

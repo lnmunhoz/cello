@@ -1,9 +1,8 @@
-import { describeError } from "@cello/client/commands/describeError"
+import { describeCause } from "@cello/client/commands/describeError"
 import { suggestProjectKey } from "@cello/domain/taskKey"
 import { Button, ColorPicker, Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, Field, Input, PALETTE } from "@cello/ui"
 import { useAtomSet } from "@effect/atom-react"
 import { useNavigate } from "@tanstack/react-router"
-import * as Cause from "effect/Cause"
 import * as Exit from "effect/Exit"
 import { useState } from "react"
 import { commands } from "../lib/cello.ts"
@@ -12,7 +11,7 @@ import { keyProblem } from "./keyProblem.ts"
 
 export function NewProjectDialog({ open, onOpenChange, workspaceId }: { open: boolean; onOpenChange: (open: boolean) => void; workspaceId: string }) {
   const board = useBoard()
-  const create = useAtomSet(commands.createProject, { mode: "promiseExit" })
+  const create = useAtomSet(commands.createProject.inline, { mode: "promiseExit" })
   const navigate = useNavigate()
   const [name, setName] = useState("")
   const [key, setKey] = useState("")
@@ -55,7 +54,7 @@ export function NewProjectDialog({ open, onOpenChange, workspaceId }: { open: bo
       reset()
       void navigate({ to: "/$projectKey/issues", params: { projectKey: exit.value.key } })
     } else {
-      setServerError(describeError(Cause.squash(exit.cause)))
+      setServerError(describeCause(exit.cause))
     }
   }
 

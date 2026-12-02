@@ -7,6 +7,7 @@ import { Button, type createTooltipController, Input, Menu, MenuContent, MenuCon
 import { useAtomSet } from "@effect/atom-react"
 import * as Cause from "effect/Cause"
 import * as Exit from "effect/Exit"
+import * as Option from "effect/Option"
 import { CheckIcon, EyeOffIcon, MoreHorizontalIcon, PlusIcon } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { StatusIcon } from "../components/StatusIcon.tsx"
@@ -95,9 +96,9 @@ export function ColumnHeader({
       return
     }
     // Only a name error shows here; the command toasts every other one.
-    const err = Cause.squash(exit.cause) as { _tag?: string; field?: string }
-    if (err._tag === "Invalid" && err.field === "name") {
-      setRenameError(describeError(err))
+    const error = Cause.findErrorOption(exit.cause)
+    if (Option.isSome(error) && error.value._tag === "Invalid" && error.value.field === "name") {
+      setRenameError(describeError(error.value))
       requestAnimationFrame(() => inputRef.current?.focus())
     } else {
       finishRename(false)

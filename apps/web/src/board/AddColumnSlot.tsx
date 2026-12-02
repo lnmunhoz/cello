@@ -6,6 +6,7 @@ import { Button, Input } from "@cello/ui"
 import { useAtomSet } from "@effect/atom-react"
 import * as Cause from "effect/Cause"
 import * as Exit from "effect/Exit"
+import * as Option from "effect/Option"
 import { PlusIcon } from "lucide-react"
 import { useRef, useState } from "react"
 import { StatusIcon } from "../components/StatusIcon.tsx"
@@ -53,9 +54,9 @@ export function AddColumnSlot({
       return
     }
     // Only a name error shows here; the command toasts every other one.
-    const err = Cause.squash(exit.cause) as { _tag?: string; field?: string }
-    if (err._tag === "Invalid" && err.field === "name") {
-      setError(describeError(err))
+    const error = Cause.findErrorOption(exit.cause)
+    if (Option.isSome(error) && error.value._tag === "Invalid" && error.value.field === "name") {
+      setError(describeError(error.value))
       requestAnimationFrame(() => inputRef.current?.focus())
     } else {
       close(false)

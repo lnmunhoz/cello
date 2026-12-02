@@ -1,9 +1,8 @@
 import type { BoardState } from "@cello/client/sync/applyEvents"
-import { describeError } from "@cello/client/commands/describeError"
+import { type CommandError, describeCause } from "@cello/client/commands/describeError"
 import type { Milestone, Task } from "@cello/contract/entities"
 import { Button, Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, Field, Input } from "@cello/ui"
 import { useAtomSet } from "@effect/atom-react"
-import * as Cause from "effect/Cause"
 import * as Exit from "effect/Exit"
 import { useState, type FormEvent } from "react"
 import { commands } from "../lib/cello.ts"
@@ -21,9 +20,9 @@ type Mode =
  * anything is sent (newMilestone.ts).
  */
 export function MilestoneDialog({ open, onOpenChange, board, mode }: { open: boolean; onOpenChange: (open: boolean) => void; board: BoardState; mode: Mode }) {
-  const create = useAtomSet(commands.createMilestone, { mode: "promiseExit" })
-  const assign = useAtomSet(commands.setTaskMilestone, { mode: "promiseExit" })
-  const update = useAtomSet(commands.updateMilestone, { mode: "promiseExit" })
+  const create = useAtomSet(commands.createMilestone.inline, { mode: "promiseExit" })
+  const assign = useAtomSet(commands.setTaskMilestone.inline, { mode: "promiseExit" })
+  const update = useAtomSet(commands.updateMilestone.inline, { mode: "promiseExit" })
   const editing = mode.kind === "edit" ? mode.milestone : null
   const projectId = mode.kind === "edit" ? mode.milestone.projectId : mode.projectId
   const task = mode.kind === "create" ? mode.task : undefined
@@ -48,7 +47,7 @@ export function MilestoneDialog({ open, onOpenChange, board, mode }: { open: boo
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     const targetDate = date === "" ? null : date
-    let exit: Exit.Exit<unknown, unknown>
+    let exit: Exit.Exit<unknown, CommandError>
     if (editing) {
       if (name.trim() === "") return setError("Give it a name")
       exit = await update({
@@ -73,7 +72,7 @@ export function MilestoneDialog({ open, onOpenChange, board, mode }: { open: boo
         })
     }
     if (Exit.isSuccess(exit)) close()
-    else setError(describeError(Cause.squash(exit.cause)))
+    else setError(describeCause(exit.cause))
   }
 
   return (

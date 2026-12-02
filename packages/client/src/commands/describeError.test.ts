@@ -1,6 +1,7 @@
 import { HumanOnly, Invalid, KeyTaken, NotFound, SnapshotRequired, TooLarge, VersionConflict } from "@cello/contract/errors"
 import { describe, expect, it } from "vitest"
-import { describeError, describeFailure } from "./describeError.ts"
+import * as Cause from "effect/Cause"
+import { describeCause, describeError, describeFailure } from "./describeError.ts"
 
 describe("describeError", () => {
   it("names who changed a task since you opened it", () => {
@@ -30,5 +31,12 @@ describe("describeFailure", () => {
     expect(describeFailure({ _tag: "RpcClientError", message: "socket" })).toBe("Can't reach the Cello server")
     expect(describeFailure(new Error("boom"))).toBe("Something went wrong: boom")
     expect(describeFailure({ _tag: "SomethingNew" })).toBe("Something went wrong: [object Object]")
+  })
+})
+
+describe("describeCause", () => {
+  it("explains a failed command's own error, and a defect plainly", () => {
+    expect(describeCause(Cause.fail(new KeyTaken({ key: "THAI", projectName: "ThaiLookup" })))).toBe("THAI is used by ThaiLookup")
+    expect(describeCause(Cause.die(new Error("boom")))).toBe("Something went wrong: boom")
   })
 })
