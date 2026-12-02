@@ -103,7 +103,7 @@ describe("summarize", () => {
     expect(passed).toMatch(/^PASSED$/m)
     const stopped = summarize({ ...e2e, steps: [{ name: "install", code: 1, seconds: 3 }], logs: {} })
     expect(stopped).toContain("FAILED: install (logs/install.log); didn't run: web-e2e")
-    expect(summarize({ ...base, steps: [], logs: {} })).toContain("didn't run: install, unit, typecheck, web-e2e, desktop-e2e")
+    expect(summarize({ ...base, steps: [], logs: {} })).toContain("didn't run: install, unit, typecheck, lint, check-effect, web-e2e, desktop-e2e")
   })
 
   it("says where a stopped run stopped, instead of listing the step it was in as didn't run", () => {
@@ -113,7 +113,7 @@ describe("summarize", () => {
     expect(interrupted).toContain("INTERRUPTED (exit 137) in desktop-e2e")
     expect(interrupted).not.toContain("didn't run")
     const full = summarize({ ...base, steps: [{ name: "install", code: 0, seconds: 1 }], logs: {}, stop: "interrupted", exit: 130 })
-    expect(full).toContain("INTERRUPTED (exit 130) in unit; didn't run: typecheck, web-e2e, desktop-e2e")
+    expect(full).toContain("INTERRUPTED (exit 130) in unit; didn't run: typecheck, lint, check-effect, web-e2e, desktop-e2e")
     const killed = summarize({ ...desktop, stop: "killed", exit: 137 })
     expect(killed).toContain("KILLED (exit 137: out of memory? TEST_MEMORY raises the cap) in desktop-e2e")
   })

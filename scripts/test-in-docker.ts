@@ -3,7 +3,7 @@
 // worktree you run it from is mounted read-only and copied inside; results come back to
 // test-results/docker/. Follows focus-extension's scripts/run-in-container.mjs.
 //
-//   bun run test:docker                      unit + integration, typecheck, web e2e, desktop e2e
+//   bun run test:docker                      unit + integration, typecheck, lint, Effect's diagnostics, web e2e, desktop e2e
 //   bun run test:docker:e2e [-- <args>]      web e2e only; args go to `playwright test`
 //   bun run test:docker:desktop [-- <args>]  desktop e2e only
 //

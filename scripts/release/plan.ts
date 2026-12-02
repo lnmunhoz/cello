@@ -34,8 +34,9 @@ export const USAGE = `Usage: bun run release [-- [patch|minor|major|<x.y.z>|prep
   prerelease         the next preview: 0.6.0-beta.1 -> 0.6.0-beta.2 (from a preview, patch or minor
                      releases it: 0.6.0-beta.2 -> 0.6.0)
   --preid <id>       the preview's id: beta (the default), rc, alpha…
-  --dry-run, -d      run the checks, typecheck and tests, print the plan, the changelog section and
-                     release-it's commands; write, commit, tag, push, release and deploy nothing
+  --dry-run, -d      run the checks (typecheck, lint, Effect's diagnostics, tests), print the plan,
+                     the changelog section and release-it's commands; write, commit, tag, push,
+                     release and deploy nothing
   --no-deploy        release, but leave the live cello and server alone; the build waits in
                      release/stage/cello until bun scripts/release/deploy.ts
   --local-artifacts  build the downloads (cello zip, Cello.app DMG and zip) on this Mac and create the
@@ -175,6 +176,14 @@ const nextMinor = (version: string) => {
 
 export type Step = { readonly title: string; readonly dryRun: "runs" | "skipped" }
 
+/** What must pass before anything is released, in the order they run; a dry run runs them too. */
+export const RELEASE_CHECKS: ReadonlyArray<ReadonlyArray<string>> = [
+  ["bun", "run", "typecheck"],
+  ["bun", "run", "lint"],
+  ["bun", "run", "check:effect"],
+  ["bun", "run", "test"],
+]
+
 /** Every step of the release, in order, and whether it runs in this run. */
 export const releaseSteps = (options: ReleaseOptions, next: string, versionFiles: ReadonlyArray<string>): Step[] => {
   const tag = `v${next}`
@@ -189,8 +198,7 @@ export const releaseSteps = (options: ReleaseOptions, next: string, versionFiles
     : `GitHub release ${tag} from this Mac with the changelog section${options.desktop ? ", the cello zip, the DMG and the app zip" : " and the cello zip"}`
   return [
     { title: "refuse unless on a clean main, up to date with origin, after a fully pushed release", dryRun: "runs" },
-    { title: "bun run typecheck", dryRun: "runs" },
-    { title: "bun run test", dryRun: "runs" },
+    ...RELEASE_CHECKS.map((check): Step => ({ title: check.join(" "), dryRun: "runs" })),
     { title: `bump to ${next}: ${versionFiles.join(", ")}`, dryRun: write },
     { title: `write the ${next} section of CHANGELOG.md`, dryRun: write },
     { title: `commit chore(release): ${tag}`, dryRun: write },

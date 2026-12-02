@@ -1,5 +1,5 @@
 // `bun run release` (CEL-36): every deploy is a release. Checks it can release from here, runs the
-// typecheck and tests, then hands the rest to release-it (.release-it.json): bump, CHANGELOG.md, commit,
+// typecheck, lint, Effect's diagnostics and tests, then hands the rest to release-it (.release-it.json): bump, CHANGELOG.md, commit,
 // tag, this Mac's own cello (staged in release/stage), push. The pushed tag starts GitHub Actions
 // (.github/workflows/release.yml, CEL-139), which builds the downloads for Apple silicon and Intel and
 // publishes the GitHub release; this prints the run's link. Then deploys: cello backup, the staged cello
@@ -21,6 +21,7 @@ import {
   parseReleaseArgs,
   pickIncrement,
   preflightProblems,
+  RELEASE_CHECKS,
   RELEASE_WORKFLOW,
   recoveryAdvice,
   releaseItArgs,
@@ -46,7 +47,7 @@ const tryGit = (...args: string[]): string | null => {
   const result = runGit(args)
   return result.code === 0 ? result.out : null
 }
-const run = (cmd: string[], env: Record<string, string> = {}) =>
+const run = (cmd: ReadonlyArray<string>, env: Record<string, string> = {}) =>
   spawnSync(cmd[0]!, cmd.slice(1), { cwd: root, stdio: "inherit", env: { ...process.env, ...env } }).status ?? 1
 const heading = (text: string) => console.log(`\n== ${text}`)
 
@@ -119,7 +120,7 @@ const main = () => {
     console.log(`  ${String(i + 1).padStart(2)}. ${step.title}${step.dryRun === "skipped" ? "  (skipped)" : ""}`),
   )
 
-  for (const check of [["bun", "run", "typecheck"], ["bun", "run", "test"]]) {
+  for (const check of RELEASE_CHECKS) {
     heading(check.join(" "))
     const code = run(check)
     if (code !== 0) throw new Error(`${check.join(" ")} failed (exit ${code}): nothing was released.`)

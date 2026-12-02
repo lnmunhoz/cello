@@ -56,7 +56,7 @@ Everything else is the same: the checks, the changelog section (a preview's cove
 bun run release            # the picked version; add -- patch / minor / major when they picked another
 ```
 
-Run it in the background (the Bash tool with `run_in_background: true`; the tests take most of it, the rest about a minute). It runs typecheck and the full unit and integration suite first, then bumps, tags, builds this Mac's own `cello` into `release/stage`, pushes, prints the **GitHub Actions run** link, and deploys. It no longer builds Cello.app or creates the GitHub release: the pushed tag starts the Release workflow, which does both for Apple silicon and Intel in about 10 to 15 minutes.
+Run it in the background (the Bash tool with `run_in_background: true`; the tests take most of it, the rest about a minute). It runs typecheck, lint, Effect's diagnostics and the full unit and integration suite first, then bumps, tags, builds this Mac's own `cello` into `release/stage`, pushes, prints the **GitHub Actions run** link, and deploys. It no longer builds Cello.app or creates the GitHub release: the pushed tag starts the Release workflow, which does both for Apple silicon and Intel in about 10 to 15 minutes.
 
 Two apps (CEL-149): what GitHub builds is **Cello** (the download, `cello://` links, updates from GitHub); what the human runs from this repo is **Cello Dev** (`/Applications/Cello Dev.app`, `cello-dev://` links, a DEV badge on its icon, no update checks). The `cello` this release deploys is Cello Dev's, so its links open Cello Dev. Cello Dev's board updates with the deploy (reload it); its app shell only when the human runs `bun run package -- --install` in apps/desktop, which never touches `/Applications/Cello.app`.
 

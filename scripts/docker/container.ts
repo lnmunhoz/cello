@@ -11,7 +11,7 @@ export type Mode = "all" | "e2e" | "desktop"
 
 /** The steps each mode runs, in order. `install` comes first and stops the run when it fails. */
 export const MODE_STEPS: Readonly<Record<Mode, ReadonlyArray<string>>> = {
-  all: ["install", "unit", "typecheck", "web-e2e", "desktop-e2e"],
+  all: ["install", "unit", "typecheck", "lint", "check-effect", "web-e2e", "desktop-e2e"],
   e2e: ["install", "web-e2e"],
   desktop: ["install", "desktop-e2e"],
 }
@@ -27,6 +27,8 @@ const COMMANDS = new Map(Object.entries({
   install: "bun install --frozen-lockfile",
   unit: "bun run test:coverage",
   typecheck: "bun run typecheck",
+  lint: "bun run lint",
+  "check-effect": "bun run check:effect",
   "web-e2e": "bun run test:e2e:local",
   "desktop-e2e": `cd apps/desktop && xvfb-run -a -s ${shellQuote(`-screen 0 ${SCREEN}`)} bun run test:e2e:local`,
 }))

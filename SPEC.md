@@ -543,14 +543,19 @@ Decided 2026-11-14: Effect 4, the same library line as T3 Code. Two differences 
 ```
 cello/
 ├─ apps/
-│  ├─ server/        # the `cello` binary: services, RPC handlers, HTTP, event sink,
-│  │                 #   outbox worker, backups, persistence; src/cli/ holds the CLI
-│  └─ web/           # React app; its primitives (packages/ui) own their look
+│  ├─ cli/           # the `cello` binary: `cello start` runs the server, every other command is its client
+│  ├─ server/        # services, RPC handlers, HTTP, event sink, outbox worker, backups, persistence
+│  ├─ web/           # React app; its primitives (packages/ui) own their look
+│  └─ desktop/       # Cello for macOS (Electron): the board in its own window, with a browser panel
 ├─ packages/
 │  ├─ contract/      # Effect Schema: entities, events, RPC groups, errors, task keys. No runtime logic
 │  ├─ client/        # RPC client, session headers, snapshot + stream sync, reducers, command atoms
-│  ├─ ui/            # primitives over UI SDK; each owns its look through variants
-│  └─ shared/        # pure helpers used by more than one package, each with unit tests; subpath exports, no barrel
+│  ├─ domain/        # the board's rules: pure, imports no other @cello package
+│  ├─ text/          # markdown and text
+│  ├─ release/       # builds and versions
+│  ├─ host/          # Node and macOS only
+│  └─ ui/            # the design system: primitives over UI SDK, each owning its look through variants
+│                    # The shared packages use subpath exports, no barrel; scripts/boundaries.test.ts says who imports what
 ├─ docs/reference/   # reference screenshots
 ├─ docs/internals/   # decisions and cross-cutting constraints only
 ├─ AGENTS.md         # glossary, ways to hurt yourself, taste rules (modelled on T3 Code's)

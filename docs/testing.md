@@ -23,7 +23,7 @@ Await the event, drain the worker, or advance the test clock.
 
 ## Pick the e2e specs
 
-Don't run the full e2e suite every time (the human, Nov 16: the full run adds up as the project grows). Unit, integration and typecheck are fast and always run in full. For e2e, run only the specs that cover what changed:
+Don't run the full e2e suite every time (the human, Nov 16: the full run adds up as the project grows). Unit, integration, typecheck, lint and Effect's diagnostics (`bun run check:effect`) always run in full. For e2e, run only the specs that cover what changed:
 
 - **Name them:** `bun run test:e2e -- e2e/taskpanel.spec.ts e2e/pagepanel.spec.ts` for web, `bun run test:docker:desktop -- <spec>` for desktop (only when the desktop app changed).
 - **Pick them by what the change touches:** the spec for the screen or flow you changed, plus specs for screens that share the component (`grep -l` the component, route or test id in `e2e/`).

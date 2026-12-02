@@ -58,9 +58,12 @@ Cello's own backlog is the **CEL** project on the human's board. Run `cello cont
 bun install
 bun run test                 # unit + integration (Vitest)
 bun run typecheck            # tsc over all packages
+bun run lint                 # oxlint over the repo, one folder at a time (scripts/lint.ts)
+bun run lint:fix             # the same, fixing what oxlint can
+bun run check:effect         # Effect's diagnostics (@effect/tsgo); warnings and suggestions don't fail it
 bun run dev                  # server on 4748 with data in ./.cello, Vite on 5199
 bun run test:e2e             # web e2e (Playwright) in Docker; -- e2e/board.spec.ts picks a spec
-bun run test:docker          # everything in Docker: unit + integration, typecheck, web and desktop e2e
+bun run test:docker          # everything in Docker: unit + integration, typecheck, lint, check:effect, web and desktop e2e
 bun run test:docker:desktop  # desktop (Electron) e2e in Docker under Xvfb; -- <spec>
 bun run test:docker:server   # builds the self-hosting image and smoke-tests it (token, banner, 401)
 bun run test:e2e:local       # web e2e here in headless Chromium, when Docker isn't an option
