@@ -2,7 +2,8 @@
 // panel, and reports what happens as ChatEvents. One live query at a time, fed by streaming input; a thread is
 // one SDK session in this board's own folder (threads.ts). The board's state follows the event stream, so each
 // message carries a current `<board_context>`. Reads run; each write waits for Lucas to approve its card, unless
-// the approval mode is `auto` and the write isn't an archive (policy.ts).
+// the approval mode is `auto` and the write isn't an archive (policy.ts). The model and effort picked in the panel
+// apply from the next message: the live query switches before it gets it, or, if it can't, a new one resumes the thread.
 //
 // Every SDK call can fail (a deleted transcript, a claude that exits): each becomes an `error` event with a short
 // sentence of ours, never claude's own error text, which can carry its stderr and an apiKeyHelper's output.
@@ -10,7 +11,7 @@ import * as fs from "node:fs"
 import { CelloClient } from "@cello/client/client"
 import type { BoardState } from "@cello/client/sync/applyEvents"
 import { follow, sourceFromClient } from "@cello/client/sync/follow"
-import type { ApprovalMode, ChatCommand, ChatEvent } from "@cello/domain/chat"
+import { type ApprovalMode, type ChatCommand, type ChatEffort, type ChatEvent, type ChatModel, DEFAULT_EFFORT, DEFAULT_MODEL } from "@cello/domain/chat"
 import { CLAUDE_FLOOR, type ClaudeProbe, type SignIn } from "@cello/host/claudeCode"
 import type { Flavor } from "@cello/release/flavor"
 import { compareVersions } from "@cello/release/updates"
@@ -60,9 +61,12 @@ export const queryOptions = (input: {
   readonly signIn: SignIn
   readonly tools: ReadonlyArray<ChatTool>
   readonly canUseTool: CanUseTool
+  readonly model: ChatModel
+  readonly effort: ChatEffort
 }): QueryOptions => ({
-  model: "sonnet",
-  effort: "low",
+  // Claude Code's aliases: each follows its current model of that kind.
+  model: input.model,
+  effort: input.effort,
   pathToClaudeCodeExecutable: input.claude.path,
   tools: [],
   disallowedTools: BUILT_IN,
@@ -178,6 +182,9 @@ interface Live {
   readonly query: ChatQuery
   readonly input: ReturnType<typeof inbox>
   closed: boolean
+  /** What its next message runs on. */
+  model: ChatModel
+  effort: ChatEffort
 }
 
 /** Ends a query and its `claude`; its messages are ignored from here on. */
@@ -216,6 +223,7 @@ export class ChatAgent extends Context.Service<ChatAgent, {
   readonly stop: () => Effect.Effect<void>
   readonly decide: (command: Extract<ChatCommand, { kind: "decide" }>) => Effect.Effect<void>
   readonly setApprovalMode: (mode: ApprovalMode) => Effect.Effect<void>
+  readonly setModel: (model: ChatModel, effort: ChatEffort) => Effect.Effect<void>
   readonly newChat: (seed: string | undefined) => Effect.Effect<void>
   readonly listThreads: () => Effect.Effect<void>
   readonly openThread: (sessionId: string) => Effect.Effect<void>
@@ -246,6 +254,9 @@ export class ChatAgent extends Context.Service<ChatAgent, {
       let mode: "live" | "read-only" | "expired" = "live"
       /** Read as each write call arrives: a switch never changes a card already asked for. */
       let approvalMode: ApprovalMode = "ask"
+      /** Read as each message is sent: a switch never changes a reply already running. */
+      let model: ChatModel = DEFAULT_MODEL
+      let effort: ChatEffort = DEFAULT_EFFORT
       /** A title given before the thread's first message: it starts with it. */
       let pendingTitle: string | null = null
       /** An old thread's summary, sent with each message until one turn succeeds. */
@@ -335,7 +346,7 @@ export class ChatAgent extends Context.Service<ChatAgent, {
       }
 
       const optionsFor = (found: Found, extra: Partial<Options>): QueryOptions => ({
-        ...queryOptions({ claude: found, cwd, env: config.env, version: config.version, signIn: config.signIn(), tools, canUseTool }),
+        ...queryOptions({ claude: found, cwd, env: config.env, version: config.version, signIn: config.signIn(), tools, canUseTool, model, effort }),
         ...extra,
       })
 
@@ -503,7 +514,7 @@ export class ChatAgent extends Context.Service<ChatAgent, {
       const startQuery = Effect.fn("ChatAgent.startQuery")(function* (found: Found, extra: Partial<Options>) {
         const input = inbox()
         const query = yield* sdkCall(() => sdk.query(input.messages, optionsFor(found, extra)), "Claude Code didn't start.")
-        const handle: Live = { query, input, closed: false }
+        const handle: Live = { query, input, closed: false, model, effort }
         live = handle
         yield* Effect.forkIn(pump(handle), scope)
         return handle
@@ -537,7 +548,7 @@ export class ChatAgent extends Context.Service<ChatAgent, {
         Effect.tryPromise({
           try: async (signal) => {
             const input = inbox()
-            const probe: Live = { query: sdk.query(input.messages, optionsFor(found, { persistSession: false })), input, closed: false }
+            const probe: Live = { query: sdk.query(input.messages, optionsFor(found, { persistSession: false })), input, closed: false, model, effort }
             signal.addEventListener("abort", () => closeHandle(probe))
             try {
               return await probe.query.accountInfo()
@@ -620,6 +631,27 @@ export class ChatAgent extends Context.Service<ChatAgent, {
         return yield* startQuery(found, started ? { resume: sessionId } : { sessionId, title: pendingTitle ?? threadTitle(firstText) })
       })
 
+      /**
+       * The live query on the model and effort picked now: switched in place between replies, or, when the SDK turns
+       * that down, closed and started again on the same thread.
+       */
+      const onPicked = Effect.fn("ChatAgent.onPicked")(function* (found: Found, handle: Live, firstText: string) {
+        if (handle.model === model && handle.effort === effort) return handle
+        const wanted = { model, effort }
+        const switched = yield* Effect.result(sdkCall(async () => {
+          if (handle.model !== wanted.model) await handle.query.setModel(wanted.model)
+          if (handle.effort !== wanted.effort) await handle.query.applyFlagSettings({ effortLevel: wanted.effort })
+        }, "Claude Code didn't switch models."))
+        if (switched._tag === "Success") {
+          handle.model = wanted.model
+          handle.effort = wanted.effort
+          return handle
+        }
+        if (live === handle) live = null
+        closeHandle(handle)
+        return yield* queryFor(found, firstText)
+      })
+
       const send = Effect.fn("ChatAgent.send")(function* (command: Extract<ChatCommand, { kind: "send" }>) {
         if (turn !== null) return emit(otherError("A reply is still running. Stop it first."))
         if (mode !== "live") return emit(otherError("This chat can't continue. Start a new chat from here."))
@@ -629,7 +661,7 @@ export class ChatAgent extends Context.Service<ChatAgent, {
         if (state._tag === "Failure") return emit({ kind: "error", error: "board", message: "Can't reach the Cello board.", resetsAt: null })
         chatScope = { workspaceId: command.workspaceId, projectKey: command.projectKey, taskKey: command.taskKey }
         const text = [seed, boardContext(state.success, chatScope, config.now(), config.timeZone, config.flavor), command.text].filter(Boolean).join("\n\n")
-        const handle = live ?? (yield* queryFor(claude, command.text))
+        const handle = yield* onPicked(claude, live ?? (yield* queryFor(claude, command.text)), command.text)
         if (!announced) {
           announced = true
           emit({ kind: "threadOpened", sessionId, mode, items: [] })
@@ -658,6 +690,13 @@ export class ChatAgent extends Context.Service<ChatAgent, {
         if (next === approvalMode) return
         approvalMode = next
         emit({ kind: "approvalModeChanged", mode: next })
+      })
+
+      const setModel = Effect.fn("ChatAgent.setModel")(function* (nextModel: ChatModel, nextEffort: ChatEffort) {
+        if (nextModel === model && nextEffort === effort) return
+        model = nextModel
+        effort = nextEffort
+        emit({ kind: "modelChanged", model, effort })
       })
 
       /** Switches the panel to `id`: nothing changes until everything it needs was read. */
@@ -724,6 +763,6 @@ export class ChatAgent extends Context.Service<ChatAgent, {
         )
       })
 
-      return ChatAgent.of({ status, send, stop, decide, setApprovalMode, newChat, listThreads, openThread, renameThread, deleteThread })
+      return ChatAgent.of({ status, send, stop, decide, setApprovalMode, setModel, newChat, listThreads, openThread, renameThread, deleteThread })
     }))
 }

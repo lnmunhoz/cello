@@ -72,15 +72,17 @@ interface FakeOptions {
   signedIn?: boolean | "throws"
   /** false: interrupt() doesn't abort a running handler's signal (an SDK that doesn't). */
   interruptAborts?: boolean
+  /** true: setModel and applyFlagSettings reject, as an SDK that can't switch a live query would. */
+  switchFails?: boolean
 }
 
 /** A fake Agent SDK: each query plays the next script for each user message; sessions live in memory. */
 const fakeClaude = (scripts: Script[], options: FakeOptions = {}) => {
-  const queries: Array<{ options: QueryOptions; texts: string[]; closed: boolean; interrupts: number }> = []
+  const queries: Array<{ options: QueryOptions; texts: string[]; closed: boolean; interrupts: number; switches: string[] }> = []
   const sessions = new Map<string, { summary: string; lastModified: number; messages: Array<{ type: "user" | "assistant"; message: unknown }> }>()
   const service = ClaudeQuery.of({
     query: (prompt: AsyncIterable<SDKUserMessage>, queryOptions: QueryOptions): ChatQuery => {
-      const record = { options: queryOptions, texts: [] as string[], closed: false, interrupts: 0 }
+      const record = { options: queryOptions, texts: [] as string[], closed: false, interrupts: 0, switches: [] as string[] }
       queries.push(record)
       let interrupt = () => {}
       // As the SDK's: interrupt() aborts the turn's permission prompts and running tool calls.
@@ -139,6 +141,14 @@ const fakeClaude = (scripts: Script[], options: FakeOptions = {}) => {
           return {} as never
         },
         mcpServerStatus: async () => [],
+        setModel: async (model) => {
+          if (options.switchFails) throw new Error("Claude Code process exited with code 1")
+          record.switches.push(`model ${model}`)
+        },
+        applyFlagSettings: async (settings) => {
+          if (options.switchFails) throw new Error("Claude Code process exited with code 1")
+          record.switches.push(`effort ${settings.effortLevel}`)
+        },
       }
     },
     listSessions: async () => [...sessions].map(([sessionId, s]) => ({ sessionId, summary: s.summary, lastModified: s.lastModified })),
@@ -1197,5 +1207,86 @@ describe("Cello chat approval modes", () => {
       const { agent, events } = yield* setup([])
       yield* agent.setApprovalMode("ask")
       expect(events.some((e) => e.kind === "approvalModeChanged")).toBe(false)
+    }).pipe(Effect.scoped))
+})
+
+describe("Cello chat model and effort", () => {
+  it.live("the first query starts on the picked ones; a switch between replies changes the live query in place, from the next message", () =>
+    Effect.gen(function* () {
+      const { agent, claude, next, send, events } = yield* setup([reply("One."), reply("Two."), reply("Three.")])
+      yield* send("First")
+      yield* next("turnEnded")
+      expect(claude.chats()[0]!.options).toMatchObject({ model: "sonnet", effort: "low" })
+      yield* agent.setModel("opus", "high")
+      expect(yield* next("modelChanged")).toEqual({ kind: "modelChanged", model: "opus", effort: "high" })
+      // Nothing reaches claude until the next message.
+      expect(claude.chats()[0]!.switches).toEqual([])
+      yield* send("Second")
+      yield* next("turnEnded")
+      yield* agent.setModel("opus", "max")
+      yield* send("Third")
+      yield* next("turnEnded")
+      expect(claude.chats()).toHaveLength(1)
+      expect(claude.chats()[0]!.switches).toEqual(["model opus", "effort high", "effort max"])
+      expect(claude.chats()[0]!.texts).toHaveLength(3)
+      expect(events.reduce(applyChatEvent, initialChatState)).toMatchObject({ model: "opus", effort: "max" })
+    }).pipe(Effect.scoped))
+
+  it.live("picked before the first message, the thread's query starts on it with nothing to switch", () =>
+    Effect.gen(function* () {
+      const { agent, claude, next, send } = yield* setup([reply("Hi.")])
+      yield* agent.setModel("haiku", "medium")
+      yield* send("Hello")
+      yield* next("turnEnded")
+      expect(claude.chats()[0]!.options).toMatchObject({ model: "haiku", effort: "medium" })
+      expect(claude.chats()[0]!.switches).toEqual([])
+    }).pipe(Effect.scoped))
+
+  it.live("a switch while a reply runs leaves that reply alone; it applies at the next message", () =>
+    Effect.gen(function* () {
+      let go: () => void = () => {}
+      const later = new Promise<void>((resolve) => (go = resolve))
+      const { agent, claude, next, send } = yield* setup([
+        async function* () {
+          yield streamStart("m1")
+          await later
+          yield delta("Slow.")
+          yield result()
+        },
+        reply("Fast."),
+      ])
+      yield* send("Slow one")
+      yield* next("userMessage")
+      yield* agent.setModel("haiku", "low")
+      expect(claude.chats()[0]!.switches).toEqual([])
+      go()
+      yield* next("turnEnded")
+      expect(claude.chats()[0]!.switches).toEqual([])
+      yield* send("Next")
+      yield* next("turnEnded")
+      expect(claude.chats()[0]!.switches).toEqual(["model haiku"])
+    }).pipe(Effect.scoped))
+
+  it.live("an SDK that can't switch a live query: the next message starts it again on the same thread, on the new model", () =>
+    Effect.gen(function* () {
+      const { agent, claude, next, send, events } = yield* setup([reply("One."), reply("Two.")], { switchFails: true })
+      yield* send("First")
+      yield* next("turnEnded")
+      yield* agent.setModel("opus", "high")
+      yield* send("Second")
+      yield* next("turnEnded")
+      const [first, second] = claude.chats()
+      expect(first!.closed).toBe(true)
+      expect(second!.options).toMatchObject({ model: "opus", effort: "high" })
+      expect(second!.options.resume ?? second!.options.sessionId).toBe(first!.options.sessionId)
+      expect(second!.texts).toHaveLength(1)
+      expect(events.some((e) => e.kind === "error")).toBe(false)
+    }).pipe(Effect.scoped))
+
+  it.live("setting the model and effort it already has says nothing", () =>
+    Effect.gen(function* () {
+      const { agent, events } = yield* setup([])
+      yield* agent.setModel("sonnet", "low")
+      expect(events.some((e) => e.kind === "modelChanged")).toBe(false)
     }).pipe(Effect.scoped))
 })

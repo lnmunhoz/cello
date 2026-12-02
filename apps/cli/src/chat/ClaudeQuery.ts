@@ -12,8 +12,12 @@ export type { CanUseTool, Options, SDKMessage, SDKSessionInfo, SDKUserMessage, S
 /** `query()`'s options, with the in-process tools in place of `mcpServers`: the live layer serves them as `cello`. */
 export type QueryOptions = Omit<Options, "mcpServers"> & { readonly celloTools: ReadonlyArray<ChatTool> }
 
-/** A running query: its messages, and the controls chat uses. */
-export type ChatQuery = AsyncIterable<SDKMessage> & Pick<Query, "interrupt" | "close" | "accountInfo" | "initializationResult" | "mcpServerStatus">
+/**
+ * A running query: its messages, and the controls chat uses. `setModel` and `applyFlagSettings` (its `effortLevel`)
+ * change the model and effort of a live query from its next message.
+ */
+export type ChatQuery = AsyncIterable<SDKMessage> &
+  Pick<Query, "interrupt" | "close" | "accountInfo" | "initializationResult" | "mcpServerStatus" | "setModel" | "applyFlagSettings">
 
 export class ClaudeQuery extends Context.Service<ClaudeQuery, {
   readonly query: (prompt: AsyncIterable<SDKUserMessage>, options: QueryOptions) => ChatQuery

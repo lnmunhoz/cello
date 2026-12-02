@@ -3,6 +3,7 @@
 //   CELLO_CHAT_SMOKE=1 bun --bun vitest run apps/cli/test/integration/chatSdk.smoke.test.ts
 // One small turn on sonnet at low effort; the session is deleted after. It checks what the fake can't: only `cello`
 // loads, a handler finds its tool call in `_meta`, and `@file` in a message attaches nothing (verbatimPrompts).
+// Then one word on haiku: a model and effort picked between replies switch the live query, with no new claude.
 import * as fs from "node:fs"
 import { CelloClient, newCommandId } from "@cello/client/client"
 import type { ChatEvent } from "@cello/domain/chat"
@@ -40,6 +41,8 @@ describe.skipIf(process.env.CELLO_CHAT_SMOKE !== "1")("Cello chat with the real 
       const asked: string[] = []
       const handled: Array<string | undefined> = []
       let live: ChatQuery | null = null
+      let chatQueries = 0
+      const results: Array<Extract<SDKMessage, { type: "result" }>> = []
       const inits: Array<Extract<SDKMessage, { type: "system"; subtype: "init" }>> = []
       // The real SDK, with the ids canUseTool and the handlers see written down.
       const spy = ClaudeQuery.of({
@@ -59,7 +62,10 @@ describe.skipIf(process.env.CELLO_CHAT_SMOKE !== "1")("Cello chat with the real 
               },
             })),
           })
-          if (options.persistSession !== false) live = query
+          if (options.persistSession !== false) {
+            live = query
+            chatQueries++
+          }
           // The same query, with each init message written down on its way to the agent.
           return {
             interrupt: () => query.interrupt(),
@@ -67,9 +73,12 @@ describe.skipIf(process.env.CELLO_CHAT_SMOKE !== "1")("Cello chat with the real 
             accountInfo: () => query.accountInfo(),
             initializationResult: () => query.initializationResult(),
             mcpServerStatus: () => query.mcpServerStatus(),
+            setModel: (model) => query.setModel(model),
+            applyFlagSettings: (settings) => query.applyFlagSettings(settings),
             [Symbol.asyncIterator]: async function* () {
               for await (const m of query) {
                 if (m.type === "system" && m.subtype === "init") inits.push(m)
+                if (m.type === "result") results.push(m)
                 yield m
               }
             },
@@ -79,7 +88,7 @@ describe.skipIf(process.env.CELLO_CHAT_SMOKE !== "1")("Cello chat with the real 
 
       const events: ChatEvent[] = []
       let ended: () => void = () => {}
-      const turnEnded = new Promise<void>((resolve) => (ended = resolve))
+      let turnEnded = new Promise<void>((resolve) => (ended = resolve))
       const agent = Context.get(
         yield* Layer.build(ChatAgent.layer({
           chatDir,
@@ -131,8 +140,18 @@ describe.skipIf(process.env.CELLO_CHAT_SMOKE !== "1")("Cello chat with the real 
         })
       }
 
+      // A model and effort picked between replies: the same query runs the next one on them.
+      turnEnded = new Promise<void>((resolve) => (ended = resolve))
+      yield* agent.setModel("haiku", "medium")
+      yield* agent.send({ kind: "send", text: "Reply with the single word OK.", workspaceId, projectKey: "CEL", taskKey: null })
+      yield* Effect.promise(() => turnEnded)
+      expect(events.at(-1), JSON.stringify(events.filter((e) => e.kind === "error"))).toEqual({ kind: "turnEnded", reason: "done" })
+      expect(chatQueries).toBe(1)
+      expect(Object.keys(results.at(-1)!.modelUsage).join(" ")).toContain("haiku")
+
       const threads = yield* Effect.promise(() => real.listSessions(chatFolder(chatDir, boardUrl)))
       for (const { sessionId } of threads) yield* agent.deleteThread(sessionId)
-    // Twice UNDER_LOAD: a real claude starts, then a model turn and a tool call ride on it (about 10 s idle).
-    }).pipe(Effect.scoped), UNDER_LOAD.timeout * 2)
+    // Three times UNDER_LOAD: a real claude starts, then a model turn and a tool call ride on it, then a short turn
+    // on haiku (about 15 s idle).
+    }).pipe(Effect.scoped), UNDER_LOAD.timeout * 3)
 })

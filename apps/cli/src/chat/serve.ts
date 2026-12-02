@@ -42,6 +42,8 @@ export const dispatch = (agent: ChatAgent["Service"], command: ChatCommand): Eff
       return agent.decide(command)
     case "setApprovalMode":
       return agent.setApprovalMode(command.mode)
+    case "setModel":
+      return agent.setModel(command.model, command.effort)
     // setEnabled is ChatHost's own.
     case "setEnabled":
       return Effect.void
