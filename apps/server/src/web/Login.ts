@@ -13,7 +13,7 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as UrlParams from "effect/http/UrlParams"
 import * as Option from "effect/Option"
 import { LOGIN_PATH, sameToken, sessionCookie } from "../rpc/Auth.ts"
-import { FRAME_ANCESTORS } from "./WebFiles.ts"
+import { CSP } from "./WebFiles.ts"
 
 export const loginPage = (message?: string): string => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -36,7 +36,7 @@ export const loginPage = (message?: string): string => `<!doctype html>
 `
 
 const page = (status: number, message?: string) =>
-  HttpServerResponse.html(loginPage(message)).pipe(HttpServerResponse.setStatus(status), HttpServerResponse.setHeaders(FRAME_ANCESTORS))
+  HttpServerResponse.html(loginPage(message)).pipe(HttpServerResponse.setStatus(status), HttpServerResponse.setHeaders(CSP))
 
 /** A token is 64 characters or so: anything near this is no sign-in. */
 const MAX_FORM_BYTES = ByteSize.bytes(4096)

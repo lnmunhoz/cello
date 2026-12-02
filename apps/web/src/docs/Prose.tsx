@@ -4,13 +4,14 @@ import { shortUrl } from "@cello/text/linkify"
 import { formatTaskKey } from "@cello/domain/taskKey"
 import { MissingFile } from "@cello/ui"
 import ReactMarkdown, { type Components, type ExtraProps } from "react-markdown"
+import { ImageAsText } from "../markdown/Markdown.tsx"
 import { remarkPlugins } from "../markdown/remarkPlugins.ts"
 import { DiffText } from "../diff/DiffText.tsx"
 import { openInPanel } from "../lib/desktop.ts"
 import { Video } from "./Video.tsx"
 import { LiveTaskKey, markdownTaskKey, TaskLink } from "../task/TaskKey.tsx"
 import { openGallery, zoomable } from "../viewer/gallery.ts"
-import { isPlainClick, taskOfHref } from "../viewer/viewer.ts"
+import { isOffBoard, isPlainClick, taskOfHref } from "../viewer/viewer.ts"
 import { blockView } from "./codeBlock.ts"
 import { Mermaid } from "./Mermaid.tsx"
 
@@ -125,6 +126,8 @@ export function Prose({
     },
     img({ src, alt, title }) {
       const url = typeof src === "string" ? src : undefined
+      // The board's CSP loads images only from the board (CEL-239): one elsewhere is named, never fetched.
+      if (url && isOffBoard(url, globalThis.location?.origin ?? "http://localhost")) return <ImageAsText alt={alt} src={url} />
       const target = pageTarget(url, files)
       if (target.kind === "file" && target.file.kind === "video") return pageVideo(target.file, alt || title || "")
       if (target.kind === "missing") return <MissingFile path={target.path}>{alt || target.path}</MissingFile>

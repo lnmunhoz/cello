@@ -7,7 +7,7 @@ import { DiffText } from "../diff/DiffText.tsx"
 import { useProjectKeys } from "../lib/hooks.ts"
 import { LiveTaskKey, markdownTaskKey, TaskLink } from "../task/TaskKey.tsx"
 import { ViewerLink } from "../viewer/ViewerLink.tsx"
-import { taskOfHref } from "../viewer/viewer.ts"
+import { isOffBoard, taskOfHref } from "../viewer/viewer.ts"
 import { remarkPlugins } from "./remarkPlugins.ts"
 
 /**
@@ -18,7 +18,8 @@ import { remarkPlugins } from "./remarkPlugins.ts"
  * blocks the diff view (CEL-176; docs/codeBlock.ts says which blocks). Its diagrams are one
  * gallery in the image modal, unless `gallery` is false because what's around it is one (a packet).
  * `images="text"` (an agent's log, CEL-107): an image is never loaded, only named, as "Image: alt" and
- * its address in plain text, since text an agent saw could point the page at any address.
+ * its address in plain text, since text an agent saw could point the page at any address. Otherwise only
+ * an image on another site is named that way: the board's CSP wouldn't load it (CEL-239).
  * A table wider than the panel scrolls sideways inside its frame, never the page.
  */
 export function Markdown({
@@ -83,8 +84,14 @@ function MarkdownLink({ href, children, node }: ComponentProps<"a"> & ExtraProps
   )
 }
 
+/** An image on the board (or a data: one) shows; one on another site is named instead. */
+function MarkdownImage({ src, alt, title }: ComponentProps<"img"> & ExtraProps) {
+  if (typeof src === "string" && isOffBoard(src, globalThis.location?.origin ?? "http://localhost")) return <ImageAsText alt={alt} src={src} />
+  return <img src={src} alt={alt} title={title} />
+}
+
 /** An image named, never fetched: "Image: alt" and its address, as text. */
-function ImageAsText({ alt, src }: ComponentProps<"img"> & ExtraProps) {
+export function ImageAsText({ alt, src }: ComponentProps<"img"> & ExtraProps) {
   return (
     <span data-markdown-image="" className="text-muted">
       Image: {alt || "untitled"} ({typeof src === "string" ? src : ""})
@@ -100,4 +107,4 @@ function MarkdownPre({ children }: ComponentProps<"pre"> & ExtraProps) {
   return <pre>{children}</pre>
 }
 
-const components: Components = { a: MarkdownLink, pre: MarkdownPre, table: MarkdownTable }
+const components: Components = { a: MarkdownLink, img: MarkdownImage, pre: MarkdownPre, table: MarkdownTable }

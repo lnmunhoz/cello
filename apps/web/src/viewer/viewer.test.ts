@@ -64,10 +64,17 @@ describe("toViewerItem: what a URL is, for the viewer", () => {
     expect(toViewerItem({ url: "https://raw.example.com/run.log" }, ORIGIN)?.kind).toBe("external")
   })
 
-  it("images and videos by their extension when nothing says what they are, on any site", () => {
-    expect(toViewerItem({ url: "https://example.com/shots/board.PNG?raw=1" }, ORIGIN)?.kind).toBe("image")
+  it("images and videos on the board by their extension when nothing says what they are", () => {
+    expect(toViewerItem({ url: "/shots/board.PNG?raw=1" }, ORIGIN)?.kind).toBe("image")
     for (const ext of ["jpg", "jpeg", "gif", "webp", "avif", "svg"]) expect(toViewerItem({ url: `/x/a.${ext}` }, ORIGIN)?.kind).toBe("image")
-    for (const ext of ["mp4", "webm", "mov", "m4v"]) expect(toViewerItem({ url: `https://cdn.dev/a.${ext}` }, ORIGIN)?.kind).toBe("video")
+    for (const ext of ["mp4", "webm", "mov", "m4v"]) expect(toViewerItem({ url: `/x/a.${ext}` }, ORIGIN)?.kind).toBe("video")
+  })
+
+  // The board's CSP loads images and media only from itself, so one on another site opens as that site.
+  it("an image or a video on another site is a site, whatever the link says it is", () => {
+    expect(toViewerItem({ url: "https://example.com/shots/board.PNG?raw=1" }, ORIGIN)?.kind).toBe("external")
+    expect(toViewerItem({ url: "https://cdn.dev/a.mp4" }, ORIGIN)?.kind).toBe("external")
+    expect(toViewerItem({ url: "https://cdn.dev/a.png", kind: "image" }, ORIGIN)?.kind).toBe("external")
   })
 
   it("a Cello page (anything else on the board's own origin) is a page", () => {
@@ -106,7 +113,6 @@ describe("openRoute: the one rule for where an open goes (CEL-60)", () => {
   it("an image link opens in the image modal, in the app and in a browser", () => {
     for (const desktop of [true, false]) {
       expect(route({ url: "/x/board.png" }, { desktop })).toBe("modal")
-      expect(route({ url: "https://example.com/shot.jpg" }, { desktop })).toBe("modal")
     }
   })
 

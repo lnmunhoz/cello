@@ -8,6 +8,9 @@ import * as Effect from "effect/Effect"
 import * as WebFiles from "../../src/web/WebFiles.ts"
 import { connect, startServer, tempDataDir } from "./harness.ts"
 
+// Only the board frames its pages, and they load images, media and connections only from the board: an
+// agent's markdown can't make the human's browser send board data to another site (CEL-239).
+const CSP = "frame-ancestors 'self'; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self'"
 const INDEX = "<!doctype html><title>Cello</title><script src=\"/assets/app-abc123.js\"></script>"
 
 /** A fake `vite build` output. */
@@ -39,13 +42,13 @@ describe("the server serves the web app", () => {
         })
 
       // Only the board frames itself (its viewer): another site can't frame it to click for the human.
-      expect(yield* get("/")).toMatchObject({ status: 200, body: INDEX, cache: "no-cache", csp: "frame-ancestors 'self'" })
+      expect(yield* get("/")).toMatchObject({ status: 200, body: INDEX, cache: "no-cache", csp: CSP })
       expect((yield* get("/")).type).toContain("text/html")
       for (const route of ["/CEL/issues", "/CEL/3", "/settings"]) {
-        expect(yield* get(route)).toMatchObject({ status: 200, body: INDEX, csp: "frame-ancestors 'self'" })
+        expect(yield* get(route)).toMatchObject({ status: 200, body: INDEX, csp: CSP })
       }
       const script = yield* get("/assets/app-abc123.js")
-      expect(script).toMatchObject({ status: 200, body: "console.log('board')", cache: "public, max-age=31536000, immutable", csp: "frame-ancestors 'self'" })
+      expect(script).toMatchObject({ status: 200, body: "console.log('board')", cache: "public, max-age=31536000, immutable", csp: CSP })
       expect(script.type).toContain("javascript")
       expect((yield* get("/icons/icon.svg")).type).toContain("image/svg+xml")
       expect((yield* get("/assets/missing.js")).status).toBe(404)
