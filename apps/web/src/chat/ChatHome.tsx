@@ -23,7 +23,7 @@ import { Button, LinkButton } from "../components/ui/Button.tsx"
 import { useBoard, useWorkspaceId } from "../lib/hooks.ts"
 import { useNow } from "../lib/useNow.ts"
 import { TaskOpenContext } from "../task/TaskKey.tsx"
-import { useViewerItem } from "../viewer/store.ts"
+import { closeViewer, useViewerItem } from "../viewer/store.ts"
 import { chatCommand, hasDesktopChat, useDesktopChat } from "./chatAtom.ts"
 import { ChatComposer } from "./ChatComposer.tsx"
 import { ChatMark } from "./ChatMark.tsx"
@@ -412,17 +412,21 @@ function DesktopChatHome() {
     void navigate({ to: "/$projectKey/issues", params: { projectKey: dockedProject.key } })
   }
 
+  // A task key clicked with a doc open beside the chat: the doc closes so the task shows.
   const handleOpenTaskInDock = (task: DockedTaskRef) => {
+    if (viewerItem !== null) closeViewer()
     setOpenTask(task)
     setBoardVisible(true)
   }
 
-  // A doc or diff opened from the docked task takes the board's place while it's open, so the chat keeps its room.
-  const dockShown =
-    threadMatchesRoute && !isUnavailable && board !== null && workspaceId !== null && dockedProject !== null && boardVisible && viewerItem === null
+  // A doc or diff opened from the docked task takes the board's place while it's open, so the chat keeps its room;
+  // the chat still counts as docked beside a board, so the sidebar keeps its rail.
+  const dockWanted =
+    threadMatchesRoute && !isUnavailable && board !== null && workspaceId !== null && dockedProject !== null && boardVisible
+  const dockShown = dockWanted && viewerItem === null
   useEffect(() => {
-    setChatDocked(dockShown)
-  }, [dockShown, setChatDocked])
+    setChatDocked(dockWanted)
+  }, [dockWanted, setChatDocked])
   useEffect(() => () => setChatDocked(false), [setChatDocked])
 
   const stopped = status === "stopped" && !checking
