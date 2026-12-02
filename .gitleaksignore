@@ -1,3 +1,5 @@
 # Known false positives for gitleaks (one fingerprint per line).
 # Sec-WebSocket-Key in a test: the RFC 6455 sample handshake nonce, not a secret.
 a50216429ff732684261fbeb765c5772977de3d6:apps/cli/test/integration/start.test.ts:generic-api-key:109
+# The MCP test's board token: sixteen hex digits repeated, made up in the test.
+3c4cfeb2be702be57f26209362345ff746c4307c:apps/server/test/integration/mcp.test.ts:generic-api-key:15
