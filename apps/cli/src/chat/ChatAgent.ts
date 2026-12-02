@@ -597,7 +597,8 @@ export class ChatAgent extends Context.Service<ChatAgent, {
               const { server, tool } = splitToolName(block.name, handle.servers)
               const summary = server === null ? startSummary(tool, block.input) : externalSummary(block.input)
               if (!results.has(block.id)) results.set(block.id, { summary, ...(server === null ? {} : { server }) })
-              emit({ kind: "toolStarted", toolUseId: block.id, tool, summary, ...(server === null ? {} : { server }) })
+              // A server's tool name is its own text: what doesn't show is written out, as on its card.
+              emit({ kind: "toolStarted", toolUseId: block.id, tool: server === null ? tool : showHidden(tool), summary, ...(server === null ? {} : { server }) })
             }
             // A later message without one (claude retried) clears it.
             if (turn !== null) turn.error = m.error ?? null

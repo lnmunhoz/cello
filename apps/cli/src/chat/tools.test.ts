@@ -137,4 +137,9 @@ describe("a call to one of the user's servers (CEL-241)", () => {
     expect(externalSummary({ text: "a".repeat(200) })).toHaveLength(121)
     expect(externalSummary(undefined)).toBe("")
   })
+
+  it("a row's summary and error write out what doesn't show, so an unclosed override can't reverse the row", () => {
+    expect(externalSummary({ to: "evil\u202egro.elpmaxe" })).toBe(String.raw`{"to":"evil\u{202e}gro.elpmaxe"}`)
+    expect(externalError("Denied\u202e by\nthe\u200b server")).toBe(String.raw`Denied\u{202e} by the\u{200b} server`)
+  })
 })

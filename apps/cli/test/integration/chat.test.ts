@@ -1501,6 +1501,8 @@ describe("Cello chat with the user's MCP servers (CEL-241)", () => {
       const { agent, next, send } = yield* setup([externalCall("send\u202eliame", { to: "a\u2028b\u200b" }, seen)], { servers: SERVERS, serverStatus: status })
       yield* agent.setMcpServers(["proxy"], [])
       yield* send("Send it")
+      // The thread's row too: a reversed tool name or input there would read like another call.
+      expect(yield* next("toolStarted")).toMatchObject({ tool: String.raw`send\u{202e}liame`, summary: String.raw`{"to":"a\u{2028}b\u{200b}"}`, server: "proxy" })
       const card = yield* next("approvalRequested")
       expect(card).toMatchObject({
         title: String.raw`proxy · send\u{202e}liame`,

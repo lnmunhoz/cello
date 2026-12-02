@@ -146,16 +146,16 @@ const URL_IN_TEXT = /\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]+/gi
 
 /**
  * An error from one of the user's servers as the thread shows and keeps it: each address cut to its host (no
- * userinfo, path or query, where a key can sit), then on one line.
+ * userinfo, path or query, where a key can sit), what doesn't show written out, then on one line.
  */
 export const externalError = (text: string) =>
-  oneLine(text.replaceAll(URL_IN_TEXT, (url) => {
+  oneLine(showHidden(text.replaceAll(URL_IN_TEXT, (url) => {
     try {
       return new URL(url).host || "a link"
     } catch {
       return "a link"
     }
-  }), 300)
+  }), " \t\n\r"), 300)
 
 /** task_get's longest subtask and doc lists. */
 const MAX_LISTED = 20
@@ -223,8 +223,8 @@ export const splitToolName = (name: string, servers: ReadonlyArray<string> = [])
   return { server: match[1] === "cello" ? null : match[1]!, tool: match[2]! }
 }
 
-/** A call to one of the user's servers, on one line: its input as JSON, cut. Untrusted text, shown as text. */
-export const externalSummary = (input: unknown): string => oneLine(JSON.stringify(input) ?? "", 120)
+/** A call to one of the user's servers, on one line: its input as JSON, what doesn't show written out, cut. Untrusted text. */
+export const externalSummary = (input: unknown): string => oneLine(showHidden(JSON.stringify(input) ?? ""), 120)
 
 /** `input[name]` of a value not yet checked, when it's a string. */
 export const stringField = (input: unknown, name: string): string | undefined => {
