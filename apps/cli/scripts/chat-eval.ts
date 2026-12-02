@@ -184,7 +184,6 @@ const SEEDED = ["CEL-1", "CEL-2", "CEL-3", "CEL-4", "CEL-5", "THAI-1"]
 const seed = (human: CelloClient["Service"]) =>
   Effect.gen(function* () {
     const snapshot = yield* human["snapshot.get"]({})
-    // oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- this folder is outside the root tsconfig, so oxlint doesn't see noUncheckedIndexedAccess; the `!` is needed
     const workspaceId = snapshot.workspaces[0]!.id
     const column = (name: string) => snapshot.statuses.find((s) => s.name === name)!.id
     const project = (name: string, key: string) => Effect.map(human["project.create"]({ commandId: newCommandId(), workspaceId, name, key }), (w) => w.result)
@@ -256,6 +255,7 @@ const program = Effect.gen(function* () {
       },
       findClaude: () => findClaude(process.env),
       signIn: () => signInSettings(process.env),
+      readMcpServers: async () => [],
       now: () => Date.now(),
       timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     }).pipe(
