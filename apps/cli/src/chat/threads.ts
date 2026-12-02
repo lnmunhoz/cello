@@ -6,8 +6,9 @@ import * as path from "node:path"
 import { type ChatItem, isReadTool, isWriteDenial, MAX_TITLE, parseItemResult } from "@cello/domain/chat"
 import * as Predicate from "effect/Predicate"
 import { plain } from "./boardContext.ts"
-import { externalError, externalSummary, oneLine, splitToolName, startSummary, stringField } from "./tools.ts"
-import { writeRowSummary } from "./chatTools.ts"
+import { oneLine } from "@cello/text/cut"
+import { externalError, externalSummary, splitToolName, startSummary, stringField } from "./tools.ts"
+import { writeLine, writeRowSummary } from "./chatTools.ts"
 
 /** The board's origin as a folder name: `127.0.0.1-4747`, `cello.box`. localhost is 127.0.0.1. */
 export const boardKey = (httpUrl: string): string => {
@@ -82,6 +83,9 @@ export const itemsOf = (messages: ReadonlyArray<{ readonly type: string; readonl
           ? { ...row, ok: written.failed === null && written.notRun.length === 0, summary: writeRowSummary(row.tool, written), items: written }
           : isWrite && isWriteDenial(text)
           ? { ...row, ok: false, summary: text.trim() }
+          : isWrite
+          // A write that isn't a task batch: its first line, what it did or why it didn't, as live.
+          ? { ...row, ok: block.is_error !== true, summary: writeLine(text) || row.summary }
           : { ...row, ok: block.is_error !== true }
       } else if (type === "assistant" && block.type === "text" && block.text) {
         const last = items.at(-1)

@@ -4,6 +4,7 @@ import type { Comment, Project, Snapshot, Status, Workspace } from "@cello/contr
 import { STATUS_KIND_NAMES } from "@cello/contract/entities"
 import type { ActivityPage } from "@cello/contract/views"
 import { type ActivityTarget, activityRows } from "../activity.ts"
+import { fromSnapshot } from "../sync/applyEvents.ts"
 import { commentStart } from "./comments.ts"
 import { ago, author, columns } from "./format.ts"
 
@@ -39,20 +40,10 @@ export const commentEditedText = (key: string, written: Written<Comment>): strin
 
 export const commentDeletedText = (key: string, comment: Comment): string => `Deleted your comment on ${key}: "${commentStart(comment.body)}"`
 
-const byId = <T extends { readonly id: string }>(rows: ReadonlyArray<T>) => Object.fromEntries(rows.map((r) => [r.id, r]))
-
-const namesOf = (board: Snapshot) => ({
-  actors: byId(board.actors),
-  statuses: byId(board.statuses),
-  labels: byId(board.labels),
-  milestones: byId(board.milestones ?? []),
-  documents: byId(board.documents),
-})
-
 /** The keys of the tasks a page of activity is about, for their links. */
 export const activityTaskKeys = (page: ActivityPage, board: Snapshot): ReadonlyArray<string> => {
-  const tasks = byId(board.tasks)
-  return activityRows(page.events, namesOf(board)).flatMap((r) => (r.target.kind === "task" && tasks[r.target.taskId] ? [tasks[r.target.taskId]!.key] : []))
+  const names = fromSnapshot(board)
+  return activityRows(page.events, names).flatMap((r) => (r.target.kind === "task" && names.tasks[r.target.taskId] ? [names.tasks[r.target.taskId]!.key] : []))
 }
 
 /**
@@ -60,8 +51,8 @@ export const activityTaskKeys = (page: ActivityPage, board: Snapshot): ReadonlyA
  * who, what it was about, and what happened. `more` names how to get the next, older page.
  */
 export const activityText = (page: ActivityPage, board: Snapshot, now: number, more: (next: number) => string): string => {
-  const names = namesOf(board)
-  const tasks = byId(board.tasks)
+  const names = fromSnapshot(board)
+  const tasks = names.tasks
   const about = (target: ActivityTarget): string => {
     switch (target.kind) {
       case "task":

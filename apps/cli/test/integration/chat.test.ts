@@ -744,7 +744,8 @@ describe("Cello chat writes", () => {
       expect(finished).toMatchObject({
         ok: true,
         summary: "Created 2 tasks",
-        items: { done: [{ key: "CEL-3", summary: "Created CEL-3  Backlog  Dark mode" }, { key: "CEL-4", summary: "Created CEL-4  Todo  Export" }], failed: null, notRun: [] },
+        // The title is the row's own: the line doesn't repeat it.
+        items: { done: [{ key: "CEL-3", title: "Dark mode", summary: "Created CEL-3 in Backlog" }, { key: "CEL-4", title: "Export", summary: "Created CEL-4 in Todo" }], failed: null, notRun: [] },
       })
       const base = `chat:${sessionOf(events)}:tu1`
       expect(finished.commandIds).toEqual([`${base}:0:create`, `${base}:1:create`])
@@ -1119,6 +1120,36 @@ describe("Cello chat writes", () => {
       yield* Effect.promise(() => pending!)
       expect((yield* human["task.get"]({ key: "CEL-1" })).task.archivedAt).toBeNull()
     }).pipe(Effect.scoped))
+
+  it.live("so does one that isn't a task's: it reads, then stops before its write and says so", () =>
+    Effect.gen(function* () {
+      const args = { name: "Beta" }
+      let pending: Promise<ToolAnswer> | null = null
+      let decided = () => {}
+      const approved = new Promise<void>((resolve) => {
+        decided = resolve
+      })
+      let ended = () => {}
+      const turnOver = new Promise<void>((resolve) => {
+        ended = resolve
+      })
+      const { agent, next, send, human } = yield* setup([
+        async function* ({ call }) {
+          yield toolUse("tu1", "milestone_save", args)
+          pending = call("tu1", "milestone_save", args, { before: turnOver })
+          await approved
+          yield result("error_during_execution")
+        },
+      ])
+      yield* send("Make Beta")
+      yield* agent.decide({ kind: "decide", requestId: (yield* next("approvalRequested")).requestId, allow: true })
+      decided()
+      yield* next("turnEnded")
+      ended()
+      expect(yield* next("toolFinished")).toMatchObject({ toolUseId: "tu1", ok: false, summary: "Stopped before it ran: nothing was changed.", items: null })
+      yield* Effect.promise(() => pending!)
+      expect((yield* human["milestone.list"]({ project: { key: "CEL" } })).milestones).toEqual([])
+    }).pipe(Effect.scoped))
 })
 
 describe("Cello chat approval modes", () => {
@@ -1152,7 +1183,7 @@ describe("Cello chat approval modes", () => {
       expect(cards.map((c) => [c.title, c.auto])).toEqual([["Create 1 task in CEL", true], ["Move CEL-1 to Todo", true], ["Comment on CEL-2", true]])
       expect(events.filter((e) => e.kind === "approvalResolved").map((e) => [e.outcome, e.kept])).toEqual([["approved", 1], ["approved", 1], ["approved", 1]])
       expect(events.filter((e) => e.kind === "toolFinished").map((e) => [e.ok, e.summary])).toEqual([
-        [true, "Created CEL-3  Backlog  Dark mode"],
+        [true, "Created CEL-3 in Backlog"],
         [true, "Moved CEL-1 to Todo"],
         [true, "Commented on CEL-2"],
       ])
@@ -1179,29 +1210,28 @@ describe("Cello chat approval modes", () => {
       expect((yield* human["task.get"]({ key: "CEL-1" })).task.archivedAt).not.toBeNull()
     }).pipe(Effect.scoped))
 
-  it.live("a write that isn't a task's: in ask mode a plain card, the action and a line per field, then it runs as approved", () =>
+  it.live("a write that isn't a task's: in ask mode a plain card, what it does and a line per field in words, then it runs as approved", () =>
     Effect.gen(function* () {
       const seen: ToolAnswer[] = []
       const args = { name: "Beta", goal: "Ship it\nto [testers](https://beta.example)", due: "2027-01-15" }
       const { agent, next, send, human, project, events } = yield* setup([useTool("milestone_save", args, seen)])
       yield* send("Make a Beta milestone")
-      expect(yield* next("toolStarted")).toMatchObject({ tool: "milestone_save", summary: "Milestone save" })
+      expect(yield* next("toolStarted")).toMatchObject({ tool: "milestone_save", summary: "Saving milestone Beta" })
       const card = yield* next("approvalRequested")
       expect(card).toEqual({
         kind: "approvalRequested",
         requestId: expect.any(String),
         toolUseId: "tu1",
-        title: "Milestone save",
+        title: "Create milestone Beta",
         verb: "Approve",
         plain: true,
         rows: [{
           index: 0,
           key: null,
-          title: "Milestone save",
+          title: "Create milestone Beta",
           changes: [
-            { field: "name", from: null, to: "Beta" },
-            { field: "goal", from: null, to: "Ship it", body: args.goal, links: ["https://beta.example"] },
-            { field: "due", from: null, to: "2027-01-15" },
+            { field: "Goal", from: null, to: "Ship it", body: args.goal, links: ["https://beta.example"] },
+            { field: "Due", from: null, to: "Jan 15, 2027" },
           ],
         }],
       })
@@ -1213,7 +1243,67 @@ describe("Cello chat approval modes", () => {
       expect(seen[0]).toMatchObject({ isError: false, denied: false, input: args })
       const [milestone] = (yield* human["milestone.list"]({ project: { key: project.key } })).milestones
       expect(milestone!.milestone).toMatchObject({ name: "Beta", goal: args.goal, targetDate: "2027-01-15" })
-      expect(events.reduce(applyChatEvent, initialChatState).items).toContainEqual({ kind: "card", title: "Milestone save", outcome: "approved" })
+      expect(events.reduce(applyChatEvent, initialChatState).items).toContainEqual({ kind: "card", title: "Create milestone Beta", outcome: "approved" })
+    }).pipe(Effect.scoped))
+
+  it.live("a plain card reads the board: Update for one that exists, the comment `last` means, the tasks a column delete moves", () =>
+    Effect.gen(function* () {
+      const seen: ToolAnswer[] = []
+      const calls: Array<[string, Record<string, unknown>]> = [
+        ["milestone_save", { name: "beta", due: null }],
+        ["comment_update", { key: "CEL-1", comment: "last", body: "Fixed" }],
+        ["column_delete", { name: "Backlog" }],
+        ["column_delete", { name: "Backlog", moveTo: "Todo" }],
+      ]
+      const { agent, next, send, human, project, events } = yield* setup(calls.map(([tool, args]) => useTool(tool, args, seen)))
+      // A comment of Lucas's only: chat has none of its own on CEL-1.
+      yield* human["milestone.create"]({ commandId: newCommandId(), projectId: project.id, name: "Beta" })
+      const detail = yield* human["task.get"]({ key: "CEL-1" })
+      yield* human["comment.add"]({ commandId: newCommandId(), taskId: detail.task.id, body: "Lucas's own" })
+      const decide = (title: string) =>
+        Effect.gen(function* () {
+          const card = yield* next("approvalRequested")
+          expect(card.title).toBe(title)
+          yield* agent.decide({ kind: "decide", requestId: card.requestId, allow: true })
+          yield* next("turnEnded")
+          return card
+        })
+      yield* send("Clear Beta's date")
+      expect((yield* decide("Update milestone Beta")).rows[0]!.changes).toEqual([{ field: "Due", from: null, to: "None" }])
+      // Only Lucas has commented: there's no comment of chat's to edit, so no card.
+      yield* send("Fix your comment")
+      yield* next("turnEnded")
+      expect(seen[1]).toMatchObject({ isError: true, denied: true, text: "You haven't commented on CEL-1. task_get CEL-1 shows each comment with its id." })
+      yield* send("Delete Backlog")
+      yield* next("turnEnded")
+      expect(seen[2]).toMatchObject({ isError: true, denied: true, text: "Backlog has 2 tasks: moveTo names the column they go to." })
+      yield* send("Delete Backlog, move them to Todo")
+      expect((yield* decide("Delete column Backlog")).rows[0]!.changes).toEqual([{ field: "Moves", from: null, to: "2 tasks to Todo" }])
+      expect(yield* columnOf(human, "CEL-1")).toBe("Todo")
+      expect(events.some((e) => e.kind === "approvalRequested" && e.title.startsWith("Edit comment"))).toBe(false)
+    }).pipe(Effect.scoped))
+
+  it.live("comment_update with last: the card shows the comment it found, and the write edits that one", () =>
+    Effect.gen(function* () {
+      const seen: ToolAnswer[] = []
+      const { agent, next, send, human } = yield* setup([
+        useTool("task_comment", { key: "CEL-1", body: "First take" }, seen),
+        useTool("comment_update", { key: "CEL-1", comment: "last", body: "Second take" }, seen),
+      ])
+      yield* send("Comment")
+      yield* agent.decide({ kind: "decide", requestId: (yield* next("approvalRequested")).requestId, allow: true })
+      yield* next("turnEnded")
+      const mine = (yield* human["task.get"]({ key: "CEL-1" })).comments[0]!
+      yield* send("Fix it")
+      const card = yield* next("approvalRequested")
+      expect(card).toMatchObject({
+        title: "Edit comment on CEL-1",
+        rows: [{ changes: [{ field: "Comment", from: null, to: `${CHAT_SOURCE}: First take` }, { field: "Text", from: null, to: "Second take" }] }],
+      })
+      yield* agent.decide({ kind: "decide", requestId: card.requestId, allow: true })
+      yield* next("turnEnded")
+      expect(seen[1]!.input).toEqual({ key: "CEL-1", comment: mine.id, body: "Second take" })
+      expect((yield* human["task.get"]({ key: "CEL-1" })).comments.map((c) => c.body)).toEqual(["Second take"])
     }).pipe(Effect.scoped))
 
   it.live("auto: a write that isn't a task's runs at once, its plain card marked auto", () =>
@@ -1222,7 +1312,7 @@ describe("Cello chat approval modes", () => {
       const { agent, next, send, human } = yield* setup([useTool("milestone_save", { name: "Beta" }, seen)])
       yield* agent.setApprovalMode("auto")
       yield* send("Make a Beta milestone")
-      expect(yield* next("approvalRequested")).toMatchObject({ title: "Milestone save", plain: true, auto: true })
+      expect(yield* next("approvalRequested")).toMatchObject({ title: "Create milestone Beta", plain: true, auto: true })
       expect(yield* next("approvalResolved")).toMatchObject({ outcome: "approved", kept: 1 })
       yield* next("turnEnded")
       expect(seen[0]).toMatchObject({ isError: false, denied: false })

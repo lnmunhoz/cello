@@ -152,7 +152,14 @@ const byName = <T extends { readonly name: string }>(kind: NameKind, rows: Reado
 // ── commands ────────────────────────────────────────────────────────────────────────────────────
 
 /** Where a failure says to look next: these commands and flags. */
-const HINTS: Hints = { labelList: "`cello label list`", color: "--color", taskGet: (key) => `\`cello task get ${key}\``, moveTo: "--move-to" }
+const HINTS: Hints = {
+  labelList: "`cello label list`",
+  color: "--color",
+  taskGet: (key) => `\`cello task get ${key}\``,
+  moveTo: "--move-to",
+  columnEdit: "--name, --color \"#3B82F6\", --category, --hidden or --no-hidden, --before or --after another column",
+  projectEdit: "--name, --color \"#3B82F6\", --description, or several",
+}
 
 const json = Flag.Boolean("json").pipe(Flag.withDefault(false), Flag.withDescription("Print JSON for scripts."))
 const project = Flag.String("project").pipe(Flag.optional, Flag.withDescription("Project key, instead of the working folder's."))
@@ -727,9 +734,6 @@ const columnEdit = Command.make("edit", {
   json,
 }, (input) =>
   Effect.gen(function* () {
-    if ([input.rename, input.color, input.category, input.before, input.after].every(Option.isNone) && Option.isNone(input.hidden)) {
-      return yield* new CliFailure({ message: "Say what to change: --name, --color \"#3B82F6\", --category, --hidden or --no-hidden, --before or --after another column." })
-    }
     const category = yield* readCategory(input.category)
     const ref = yield* projectRef(input.project)
     const written = yield* withClient((client) =>
@@ -740,7 +744,7 @@ const columnEdit = Command.make("edit", {
         hidden: Option.getOrUndefined(input.hidden),
         before: Option.getOrUndefined(input.before),
         after: Option.getOrUndefined(input.after),
-      })
+      }, HINTS)
     )
     if (input.json) return yield* printJson(written)
     yield* print(columnEditedText(written))
@@ -804,16 +808,13 @@ const projectEdit = Command.make("edit", {
   json,
 }, (input) =>
   Effect.gen(function* () {
-    if ([input.name, input.color, input.description].every(Option.isNone)) {
-      return yield* new CliFailure({ message: "Say what to change: --name, --color \"#3B82F6\", --description, or several." })
-    }
     const ref = yield* projectRef(input.project)
     const written = yield* withClient((client) =>
       editProject(client, ref, {
         name: Option.getOrUndefined(input.name),
         color: Option.getOrUndefined(input.color),
         description: Option.getOrUndefined(input.description),
-      })
+      }, HINTS)
     )
     if (input.json) return yield* printJson(written)
     yield* print(projectEditedText(written))

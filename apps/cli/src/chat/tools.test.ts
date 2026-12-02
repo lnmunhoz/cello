@@ -3,16 +3,8 @@ import { TOOLS } from "@cello/mcp/tools"
 import { describe, expect, it } from "vitest"
 import { chatTools, writeRowSummary } from "./chatTools.ts"
 import { NOT_APPROVED } from "./policy.ts"
-import { keptInput } from "./preview.ts"
-import { cardInput, cut, externalError, externalSummary, oneLine, splitToolName, startSummary } from "./tools.ts"
-
-describe("cut: long board text for the model", () => {
-  it("cuts by character, never through an emoji's two halves", () => {
-    expect(cut("ab", 5)).toBe("ab")
-    expect(cut("😀😀😀", 2)).toBe("😀😀…")
-    expect(cut("a😀b", 2)).toBe("a😀…")
-  })
-})
+import { fieldChange, keptInput } from "./preview.ts"
+import { cardInput, externalError, externalSummary, splitToolName, startSummary } from "./tools.ts"
 
 describe("cardInput: an MCP call's input as its card gets it (CEL-241)", () => {
   it("is formatted JSON with what doesn't show written out, line breaks kept", () => {
@@ -38,13 +30,6 @@ describe("cardInput: an MCP call's input as its card gets it (CEL-241)", () => {
   })
 })
 
-describe("oneLine", () => {
-  it("collapses whitespace, trims and cuts", () => {
-    expect(oneLine("  a\n\tb   c ", 10)).toBe("a b c")
-    expect(oneLine("abc def", 3)).toBe("abc…")
-  })
-})
-
 describe("chatTools: the MCP tools, in-process (CEL-244)", () => {
   const unused = () => {
     throw new Error("nothing should run")
@@ -63,17 +48,47 @@ describe("chatTools: the MCP tools, in-process (CEL-244)", () => {
   })
 
   it("a write or destructive call with no approval is refused, and nothing runs", async () => {
-    const finished: string[] = []
-    const tools = chatTools({ run: unused, claim: () => null, finished: (_id, summary) => finished.push(summary) })
+    const finished: unknown[] = []
+    const tools = chatTools({ run: unused, claim: () => null, finished: (_id, summary, write) => finished.push([summary, write]) })
     for (const name of ["milestone_save", "task_archive"]) {
       const result = await tools.find((t) => t.name === name)!.handler({ name: "Beta", keys: ["CEL-1"] }, { _meta: { "claudecode/toolUseId": "tu1" } })
       expect(result).toEqual({ isError: true, content: [{ type: "text", text: NOT_APPROVED }] })
     }
-    expect(finished).toEqual([NOT_APPROVED, NOT_APPROVED])
+    expect(finished).toEqual([[NOT_APPROVED, { ok: false }], [NOT_APPROVED, { ok: false }]])
+  })
+
+  it("only a write reports as one: a read that fails can't let the next card show while an earlier write runs", async () => {
+    const finished: unknown[] = []
+    const approval = { baseId: "chat:s:tu2", unchecked: [], signal: undefined, tool: "milestone_save", input: {} }
+    const answers = [{ text: "No task CEL-99. Find it with task_list or cello_search.", isError: true }, { text: "Created milestone Beta\ncello://x" }]
+    const tools = chatTools({
+      run: <A>() => Promise.resolve(answers.shift() as A),
+      claim: () => approval,
+      finished: (id, summary, write) => finished.push([id, summary, write]),
+    })
+    const extra = (id: string) => ({ _meta: { "claudecode/toolUseId": id } })
+    await tools.find((t) => t.name === "task_get")!.handler({ key: "CEL-99" }, extra("tu1"))
+    await tools.find((t) => t.name === "milestone_save")!.handler({ name: "Beta" }, extra("tu2"))
+    expect(finished).toEqual([
+      ["tu1", "No task CEL-99. Find it with task_list or cello_search.", undefined],
+      ["tu2", "Created milestone Beta", { ok: true }],
+    ])
   })
 })
 
 describe("write cards' pure parts", () => {
+  it("fieldChange: a plain card's line in words, every value whole", () => {
+    const long = "x".repeat(300)
+    expect(fieldChange("due", "2027-01-15")).toEqual({ field: "Due", from: null, to: "Jan 15, 2027" })
+    expect(fieldChange("hidden", false)).toEqual({ field: "Hidden", from: null, to: "No" })
+    expect(fieldChange("category", "started")).toEqual({ field: "Kind", from: null, to: "Active" })
+    expect(fieldChange("due", null)).toEqual({ field: "Due", from: null, to: "None" })
+    expect(fieldChange("rename", "Gamma")).toEqual({ field: "New name", from: null, to: "Gamma" })
+    // Too long for a line: the whole text, as a comment's is.
+    expect(fieldChange("goal", long)).toMatchObject({ field: "Goal", body: long })
+    expect(fieldChange("meta", { a: long })).toMatchObject({ body: JSON.stringify({ a: long }) })
+  })
+
   it("keptInput keeps the checked rows of a batch; a comment is one row", () => {
     const input = { items: [{ key: "CEL-1", column: "Todo" }, { key: "CEL-2", column: "Todo" }, { key: "CEL-3", column: "Todo" }] }
     expect(keptInput("task_update", input, [0, 2]).items.map((i) => i.key)).toEqual(["CEL-1", "CEL-3"])
@@ -86,6 +101,7 @@ describe("write cards' pure parts", () => {
     expect(writeRowSummary("task_archive", { done: [done("CEL-1")], failed: null, notRun: [] })).toBe("Archived CEL-1")
     expect(writeRowSummary("task_archive", { done: [done("CEL-1"), done("CEL-2")], failed: null, notRun: [] })).toBe("Archived 2 tasks")
     expect(writeRowSummary("task_archive", { done: [], failed: { key: "CEL-1", message: "m" }, notRun: [] })).toBe("0 of 1 task done")
+    expect(writeRowSummary("task_unarchive", { done: [done("CEL-1"), done("CEL-2")], failed: null, notRun: [] })).toBe("Restored 2 tasks")
     const moved = (key: string, to: string) => ({ key, title: "t", link: "l", summary: `Moved ${key} to ${to}`, movedTo: to })
     for (const tool of ["task_update", "task_change"]) {
       expect(writeRowSummary(tool, { done: [moved("CEL-1", "In Progress"), moved("CEL-2", "In Progress")], failed: null, notRun: [] })).toBe("Moved 2 tasks to In Progress")
@@ -101,8 +117,11 @@ describe("startSummary: the line a tool call shows as it starts", () => {
     expect(startSummary("task_get", {})).toBe("Reading undefined")
   })
 
-  it("names a tool with no line of its own by its name; old threads' task_change and search keep theirs", () => {
-    expect(startSummary("milestone_save", { name: "Beta" })).toBe("Milestone save")
+  it("says what each tool does in words; one with no line of its own reads as its name; old threads' task_change and search keep theirs", () => {
+    expect(startSummary("milestone_save", { name: "Beta" })).toBe("Saving milestone Beta")
+    expect(startSummary("milestone_close", { name: "Beta", reopen: true })).toBe("Reopening milestone Beta")
+    expect(startSummary("comment_update", { key: "CEL-1" })).toBe("Editing a comment on CEL-1")
+    expect(startSummary("some_new_tool", {})).toBe("Some new tool")
     expect(startSummary("task_change", { items: [{}, {}] })).toBe("Changing 2 tasks")
     expect(startSummary("task_update", { items: [{}] })).toBe("Changing 1 task")
     expect(startSummary("search", { query: "x" })).toBe('Searching "x"')
@@ -117,9 +136,10 @@ describe("a call to one of the user's servers (CEL-241)", () => {
     expect(splitToolName("Bash")).toEqual({ server: null, tool: "Bash" })
   })
 
-  it("splitToolName: a server named cello_ or a_ never reads as cello or a; loaded names decide first", () => {
+  it("splitToolName: a server named cello_ or a_ never reads as cello or a; loaded names decide first; a tool starting with _ is still the server's", () => {
     expect(splitToolName("mcp__cello___task_get")).not.toMatchObject({ server: null, tool: "task_get" })
-    expect(splitToolName("mcp__a___tool")).not.toMatchObject({ server: "a" })
+    // A server's name never ends in _: with no names loaded (a reopened thread), this is proxy's _search, never Cello's.
+    expect(splitToolName("mcp__proxy___search")).toEqual({ server: "proxy", tool: "_search" })
     expect(splitToolName("mcp__a___tool", ["a"])).toEqual({ server: "a", tool: "_tool" })
     expect(splitToolName("mcp__my-server__a__b", ["my-server"])).toEqual({ server: "my-server", tool: "a__b" })
     expect(splitToolName("mcp__cello__task_get", ["proxy"])).toEqual({ server: null, tool: "task_get" })

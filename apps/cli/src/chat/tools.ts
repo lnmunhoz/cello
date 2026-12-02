@@ -1,6 +1,5 @@
 // Cello chat's tool helpers (CEL-153): what a tool row, a card and an error say. The tools themselves are the MCP
 // tools (@cello/mcp, CEL-244), served in-process as `cello` (chatTools.ts, ClaudeQuery.ts).
-import type { BatchResult } from "@cello/client/batch"
 import { describeFailure } from "@cello/client/commands/describeError"
 import type { BoardState } from "@cello/client/sync/applyEvents"
 import { projectsOf } from "@cello/client/sync/selectors"
@@ -9,6 +8,7 @@ import type { NotFound } from "@cello/contract/errors"
 import { CARD_EDGE, MAX_SENT_INPUT } from "@cello/domain/chat"
 import { findNamed, type NameProblem, nameProblemText } from "@cello/domain/names"
 import { showHidden } from "@cello/domain/origin"
+import { oneLine } from "@cello/text/cut"
 import { plural } from "@cello/domain/words"
 import type { ToolKind } from "@cello/mcp/tools"
 import * as Data from "effect/Data"
@@ -33,9 +33,6 @@ export interface ChatTool {
   readonly inputSchema: ReturnType<typeof Tool.getJsonSchemaFromSchema>
   readonly handler: (args: unknown, extra: unknown) => Promise<ToolResult>
 }
-/** What a write tool did, for its row: the items, and the command ids it sent and committed. */
-export type WriteResult = BatchResult
-
 /** A call the tool itself refuses, with the sentence that says how to fix it. */
 export class ToolProblem extends Data.TaggedError("ToolProblem")<{ readonly message: string }> {}
 
@@ -101,13 +98,6 @@ export const toolErrorText = (error: unknown): string => {
   return describeFailure(error)
 }
 
-/** `text` cut to `max` characters, by code point so an emoji never splits in half. */
-export const cut = (text: string, max: number) => {
-  // oxlint-disable-next-line typescript/no-misused-spread -- code points on purpose: the cut never splits a surrogate pair (tools.test.ts)
-  const chars = [...text]
-  return chars.length > max ? `${chars.slice(0, max).join("")}…` : text
-}
-
 /**
  * An MCP call's input as its card gets it (CEL-241): formatted JSON with what doesn't show written out, line breaks
  * kept; past MAX_SENT_INPUT characters, its start and its last CARD_EDGE, with the length of all of it.
@@ -120,14 +110,11 @@ export interface CardInput {
 }
 
 export const cardInput = (input: unknown): CardInput => {
-  // oxlint-disable-next-line typescript/no-misused-spread -- code points on purpose, as in cut
+  // oxlint-disable-next-line typescript/no-misused-spread -- code points on purpose, as in cut (@cello/text/cut)
   const chars = [...showHidden(JSON.stringify(input, null, 2) ?? "", "\n")]
   if (chars.length <= MAX_SENT_INPUT) return { input: chars.join(""), tail: null, length: chars.length }
   return { input: chars.slice(0, MAX_SENT_INPUT - CARD_EDGE).join(""), tail: chars.slice(-CARD_EDGE).join(""), length: chars.length }
 }
-
-/** `text` on one line: every run of whitespace one space, trimmed, then cut to `max`. */
-export const oneLine = (text: string, max: number) => cut(text.replaceAll(/\s+/g, " ").trim(), max)
 
 const URL_IN_TEXT = /\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]+/gi
 
@@ -175,13 +162,49 @@ export const startSummary = (tool: string, raw: unknown): string => {
       return `Commenting on ${text("key")}`
     case "task_archive":
       return `Archiving ${count(raw, "keys")}`
+    case "task_unarchive":
+      return `Restoring ${count(raw, "keys")}`
+    case "task_react":
+      return `Reacting on ${text("key")}`
+    case "comment_update":
+      return `Editing a comment on ${text("key")}`
+    case "comment_delete":
+      return `Deleting a comment on ${text("key")}`
+    case "label_list":
+      return "Reading labels"
+    case "milestone_list":
+      return "Reading milestones"
+    case "doc_list":
+      return "Reading pages"
+    case "label_save":
+      return `Saving label ${text("name")}`
+    case "label_archive":
+      return `Archiving label ${text("name")}`
+    case "milestone_save":
+      return `Saving milestone ${text("name")}`
+    case "milestone_close":
+      return `${Predicate.hasProperty(raw, "reopen") && raw.reopen === true ? "Reopening" : "Closing"} milestone ${text("name")}`
+    case "column_save":
+      return `Saving column ${text("name")}`
+    case "column_delete":
+      return `Deleting column ${text("name")}`
+    case "project_save":
+      return `Saving project ${stringField(raw, "project") ?? text("name")}`
+    case "workspace_save":
+      return `Creating workspace ${text("name")}`
+    case "doc_publish":
+      return "Publishing a page"
+    case "doc_archive":
+      return `Archiving ${text("slug")}`
   }
-  // Every other tool: what it is, from its name ("milestone_save" reads "Milestone save").
-  return tool.charAt(0).toUpperCase() + tool.slice(1).replaceAll("_", " ")
+  return actionOf(tool)
 }
 
+/** A tool with no words of its own, by its name: "milestone_save" reads "Milestone save". */
+export const actionOf = (tool: string) => tool.charAt(0).toUpperCase() + tool.slice(1).replaceAll("_", " ")
+
 /** A server's name in a tool's: no `_` at either end (mcpServers.ts), so `cello_` never reads as `cello`. */
-const TOOL_NAME = /^mcp__([A-Za-z0-9-](?:[A-Za-z0-9_-]*?[A-Za-z0-9-])?)__([^_].*)$/
+const TOOL_NAME = /^mcp__([A-Za-z0-9-](?:[A-Za-z0-9_-]*?[A-Za-z0-9-])?)__(.+)$/
 
 /**
  * A tool call's name as claude sends it, `mcp__<server>__<tool>`: `server` null for Cello's own. `servers`: the

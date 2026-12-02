@@ -47,6 +47,11 @@ describe("cello column", () => {
         "Say what to change: --name, --color \"#3B82F6\", --category, --hidden or --no-hidden, --before or --after another column.",
       )
       expect((yield* x("column", "edit", "Nope", "--hidden")).failure).toMatch(/^No column named "Nope"\. Columns: /)
+      // Placed by names the board would refuse by id.
+      expect((yield* x("column", "edit", "Freezer", "--before", "freezer")).failure).toBe("Freezer can't go before or after itself.")
+      expect((yield* x("column", "edit", "Freezer", "--after", "Done", "--before", "Todo")).failure).toBe(
+        "Done must come before Todo: after names the column to its left, before the one to its right.",
+      )
 
       expect((yield* x("column", "delete", "Todo")).failure).toBe("Todo has tasks: --move-to names the column they go to. Nothing was changed.")
       expect(yield* x("column", "delete", "Todo", "--move-to", "Review")).toEqual({ out: "Deleted column Todo; its tasks are in Review now.", failure: null })

@@ -47,7 +47,7 @@ describe("itemsOf: a past thread's messages for the panel", () => {
     ])).toEqual([{ kind: "tool", toolUseId: "tu1", tool: "task_change", summary: "1 of 3 tasks done", ok: false, items: written }])
   })
 
-  it("rebuilds a task_update row as task_change's (CEL-244); an old thread's task_change and search rows still render; another write keeps its line", () => {
+  it("rebuilds a task_update row as task_change's (CEL-244); an old thread's task_change and search rows still render; another write's row is its answer's first line, as live", () => {
     const done = { key: "CEL-1", title: "Sidebar", link: "cello://task/CEL-1", summary: "Moved CEL-1 to Todo", movedTo: "Todo" }
     const written = { done: [done], failed: null, notRun: [] }
     const result = (id: string, text: string) => ({ type: "tool_result", tool_use_id: id, content: [{ type: "text", text }] })
@@ -57,13 +57,21 @@ describe("itemsOf: a past thread's messages for the panel", () => {
         { type: "tool_use", id: "tu2", name: "mcp__cello__task_change", input: { items: [{}] } },
         { type: "tool_use", id: "tu3", name: "mcp__cello__search", input: { query: "auth" } },
         { type: "tool_use", id: "tu4", name: "mcp__cello__milestone_save", input: { name: "Beta" } },
+        { type: "tool_use", id: "tu5", name: "mcp__cello__column_delete", input: { name: "QA" } },
       ]),
-      user([result("tu1", JSON.stringify(written)), result("tu2", JSON.stringify(written)), result("tu3", '{"hits":[]}'), result("tu4", "Created milestone Beta")]),
+      user([
+        result("tu1", JSON.stringify(written)),
+        result("tu2", JSON.stringify(written)),
+        result("tu3", '{"hits":[]}'),
+        result("tu4", "Created milestone Beta\ncello://open/x"),
+        { ...result("tu5", "QA has tasks: moveTo names the column they go to. Nothing was changed."), is_error: true },
+      ]),
     ])).toEqual([
       { kind: "tool", toolUseId: "tu1", tool: "task_update", summary: "Moved CEL-1 to Todo", ok: true, items: written },
       { kind: "tool", toolUseId: "tu2", tool: "task_change", summary: "Moved CEL-1 to Todo", ok: true, items: written },
       { kind: "tool", toolUseId: "tu3", tool: "search", summary: 'Searching "auth"', ok: true, items: null },
-      { kind: "tool", toolUseId: "tu4", tool: "milestone_save", summary: "Milestone save", ok: true, items: null },
+      { kind: "tool", toolUseId: "tu4", tool: "milestone_save", summary: "Created milestone Beta", ok: true, items: null },
+      { kind: "tool", toolUseId: "tu5", tool: "column_delete", summary: "QA has tasks: moveTo names the column they go to. Nothing was changed.", ok: false, items: null },
     ])
   })
 

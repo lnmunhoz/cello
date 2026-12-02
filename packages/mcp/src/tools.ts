@@ -1,7 +1,7 @@
 // Cello's MCP tools (CEL-239, CEL-244): every board action the CLI has, as 28 tools. Each decodes its input (Effect Schema),
 // calls one TaskActions method or shared step (@cello/client/boardActions) or one RPC, and answers the text the CLI
 // prints plus the --json shape, with the cello:// links to put in replies. Failures are the CLI's sentences.
-import { type BatchResult, batchResult, changeSummary, failureText, itemResultText } from "@cello/client/batch"
+import { type BatchResult, batchResult, changeSummary, itemResultText } from "@cello/client/batch"
 import {
   activityOf,
   archiveLabel,
@@ -20,10 +20,12 @@ import {
   findColumn,
   findLabel,
   findMilestoneNamed,
+  freshIds,
   type Hints,
   reactToComment,
   setMilestoneState,
   updateLabel,
+  type WriteIds,
 } from "@cello/client/boardActions"
 import { CelloClient, newCommandId } from "@cello/client/client"
 import {
@@ -44,22 +46,25 @@ import { labelArchivedText, labelLine, labelListText, labelUpdatedText } from "@
 import { milestoneEditedText, milestoneLine, milestoneListText, milestoneShowText, milestoneStateText } from "@cello/client/output/milestones"
 import { relatedText } from "@cello/client/output/related"
 import { kindsOf, searchText } from "@cello/client/output/search"
-import { commentedText, contextText, createdText, reactedText, taskDetailText, taskListText } from "@cello/client/output/tasks"
+import { commentedText, contextText, type createdText, reactedText, taskDetailText, taskListText } from "@cello/client/output/tasks"
 import { type ChangeItem, commandIds, limitsFor, TaskActions } from "@cello/client/TaskActions"
-import { DocumentKind, LABEL_GROUPS, type ProjectRef, STATUS_KINDS } from "@cello/contract/entities"
+import { DocumentKind, LABEL_GROUPS, type ProjectRef, STATUS_KINDS, type Task } from "@cello/contract/entities"
 import type { UploadedFile } from "@cello/contract/rpcs"
+import { nameOf } from "@cello/domain/names"
 import { cleanReaction } from "@cello/domain/reaction"
 import { celloOpenLink, celloTaskLink } from "@cello/release/celloLink"
 import { MAX_ATTACHMENT_BYTES } from "@cello/text/attachment"
+import { cut } from "@cello/text/cut"
 import { pagePath } from "@cello/text/document"
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
 import * as Base64 from "effect/encoding/Base64"
 import * as Option from "effect/Option"
 import * as Predicate from "effect/Predicate"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
-import { LocalFiles, McpBoard, ToolCall } from "./McpBoard.ts"
+import { LocalFiles, McpBoard, type ReadCaps, ToolCall } from "./McpBoard.ts"
 
 /** What a tool answers: the CLI's text, the --json shape (with `links`), and whether it's an error. */
 export interface Reply {
@@ -106,6 +111,8 @@ export interface CelloTool {
   readonly params: Schema.Top
   /** Decodes a call's input (an unknown field is refused, every problem reported), then answers the run on it. */
   readonly decode: (payload: unknown) => Effect.Effect<Effect.Effect<Reply, unknown, ToolNeeds>, Schema.SchemaError>
+  /** Why a call with this input would be refused before reading the board (nothing to change), or null: Cello chat asks before its card. */
+  readonly refusal: (payload: unknown) => string | null
 }
 
 /** A call's input, decoded: an unknown field is refused, and every problem reported. */
@@ -120,9 +127,24 @@ const tool = <F extends Fields>(
   description: string,
   fields: F,
   run: (input: Schema.Struct<F>["Type"]) => Effect.Effect<Reply, unknown, ToolNeeds>,
+  refuses: (input: Schema.Struct<F>["Type"]) => string | null = () => null,
 ): CelloTool => {
   const params = Schema.Struct(fields)
-  return { name, kind, description, params, decode: (payload) => Effect.map(decodeInput(params, payload), run) }
+  return {
+    name,
+    kind,
+    description,
+    params,
+    decode: (payload) =>
+      Effect.map(decodeInput(params, payload), (input) => {
+        const why = refuses(input)
+        return why === null ? run(input) : Effect.fail(new CliFailure({ message: why }))
+      }),
+    refusal: (payload) => {
+      const decoded = Schema.decodeUnknownExit(params)(payload, { onExcessProperty: "error" })
+      return Exit.isSuccess(decoded) ? refuses(decoded.value) : null
+    },
+  }
 }
 
 // ── inputs ─────────────────────────────────────────────────────────────────────────────────────
@@ -185,14 +207,28 @@ export const TASK_INPUTS = {
 
 // ── helpers ────────────────────────────────────────────────────────────────────────────────────
 
+/** "Pass project": with the keys of the workspace's projects (Cello chat's, else the first), archived ones left out. */
+const noProject = Effect.gen(function* () {
+  const board = yield* McpBoard
+  const { projects } = yield* (yield* CelloClient)["snapshot.get"](board.workspaceId === undefined ? {} : { scope: { workspaceId: board.workspaceId } })
+  const keys = projects.filter((p) => p.archivedAt === null).map((p) => p.key)
+  return yield* new CliFailure({ message: `No project here: pass project, one of ${keys.join(", ") || "none yet"}.` })
+})
+
 /** The project a call is about: `project`, else the server's folder's; with neither, the keys to pick from. */
 const projectOf = (wanted: string | undefined) =>
   Effect.gen(function* () {
     if (wanted !== undefined) return { key: wanted } satisfies ProjectRef
     const board = yield* McpBoard
-    if (board.project !== null) return board.project
-    const { projects } = yield* (yield* CelloClient)["snapshot.get"]({})
-    return yield* new CliFailure({ message: `No project here: pass project, one of ${projects.map((p) => p.key).join(", ") || "none yet"}.` })
+    return board.project ?? (yield* noProject)
+  })
+
+/** Whose columns a call is about: the project's workspace's, else Cello chat's workspace (on All projects). */
+const columnScopeOf = (wanted: string | undefined) =>
+  Effect.gen(function* () {
+    const board = yield* McpBoard
+    if (wanted !== undefined || board.project !== null || board.workspaceId === undefined) return yield* projectOf(wanted)
+    return { workspaceId: board.workspaceId }
   })
 
 const taskLink = (taskKey: string) => Effect.map(McpBoard, (board) => celloTaskLink(taskKey, board.flavor))
@@ -214,7 +250,14 @@ const taskLinks = (keys: ReadonlyArray<string>) =>
 const now = Clock.currentTimeMillis
 
 /** Where to look next, named as tools and fields. */
-const HINTS: Hints = { labelList: "label_list", color: "color", taskGet: (key) => `task_get ${key}`, moveTo: "moveTo" }
+const HINTS: Hints = {
+  labelList: "label_list",
+  color: "color",
+  taskGet: (key) => `task_get ${key}`,
+  moveTo: "moveTo",
+  columnEdit: "rename, color, category, hidden, before or after",
+  projectEdit: "name, color, description, or several",
+}
 
 /**
  * A task write's command ids' base and limits: Cello chat's tool call (ToolCall) when there is one, else fresh. The
@@ -226,6 +269,20 @@ const callIds = Effect.map(Effect.serviceOption(ToolCall), (call) =>
     onNone: () => ({ base: newCommandId(), limits: limitsFor(undefined) }),
     onSome: ({ baseId, signal }) => ({ base: baseId, limits: limitsFor(signal) }),
   }))
+
+/**
+ * A write's command ids, for the shared steps (boardActions): from Cello chat's tool call, `<baseId>:<rpc>`, so a
+ * replay of the call writes nothing twice, and refused once Stop aborted its signal; else fresh.
+ */
+const writeIds = Effect.map(Effect.serviceOption(ToolCall), (call): WriteIds =>
+  Option.match(call, {
+    onNone: () => freshIds,
+    onSome: ({ baseId, signal }) => (rpc) =>
+      signal?.aborted === true ? Effect.fail(new CliFailure({ message: STOPPED })) : Effect.succeed(`${baseId}:${rpc}`),
+  }))
+
+/** A write that Stop ended before it started. */
+const STOPPED = "Stopped before it ran: nothing was changed."
 
 /** The `name` of a base64 file, refused when it would point outside the upload ("../x", "a/b"). */
 const fileName = (name: string) =>
@@ -279,6 +336,43 @@ const linked = (text: string, data: Reply["data"], links: Record<string, string>
   data: { ...data, links },
 })
 
+/** task_archive and task_unarchive: the batch, each done one's line, its link. */
+const archiving = (rpc: "archive" | "unarchive", keys: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const { base, limits } = yield* callIds
+    const outcome = yield* (yield* TaskActions)[rpc](commandIds.fromBase(base), { keys, limits })
+    const verb = rpc === "archive" ? "Archived" : "Restored"
+    const done = outcome.result.map(({ result: t }) => ({ key: t.key, title: t.title, summary: `${verb} ${t.key}` }))
+    const board = yield* McpBoard
+    return batchReply(batchResult(keys.map((k) => k.toUpperCase()), done, outcome, base, (k) => celloTaskLink(k, board.flavor), board.explain))
+  })
+
+/** A new task's line in a batch: its key, column and milestone; the title is the row's own. */
+const createdSummary = (names: Parameters<typeof createdText>[0], task: Task) => {
+  const milestone = nameOf(names.milestones, task.milestoneId, null)
+  return `Created ${task.key} in ${nameOf(names.statuses, task.statusId)}${milestone === null ? "" : ` · ${milestone}`}`
+}
+
+/** What a capped read adds, so the reader knows there's more. */
+const CUT_NOTE = "(Cut short here: open the link for all of it.)"
+
+type Detail = Effect.Success<ReturnType<TaskActions["Service"]["get"]>>["detail"]
+
+/** A task as a capped read answers it, and whether anything in it was cut. */
+interface CappedDetail {
+  readonly detail: Detail
+  readonly truncated: boolean
+}
+
+/** A task as a capped read answers it: its description and each comment cut to the caps, and whether any was. */
+const capped = (detail: Detail, caps: ReadCaps | undefined): CappedDetail => {
+  if (caps === undefined) return { detail, truncated: false }
+  const description = cut(detail.task.description, caps.description)
+  const comments = detail.comments.map((c) => ({ ...c, body: cut(c.body, caps.comment) }))
+  const truncated = description !== detail.task.description || comments.some((c, i) => c.body !== detail.comments[i]!.body)
+  return { detail: { ...detail, task: { ...detail.task, description }, comments }, truncated }
+}
+
 // ── the tools ──────────────────────────────────────────────────────────────────────────────────
 
 export const TOOLS: ReadonlyArray<CelloTool> = [
@@ -302,15 +396,16 @@ export const TOOLS: ReadonlyArray<CelloTool> = [
       query: described(Schema.NonEmptyString, "Words to find, or a task key like CEL-15."),
       kinds: optional(Schema.Array(Schema.Literals(["task", "comment", "page", "project", "label"])), "Only these kinds."),
       limit: optional(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 50 })), "Hits per kind, best first. Default 5."),
-      project: optional(Schema.String, "A project key. Left out: the folder's project, else every project."),
+      project: optional(Schema.String, "A project key. Left out: the folder's project, else every project of Cello chat's workspace."),
     },
     Effect.fn("cello_search")(function* (input) {
       const board = yield* McpBoard
       const ref = input.project !== undefined ? { key: input.project } : board.project
+      const where = ref !== null ? { project: ref } : board.workspaceId !== undefined ? { workspaceId: board.workspaceId } : yield* noProject
       const results = yield* (yield* CelloClient)["search.query"]({
         query: input.query,
         limit: input.limit ?? 5,
-        ...(ref === null ? {} : { project: ref }),
+        ...where,
         ...(input.kinds?.length ? { kinds: kindsOf(input.kinds.join(",")) } : {}),
       })
       const scope = input.project !== undefined ? input.project.toUpperCase() : ref === null ? "any project" : "this project"
@@ -341,17 +436,18 @@ export const TOOLS: ReadonlyArray<CelloTool> = [
       label: optional(Schema.String, "Only tasks with this label."),
       milestone: optional(Schema.String, "Only tasks in this milestone, by name; none for tasks without one."),
       priority: optional(PRIORITIES, "Only tasks with this priority."),
-      limit: optional(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 })), "At most this many tasks."),
+      limit: optional(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 })), "At most this many tasks. Default: all of them (25 in Cello chat)."),
     },
     Effect.fn("task_list")(function* (input) {
       const ref = yield* projectOf(input.project)
+      const limit = input.limit ?? (yield* McpBoard).readCaps?.tasks
       const { list, tasks, total, truncated } = yield* (yield* TaskActions).list({
         project: ref,
         ...(input.column === undefined ? {} : { column: input.column }),
         ...(input.label === undefined ? {} : { label: input.label }),
         ...(input.milestone === undefined ? {} : { milestone: input.milestone }),
         ...(input.priority === undefined ? {} : { priority: input.priority }),
-        ...(input.limit === undefined ? {} : { limit: input.limit }),
+        ...(limit === undefined ? {} : { limit }),
       }).pipe(namesFailure())
       const text = taskListText(list, tasks, { status: input.column, milestone: input.milestone })
       return {
@@ -366,12 +462,13 @@ export const TOOLS: ReadonlyArray<CelloTool> = [
     "One task in full: description, labels, milestone, pages, comments (with the ids task_react takes) and its history. Pass version from here to task_update.",
     { key },
     Effect.fn("task_get")(function* (input) {
-      const { detail } = yield* (yield* TaskActions).get(input.key)
       const board = yield* McpBoard
+      const { detail, truncated } = capped((yield* (yield* TaskActions).get(input.key)).detail, board.readCaps)
       const files = new Map(detail.comments.flatMap((c) => (c.attachments ?? []).map((a) => [a.id, `${board.httpUrl}/attachments/${a.id}`] as const)))
       const links = yield* taskLinks([detail.task.key])
       for (const d of detail.documents) if (d.projectId === detail.project.id) links[d.slug] = (yield* pageLinks(detail.project.key, d.slug)).link
-      return linked(taskDetailText(detail, yield* now, { httpUrl: board.httpUrl, files }), detail, links, links[detail.task.key]!)
+      const text = taskDetailText(detail, yield* now, { httpUrl: board.httpUrl, files })
+      return linked(truncated ? `${text}\n${CUT_NOTE}` : text, truncated ? { ...detail, truncated } : detail, links, links[detail.task.key]!)
     }),
   ),
   tool(
@@ -384,7 +481,7 @@ export const TOOLS: ReadonlyArray<CelloTool> = [
       const { base, limits } = yield* callIds
       const ref = yield* projectOf(input.project)
       const outcome = yield* (yield* TaskActions).create(commandIds.fromBase(base), { project: ref, items: input.items, limits }).pipe(namesFailure())
-      const done = outcome.result.map(({ result: t }) => ({ key: t.key, title: t.title, summary: createdText(outcome.context, t) }))
+      const done = outcome.result.map(({ result: t }) => ({ key: t.key, title: t.title, summary: createdSummary(outcome.context, t) }))
       const board = yield* McpBoard
       return batchReply(batchResult(input.items.map((i) => i.title), done, outcome, base, (k) => celloTaskLink(k, board.flavor), board.explain))
     }),
@@ -397,8 +494,6 @@ export const TOOLS: ReadonlyArray<CelloTool> = [
     TASK_INPUTS.task_update.fields,
     Effect.fn("task_update")(function* (input) {
       const items: ChangeItem[] = input.items.map(({ version: _, ...item }) => item)
-      const changes = (item: ChangeItem) => Object.entries(item).filter(([field, value]) => field !== "key" && !(Array.isArray(value) && value.length === 0))
-      if (items.some((item) => changes(item).length === 0)) return yield* new CliFailure({ message: "Each item changes something besides its key." })
       const expect = Object.fromEntries(input.items.flatMap((i) => (i.version === undefined ? [] : [[i.key, i.version]])))
       const { base, limits } = yield* callIds
       const outcome = yield* (yield* TaskActions).change(commandIds.fromBase(base), { items, expect, limits }).pipe(namesFailure(true))
@@ -406,6 +501,10 @@ export const TOOLS: ReadonlyArray<CelloTool> = [
       const board = yield* McpBoard
       return batchReply(batchResult(items.map((i) => i.key.toUpperCase()), done, outcome, base, (k) => celloTaskLink(k, board.flavor), board.explain))
     }),
+    (input) => {
+      const changes = ({ key: _, version: __, ...item }: (typeof input.items)[number]) => Object.values(item).filter((v) => !(Array.isArray(v) && v.length === 0))
+      return input.items.some((item) => changes(item).length === 0) ? "Each item changes something besides its key." : null
+    },
   ),
   tool(
     "task_comment",
@@ -414,22 +513,27 @@ export const TOOLS: ReadonlyArray<CelloTool> = [
     TASK_INPUTS.task_comment.fields,
     Effect.fn("task_comment")(function* (input) {
       const actions = yield* TaskActions
-      if (!input.body?.trim() && !input.files?.length) return yield* new CliFailure({ message: "Say something: give body, files, or both." })
+      const board = yield* McpBoard
+      const { base, limits } = yield* callIds
+      const result = (key: string, done: Parameters<typeof batchResult>[1], outcome: Parameters<typeof batchResult>[2]) =>
+        batchResult([key], done, outcome, base, (k) => celloTaskLink(k, board.flavor), board.explain)
+      // Stop before anything was sent: nothing ran.
+      const stopped = () => limits.signal?.aborted === true ? batchReply(result(input.key.toUpperCase(), [], { used: [], committed: [], failed: null })) : null
       // The key first, so a bad one fails before any file goes up.
       if (input.files?.length) yield* actions.get(input.key)
+      const before = stopped()
+      if (before !== null) return before
       const sent = yield* upload(input.files ?? [])
-      const { base, limits } = yield* callIds
       const outcome = yield* actions.comment(commandIds.fromBase(base), { key: input.key, body: input.body ?? "", files: sent, limits })
-      const board = yield* McpBoard
-      if (outcome.failed) return yield* new CliFailure({ message: failureText(outcome.task.key, outcome.failed, false, board.explain) })
       const { task } = outcome
+      const done = outcome.result === null ? [] : [{ key: task.key, title: task.title, summary: `Commented on ${task.key}` }]
+      const batch = result(task.key, done, outcome)
+      // Failed or stopped, with the ids it used: one whose answer was lost may have gone in.
+      if (!batch.ok) return batchReply(batch)
       const link = yield* taskLink(task.key)
-      const done = [{ key: task.key, title: task.title, summary: `Commented on ${task.key}` }]
-      return {
-        ...linked(commentedText(task.key, sent.length), outcome.result ?? {}, { [task.key]: link }, link),
-        batch: batchResult([task.key], done, outcome, base, (k) => celloTaskLink(k, board.flavor), board.explain),
-      }
+      return { ...linked(commentedText(task.key, sent.length), outcome.result ?? {}, { [task.key]: link }, link), batch }
     }),
+    (input) => (!input.body?.trim() && !input.files?.length ? "Say something: give body, files, or both." : null),
   ),
   tool(
     "task_react",
@@ -443,7 +547,7 @@ export const TOOLS: ReadonlyArray<CelloTool> = [
     },
     Effect.fn("task_react")(function* (input) {
       const remove = input.remove ?? false
-      const { written, detail, target } = yield* reactToComment(yield* CelloClient, { ...input, remove, source: (yield* McpBoard).source }, HINTS)
+      const { written, detail, target } = yield* reactToComment(yield* CelloClient, { ...input, remove, source: (yield* McpBoard).source }, HINTS, yield* writeIds)
       const link = yield* taskLink(detail.task.key)
       return linked(reactedText(detail, target, cleanReaction(input.emoji), remove, written.seq !== null), written, { [detail.task.key]: link }, link)
     }),
@@ -453,26 +557,14 @@ export const TOOLS: ReadonlyArray<CelloTool> = [
     "destructive",
     "Archive tasks: they leave the board and lists, and task_unarchive brings them back. Stops at the first that fails.",
     TASK_INPUTS.task_archive.fields,
-    Effect.fn("task_archive")(function* (input) {
-      const { base, limits } = yield* callIds
-      const outcome = yield* (yield* TaskActions).archive(commandIds.fromBase(base), { keys: input.keys, limits })
-      const done = outcome.result.map(({ result: t }) => ({ key: t.key, title: t.title, summary: `Archived ${t.key}` }))
-      const board = yield* McpBoard
-      return batchReply(batchResult(input.keys.map((k) => k.toUpperCase()), done, outcome, base, (k) => celloTaskLink(k, board.flavor), board.explain))
-    }),
+    Effect.fn("task_archive")((input) => archiving("archive", input.keys)),
   ),
   tool(
     "task_unarchive",
     "write",
     "Bring archived tasks back to the board, in the column they left. Stops at the first that fails.",
     { keys: batch(key) },
-    Effect.fn("task_unarchive")(function* (input) {
-      const { base, limits } = yield* callIds
-      const outcome = yield* (yield* TaskActions).unarchive(commandIds.fromBase(base), { keys: input.keys, limits })
-      const done = outcome.result.map(({ result: t }) => ({ key: t.key, title: t.title, summary: `Restored ${t.key}` }))
-      const board = yield* McpBoard
-      return batchReply(batchResult(input.keys.map((k) => k.toUpperCase()), done, outcome, base, (k) => celloTaskLink(k, board.flavor), board.explain))
-    }),
+    Effect.fn("task_unarchive")((input) => archiving("unarchive", input.keys)),
   ),
   tool(
     "comment_update",
@@ -484,7 +576,7 @@ export const TOOLS: ReadonlyArray<CelloTool> = [
       body: described(Schema.NonEmptyString, "The new text, in markdown."),
     },
     Effect.fn("comment_update")(function* (input) {
-      const { written, detail } = yield* editComment(yield* CelloClient, { ...input, source: (yield* McpBoard).source }, HINTS)
+      const { written, detail } = yield* editComment(yield* CelloClient, { ...input, source: (yield* McpBoard).source }, HINTS, yield* writeIds)
       const link = yield* taskLink(detail.task.key)
       return linked(commentEditedText(detail.task.key, written), written, { [detail.task.key]: link }, link)
     }),
@@ -495,7 +587,7 @@ export const TOOLS: ReadonlyArray<CelloTool> = [
     "Delete one of your comments on a task. Only your own: another's is refused.",
     { key, comment: described(Schema.NonEmptyString, "The comment's id (task_get shows it), or last: your newest comment.") },
     Effect.fn("comment_delete")(function* (input) {
-      const { written, detail } = yield* deleteComment(yield* CelloClient, { ...input, source: (yield* McpBoard).source }, HINTS)
+      const { written, detail } = yield* deleteComment(yield* CelloClient, { ...input, source: (yield* McpBoard).source }, HINTS, yield* writeIds)
       const link = yield* taskLink(detail.task.key)
       return linked(commentDeletedText(detail.task.key, written.result), written, { [detail.task.key]: link }, link)
     }),
@@ -541,11 +633,12 @@ export const TOOLS: ReadonlyArray<CelloTool> = [
       const client = yield* CelloClient
       const ref = yield* projectOf(input.project)
       const fields = { color: input.color, group: input.group }
+      const ids = yield* writeIds
       if (input.rename !== undefined || (yield* findLabel(client, ref, input.name)) !== undefined) {
-        const written = yield* updateLabel(client, ref, input.name, { ...fields, rename: input.rename }, HINTS)
+        const written = yield* updateLabel(client, ref, input.name, { ...fields, rename: input.rename }, HINTS, ids)
         return { text: labelUpdatedText(written, { color: input.color !== undefined, group: input.group }), data: { ...written, links: {} } }
       }
-      const written = yield* createLabel(client, ref, input.name, fields, HINTS)
+      const written = yield* createLabel(client, ref, input.name, fields, HINTS, ids)
       return { text: `Created label ${labelLine(written.result, input.group !== undefined)}`, data: { ...written, links: {} } }
     }),
   ),
@@ -555,7 +648,7 @@ export const TOOLS: ReadonlyArray<CelloTool> = [
     "Archive a label: it leaves cards, pickers and context, and can't be added to tasks any more. Tasks keep the link underneath; its name stays taken.",
     { project, name: described(Schema.NonEmptyString, "The label's name; any case.") },
     Effect.fn("label_archive")(function* (input) {
-      const { written, tasks, projectKey } = yield* archiveLabel(yield* CelloClient, yield* projectOf(input.project), input.name, HINTS)
+      const { written, tasks, projectKey } = yield* archiveLabel(yield* CelloClient, yield* projectOf(input.project), input.name, HINTS, yield* writeIds)
       return { text: labelArchivedText(written, tasks, projectKey), data: { ...written, links: {} } }
     }),
   ),
@@ -592,11 +685,12 @@ export const TOOLS: ReadonlyArray<CelloTool> = [
       const client = yield* CelloClient
       const ref = yield* projectOf(input.project)
       const moves = input.rename !== undefined || input.before !== undefined || input.after !== undefined
+      const ids = yield* writeIds
       if (moves || (yield* findMilestoneNamed(client, ref, input.name)) !== undefined) {
-        const written = yield* editMilestone(client, ref, input.name, input)
+        const written = yield* editMilestone(client, ref, input.name, input, ids)
         return { text: milestoneEditedText(written), data: { ...written, links: {} } }
       }
-      const written = yield* createMilestone(client, ref, input.name, input)
+      const written = yield* createMilestone(client, ref, input.name, input, ids)
       return { text: `Created milestone ${milestoneLine(written.result)}`, data: { ...written, links: {} } }
     }),
   ),
@@ -607,7 +701,7 @@ export const TOOLS: ReadonlyArray<CelloTool> = [
     { project, name: described(Schema.NonEmptyString, "The milestone's name; any case."), reopen: optional(Schema.Boolean, "Reopen it instead.") },
     Effect.fn("milestone_close")(function* (input) {
       const closing = input.reopen !== true
-      const { written, progress } = yield* setMilestoneState(yield* CelloClient, yield* projectOf(input.project), input.name, closing)
+      const { written, progress } = yield* setMilestoneState(yield* CelloClient, yield* projectOf(input.project), input.name, closing, yield* writeIds)
       return { text: milestoneStateText(written, closing, progress), data: { ...written, links: {} } }
     }),
   ),
@@ -628,12 +722,13 @@ export const TOOLS: ReadonlyArray<CelloTool> = [
     },
     Effect.fn("column_save")(function* (input) {
       const client = yield* CelloClient
-      const ref = yield* projectOf(input.project)
-      if (input.rename !== undefined || (yield* findColumn(client, ref, input.name)) !== undefined) {
-        const written = yield* editColumn(client, ref, input.name, input)
+      const scope = yield* columnScopeOf(input.project)
+      const ids = yield* writeIds
+      if (input.rename !== undefined || (yield* findColumn(client, scope, input.name)) !== undefined) {
+        const written = yield* editColumn(client, scope, input.name, input, HINTS, ids)
         return { text: columnEditedText(written), data: { ...written, links: {} } }
       }
-      const written = yield* createColumn(client, ref, input.name, input)
+      const written = yield* createColumn(client, scope, input.name, input, ids)
       return { text: columnCreatedText(written), data: { ...written, links: {} } }
     }),
   ),
@@ -648,7 +743,7 @@ export const TOOLS: ReadonlyArray<CelloTool> = [
       moveTo: optional(Schema.NonEmptyString, "The column its tasks go to. Needed when it has tasks."),
     },
     Effect.fn("column_delete")(function* (input) {
-      const { written, movedTo } = yield* deleteColumn(yield* CelloClient, yield* projectOf(input.project), input.name, input.moveTo, HINTS)
+      const { written, movedTo } = yield* deleteColumn(yield* CelloClient, yield* columnScopeOf(input.project), input.name, input.moveTo, HINTS, yield* writeIds)
       return { text: columnDeletedText(written, movedTo), data: { ...written, links: {} } }
     }),
   ),
@@ -666,20 +761,20 @@ export const TOOLS: ReadonlyArray<CelloTool> = [
     },
     Effect.fn("project_save")(function* (input) {
       const client = yield* CelloClient
+      const ids = yield* writeIds
       if (input.project !== undefined) {
-        if (input.key !== undefined || input.workspace !== undefined) {
-          return yield* new CliFailure({ message: "key and workspace are a new project's: leave project out to make one." })
-        }
-        if (input.name === undefined && input.color === undefined && input.description === undefined) {
-          return yield* new CliFailure({ message: "Say what to change: name, color, description, or several." })
-        }
-        const written = yield* editProject(client, { key: input.project }, input)
+        const written = yield* editProject(client, { key: input.project }, input, HINTS, ids)
         return { text: projectEditedText(written), data: { ...written, links: {} } }
       }
-      if (input.name === undefined) return yield* new CliFailure({ message: "Give name to make a project, or project to change one." })
-      const written = yield* createProject(client, { ...input, name: input.name })
+      const written = yield* createProject(client, { ...input, name: input.name! }, ids)
       return { text: projectCreatedText(written.result), data: { ...written, links: {} } }
     }),
+    (input) => {
+      if (input.project === undefined) return input.name === undefined ? "Give name to make a project, or project to change one." : null
+      if (input.key !== undefined || input.workspace !== undefined) return "key and workspace are a new project's: leave project out to make one."
+      const changes = input.name !== undefined || input.color !== undefined || input.description !== undefined
+      return changes ? null : `Say what to change: ${HINTS.projectEdit}.`
+    },
   ),
   tool(
     "workspace_save",
@@ -687,7 +782,7 @@ export const TOOLS: ReadonlyArray<CelloTool> = [
     "Make a workspace: projects in it share their columns. A name another workspace has is refused. Put a project in it with project_save.",
     { name: described(Schema.NonEmptyString, "The workspace's name.") },
     Effect.fn("workspace_save")(function* (input) {
-      const written = yield* createWorkspace(yield* CelloClient, input.name)
+      const written = yield* createWorkspace(yield* CelloClient, input.name, yield* writeIds)
       return { text: workspaceCreatedText(written.result), data: { ...written, links: {} } }
     }),
   ),
@@ -719,7 +814,10 @@ export const TOOLS: ReadonlyArray<CelloTool> = [
       const client = yield* CelloClient
       const doc = yield* client["document.get"]({ project: ref, slug: input.slug, ...(input.version === undefined ? {} : { version: input.version }) })
       const { url, link } = yield* pageLinks(yield* projectKeyOf(ref), doc.slug)
-      return { text: doc.body, data: { ...doc, url, link, links: { [doc.slug]: link } } }
+      const max = (yield* McpBoard).readCaps?.doc
+      const body = max === undefined ? doc.body : cut(doc.body, max)
+      const truncated = body !== doc.body
+      return { text: truncated ? `${body}\n\n${CUT_NOTE}` : body, data: { ...doc, body, ...(truncated ? { truncated } : {}), url, link, links: { [doc.slug]: link } } }
     }),
   ),
   tool(
@@ -743,7 +841,7 @@ export const TOOLS: ReadonlyArray<CelloTool> = [
       const projectKey = yield* projectKeyOf(ref)
       const sent = yield* upload(input.files ?? [])
       const written = yield* client["document.publish"]({
-        commandId: newCommandId(),
+        commandId: yield* (yield* writeIds)("document.publish"),
         project: ref,
         body: input.body,
         ...(input.kind === undefined ? {} : { kind: input.kind }),
@@ -766,7 +864,7 @@ export const TOOLS: ReadonlyArray<CelloTool> = [
       const client = yield* CelloClient
       const ref = yield* projectOf(input.project)
       const projectKey = yield* projectKeyOf(ref)
-      const written = yield* client["document.archive"]({ commandId: newCommandId(), project: ref, slug: input.slug })
+      const written = yield* client["document.archive"]({ commandId: yield* (yield* writeIds)("document.archive"), project: ref, slug: input.slug })
       const { link } = yield* pageLinks(projectKey, written.result.slug)
       return linked(archivedDocText(written.result), written, { [written.result.slug]: link }, link)
     }),

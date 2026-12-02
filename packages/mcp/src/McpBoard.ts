@@ -6,6 +6,21 @@ import type { Flavor } from "@cello/release/flavor"
 import * as Context from "effect/Context"
 import type * as Effect from "effect/Effect"
 
+/**
+ * Caps on a read's answer. Cello chat's claude has no Read tool, and Claude Code saves an answer too big for the turn
+ * to a file only Read opens: past these, text is cut and the answer says `truncated`.
+ */
+export interface ReadCaps {
+  /** task_list's limit when none is given. */
+  readonly tasks: number
+  /** Characters of a task's description. */
+  readonly description: number
+  /** Characters of each comment. */
+  readonly comment: number
+  /** Characters of a page's markdown. */
+  readonly doc: number
+}
+
 export class McpBoard extends Context.Service<McpBoard, {
   /** The board's address, for page URLs and screenshot links. */
   readonly httpUrl: string
@@ -13,6 +28,10 @@ export class McpBoard extends Context.Service<McpBoard, {
   readonly flavor: Flavor
   /** The project a call without `project` is about: the working folder's over stdio; null when there's none. */
   readonly project: ProjectRef | null
+  /** The workspace a call with no project is about (Cello chat's, on All projects); none over MCP. */
+  readonly workspaceId?: string
+  /** How much a read answers, when the reader has little room (Cello chat); none over MCP. */
+  readonly readCaps?: ReadCaps
   /** This client's version: a write to a board older than it is refused (olderBoardText). */
   readonly version: string
   /** The source this caller's writes are credited to (`task_react`'s `last` skips its own comments). */
@@ -24,8 +43,9 @@ export class McpBoard extends Context.Service<McpBoard, {
 }>()("cello/McpBoard") {}
 
 /**
- * The approved tool call a write runs for: only Cello chat provides it. Task writes take their command ids from
- * `baseId`, so a replay writes nothing twice, and stop at `signal` (Stop) before their next RPC.
+ * The approved tool call a write runs for: only Cello chat provides it. Every write takes its command ids from
+ * `baseId`, so a replay writes nothing twice, and stops at `signal` (Stop) before its next RPC. Without it
+ * (`cello mcp`, /mcp) each RPC gets a fresh id.
  */
 export class ToolCall extends Context.Service<ToolCall, {
   readonly baseId: string

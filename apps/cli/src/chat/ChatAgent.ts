@@ -14,6 +14,7 @@
 import { messageOf } from "@cello/domain/error"
 import { createHash } from "node:crypto"
 import * as fs from "node:fs"
+import type { BatchResult } from "@cello/client/batch"
 import { CelloClient } from "@cello/client/client"
 import type { BoardState } from "@cello/client/sync/applyEvents"
 import { follow, sourceFromClient } from "@cello/client/sync/follow"
@@ -32,11 +33,12 @@ import {
 import { CHAT_SOURCE, showHidden } from "@cello/domain/origin"
 import { atLeast, CLAUDE_FLOOR, type ClaudeProbe, type SignIn } from "@cello/host/claudeCode"
 import type { CliFailure } from "@cello/client/output/errors"
-import { McpBoard } from "@cello/mcp/McpBoard"
+import { McpBoard, type ReadCaps } from "@cello/mcp/McpBoard"
 import { inputProblem } from "@cello/mcp/server"
 import type { CelloTool, ToolNeeds } from "@cello/mcp/tools"
 import type { Flavor } from "@cello/release/flavor"
 import { olderBoardText } from "@cello/release/updates"
+import { cut } from "@cello/text/cut"
 import * as Context from "effect/Context"
 import * as Cause from "effect/Cause"
 import * as Data from "effect/Data"
@@ -57,7 +59,7 @@ import { appliesAtOnce, approvalBook, CANCELLED, cardQueue, CLOSED, runsAtOnce, 
 import { type Preview, previewOf } from "./preview.ts"
 import { systemPrompt } from "./prompt.ts"
 import { chatFolder, itemsOf, seedText, threadsOf, threadTitle } from "./threads.ts"
-import { cardInput, type ChatTool, cut, externalError, externalSummary, splitToolName, startSummary, stringField, toolErrorText, ToolProblem, type WriteResult } from "./tools.ts"
+import { cardInput, type ChatTool, externalError, externalSummary, splitToolName, startSummary, stringField, toolErrorText, ToolProblem } from "./tools.ts"
 
 type Env = Readonly<Record<string, string | undefined>>
 type Found = Extract<ClaudeProbe, { kind: "found" }>
@@ -260,6 +262,12 @@ interface Turn {
   resetsAt: number | null
 }
 
+/**
+ * What a read answers in chat: claude here has no Read tool, and Claude Code saves an answer too big for the turn to
+ * a file only Read opens, so a read past these is cut and says so (as chat's own tools did before CEL-244).
+ */
+const CHAT_READ_CAPS: ReadCaps = { tasks: 25, description: 8192, comment: 1024, doc: 12_288 }
+
 const STATUS_TEXT = {
   "not-found": "Claude Code isn't installed, or Cello can't find it. Install it, run claude in a terminal and sign in, then Retry.",
   "signed-out": "Claude Code isn't signed in. Run claude in a terminal and sign in, then Retry.",
@@ -343,10 +351,10 @@ export class ChatAgent extends Context.Service<ChatAgent, {
       let board: { readonly workspaceId: string; state: BoardState; connection: "live" | "reconnecting" } | null = null
       let boardFiber: Fiber.Fiber<void, unknown> | null = null
       /** Each tool row's line: its start, then what the handler found, and a write's items; `server`: one of the user's. */
-      const results = new Map<string, { readonly summary: string; readonly write?: WriteResult; readonly server?: string }>()
+      const results = new Map<string, { readonly summary: string; readonly write?: BatchResult; readonly server?: string }>()
       /** Tool calls whose row already has its result: a write that finishes later (after Stop) reports again. */
       const resultSent = new Set<string>()
-      const toolFinished = (toolUseId: string, ok: boolean, summary: string, write: WriteResult | undefined) =>
+      const toolFinished = (toolUseId: string, ok: boolean, summary: string, write: BatchResult | undefined) =>
         emit({ kind: "toolFinished", toolUseId, ok: write?.ok ?? ok, summary, commandIds: write?.commandIds ?? [], committed: write?.committed ?? [], items: write?.items ?? null })
 
       const book = approvalBook()
@@ -357,6 +365,8 @@ export class ChatAgent extends Context.Service<ChatAgent, {
           httpUrl: config.boardUrl,
           flavor: config.flavor,
           project: chatScope.projectKey === null ? null : { key: chatScope.projectKey },
+          ...(chatScope.workspaceId === "" ? {} : { workspaceId: chatScope.workspaceId }),
+          readCaps: CHAT_READ_CAPS,
           version: config.version,
           source: CHAT_SOURCE,
           explain: config.explain,
@@ -366,10 +376,11 @@ export class ChatAgent extends Context.Service<ChatAgent, {
         run: <A>(effect: Effect.Effect<A, never, ToolNeeds>) => Effect.runPromiseWith(services)(Effect.provideService(effect, McpBoard, mcpBoard())),
         claim: book.claim,
         finished: (id, summary, write) => {
-          if (id !== null && !resultSent.has(id)) results.set(id, { summary, ...(write ? { write } : {}) })
-          else if (id !== null && write) toolFinished(id, write.ok, summary, write)
-          // A write that finished lets the next card read the board after it.
-          cards.written()
+          if (id !== null && !resultSent.has(id)) results.set(id, { summary, ...(write?.batch ? { write: write.batch } : {}) })
+          // A write that ends after its row was closed (Stop) says what it did after all.
+          else if (id !== null && write) toolFinished(id, write.ok, summary, write.batch)
+          // Only a write lets the next card read the board after it: a read can end while an earlier write still runs.
+          if (write) cards.written()
         },
       })
 
@@ -384,7 +395,7 @@ export class ChatAgent extends Context.Service<ChatAgent, {
           const { version } = yield* client["server.build"]({})
           const older = olderBoardText(version, config.version, "chat can change tasks")
           if (older !== null) return yield* new ToolProblem({ message: older })
-          return yield* previewOf(tool, input, { board: state, scope: chatScope, limits: limitsFor(signal) })
+          return yield* previewOf(tool, input, { board: state, scope: chatScope, source: CHAT_SOURCE, limits: limitsFor(signal) })
         })
 
       /**
