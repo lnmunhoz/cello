@@ -1,6 +1,6 @@
 // CEL-153: TaskActions' limits for chat, against a board that answers slowly or never (a fake client, on the
 // test clock). The real board's behaviour is in test/integration/taskActions.test.ts.
-import { CelloClient } from "@cello/client/client"
+import { CelloClient } from "./client.ts"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"

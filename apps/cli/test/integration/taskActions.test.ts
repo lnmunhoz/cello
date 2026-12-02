@@ -7,7 +7,7 @@ import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { connect } from "../../../server/test/integration/harness.ts"
-import { commandIds, TaskActions } from "../../src/actions/TaskActions.ts"
+import { commandIds, TaskActions } from "@cello/client/TaskActions"
 
 /** Project CEL with CEL-1 "Sidebar" and CEL-2 "Toolbar", milestone M3 and labels ui and server. */
 const setup = Effect.gen(function* () {

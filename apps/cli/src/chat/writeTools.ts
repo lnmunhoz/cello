@@ -11,7 +11,7 @@ import * as Cause from "effect/Cause"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import { z } from "zod"
-import { type Changed, type ChangeItem, commandIds, type Failure, type Limits, TaskActions } from "../actions/TaskActions.ts"
+import { type Changed, type ChangeItem, commandIds, type Failure, type Limits, TaskActions } from "@cello/client/TaskActions"
 import { type Approval, NOT_APPROVED, type WriteTool } from "./policy.ts"
 import { type ChatTool, PRIORITIES, projectRef, type ToolDeps, toolErrorText, toolSignalOf, toolUseIdOf, type WriteResult } from "./tools.ts"
 

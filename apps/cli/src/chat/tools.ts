@@ -22,7 +22,7 @@ import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Predicate from "effect/Predicate"
 import { z } from "zod"
-import { type NamesNotFound, TaskActions } from "../actions/TaskActions.ts"
+import { type NamesNotFound, TaskActions } from "@cello/client/TaskActions"
 import type { ChatScope } from "./boardContext.ts"
 
 /** One tool as the SDK's tool() takes it. */

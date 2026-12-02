@@ -2,7 +2,7 @@ import type { BoardState } from "@cello/client/sync/applyEvents"
 import * as Effect from "effect/Effect"
 import { describe, expect, it } from "vitest"
 import { VersionConflict } from "@cello/contract/errors"
-import { OutcomeUnknown } from "../actions/TaskActions.ts"
+import { OutcomeUnknown } from "@cello/client/TaskActions"
 import { cut, readTools, startSummary } from "./tools.ts"
 import { batchResult, failureText, keptInput, parseWriteInput, writeRowSummary } from "./writeTools.ts"
 
