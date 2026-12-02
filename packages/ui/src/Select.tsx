@@ -60,8 +60,8 @@ interface MultipleProps extends CommonProps {
 export function Select(props: SingleProps | MultipleProps) {
   const { options, label, placeholder, searchable, display, variant } = props
   const rest = props.multiple
-    ? { multiple: true as const, value: [...props.value], onValueChange: (v: unknown) => props.onValueChange(v as string[]) }
-    : { value: props.value, onValueChange: (v: unknown) => props.onValueChange(v as string | null) }
+    ? { multiple: true as const, value: [...props.value], onValueChange: (v: string[]) => props.onValueChange(v) }
+    : { value: props.value, onValueChange: (v: string | null) => props.onValueChange(v) }
   return (
     <BaseSelect
       {...rest}

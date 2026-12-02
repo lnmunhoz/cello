@@ -41,7 +41,7 @@ export const keyWidth = (key: string, width: number, edge: Edge, rule: WidthRule
 }
 
 /** `clampWidth`'s limits as CSS against the container, so a window made narrower keeps them too. */
-export const widthLimits = (rule: WidthRule): { readonly minWidth: string; readonly maxWidth: string } => {
+export const widthLimits = (rule: WidthRule) => {
   const min = `min(${rule.min}px, 100%)`
   const rest = `calc(100% - ${rule.minRest}px)`
   return { minWidth: min, maxWidth: `max(${min}, ${rule.max === undefined ? rest : `min(${rule.max}px, ${rest})`})` }

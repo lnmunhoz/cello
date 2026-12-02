@@ -28,7 +28,7 @@ export function Toaster() {
                     action={item.cancel.onCancel}
                     className="inline-flex h-6 items-center rounded-md border border-line px-2 text-xs font-medium text-ink outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    {item.cancel.label as string}
+                    {item.cancel.label}
                   </ToastClose>
                 ) : null}
               </div>
