@@ -205,6 +205,24 @@ cello open --print billing-audit         # prints the link only
 
 Put \`git diff\` output in a \`\`\`\` \`\`\`diff \`\`\`\` block, in a comment or a page, and Cello draws it as a diff view. Keep git's \`diff --git\`, \`---\` and \`+++\` lines so each file gets its own section. Over about 200 lines, save it as a \`.diff\` file, link it from a page and show only the hunk that matters inline.
 
+## Tools for agents over MCP
+
+\`cello mcp\` serves the board as MCP tools over stdio, for an agent that can't or shouldn't run a shell. It uses the same board, token and source as any \`cello\` command, and a call without \`project\` is about the working folder's project, as \`--project\` left out is. Add it once:
+
+- **Claude Code:** \`claude mcp add cello -- cello mcp\`
+- **Codex:** \`codex mcp add cello -- cello mcp\`
+- **T3 Code:** under \`mcpServers\` in \`~/.t3/userdata/settings.json\`, \`"cello": { "command": "cello", "args": ["mcp"] }\`
+
+There are 20 tools: \`cello_context\`, \`cello_search\`, \`cello_related\`, \`task_list\`, \`task_get\`, \`task_create\`, \`task_update\`, \`task_comment\`, \`task_react\`, \`task_archive\`, \`label_list\`, \`label_save\`, \`label_archive\`, \`milestone_list\`, \`milestone_save\`, \`milestone_close\`, \`doc_list\`, \`doc_get\`, \`doc_publish\` and \`doc_archive\`.
+
+- **They answer what the matching command prints,** plus its \`--json\` shape as structured content, with the \`cello://\` links to use in replies. A failure is the command's sentence, as an error result.
+- **\`task_create\` and \`task_update\` take a list** and stop at the first item that fails, reporting what was done, what failed and what never ran. Pass each task's \`version\` from \`task_get\` to \`task_update\`, and a change made since you read it is refused.
+- **\`label_save\` and \`milestone_save\` make the item** when no label or milestone has that name, and change it otherwise.
+- **Files** for \`task_comment\` and \`doc_publish\` go as \`data\` (base64) with a \`name\`, or as a \`path\` on this machine. Each one is capped like the CLI's.
+- **The server's instructions** are the workflow in short. This guide is the \`cello://guide\` resource.
+
+The machine's own commands (\`init\`, \`start\`, \`service\`, \`remote\`, \`backup\`, \`restore\`, \`builds\`, \`open\`) stay in the CLI.
+
 ## The background service
 
 On macOS the server can run as a launchd user agent, \`dev.cello.server\`. It starts at login and restarts when it stops, so the server doesn't depend on the desktop app or a terminal.
@@ -770,6 +788,14 @@ Print the full guide for agents: concepts, workflow, examples, errors and every 
 
 \`\`\`
 cello guide [flags]
+\`\`\`
+
+### cello mcp
+
+Serve Cello's MCP tools over stdio, for an agent that starts it: \`claude mcp add cello -- cello mcp\`. Same board, token and source as any command; a call without project uses the working folder's project. Runs until the client closes stdin.
+
+\`\`\`
+cello mcp [flags]
 \`\`\`
 
 ### cello start

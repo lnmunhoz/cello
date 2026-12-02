@@ -1027,6 +1027,14 @@ const guide = Command.make("guide", {}, () => print(GUIDE)).pipe(
   Command.withDescription("Print the full guide for agents: concepts, workflow, examples, errors and every command (docs/cli.md)."),
 )
 
+// Loaded only when run, like `cello chat serve`: the MCP server isn't part of any other command.
+const mcpCommand = Command.make("mcp", {}, () => Effect.flatMap(Effect.promise(() => import("./mcp.ts")), (mcp) => mcp.serve)).pipe(
+  Command.withDescription(
+    "Serve Cello's MCP tools over stdio, for an agent that starts it: `claude mcp add cello -- cello mcp`. Same board, token and source as " +
+      "any command; a call without project uses the working folder's project. Runs until the client closes stdin.",
+  ),
+)
+
 const task = Command.make("task").pipe(
   Command.withDescription("Tasks: list, get, create, edit, move, label, comment, react."),
   Command.withSubcommands([list, get, create, edit, move, taskLabel, comment, react]),
@@ -1229,7 +1237,7 @@ const remote = Command.make("remote").pipe(
 
 export const cello = Command.make("cello").pipe(
   Command.withDescription("A local task board for you and your coding agents."),
-  Command.withSubcommands([context, init, task, label, milestone, doc, openCommand, searchCommand, relatedCommand, guide, startCommand, service, remote, backup, restoreCommand, buildsCommand]),
+  Command.withSubcommands([context, init, task, label, milestone, doc, openCommand, searchCommand, relatedCommand, guide, mcpCommand, startCommand, service, remote, backup, restoreCommand, buildsCommand]),
 )
 
 /**

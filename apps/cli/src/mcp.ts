@@ -1,0 +1,71 @@
+// `cello mcp` (CEL-239): Cello's MCP tools over stdio, for an agent that starts it as a child (Claude Code, Codex,
+// T3 Code). Same board, token and identity as any `cello` command; the working folder picks the default project.
+import { makeClientLayer } from "@cello/client/client"
+import { CliFailure, tooBigText } from "@cello/client/output/errors"
+import { TaskActions } from "@cello/client/TaskActions"
+import { cleanSource, sourceOf } from "@cello/domain/origin"
+import type { Endpoint } from "@cello/host/endpoint"
+import { LocalFiles, McpBoard } from "@cello/mcp/McpBoard"
+import { INSTRUCTIONS, registrations, SERVER_NAME } from "@cello/mcp/server"
+import { APP_VERSION } from "@cello/release/version"
+import { MAX_ATTACHMENT_BYTES } from "@cello/text/attachment"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as McpProtocol from "effect/ai/McpProtocol"
+import * as McpServer from "effect/ai/McpServer"
+import * as fs from "node:fs"
+import * as path from "node:path"
+import { boardSocket, endpointOf, postUpload } from "./connect.ts"
+import { CliEnv, flavorOf, stderrLogger } from "./env.ts"
+import { explain } from "./errors.ts"
+import { identityHeaders } from "./identity.ts"
+import { repoRootFor } from "./repo.ts"
+
+/** The protocol versions `cello mcp` speaks, newest first. */
+export const PROTOCOLS = [McpProtocol.v2025_11_25, McpProtocol.v2025_06_18, McpProtocol.v2025_03_26, McpProtocol.v2024_11_05] as const
+
+/** A file on this machine, from `cwd` when relative; a missing one or one over the cap fails with its sentence. */
+export const readLocalFile = (cwd: string) => (file: string) =>
+  Effect.try({
+    try: () => {
+      const full = path.resolve(cwd, file)
+      const stat = fs.statSync(full, { throwIfNoEntry: false })
+      if (!stat?.isFile()) throw new CliFailure({ message: `There's no file at ${full}.` })
+      if (stat.size > MAX_ATTACHMENT_BYTES) throw new CliFailure({ message: tooBigText(path.basename(full), stat.size) })
+      return { path: full, bytes: new Uint8Array(fs.readFileSync(full)) }
+    },
+    catch: (error) => error instanceof CliFailure ? error : new CliFailure({ message: `Can't read ${file}.` }),
+  })
+
+/** Everything the tools need, for this caller on `endpoint`: the client as `cello` would connect, and the folder's project. */
+export const mcpBoardLayer = (endpoint: Endpoint, cli: Pick<CliEnv["Service"], "env" | "cwd" | "now" | "build">) => {
+  const repoPath = repoRootFor(cli.cwd)
+  return Layer.mergeAll(
+    Layer.succeed(McpBoard, {
+      httpUrl: endpoint.httpUrl,
+      flavor: flavorOf(cli.build),
+      project: repoPath === null ? null : { repoPath },
+      source: cleanSource(sourceOf(cli.env)),
+      explain: (error) => explain(error, { endpoint, now: cli.now() }),
+      // A copy: fetch takes only bytes over a plain ArrayBuffer.
+      upload: (name, bytes) => postUpload(endpoint, cli.now)(name, new Uint8Array(bytes)),
+    }),
+    Layer.succeed(LocalFiles, { read: readLocalFile(cli.cwd) }),
+    TaskActions.layer,
+  ).pipe(Layer.provideMerge(makeClientLayer(boardSocket(endpoint), identityHeaders(cli.env))))
+}
+
+/** Serves the tools on stdin and stdout until the client closes them. Logs go to stderr. */
+export const serve = Effect.gen(function* () {
+  const cli = yield* CliEnv
+  const endpoint = yield* endpointOf
+  yield* Layer.launch(
+    McpServer.layerStdio({
+      name: SERVER_NAME,
+      version: cli.build?.version ?? APP_VERSION,
+      instructions: INSTRUCTIONS,
+      protocols: PROTOCOLS,
+      registrations,
+    }).pipe(Layer.provide(mcpBoardLayer(endpoint, cli))),
+  )
+}).pipe(Effect.provide(stderrLogger))

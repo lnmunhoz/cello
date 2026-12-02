@@ -9,11 +9,10 @@ import { APP_VERSION } from "@cello/release/version"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
-import * as Logger from "effect/Logger"
 import * as Stream from "effect/Stream"
 import { TaskActions } from "@cello/client/TaskActions"
 import { connectTo, endpointOf } from "../connect.ts"
-import { CliEnv, flavorOf } from "../env.ts"
+import { CliEnv, flavorOf, stderrLogger } from "../env.ts"
 import { CliFailure } from "../errors.ts"
 import { ChatAgent } from "./ChatAgent.ts"
 import { ClaudeQuery } from "./ClaudeQuery.ts"
@@ -79,9 +78,6 @@ export const serveLines = <E, R>(lines: Stream.Stream<unknown, E, R>, emit: (eve
       }))
     if (sending !== null) yield* Fiber.await(sending)
   })
-
-/** Logs go to stderr: stdout carries ChatEvents only. */
-export const stderrLogger = Logger.layer([Logger.withConsoleError(Logger.formatLogFmt)])
 
 export const serve = Effect.gen(function* () {
   const { env, now, build, exit } = yield* CliEnv

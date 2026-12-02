@@ -4,6 +4,7 @@ import { defaultDataDir, homeOf } from "@cello/host/serverLock"
 import type { WebFiles } from "@cello/server/web/WebFiles"
 import type { Flavor } from "@cello/release/flavor"
 import * as Context from "effect/Context"
+import * as Logger from "effect/Logger"
 import type { Env } from "./identity.ts"
 
 /** The build this `cello` is (CEL-37): `--version`, `cello builds`, and the commit `cello start` reports. */
@@ -56,3 +57,6 @@ export class CliEnv extends Context.Service<CliEnv, {
 
 /** The data folder `cello start` serves: CELLO_DATA_DIR, else ~/.cello. */
 export const dataDirOf = (env: Env): string => path.resolve(env.CELLO_DATA_DIR || defaultDataDir(homeOf(env)))
+
+/** Logs to stderr, for a run whose stdout is a protocol (`cello chat serve`'s ChatEvents, `cello mcp`'s JSON-RPC). */
+export const stderrLogger = Logger.layer([Logger.withConsoleError(Logger.formatLogFmt)])
