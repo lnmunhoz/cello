@@ -1,10 +1,13 @@
 import type { Snapshot, Status, Task, Workspace } from "@cello/contract/entities"
-import { SnapshotRequired, VersionConflict } from "@cello/contract/errors"
+import { Invalid, KeyTaken, SnapshotRequired, VersionConflict } from "@cello/contract/errors"
 import type { CelloEvent, StreamedEvent } from "@cello/contract/events"
 import { describe, expect, it } from "vitest"
+import * as Cause from "effect/Cause"
 import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
 import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
 import * as Queue from "effect/Queue"
 import * as Stream from "effect/Stream"
 import * as Atom from "effect/reactivity/Atom"
@@ -64,6 +67,49 @@ describe("command atoms", () => {
     const after = await Effect.runPromise(AtomRegistry.getResult(registry, atoms.boardAtom))
     expect(after.tasks["t1"]?.statusId).toBe("todo")
     expect(errors).toEqual(["CEL-1 was changed by Claude since you opened it"])
+  })
+
+  it("fail with the server's tagged error, typed, so a screen can match on its _tag", async () => {
+    const fake = {
+      "snapshot.get": () => Effect.succeed(snapshot),
+      "events.subscribe": () => Stream.never,
+      "project.create": () => Effect.fail(new KeyTaken({ key: "CEL", projectName: "Cello" })),
+    } as unknown as CelloClient["Service"]
+    const atoms = makeCelloAtoms(Atom.runtime(Layer.succeed(CelloClient, fake)))
+    const registry = AtomRegistry.make()
+    registry.mount(atoms.commands.createProject)
+    registry.set(atoms.commands.createProject, { workspaceId: "w1", name: "Cello", key: "CEL" })
+    const exit = await Effect.runPromise(Effect.exit(AtomRegistry.getResult(registry, atoms.commands.createProject, { suspendOnWaiting: true })))
+
+    const error = Exit.isFailure(exit) ? Cause.findErrorOption(exit.cause) : Option.none()
+    // Compiles only while the error keeps its type: the contract's errors project.create names, or a lost connection.
+    const tag: "NotFound" | "Invalid" | "KeyTaken" | "RpcClientError" | undefined = Option.getOrUndefined(error)?._tag
+    expect(tag).toBe("KeyTaken")
+    expect(Option.getOrUndefined(error)).toBeInstanceOf(KeyTaken)
+  })
+
+  it("toast a failure by default, and leave it to the screen when it's run inline", async () => {
+    const fake = {
+      "snapshot.get": () => Effect.succeed(snapshot),
+      "events.subscribe": () => Stream.never,
+      "milestone.update": () => Effect.fail(new Invalid({ field: "name", reason: "M4 is taken" })),
+    } as unknown as CelloClient["Service"]
+    const errors: string[] = []
+    const atoms = makeCelloAtoms(Atom.runtime(Layer.succeed(CelloClient, fake)), { onError: (message) => errors.push(message) })
+    const registry = AtomRegistry.make()
+    const run = async (command: typeof atoms.commands.updateMilestone.inline) => {
+      registry.mount(command)
+      registry.set(command, { id: "m1", name: "M4" })
+      return Effect.runPromise(Effect.exit(AtomRegistry.getResult(registry, command, { suspendOnWaiting: true })))
+    }
+
+    const toasted = await run(atoms.commands.updateMilestone)
+    expect(errors).toEqual(["M4 is taken"])
+    const inline = await run(atoms.commands.updateMilestone.inline)
+    expect(errors).toEqual(["M4 is taken"])
+    for (const exit of [toasted, inline]) {
+      expect(Exit.isFailure(exit) && Option.getOrUndefined(Cause.findErrorOption(exit.cause))?._tag).toBe("Invalid")
+    }
   })
 
   it("let a second quick edit expect the version the first one will make, instead of conflicting with it", async () => {

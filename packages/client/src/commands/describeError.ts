@@ -1,25 +1,63 @@
-// One sentence for a toast, from any error a command can fail with.
+// One sentence for a toast or a field, from any error a command can fail with.
+import type * as Errors from "@cello/contract/errors"
 import * as Predicate from "effect/Predicate"
+import type { RpcClientError } from "effect/rpc/RpcClientError"
 
-/** A field of the error as text, as `String` shows it: a missing one reads "undefined". */
-const said = (error: unknown, key: string): string => (Predicate.hasProperty(error, key) ? String(error[key]) : String(undefined))
+/** Every error a command can fail with: each tagged error the contract exports, and a lost connection. */
+export type CommandError = InstanceType<(typeof Errors)[keyof typeof Errors]> | RpcClientError
 
-export const describeError = (error: unknown, options: { readonly subject?: string } = {}): string => {
-  switch (Predicate.hasProperty(error, "_tag") ? error._tag : undefined) {
+export interface DescribeOptions {
+  /** What a VersionConflict names, like a task key. */
+  readonly subject?: string
+}
+
+/** A new error kind fails typecheck here (no ending return) until it gets its sentence. */
+const sentence = (error: CommandError, options: DescribeOptions): string => {
+  switch (error._tag) {
     case "VersionConflict":
-      return options.subject
-        ? `${options.subject} was changed by ${said(error, "changedBy")} since you opened it`
-        : `Changed by ${said(error, "changedBy")} since you opened it`
+      return options.subject ? `${options.subject} was changed by ${error.changedBy} since you opened it` : `Changed by ${error.changedBy} since you opened it`
     case "KeyTaken":
-      return `${said(error, "key")} is used by ${said(error, "projectName")}`
+      return `${error.key} is used by ${error.projectName}`
     case "NotFound":
-      return `That ${said(error, "entity")} no longer exists`
+      return `That ${error.entity} no longer exists`
     case "Invalid":
-      return said(error, "reason")
+      return error.reason
     case "HumanOnly":
-      return `Only ${said(error, "human")} can ${said(error, "action")}`
+      return `Only ${error.human} can ${error.action}`
+    case "TooLarge":
+      return error.reason
+    case "SnapshotRequired":
+      return "The board missed some changes and is catching up"
     case "RpcClientError":
       return "Can't reach the Cello server"
   }
-  return `Something went wrong: ${error instanceof Error ? error.message : String(error)}`
+}
+
+const TAGS: Readonly<Record<CommandError["_tag"], true>> = {
+  VersionConflict: true,
+  KeyTaken: true,
+  NotFound: true,
+  Invalid: true,
+  HumanOnly: true,
+  TooLarge: true,
+  SnapshotRequired: true,
+  RpcClientError: true,
+}
+
+// shortcut: trusts the tag, not the fields (a field it lacks reads "undefined"); decode with the contract's schemas if that ever matters.
+const isCommandError = (error: unknown): error is CommandError =>
+  Predicate.hasProperty(error, "_tag") && typeof error._tag === "string" && Object.hasOwn(TAGS, error._tag)
+
+/**
+ * For a value that may not be a command's error: a defect, a thrown value, a cause's squashed failure.
+ * A command's error gets its sentence; anything else reads "Something went wrong".
+ */
+export const describeFailure = (error: unknown, options: DescribeOptions = {}): string =>
+  isCommandError(error) ? sentence(error, options) : `Something went wrong: ${error instanceof Error ? error.message : String(error)}`
+
+export function describeError(error: CommandError, options?: DescribeOptions): string
+/** @deprecated The error isn't typed: match it as a `CommandError`, or call `describeFailure`. */
+export function describeError(error: unknown, options?: DescribeOptions): string
+export function describeError(error: unknown, options: DescribeOptions = {}): string {
+  return describeFailure(error, options)
 }
