@@ -2,9 +2,8 @@
 // words for a priority it can't read (`task create` too).
 import type { Priority } from "@cello/contract/entities"
 import { priorityOf } from "@cello/domain/names"
+import { priorityProblem } from "@cello/client/output/errors"
 
-/** Why a priority can't be read (@cello/domain/names' priorityOf missed). */
-export const priorityProblem = (name: string): string => `No priority "${name}". Use urgent, high, medium, low or none.`
 
 export interface EditFields {
   readonly title?: string

@@ -5,22 +5,9 @@ import { messageOf } from "@cello/domain/error"
 import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
-import type { CelloClient } from "@cello/client/client"
-import { newCommandId } from "@cello/client/client"
-import type { HistoryNames } from "@cello/client/history"
+import { CelloClient, newCommandId } from "@cello/client/client"
 import type { Backup } from "@cello/contract/backups"
-import {
-  type Actor,
-  type DocumentKind,
-  type Label,
-  LABEL_GROUPS,
-  LabelGroup,
-  type Milestone,
-  type Project,
-  type ProjectRef,
-  type Status,
-  type Task,
-} from "@cello/contract/entities"
+import { type DocumentKind, LABEL_GROUPS, LabelGroup, type Project, type ProjectRef, type Status } from "@cello/contract/entities"
 import { configPath, type Endpoint, localEndpoint } from "@cello/host/endpoint"
 import { homeOf, portOf } from "@cello/host/serverLock"
 import { BACKUPS_DIR } from "@cello/server/backup/BackupService"
@@ -29,12 +16,9 @@ import { ACCEPTED, MAX_ATTACHMENT_BYTES, megabytes } from "@cello/text/attachmen
 import { celloOpenLink } from "@cello/release/celloLink"
 import { pagePath } from "@cello/text/document"
 import { formatBytes } from "@cello/text/bytes"
-import { cleanReaction, groupReactions } from "@cello/domain/reaction"
-import { colorFromSeed } from "@cello/domain/color"
+import { cleanReaction } from "@cello/domain/reaction"
 import { cleanSource, sourceOf } from "@cello/domain/origin"
-import { findMilestone, milestoneProblem, progressText } from "@cello/domain/milestone"
-import { findNamed, type NameKind, type NameProblem, nameOf, nameProblemText, PRIORITY_LABELS, priorityOf } from "@cello/domain/names"
-import { liveStatuses } from "@cello/domain/status"
+import { findNamed, type NameKind, nameOf, priorityOf } from "@cello/domain/names"
 import { shortCommit } from "@cello/release/build"
 import { APP_VERSION } from "@cello/release/version"
 import * as Console from "effect/Console"
@@ -45,18 +29,22 @@ import * as Schema from "effect/Schema"
 import * as Argument from "effect/cli/Argument"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
-import { commandIds, type NamesNotFound, type Outcome, TaskActions } from "@cello/client/TaskActions"
+import { commandIds, type Outcome, TaskActions } from "@cello/client/TaskActions"
 import { buildsText } from "./builds.ts"
-import { commentScreenshots, commentStart, commentText, type ScreenshotFile } from "./comments.ts"
+import { commentScreenshots, type ScreenshotFile } from "@cello/client/output/comments"
 import { authHeaders, connectTo, endpointOf } from "./connect.ts"
 import { CliEnv, dataDirOf, flavorOf } from "./env.ts"
-import { CliFailure, explain, isCliFailure, uploadRefused } from "./errors.ts"
-import { editFields, priorityProblem } from "./edit.ts"
-import { ago, andList, author, columns, eventCells, localTime, type Names, plural } from "@cello/client/output/format"
+import { explain, isCliFailure, uploadRefused } from "./errors.ts"
+import { CliFailure, namedText, namesFailure, priorityProblem } from "@cello/client/output/errors"
+import { editFields } from "./edit.ts"
+import { ago, andList, author, columns, localTime, type Names, plural, statusName } from "@cello/client/output/format"
+import { commentedText, contextText, createdText, labelsChangedText, reactedText, taskDetailText, taskListText } from "@cello/client/output/tasks"
+import { archivedDocText, docListText, publishedText, replyLine } from "@cello/client/output/docs"
+import { archiveLabel, createLabel, createMilestone, editMilestone, reactToComment, setMilestoneState, updateLabel } from "@cello/client/boardActions"
 import { GUIDE } from "./guide.ts"
 import { identityHeaders } from "./identity.ts"
-import { groupWord, labelArgs, labelListText, labelNames, parseChanges, parseGroup, unknownLabelsText } from "@cello/client/output/labels"
-import { contextMilestones, milestoneHeader, milestoneLine, milestoneListText, parseDue } from "@cello/client/output/milestones"
+import { labelArchivedText, labelArgs, labelLine, labelListText, labelUpdatedText, parseChanges, parseGroup } from "@cello/client/output/labels"
+import { milestoneEditedText, milestoneLine, milestoneListText, milestoneShowText, milestoneStateText, parseDue } from "@cello/client/output/milestones"
 import { openTarget } from "./open.ts"
 import { pageFiles } from "./pageFiles.ts"
 import { relatedText } from "@cello/client/output/related"
@@ -103,21 +91,6 @@ const withActions = <A, E>(use: (actions: TaskActions["Service"]) => Effect.Effe
 /** What a TaskActions write returned, or the board's refusal that stopped it, explained like any other. */
 const settled = <A>(outcome: Outcome<A>) => outcome.failed ? Effect.fail(outcome.failed.error) : Effect.succeed(outcome.result)
 
-/** Names TaskActions couldn't find, in the words each command has always used; `task label` lists every unknown label. */
-const namesFailure = (labelChange = false) => <A, E, R>(effect: Effect.Effect<A, E | NamesNotFound, R>) =>
-  Effect.catchIf(effect, (e): e is NamesNotFound => Predicate.isTagged(e, "NamesNotFound"), ({ problems }) => {
-    const first = problems[0]!
-    return Effect.fail(new CliFailure({
-      message: labelChange && first.kind === "label"
-        ? unknownLabelsText(problems)
-        : first.kind === "milestone"
-        ? `${milestoneProblem(first, { projectKey: first.projectKey, allowNone: true })}.`
-        : first.kind === "priority"
-        ? priorityProblem(first.name)
-        : namedText(first),
-    }))
-  })
-
 /** The project a command is about: --project, else the repository the working folder is in. */
 const projectRef = (project: Option.Option<string>) =>
   Effect.gen(function* () {
@@ -144,24 +117,11 @@ const bodyText = (inline: Option.Option<string>, bodyFile: Option.Option<string>
 const print = (text: string) => Console.log(text)
 const printJson = (value: unknown) => Console.log(JSON.stringify(value, null, 2))
 
-const KIND_LISTS: Partial<Record<NameKind, string>> = { status: "Statuses", label: "Labels", workspace: "Workspaces" }
-
-/** "No status named "Doing". Statuses: Backlog, Todo." */
-const namedText = (problem: NameProblem) => `${nameProblemText(problem)}. ${KIND_LISTS[problem.kind]}: ${problem.names.join(", ") || "none yet"}.`
-
 /** One row from a list by name (@cello/domain/names), or a failure listing the real names. */
 const byName = <T extends { readonly name: string }>(kind: NameKind, rows: ReadonlyArray<T>, name: string) => {
   const match = findNamed(kind, rows, name)
   return "found" in match ? Effect.succeed(match.found) : Effect.fail(new CliFailure({ message: namedText(match.problem) }))
 }
-
-// ── formatting ──────────────────────────────────────────────────────────────────────────────────
-
-const statusName = (names: Names, id: string) => nameOf(names.statuses, id)
-
-const taskRows = (names: Names, tasks: ReadonlyArray<Task>) => columns(tasks.map((t) => [t.key, statusName(names, t.statusId), t.title]))
-
-const taskLine = (names: Names, task: Task) => `${task.key}  ${statusName(names, task.statusId)}  ${task.title}`
 
 // ── commands ────────────────────────────────────────────────────────────────────────────────────
 
@@ -174,41 +134,10 @@ const context = Command.make("context", { project, json }, (input) =>
     const ref = yield* projectRef(input.project)
     const ctx = yield* withClient((client) => client["context"]({ project: ref }))
     if (input.json) return yield* printJson(ctx)
-    const now = (yield* CliEnv).now()
-    const live = liveStatuses(ctx.statuses)
-    const visible = live.filter((s) => !s.hidden).map((s) => s.name)
-    const hidden = live.filter((s) => s.hidden).map((s) => s.name)
-    const lines = [
-      `Project   ${ctx.project.key} · ${ctx.project.name}${ctx.project.repoPath ? ` · ${ctx.project.repoPath}` : ""}`,
-      `You       ${ctx.actor.kind === "human" ? `${ctx.actor.name} (human)` : ctx.actor.name}`,
-      `Columns   ${visible.join(" · ")}${hidden.length ? ` (hidden: ${hidden.join(", ")})` : ""}`,
-      `Labels    ${ctx.labels.map((l) => l.name).join(" · ") || "none yet"}`,
-      `Milestones  ${contextMilestones(ctx.openMilestones ?? [], ctx.milestones.length)}`,
-    ]
-    lines.push("", "Recent activity")
-    const names = historyNamesOf(ctx)
-    lines.push(...columns(ctx.recent.map(({ event, taskKey }) => {
-      const [when, text] = eventCells(event, now, names)
-      return [when, taskKey ?? "", text]
-    })).map((l) => `  ${l}`))
-    if (ctx.recent.length === 0) lines.push("  none yet")
-    yield* print(lines.join("\n"))
+    yield* print(contextText(ctx, (yield* CliEnv).now()))
   })).pipe(Command.withDescription(
     "Start here: the project, its columns (hidden ones too), labels and open milestones, the source your changes are credited to, and recent activity.",
   ))
-
-/** Lookup tables for describeEvent: statuses, labels, milestones and actors (sources, CEL-232) by id. */
-const historyNamesOf = (names: {
-  readonly statuses: ReadonlyArray<Status>
-  readonly labels: ReadonlyArray<Label>
-  readonly milestones?: ReadonlyArray<Milestone>
-  readonly actors: ReadonlyArray<Actor>
-}): HistoryNames => ({
-  statuses: Object.fromEntries(names.statuses.map((s) => [s.id, s])),
-  labels: Object.fromEntries(names.labels.map((l) => [l.id, l])),
-  milestones: Object.fromEntries((names.milestones ?? []).map((m) => [m.id, m])),
-  actors: Object.fromEntries(names.actors.map((a) => [a.id, a])),
-})
 
 const list = Command.make("list", {
   project,
@@ -228,60 +157,16 @@ const list = Command.make("list", {
       })
     )
     if (input.json) return yield* printJson(result)
-    if (result.tasks.length === 0) {
-      const which = Option.isSome(input.status) ? `${input.status.value} tasks` : "open tasks"
-      const named = Option.isSome(input.milestone)
-        ? findMilestone(result.milestones, input.milestone.value, { projectKey: result.project.key, allowNone: true })
-        : undefined
-      const inMilestone = named === undefined || !("found" in named) ? "" : named.found === null ? " without a milestone" : ` in milestone ${named.found.name}`
-      return yield* print(`No ${which}${inMilestone} in ${result.project.key}.`)
-    }
-    yield* print(taskRows(result, result.tasks).join("\n"))
+    yield* print(taskListText(result, result.tasks, { status: Option.getOrUndefined(input.status), milestone: Option.getOrUndefined(input.milestone) }))
   })).pipe(Command.withDescription("Tasks in the current project: the columns of kind Not started and Active, unless --status picks another."))
 
 const get = Command.make("get", { key, json }, (input) =>
   Effect.gen(function* () {
     const { detail } = yield* withActions((actions) => actions.get(input.key))
     if (input.json) return yield* printJson(detail)
-    const now = (yield* CliEnv).now()
-    const { task } = detail
-    const labels = labelNames(task, detail.labels)
-    const milestone = nameOf(detail.milestones, task.milestoneId, null)
-    const changed = task.updatedByActorId === null ? null : author(detail.actors, task.updatedByActorId)
-    const lines = [
-      `${task.key}  ${task.title}`,
-      `Status: ${statusName(detail, task.statusId)} · Priority: ${PRIORITY_LABELS[task.priority]}` +
-      `${labels.length ? ` · Labels: ${labels.join(", ")}` : ""}${milestone ? ` · Milestone: ${milestone}` : ""}`,
-      `Created by ${author(detail.actors, task.createdByActorId)}, ${ago(task.createdAt, now)}`,
-      ...(changed && task.version > 1 ? [`Last changed by ${changed}, ${ago(task.updatedAt, now)}`] : []),
-    ]
-    if (task.description.trim()) lines.push("", task.description.trim())
-    if (detail.documents.length) {
-      const endpoint = yield* endpointOf
-      lines.push("", `Pages (${detail.documents.length})`)
-      for (const d of detail.documents) {
-        const url = d.projectId === detail.project.id ? `  ${pageUrl(endpoint, detail.project.key, d.slug)}` : ""
-        lines.push(`  ${d.title} (${d.kind}, version ${d.version})${url}`)
-      }
-    }
-    if (detail.comments.length) {
-      lines.push("", `Comments (${detail.comments.length})`)
-      // Screenshots in comments (CEL-73) are saved to temp files, so the agent can open them.
-      const files = yield* saveScreenshots(detail.comments.flatMap(commentScreenshots))
-      for (const c of detail.comments) {
-        // The id is what `cello task react` takes (CEL-77).
-        lines.push(`  ${author(detail.actors, c.actorId)} · ${ago(c.createdAt, now)} · id ${c.id}`)
-        lines.push(...commentText(c, files).split("\n").map((l) => `    ${l}`))
-        const chips = groupReactions(c.reactions ?? [], () => false)
-        if (chips.length) {
-          lines.push(`    Reactions: ${chips.map((chip) => `${chip.emoji} ${chip.reactions.map((r) => author(detail.actors, r.actorId)).join(", ")}`).join(" · ")}`)
-        }
-      }
-    }
-    lines.push("", "History")
-    const historyNames = historyNamesOf(detail)
-    lines.push(...columns(detail.history.map((e) => eventCells(e, now, historyNames))).map((l) => `  ${l}`))
-    yield* print(lines.join("\n"))
+    // Screenshots in comments (CEL-73) are saved to temp files, so the agent can open them.
+    const files = yield* saveScreenshots(detail.comments.flatMap(commentScreenshots))
+    yield* print(taskDetailText(detail, (yield* CliEnv).now(), { httpUrl: (yield* endpointOf).httpUrl, files }))
   })).pipe(Command.withDescription("One task in full: description, labels, milestone, pages, comments, and its history, each change with where it came from."))
 
 const create = Command.make("create", {
@@ -323,8 +208,7 @@ const create = Command.make("create", {
       })
     )
     if (input.json) return yield* printJson(written)
-    const milestone = nameOf(names.milestones, written.result.milestoneId, null)
-    yield* print(`Created ${taskLine(names, written.result)}${milestone ? `  · ${milestone}` : ""}`)
+    yield* print(createdText(names, written.result))
   })).pipe(Command.withDescription("Create a task in the current project (in Backlog unless --status says otherwise)."))
 
 const move = Command.make("move", {
@@ -368,8 +252,7 @@ const comment = Command.make("comment", {
       })
     )
     if (input.json) return yield* printJson(response)
-    const shots = paths.length === 0 ? "" : paths.length === 1 ? " with 1 image" : ` with ${paths.length} images`
-    yield* print(`Commented on ${input.key.toUpperCase()}${shots}`)
+    yield* print(commentedText(input.key, paths.length))
   })).pipe(Command.withDescription("Add a markdown comment to a task: progress, a question, an answer to the human. --attach adds screenshots."))
 
 const react = Command.make("react", {
@@ -383,35 +266,11 @@ const react = Command.make("react", {
 }, (input) =>
   Effect.gen(function* () {
     const source = cleanSource(sourceOf((yield* CliEnv).env))
-    const written = yield* withClient((client) =>
-      Effect.gen(function* () {
-        const detail = yield* client["task.get"]({ key: input.key })
-        const { key: taskKey } = detail.task
-        // `last`: the newest comment another source wrote (an agent's actor is its source's, CEL-232), else the newest.
-        const mine = (actorId: string) => detail.actors.some((a) => a.id === actorId && a.kind === "agent" && a.client === source)
-        const target = input.comment.toLowerCase() === "last"
-          ? detail.comments.findLast((c) => !mine(c.actorId)) ?? detail.comments.at(-1)
-          : detail.comments.find((c) => c.id === input.comment)
-        if (target === undefined) {
-          const ids = `\`cello task get ${taskKey}\` shows each comment with its id.`
-          return yield* new CliFailure({
-            message: input.comment.toLowerCase() === "last" ? `${taskKey} has no comments yet. ${ids}` : `No comment ${input.comment} on ${taskKey}. ${ids}`,
-          })
-        }
-        const response = yield* client["comment.react"]({ commandId: newCommandId(), commentId: target.id, emoji: input.emoji, on: !input.remove })
-        return { response, detail, target }
-      })
+    const { written, detail, target } = yield* withClient((client) =>
+      reactToComment(client, { key: input.key, comment: input.comment, emoji: input.emoji, remove: input.remove, source })
     )
-    if (input.json) return yield* printJson(written.response)
-    const { response, detail, target } = written
-    const emoji = cleanReaction(input.emoji)
-    const whose = `${author(detail.actors, target.actorId)}'s comment on ${detail.task.key}`
-    const changed = response.seq !== null
-    yield* print(
-      input.remove
-        ? changed ? `Took back your ${emoji} on ${whose}` : `No ${emoji} of yours on ${whose}`
-        : changed ? `Reacted ${emoji} to ${whose}: "${commentStart(target.body)}"` : `You had already reacted ${emoji} to ${whose}`,
-    )
+    if (input.json) return yield* printJson(written)
+    yield* print(reactedText(detail, target, cleanReaction(input.emoji), input.remove, written.seq !== null))
   })).pipe(Command.withDescription(
     "React to a comment with an emoji: a quick answer that needs no words (👍 to a \"go ahead\"). Once per emoji; --remove takes it back.",
   ), Command.withExamples([
@@ -465,12 +324,6 @@ const edit = Command.make("edit", {
   })).pipe(Command.withDescription(
     "Change a task's title, description, priority or milestone; only the flags you give change.",
   ))
-
-/** A milestone of the project by name (`none`: no milestone, where allowed), or a failure with the names and close matches. */
-const milestoneOrFail = (milestones: ReadonlyArray<Milestone>, name: string, projectKey: string, allowNone: boolean) => {
-  const match = findMilestone(milestones, name, { projectKey, allowNone })
-  return "found" in match ? Effect.succeed(match.found) : Effect.fail(new CliFailure({ message: `${match.problem}.` }))
-}
 
 // ── screenshots ─────────────────────────────────────────────────────────────────────────────────
 
@@ -558,42 +411,13 @@ const taskLabel = Command.make("label", {
     ))[0]!
     const response = labels!
     if (input.json) return yield* printJson(response)
-    const task = response.result
-    const now = labelNames(task, detail.labels)
-    if (response.seq === null) {
-      return yield* print(now.length ? `${task.key} already has these labels: ${now.join(", ")}` : `${task.key} already has no labels`)
-    }
-    const added = labelNames({ labelIds: task.labelIds.filter((id) => !detail.task.labelIds.includes(id)) }, detail.labels)
-    const removed = labelNames({ labelIds: detail.task.labelIds.filter((id) => !task.labelIds.includes(id)) }, detail.labels)
-    const what = [...(added.length ? [`added ${andList(added)}`] : []), ...(removed.length ? [`removed ${andList(removed)}`] : [])]
-    yield* print(`${task.key} labels: ${now.join(", ") || "none"} (${what.join("; ")})`)
+    yield* print(labelsChangedText(detail, response.result, response.seq))
   })).pipe(Command.withDescription(
     "Add and remove a task's labels by name in one change: `cello task label CEL-12 +board -ui`. Unknown names are refused with close matches; nothing is created.",
   ))
 
 const labelName = Argument.String("name").pipe(Argument.withDescription("The label's name; any case."))
 const colorFlag = Flag.String("color").pipe(Flag.optional, Flag.withDescription("A colour like \"#3B82F6\" (quoted, so the shell keeps the #)."))
-
-/** The project's labels with counts, and one of them by name (any case, archived ones too), or a failure listing them. */
-const labelNamed = (client: CelloClient["Service"], ref: ProjectRef, name: string) =>
-  Effect.gen(function* () {
-    const list = yield* client["label.list"]({ project: ref })
-    const match = findNamed("label", list.labels.map((l) => ({ ...l, name: l.label.name })), name)
-    if ("found" in match) return { list, found: match.found }
-    return yield* new CliFailure({ message: `${namedText(match.problem)} \`cello label list\` shows them all.` })
-  })
-
-/** A taken name or a bad colour explained, with what to do; other failures pass through. */
-const labelInvalid = <A, R>(effect: Effect.Effect<A, unknown, R>) =>
-  Effect.catchIf(
-    effect,
-    (e): e is { readonly _tag: "Invalid"; readonly field: string; readonly reason: string } => Predicate.isTagged(e, "Invalid"),
-    (e) => Effect.fail(new CliFailure({
-      message: e.field === "color"
-        ? "--color must be a colour like #3B82F6."
-        : `${e.reason.charAt(0).toUpperCase()}${e.reason.slice(1)}. Nothing was changed; \`cello label list\` shows every label, archived ones too.`,
-    })),
-  )
 
 const labelList = Command.make("list", { project, json }, (input) =>
   Effect.gen(function* () {
@@ -621,10 +445,6 @@ const readGroup = (value: Option.Option<string>) =>
     return group
   })
 
-/** "Created label bug  #EF4444  Kind": the group shows when it was asked for or isn't none. */
-const labelLine = (label: Label, groupAsked: boolean) =>
-  `${label.name}  ${label.color}${groupAsked || label.group !== "none" ? `  ${groupWord(label.group)}` : ""}`
-
 const labelCreate = Command.make("create", {
   name: labelName,
   color: Flag.String("color").pipe(Flag.optional, Flag.withDescription("A colour like \"#3B82F6\" (quoted, so the shell keeps the #). Default: one picked from the name.")),
@@ -636,16 +456,7 @@ const labelCreate = Command.make("create", {
     const group = yield* readGroup(input.group)
     const ref = yield* projectRef(input.project)
     const response = yield* withClient((client) =>
-      Effect.gen(function* () {
-        const { project: target } = yield* client["label.list"]({ project: ref })
-        return yield* labelInvalid(client["label.create"]({
-          commandId: newCommandId(),
-          projectId: target.id,
-          name: input.name,
-          color: Option.getOrElse(input.color, () => colorFromSeed(input.name.trim().toLowerCase())),
-          ...(group === undefined ? {} : { group }),
-        }))
-      })
+      createLabel(client, ref, input.name, { color: Option.getOrUndefined(input.color), group })
     )
     if (input.json) return yield* printJson(response)
     yield* print(`Created label ${labelLine(response.result, group !== undefined)}`)
@@ -668,45 +479,18 @@ const labelUpdate = Command.make("update", {
     const group = yield* readGroup(input.group)
     const ref = yield* projectRef(input.project)
     const response = yield* withClient((client) =>
-      Effect.gen(function* () {
-        const { found } = yield* labelNamed(client, ref, input.name)
-        return yield* labelInvalid(client["label.update"]({
-          commandId: newCommandId(),
-          id: found.label.id,
-          ...(Option.isSome(input.color) ? { color: input.color.value } : {}),
-          ...(Option.isSome(input.rename) ? { name: input.rename.value } : {}),
-          ...(group === undefined ? {} : { group }),
-        }))
-      })
+      updateLabel(client, ref, input.name, { color: Option.getOrUndefined(input.color), rename: Option.getOrUndefined(input.rename), group })
     )
     if (input.json) return yield* printJson(response)
-    const label = response.result
-    if (response.seq !== null) return yield* print(`Updated label ${labelLine(label, group !== undefined)}`)
-    const already = [
-      ...(Option.isSome(input.color) || group === undefined ? [label.color] : []),
-      ...(group === undefined ? [] : [`in ${groupWord(group)}`]),
-    ]
-    yield* print(`Label ${label.name} is already ${already.join(", ")}.`)
+    yield* print(labelUpdatedText(response, { color: Option.isSome(input.color), group }))
   })).pipe(Command.withDescription("Recolour, rename or regroup a label. Every task carrying it shows the change."))
 
 const labelArchive = Command.make("archive", { name: labelName, project, json }, (input) =>
   Effect.gen(function* () {
     const ref = yield* projectRef(input.project)
-    const written = yield* withClient((client) =>
-      Effect.gen(function* () {
-        const { list, found } = yield* labelNamed(client, ref, input.name)
-        const response = yield* client["label.archive"]({ commandId: newCommandId(), id: found.label.id })
-        return { response, found, key: list.project.key }
-      })
-    )
-    if (input.json) return yield* printJson(written.response)
-    const { response, found, key: projectKey } = written
-    if (response.seq === null) return yield* print(`Label ${response.result.name} was already archived.`)
-    const one = found.tasks === 1
-    const where = found.tasks
-      ? ` It no longer shows on the ${plural(found.tasks, "task")} in ${projectKey} that ${one ? "carries" : "carry"} it (${one ? "the task keeps" : "they keep"} the link underneath),`
-      : " No task carries it. It"
-    yield* print(`Archived label ${response.result.name}.${where} can't be added to tasks, and its name stays taken.`)
+    const archived = yield* withClient((client) => archiveLabel(client, ref, input.name))
+    if (input.json) return yield* printJson(archived.written)
+    yield* print(labelArchivedText(archived.written, archived.tasks, archived.projectKey))
   })).pipe(Command.withDescription(
     "Archive a label: it disappears from cards, pickers and `cello context`, and can't be added to tasks any more. Tasks keep the link underneath, out of sight, and its name stays taken. Only this project's label: another project's label of the same name stays.",
   ))
@@ -731,14 +515,6 @@ const readDue = (value: Option.Option<string>) =>
     return due
   })
 
-/** The project's milestones with progress, and one of them by name, or a failure listing them. */
-const milestoneIn = (client: CelloClient["Service"], ref: ProjectRef, name: string) =>
-  Effect.gen(function* () {
-    const list = yield* client["milestone.list"]({ project: ref })
-    const found = yield* milestoneOrFail(list.milestones.map((s) => s.milestone), name, list.project.key, false)
-    return { list, found: found!, progress: list.milestones.find((s) => s.milestone.id === found!.id)!.progress }
-  })
-
 const milestoneList = Command.make("list", { project, json }, (input) =>
   Effect.gen(function* () {
     const ref = yield* projectRef(input.project)
@@ -754,28 +530,14 @@ const milestoneShow = Command.make("show", { name: milestoneName, project, json 
     const ref = yield* projectRef(input.project)
     const detail = yield* withClient((client) => client["milestone.get"]({ project: ref, name: input.name }))
     if (input.json) return yield* printJson(detail)
-    const lines = milestoneHeader(detail.milestone, detail.progress, (yield* CliEnv).now())
-    if (detail.tasks.length) lines.push("", ...taskRows(detail, detail.tasks))
-    else lines.push("", `No tasks in it yet: \`cello task edit KEY --milestone ${detail.milestone.name}\` puts one in.`)
-    yield* print(lines.join("\n"))
+    yield* print(milestoneShowText(detail, (yield* CliEnv).now()))
   })).pipe(Command.withDescription("One milestone: its goal, date and progress, then its tasks by status (archived ones left out)."))
 
 const milestoneCreate = Command.make("create", { name: milestoneName, goal: goalFlag, due: dueFlag, project, json }, (input) =>
   Effect.gen(function* () {
     const due = yield* readDue(input.due)
     const ref = yield* projectRef(input.project)
-    const response = yield* withClient((client) =>
-      Effect.gen(function* () {
-        const { project: target } = yield* client["milestone.list"]({ project: ref })
-        return yield* client["milestone.create"]({
-          commandId: newCommandId(),
-          projectId: target.id,
-          name: input.name,
-          ...(Option.isSome(input.goal) ? { goal: input.goal.value } : {}),
-          ...(due === undefined ? {} : { targetDate: due }),
-        })
-      })
-    )
+    const response = yield* withClient((client) => createMilestone(client, ref, input.name, { goal: Option.getOrUndefined(input.goal), due }))
     if (input.json) return yield* printJson(response)
     yield* print(`Created milestone ${milestoneLine(response.result)}`)
   })).pipe(Command.withDescription(
@@ -799,27 +561,16 @@ const milestoneEdit = Command.make("edit", {
     const due = yield* readDue(input.due)
     const ref = yield* projectRef(input.project)
     const response = yield* withClient((client) =>
-      Effect.gen(function* () {
-        const { list, found } = yield* milestoneIn(client, ref, input.name)
-        const all = list.milestones.map((s) => s.milestone)
-        const neighbor = (value: Option.Option<string>) =>
-          Option.isNone(value) ? Effect.succeed(undefined) : Effect.map(milestoneOrFail(all, value.value, list.project.key, false), (m) => m!.id)
-        // "--before M2": M2 comes right below it; "--after M2": right above.
-        const below = yield* neighbor(input.before)
-        const above = yield* neighbor(input.after)
-        return yield* client["milestone.update"]({
-          commandId: newCommandId(),
-          id: found.id,
-          ...(Option.isSome(input.rename) ? { name: input.rename.value } : {}),
-          ...(Option.isSome(input.goal) ? { goal: input.goal.value } : {}),
-          ...(due === undefined ? {} : { targetDate: due }),
-          ...(below === undefined ? {} : { after: below }),
-          ...(above === undefined ? {} : { before: above }),
-        })
+      editMilestone(client, ref, input.name, {
+        rename: Option.getOrUndefined(input.rename),
+        goal: Option.getOrUndefined(input.goal),
+        due,
+        before: Option.getOrUndefined(input.before),
+        after: Option.getOrUndefined(input.after),
       })
     )
     if (input.json) return yield* printJson(response)
-    yield* print(response.seq === null ? `Milestone ${response.result.name} is already like that.` : `Updated milestone ${milestoneLine(response.result)}`)
+    yield* print(milestoneEditedText(response))
   })).pipe(Command.withDescription("Rename a milestone, change its goal or target date, or move it in the project's order."))
 
 /** Close or reopen a milestone; doing it twice changes nothing. */
@@ -827,18 +578,9 @@ const milestoneState = (closing: boolean) =>
   Command.make(closing ? "close" : "reopen", { name: milestoneName, project, json }, (input) =>
     Effect.gen(function* () {
       const ref = yield* projectRef(input.project)
-      const written = yield* withClient((client) =>
-        Effect.gen(function* () {
-          const { found, progress } = yield* milestoneIn(client, ref, input.name)
-          const response = yield* client[closing ? "milestone.close" : "milestone.reopen"]({ commandId: newCommandId(), id: found.id })
-          return { response, progress }
-        })
-      )
-      if (input.json) return yield* printJson(written.response)
-      const { response, progress } = written
-      const name = response.result.name
-      if (response.seq === null) return yield* print(`Milestone ${name} is already ${closing ? "closed" : "open"}.`)
-      yield* print(closing ? `Closed milestone ${name} (${progressText(progress)}).` : `Reopened milestone ${name}.`)
+      const { written, progress } = yield* withClient((client) => setMilestoneState(client, ref, input.name, closing))
+      if (input.json) return yield* printJson(written)
+      yield* print(milestoneStateText(written, closing, progress))
     })).pipe(Command.withDescription(
       closing
         ? "Close a milestone when its work is done. Its tasks stay in it."
@@ -866,12 +608,6 @@ const kindOf = (value: Option.Option<string>) => {
 
 /** Where the reader shows a document: the web app the board's server serves. */
 const pageUrl = (endpoint: Endpoint, projectKey: string, slug: string) => `${endpoint.httpUrl}${pagePath(projectKey, slug)}`
-
-/**
- * The line that hands an agent the link for its reply (CEL-88): in Claude's app an http link opens
- * Claude's own browser, a cello:// one opens Cello.
- */
-const replyLine = (link: string) => `Link in replies (opens in Cello): ${link}`
 
 const readFile = (file: string) =>
   Effect.tryPromise({ try: () => Bun.file(file).text(), catch: () => new CliFailure({ message: `Can't read ${file}.` }) })
@@ -924,20 +660,10 @@ const docPublish = Command.make("publish", {
         return { response, project: (yield* client["label.list"]({ project: ref })).project }
       })
     )
-    const doc = response.result
-    const url = pageUrl(yield* endpointOf, found.key, doc.slug)
+    const url = pageUrl(yield* endpointOf, found.key, response.result.slug)
     const link = celloOpenLink(url, flavorOf(build))
     if (input.json) return yield* printJson({ ...response, url, link })
-    const what = `${doc.kind} "${doc.title}"`
-    const where = `${url}\n${replyLine(link)}`
-    if (response.seq === null) return yield* print(`No changes: ${what} is still version ${doc.version}\n${where}`)
-    const fresh = doc.version === 1 && doc.createdAt === doc.updatedAt
-    const details = [
-      ...(doc.tasks.length ? [`linked to ${doc.tasks.map((t) => t.key).join(", ")}`] : []),
-      ...(files.length ? [`with ${plural(files.length, "file")}`] : []),
-    ]
-    const head = fresh ? `Published ${what} (version 1)` : `Updated ${what} to version ${doc.version}`
-    yield* print(`${[head, ...details].join(", ")}\n${where}`)
+    yield* print(publishedText(response, url, link, files.length))
   })).pipe(Command.withDescription(
     "Publish a markdown report, plan or summary as a page in Cello and print its URL, and the cello:// link to put in replies.",
   ))
@@ -948,21 +674,7 @@ const docList = Command.make("list", { project, json, kind: kindFlag }, (input) 
     const ref = yield* projectRef(input.project)
     const result = yield* withClient((client) => client["document.list"]({ project: ref, ...(kind === undefined ? {} : { kind }) }))
     if (input.json) return yield* printJson(result)
-    if (result.documents.length === 0) {
-      return yield* print(
-        `No ${kind ? `${kind}s` : "documents"} in ${result.project.key} yet. Publish one with \`cello doc publish report.md${kind && kind !== "page" ? ` --kind ${kind}` : ""}\`.`,
-      )
-    }
-    const now = (yield* CliEnv).now()
-    const linked = result.documents.some((d) => d.tasks.length > 0)
-    yield* print(columns(result.documents.map((d) => [
-      d.slug,
-      d.kind,
-      `v${d.version}`,
-      d.title,
-      ...(linked ? [d.tasks.map((t) => t.key).join(",")] : []),
-      ago(d.updatedAt, now),
-    ])).join("\n"))
+    yield* print(docListText(result, kind, (yield* CliEnv).now()))
   })).pipe(Command.withDescription("The project's docs, specs and pages, newest first."))
 
 const docGet = Command.make("get", {
@@ -988,7 +700,7 @@ const docArchive = Command.make("archive", {
     const ref = yield* projectRef(input.project)
     const response = yield* withClient((client) => client["document.archive"]({ commandId: newCommandId(), project: ref, slug: input.slug }))
     if (input.json) return yield* printJson(response)
-    yield* print(`Archived ${response.result.kind} "${response.result.title}"`)
+    yield* print(archivedDocText(response.result))
   })).pipe(Command.withDescription("Hide a page from the Docs tab; its link keeps working, and publishing it again brings it back."))
 
 const doc = Command.make("doc").pipe(

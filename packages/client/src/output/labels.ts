@@ -102,3 +102,31 @@ export const labelListText = (list: LabelList): string => {
   }
   return lines.join("\n")
 }
+
+/** "bug  #EF4444  Kind": the group shows when it was asked for or isn't none. */
+export const labelLine = (label: Label, groupAsked: boolean) =>
+  `${label.name}  ${label.color}${groupAsked || label.group !== "none" ? `  ${groupWord(label.group)}` : ""}`
+
+/** `cello label update`: what changed, or what it already was (`seq` null). */
+export const labelUpdatedText = (
+  written: { readonly result: Label; readonly seq: number | null },
+  asked: { readonly color: boolean; readonly group: LabelGroup | undefined },
+): string => {
+  const label = written.result
+  if (written.seq !== null) return `Updated label ${labelLine(label, asked.group !== undefined)}`
+  const already = [
+    ...(asked.color || asked.group === undefined ? [label.color] : []),
+    ...(asked.group === undefined ? [] : [`in ${groupWord(asked.group)}`]),
+  ]
+  return `Label ${label.name} is already ${already.join(", ")}.`
+}
+
+/** `cello label archive`: what archiving did to the `tasks` that carry it. */
+export const labelArchivedText = (written: { readonly result: Label; readonly seq: number | null }, tasks: number, projectKey: string): string => {
+  if (written.seq === null) return `Label ${written.result.name} was already archived.`
+  const one = tasks === 1
+  const where = tasks
+    ? ` It no longer shows on the ${plural(tasks, "task")} in ${projectKey} that ${one ? "carries" : "carry"} it (${one ? "the task keeps" : "they keep"} the link underneath),`
+    : " No task carries it. It"
+  return `Archived label ${written.result.name}.${where} can't be added to tasks, and its name stays taken.`
+}

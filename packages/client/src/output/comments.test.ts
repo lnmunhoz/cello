@@ -1,5 +1,4 @@
 // How `cello task get` prints a comment's screenshots, and how `cello task react` quotes a comment.
-import * as path from "node:path"
 import type { Attachment, Comment } from "@cello/contract/entities"
 import { describe, expect, it } from "vitest"
 import { commentScreenshots, commentStart, commentText, REACTION_QUOTE } from "./comments.ts"
@@ -14,8 +13,8 @@ const comment = (body: string, attachments: Attachment[] = []): Comment => ({
 describe("a comment's screenshots", () => {
   it("are saved under the temp folder by comment, in order, keeping their kind of file", () => {
     expect(commentScreenshots(comment("x", [screenshot("f1", "image.PNG"), screenshot("f2", "drop.webp")])).map(({ attachment, file }) => [attachment.id, file])).toEqual([
-      ["f1", path.join("cello-comments", "c1", "1.png")],
-      ["f2", path.join("cello-comments", "c1", "2.webp")],
+      ["f1", "cello-comments/c1/1.png"],
+      ["f2", "cello-comments/c1/2.webp"],
     ])
   })
 

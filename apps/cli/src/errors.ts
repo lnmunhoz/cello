@@ -6,11 +6,10 @@ import type { Endpoint } from "@cello/host/endpoint"
 import { serverUrl } from "@cello/host/serverLock"
 import type { BackupDamaged, BackupFailed, BackupNotFound, BackupTooNew, NothingToBackUp, RestoreBlocked, RestoreFailed } from "@cello/server/backup/offline"
 import type { ServerAlreadyRunning } from "@cello/server/server/ServerLock"
-import * as Data from "effect/Data"
 import * as Predicate from "effect/Predicate"
+import { CliFailure } from "@cello/client/output/errors"
 
-/** A command's failure, already explained. `cello` prints the message to stderr and exits 1. */
-export class CliFailure extends Data.TaggedError("CliFailure")<{ readonly message: string }> {}
+export { CliFailure }
 
 export const isCliFailure = (error: unknown): error is CliFailure => Predicate.isTagged(error, "CliFailure")
 
