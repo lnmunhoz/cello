@@ -446,14 +446,19 @@ export const makeCelloAtoms = (runtime: Atom.AtomRuntime<CelloClient>, options: 
   ) =>
     runtime.atom((get) => {
       if (options.reloadOnSnapshot) get(epochAtom)
-      // Listen before `load` starts: a batch that arrives while it runs waits here, then goes through
-      // `apply`, which skips what the loaded value already has. Listening after would lose it.
-      const changes = Effect.runSync(Queue.unbounded<Synced>())
-      get.subscribe(syncedAtom, (synced) => {
-        if (AsyncResult.isSuccess(synced)) Queue.offerUnsafe(changes, synced.value)
-      })
       return Stream.unwrap(
         Effect.gen(function* () {
+          // Listen before `load` starts: a batch that arrives while it runs waits here, then goes through
+          // `apply`, which skips what the loaded value already has. Listening after would lose it. Both
+          // end with the stream, so a failed `load` leaves nothing queueing batches for nobody.
+          const changes = yield* Effect.acquireRelease(Queue.unbounded<Synced>(), Queue.shutdown)
+          yield* Effect.acquireRelease(
+            Effect.sync(() =>
+              get.registry.subscribe(syncedAtom, (synced) => {
+                if (AsyncResult.isSuccess(synced)) Queue.offerUnsafe(changes, synced.value)
+              })),
+            (cancel) => Effect.sync(cancel),
+          )
           const first = yield* load(yield* CelloClient, get)
           return Stream.concat(
             Stream.make(first),

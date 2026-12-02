@@ -1,5 +1,5 @@
 import type { Snapshot, Status, Task, Workspace } from "@cello/contract/entities"
-import { Invalid, KeyTaken, SnapshotRequired, VersionConflict } from "@cello/contract/errors"
+import { Invalid, KeyTaken, NotFound, SnapshotRequired, VersionConflict } from "@cello/contract/errors"
 import type { CelloEvent, StreamedEvent } from "@cello/contract/events"
 import { describe, expect, it } from "vitest"
 import * as Cause from "effect/Cause"
@@ -466,5 +466,34 @@ describe("command atoms", () => {
       AtomRegistry.toStreamResult(registry, feed).pipe(Stream.filter((f) => f.events.length > 1), Stream.runHead),
     )
     expect(loaded._tag === "Some" && [loaded.value.events.map((e) => e.seq), [...loaded.value.live]]).toEqual([[8, 6], [8]])
+  })
+
+  it("stop listening for a task's comments once loading them fails, instead of queueing every batch for nobody", async () => {
+    const fake = {
+      "snapshot.get": () => Effect.succeed(snapshot),
+      "events.subscribe": () => Stream.never,
+      "comment.list": () => Effect.fail(new NotFound({ entity: "task", id: "gone" })),
+    } as unknown as CelloClient["Service"]
+    const atoms = makeCelloAtoms(Atom.runtime(Layer.succeed(CelloClient, fake)))
+    const registry = AtomRegistry.make()
+    registry.mount(atoms.syncedAtom)
+    await Effect.runPromise(AtomRegistry.getResult(registry, atoms.syncedAtom))
+    // Counts who listens to the synced state, besides the mount above.
+    let listening = 0
+    const subscribe = registry.subscribe.bind(registry)
+    registry.subscribe = (atom, f, options) => {
+      if (atom !== atoms.syncedAtom) return subscribe(atom, f, options)
+      listening++
+      const cancel = subscribe(atom, f, options)
+      return () => {
+        listening--
+        cancel()
+      }
+    }
+
+    registry.mount(atoms.commentsFamily("gone"))
+    const exit = await Effect.runPromise(Effect.exit(AtomRegistry.getResult(registry, atoms.commentsFamily("gone"))))
+    expect(exit._tag).toBe("Failure")
+    expect(listening).toBe(0)
   })
 })
