@@ -13,8 +13,7 @@ export const downloadFile: FetchFile = async (url, file, size, onProgress) => {
   const total = Number(response.headers.get("content-length")) || size
   const part = `${file}.part`
   let received = 0
-  // fetch's (DOM) stream and node:stream/web's are the same object at runtime; only the declarations differ.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see above
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- fetch's (DOM) stream and node:stream/web's are the same object at runtime; only the declarations differ
   const counted = Readable.fromWeb(response.body as WebReadableStream<Uint8Array>)
   counted.on("data", (chunk: Buffer) => {
     received += chunk.length
