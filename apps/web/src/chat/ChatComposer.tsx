@@ -1,7 +1,8 @@
 // The chat composer (CEL-153): bordered input box with project picker (defaulting to the board page's
-// project, plus "All projects"), optional open-task context chip, and Send / Stop button swap.
+// project, plus "All projects"), the Ask/Auto switch, the model and effort picker, optional open-task context chip,
+// and Send / Stop button swap.
 import type { Project } from "@cello/contract/entities"
-import { MAX_MESSAGE, type ApprovalMode } from "@cello/domain/chat"
+import { isChatEffort, isChatModel, MAX_MESSAGE, type ApprovalMode, type ChatEffort, type ChatModel } from "@cello/domain/chat"
 import { ArrowUpIcon, CheckIcon, ChevronDownIcon, HandIcon, LayoutGridIcon, XIcon, ZapIcon } from "lucide-react"
 import { type ReactNode, type RefObject, useEffect, useRef } from "react"
 import { Button } from "../components/ui/Button.tsx"
@@ -9,6 +10,8 @@ import { Textarea } from "../components/ui/Input.tsx"
 import {
   Menu,
   MenuContent,
+  MenuGroup,
+  MenuGroupLabel,
   MenuItemIndicator,
   MenuRadioGroup,
   MenuRadioItem,
@@ -18,6 +21,7 @@ import {
 import { ProjectDot } from "../components/ui/ProjectDot.tsx"
 import { variants } from "../components/ui/variants.ts"
 import { APPROVAL_MODES } from "./approval.ts"
+import { CHAT_EFFORTS, CHAT_MODELS, modelLabel } from "./model.ts"
 
 const ALL_PROJECTS = "__all__"
 
@@ -57,6 +61,9 @@ export function ChatComposer({
   size = "panel",
   approvalMode,
   onApprovalModeChange,
+  model,
+  effort,
+  onModelChange,
   placeholder = "Ask about the board, or say what to change",
   onSend,
   onStop,
@@ -81,6 +88,10 @@ export function ChatComposer({
   /** Ask: every change shows a card. Auto: changes apply at once, an archive still asks. Shift+Tab switches. */
   readonly approvalMode: ApprovalMode
   readonly onApprovalModeChange: (mode: ApprovalMode) => void
+  /** What the next message runs on; a reply already running keeps its own. */
+  readonly model: ChatModel
+  readonly effort: ChatEffort
+  readonly onModelChange: (model: ChatModel, effort: ChatEffort) => void
   readonly placeholder?: string
   readonly onSend: () => void
   readonly onStop: () => void
@@ -191,6 +202,51 @@ export function ChatComposer({
             )}
             {mode.label}
           </Button>
+
+          <Menu>
+            <MenuTrigger
+              variant="scope"
+              disabled={disabled}
+              aria-label={`Model: ${modelLabel(model, effort)}`}
+              title="Model and effort, from the next message"
+              data-chat-model-picker={`${model} ${effort}`}
+            >
+              <span className="whitespace-nowrap">{modelLabel(model, effort)}</span>
+              <ChevronDownIcon aria-hidden className="size-3 shrink-0 text-faint" />
+            </MenuTrigger>
+            <MenuContent side="top" align="start" size="wide">
+              <MenuGroup>
+                <MenuGroupLabel>Model</MenuGroupLabel>
+                <MenuRadioGroup value={model} onValueChange={(value) => isChatModel(value) && onModelChange(value, effort)}>
+                  {CHAT_MODELS.map((m) => (
+                    <MenuRadioItem key={m.model} value={m.model} layout="detail">
+                      <span className="flex min-w-0 flex-1 flex-col">
+                        <span className="leading-tight text-ink">{m.label}</span>
+                        <span className="text-[11px] leading-snug text-muted">{m.hint}</span>
+                      </span>
+                      <MenuItemIndicator>
+                        <CheckIcon className="size-3.5" />
+                      </MenuItemIndicator>
+                    </MenuRadioItem>
+                  ))}
+                </MenuRadioGroup>
+              </MenuGroup>
+              <MenuSeparator />
+              <MenuGroup>
+                <MenuGroupLabel>Effort</MenuGroupLabel>
+                <MenuRadioGroup value={effort} onValueChange={(value) => isChatEffort(value) && onModelChange(model, value)}>
+                  {CHAT_EFFORTS.map((e) => (
+                    <MenuRadioItem key={e.effort} value={e.effort}>
+                      <span className="min-w-0 flex-1 truncate">{e.label}</span>
+                      <MenuItemIndicator>
+                        <CheckIcon className="size-3.5" />
+                      </MenuItemIndicator>
+                    </MenuRadioItem>
+                  ))}
+                </MenuRadioGroup>
+              </MenuGroup>
+            </MenuContent>
+          </Menu>
 
           {taskKey ? (
             <span

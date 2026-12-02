@@ -296,6 +296,9 @@ export function ChatPanel({
               cardOpen={chat.openCard !== null}
               approvalMode={chat.approvalMode}
               onApprovalModeChange={(mode) => chatCommand({ kind: "setApprovalMode", mode })}
+              model={chat.model}
+              effort={chat.effort}
+              onModelChange={(model, effort) => chatCommand({ kind: "setModel", model, effort })}
               disabled={status !== "ready"}
               showHint={chat.items.length === 0 && !running && chat.error === null}
               onSend={handleSend}

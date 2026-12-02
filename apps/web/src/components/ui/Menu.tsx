@@ -2,6 +2,8 @@ import {
   Menu as BaseMenu,
   MenuContent as BaseContent,
   MenuContextTrigger as BaseContextTrigger,
+  MenuGroup as BaseGroup,
+  MenuGroupLabel as BaseGroupLabel,
   MenuItem as BaseItem,
   MenuItemIndicator as BaseItemIndicator,
   MenuRadioGroup as BaseRadioGroup,
@@ -19,6 +21,12 @@ import { variants, type VariantProps } from "./variants.ts"
 export const Menu = BaseMenu
 export const MenuSub = BaseSub
 export const MenuRadioGroup = BaseRadioGroup
+/** A named group of items: its `MenuGroupLabel` heads it, as a command list's group label does. */
+export const MenuGroup = BaseGroup
+
+export function MenuGroupLabel(props: Omit<ComponentProps<typeof BaseGroupLabel>, "className">) {
+  return <BaseGroupLabel {...props} className="flex h-7 items-center px-2 text-[11px] font-medium tracking-wide text-faint uppercase" />
+}
 
 const trigger = variants(
   "inline-flex items-center justify-center gap-1.5 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring",
