@@ -132,7 +132,7 @@ const DAY_MS = 86_400_000
 /** A `YYYY-MM-DD` day as a count of days, by the calendar (UTC), so a daylight-saving change doesn't shift it. */
 const dayNumber = (day: string): number => {
   const [y, m, d] = day.split("-").map(Number)
-  return Math.round(Date.UTC(y!, m! - 1, d!) / DAY_MS)
+  return Math.round(Date.UTC(y!, m! - 1, d) / DAY_MS)
 }
 
 /** The local calendar day of a moment, as `YYYY-MM-DD`: what "today" is for a due date. */
@@ -141,8 +141,13 @@ export const localDay = (ms: number): string => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
 }
 
+export interface DueText {
+  readonly text: string
+  readonly late: boolean
+}
+
 /** "3 days left", "due today" or "4 days late" (`late`, shown in red), from `today` to the target date. */
-export const dueText = (targetDate: string, today: string): { readonly text: string; readonly late: boolean } => {
+export const dueText = (targetDate: string, today: string): DueText => {
   const days = dayNumber(targetDate) - dayNumber(today)
   if (days === 0) return { text: "due today", late: false }
   const n = Math.abs(days)

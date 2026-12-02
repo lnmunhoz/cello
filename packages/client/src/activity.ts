@@ -101,8 +101,11 @@ const targetOf = (e: CelloEvent): ActivityTarget => {
       return { kind: "column", statusId: e.status.id }
     case "status.deleted":
       return { kind: "column", statusId: e.id }
-    default:
-      return e.type.startsWith("milestone.") ? { kind: "milestone", milestoneId: (e as { id: string }).id } : { kind: "task", taskId: (e as { id: string }).id }
+    default: {
+      // Every other activity event names the row it changed by `id`.
+      const id = "id" in e && typeof e.id === "string" ? e.id : ""
+      return e.type.startsWith("milestone.") ? { kind: "milestone", milestoneId: id } : { kind: "task", taskId: id }
+    }
   }
 }
 
@@ -134,14 +137,24 @@ const burstText = (events: ReadonlyArray<CelloEvent>, names: HistoryNames): stri
     parts.push(change({ ...last, from: moves[0]!.from }))
   }
   const edits = ofType(events, "task.updated")
-  if (edits.length > 0) parts.push(change({ ...edits.at(-1)!, after: Object.assign({}, ...edits.map((e) => e.after)) }))
+  if (edits.length > 0) {
+    const after: EventOf<"task.updated">["after"] = {}
+    for (const e of edits) Object.assign(after, e.after)
+    parts.push(change({ ...edits.at(-1)!, after }))
+  }
   const labelChanges = ofType(events, "task.labels_changed")
   if (labelChanges.length > 0) {
     const added = new Set<string>()
     const removed = new Set<string>()
     for (const e of labelChanges) {
-      for (const id of e.added) removed.has(id) ? removed.delete(id) : added.add(id)
-      for (const id of e.removed) added.has(id) ? added.delete(id) : removed.add(id)
+      for (const id of e.added) {
+        if (removed.has(id)) removed.delete(id)
+        else added.add(id)
+      }
+      for (const id of e.removed) {
+        if (added.has(id)) added.delete(id)
+        else removed.add(id)
+      }
     }
     if (added.size + removed.size > 0) parts.push(change({ ...labelChanges.at(-1)!, added: [...added], removed: [...removed] }))
   }

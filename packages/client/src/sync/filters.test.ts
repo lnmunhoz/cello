@@ -72,7 +72,7 @@ const cc = task("c", { labelIds: ["bug", "board", "m2"], dueDate: "2026-11-18", 
 // d: no labels, updated an hour ago.
 const d = task("d", { updatedAt: now - 3_600_000 })
 const all = [a, b, cc, d]
-const shown = (f: Partial<TaskFilter>) => all.filter((t) => matches(t, { ...EMPTY_FILTER, ...f }, c)).map((t) => t.id)
+const shown = (f: Partial<TaskFilter>) => all.flatMap((t) => (matches(t, { ...EMPTY_FILTER, ...f }, c) ? [t.id] : []))
 
 describe("labels: any within a group, all across groups (CEL-52)", () => {
   it("two kinds match either; a kind and an area match only tasks with both", () => {
@@ -96,7 +96,7 @@ describe("labels: any within a group, all across groups (CEL-52)", () => {
 
   it("an archived label stops matching", () => {
     const archived = matchContext({ ...board, labels: { ...board.labels, m2: { ...board.labels["m2"]!, archivedAt: 5 } } }, { projectId: "p1" }, now)
-    expect(all.filter((t) => matches(t, { ...EMPTY_FILTER, labels: ["bug", "m2"] }, archived)).map((t) => t.id)).toEqual(["a", "c"])
+    expect(all.flatMap((t) => (matches(t, { ...EMPTY_FILTER, labels: ["bug", "m2"] }, archived) ? [t.id] : []))).toEqual(["a", "c"])
   })
 
   it("counts a label with the other groups' picks applied, but not its own group's", () => {
@@ -114,10 +114,10 @@ describe("labels: any within a group, all across groups (CEL-52)", () => {
     // e: THAI's task with THAI's own Bug.
     const e = task("e", { projectId: "p2", labelIds: ["p2-bug"] })
     const f = { ...EMPTY_FILTER, labels: ["bug"] }
-    expect([...all, e].filter((t) => matches(t, f, c)).map((t) => t.id)).toEqual(["a", "c"])
+    expect([...all, e].flatMap((t) => (matches(t, f, c) ? [t.id] : []))).toEqual(["a", "c"])
     expect(c.labels.get("bug")).toEqual([{ id: "bug", group: "kind" }])
     const everywhere = matchContext(board, { workspaceId: "w1" }, now)
-    expect([...all, e].filter((t) => matches(t, f, everywhere)).map((t) => t.id)).toEqual(["a", "c", "e"])
+    expect([...all, e].flatMap((t) => (matches(t, f, everywhere) ? [t.id] : []))).toEqual(["a", "c", "e"])
     expect(labelCount([...all, e], EMPTY_FILTER, everywhere, "bug")).toBe(3)
     // Only another project has it: a project filter leaves the name out, All projects keeps it.
     expect(matchContext(board, { projectId: "p2" }, now).labels.has("agents")).toBe(false)
@@ -149,7 +149,7 @@ describe("milestones: any picked one, or No milestone (CEL-113)", () => {
 
   it("a closed milestone still matches its tasks (a link to it keeps working); an unknown name is left out", () => {
     const old = task("old", { milestoneId: "ms1" })
-    expect([...all, old].filter((t) => matches(t, { ...EMPTY_FILTER, milestones: ["m1"] }, c)).map((t) => t.id)).toEqual(["old"])
+    expect([...all, old].flatMap((t) => (matches(t, { ...EMPTY_FILTER, milestones: ["m1"] }, c) ? [t.id] : []))).toEqual(["old"])
     expect(shown({ milestones: ["m2", "gone"] })).toEqual(["a"])
     expect(shown({ milestones: ["gone"] })).toEqual(["a", "b", "c", "d"])
   })
@@ -158,9 +158,9 @@ describe("milestones: any picked one, or No milestone (CEL-113)", () => {
     // e: THAI's task in THAI's own M2.
     const e = task("e", { projectId: "p2", milestoneId: "p2-m2" })
     const f = { ...EMPTY_FILTER, milestones: ["m2"] }
-    expect([...all, e].filter((t) => matches(t, f, c)).map((t) => t.id)).toEqual(["a"])
+    expect([...all, e].flatMap((t) => (matches(t, f, c) ? [t.id] : []))).toEqual(["a"])
     const everywhere = matchContext(board, { workspaceId: "w1" }, now)
-    expect([...all, e].filter((t) => matches(t, f, everywhere)).map((t) => t.id)).toEqual(["a", "e"])
+    expect([...all, e].flatMap((t) => (matches(t, f, everywhere) ? [t.id] : []))).toEqual(["a", "e"])
     expect(everywhere.milestones.get("m3")).toEqual(["ms3"])
   })
 

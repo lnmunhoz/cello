@@ -1,23 +1,27 @@
 // What the Docs tab and the page reader keep in the URL, so a link reopens the same view. (`?embed`
 // is the root route's, lib/embed.ts.)
-import type { DocumentKind } from "@cello/contract/entities"
+import { DocumentKind } from "@cello/contract/entities"
+import * as Schema from "effect/Schema"
+import type { SearchParams } from "../lib/searchParams.ts"
 
-const KINDS: ReadonlyArray<DocumentKind> = ["doc", "spec", "page"]
+export const isDocumentKind = Schema.is(DocumentKind)
 
 export interface DocsSearch {
   /** Only this kind; none shows every document. */
   readonly kind?: DocumentKind
 }
 
-export const parseDocsSearch = (search: Record<string, unknown>): DocsSearch =>
-  KINDS.includes(search["kind"] as DocumentKind) ? { kind: search["kind"] as DocumentKind } : {}
+export const parseDocsSearch = (search: SearchParams): DocsSearch => {
+  const kind = search["kind"]
+  return isDocumentKind(kind) ? { kind } : {}
+}
 
 export interface PageSearch {
   /** An older version; none is the latest, which updates live. */
   readonly version?: number
 }
 
-export const parsePageSearch = (search: Record<string, unknown>): PageSearch => {
+export const parsePageSearch = (search: SearchParams): PageSearch => {
   const version = Number(search["version"])
   return Number.isInteger(version) && version > 0 ? { version } : {}
 }

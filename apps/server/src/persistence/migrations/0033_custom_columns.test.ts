@@ -6,6 +6,7 @@
 import * as SqliteMigrator from "@effect/sql-sqlite-bun/SqliteMigrator"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
 import * as SqlClient from "effect/sql/SqlClient"
 import * as EventStore from "../../events/EventStore.ts"
 import * as Migrations from "../Migrations.ts"
@@ -157,7 +158,7 @@ describe("migration 0033_custom_columns", () => {
       const migrated = { statuses: yield* statuses(sql), events: yield* sql`SELECT * FROM events ORDER BY seq` }
       yield* Migrations.run
       expect({ statuses: yield* statuses(sql), events: yield* sql`SELECT * FROM events ORDER BY seq` }).toEqual(migrated)
-    }).pipe(Effect.provide(EventStore.layer), Effect.provide(Sqlite.layer(":memory:"))))
+    }).pipe(Effect.provide(EventStore.layer.pipe(Layer.provideMerge(Sqlite.layer(":memory:"))))))
 
   it.effect("live names are unique per workspace ignoring case and outer spaces; a deleted column's name can be used again; waiting is refused", () =>
     Effect.gen(function* () {

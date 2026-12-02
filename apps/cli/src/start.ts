@@ -1,6 +1,7 @@
 // `cello start`: the server on 127.0.0.1:${CELLO_PORT:-4747} with data in ${CELLO_DATA_DIR:-~/.cello},
 // serving the built web app on the same port (CELLO_WEB_DIR's, else the built-in one). Runs until stopped.
 // CELLO_HOST, CELLO_ALLOWED_HOSTS and CELLO_SERVER_TOKEN(_FILE) serve it to other machines (@cello/server/server/listen).
+import { messageOf } from "@cello/domain/error"
 import * as fs from "node:fs"
 import { gitUserName } from "@cello/server/humanName"
 import * as Server from "@cello/server/server"
@@ -21,12 +22,12 @@ export const start = Effect.gen(function* () {
   const dataDir = dataDirOf(env)
   const listen = yield* Effect.try({
     try: () => listenFromEnv(env, (file) => fs.readFileSync(file, "utf8")),
-    catch: (error) => new CliFailure({ message: (error as Error).message }),
+    catch: (error) => new CliFailure({ message: messageOf(error) }),
   })
   const warnings: string[] = []
   const files = webFor(env, web, (message) => warnings.push(message))
   for (const warning of warnings) yield* Console.error(warning)
-  yield* Effect.scoped(Effect.gen(function* () {
+  return yield* Effect.scoped(Effect.gen(function* () {
     const context = yield* Layer.build(Server.layer({ ...listen, dataDir, port, humanName: gitUserName(), web: files, commit: build?.commit ?? null, checkout: build?.checkout }))
     const address = Context.get(context, HttpServer.HttpServer).address
     const bound = "port" in address ? address.port : port

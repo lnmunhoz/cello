@@ -25,7 +25,7 @@ const showsBeside = (pathname: string, key: string) => (url: URL) => {
 }
 
 /** Three tasks, and a doc that names KEY-2. Returns the folder to remove and the doc's path. */
-function seed(key: string): { dir: string; docPath: string } {
+function seed(key: string) {
   cello("task", "create", "Saved library: the design", "--project", key, "--status", "Todo")
   cello("task", "create", "Import the bookmarks", "--project", key, "--status", "Todo")
   cello("task", "create", "Export the library", "--project", key, "--status", "Todo")

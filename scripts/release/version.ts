@@ -5,6 +5,7 @@
 // workspace versions. version.test.ts checks they agree.
 import * as fs from "node:fs"
 import * as path from "node:path"
+import { parseJsonObject, readJsonObject, stringList } from "../json.ts"
 import { compareVersions, parseVersion } from "../../packages/release/src/updates.ts"
 
 export type Increment = "patch" | "minor" | "major" | "prepatch" | "preminor" | "premajor" | "prerelease"
@@ -67,11 +68,9 @@ const APP_VERSION = /(export const APP_VERSION = ")([^"]*)(")/
 
 const PACKAGE_VERSION = /^(\s*"version":\s*")([^"]*)(")/m
 
-const readJson = (file: string) => JSON.parse(fs.readFileSync(file, "utf8")) as Record<string, unknown>
-
 // The workspace package.json files, from the root's "workspaces" globs (each is `<dir>/*`).
 const workspacePackages = (root: string): string[] => {
-  const globs = (readJson(path.join(root, "package.json")).workspaces as string[] | undefined) ?? []
+  const globs = stringList(readJsonObject(path.join(root, "package.json"))["workspaces"])
   return globs.flatMap((glob) => {
     const dir = glob.replace(/\/\*$/, "")
     const full = path.join(root, dir)
@@ -85,7 +84,7 @@ const workspacePackages = (root: string): string[] => {
 }
 
 const versionedPackages = (root: string) =>
-  workspacePackages(root).filter((file) => typeof readJson(path.join(root, file)).version === "string")
+  workspacePackages(root).filter((file) => typeof readJsonObject(path.join(root, file))["version"] === "string")
 
 const sharedVersion = (root: string): string => {
   const match = APP_VERSION.exec(fs.readFileSync(path.join(root, SHARED_VERSION), "utf8"))
@@ -96,7 +95,7 @@ const sharedVersion = (root: string): string => {
 // bun.lock records each versioned workspace's version under "workspaces": `"apps/desktop": {` then its
 // "name" line, then `"version": "…"`. A release rewrites those lines too, or the next bun install would.
 const LOCK = "bun.lock"
-const escapeRegExp = (text: string) => text.replace(/[.*+?^$()|[\]{}\\]/g, "\\$&")
+const escapeRegExp = (text: string) => text.replaceAll(/[.*+?^$()|[\]{}\\]/g, String.raw`\$&`)
 const lockEntry = (dir: string) =>
   new RegExp(`(\n    "${escapeRegExp(dir)}": \\{\n\\s*"name": "[^"]*",\n\\s*"version": ")([^"]*)(")`)
 const lockDirs = (root: string) => versionedPackages(root).map((file) => path.dirname(file))
@@ -112,9 +111,9 @@ const readLock = (root: string): string | null =>
 export const readVersions = (root: string): Array<{ file: string; version: string }> => {
   const lock = readLock(root)
   return [
-    { file: "package.json", version: String(readJson(path.join(root, "package.json")).version) },
+    { file: "package.json", version: String(readJsonObject(path.join(root, "package.json"))["version"]) },
     { file: SHARED_VERSION, version: sharedVersion(root) },
-    ...versionedPackages(root).map((file) => ({ file, version: String(readJson(path.join(root, file)).version) })),
+    ...versionedPackages(root).map((file) => ({ file, version: String(readJsonObject(path.join(root, file))["version"]) })),
     ...(lock === null ? [] : lockDirs(root).map((dir) => ({ file: `${LOCK} (${dir})`, version: lockVersion(lock, dir) }))),
   ]
 }
@@ -139,7 +138,7 @@ export const syncVersion = (root: string, version: string, options: { dryRun?: b
     const text = fs.readFileSync(full, "utf8")
     if (!PACKAGE_VERSION.test(text)) throw new Error(`No "version" in ${file}.`)
     const updated = text.replace(PACKAGE_VERSION, `$1${version}$3`)
-    if ((JSON.parse(updated) as { version?: unknown }).version !== version) throw new Error(`Couldn't set the version in ${file}.`)
+    if (parseJsonObject(updated, file)["version"] !== version) throw new Error(`Couldn't set the version in ${file}.`)
     fs.writeFileSync(full, updated)
   }
   const shared = path.join(root, SHARED_VERSION)

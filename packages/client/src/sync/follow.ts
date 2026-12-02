@@ -8,6 +8,7 @@ import type * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Option from "effect/Option"
+import * as Predicate from "effect/Predicate"
 import * as Queue from "effect/Queue"
 import * as Stream from "effect/Stream"
 import type { CelloClient } from "../client.ts"
@@ -86,7 +87,7 @@ export const defaultWorkspaceId = (snapshot: Snapshot): string => {
 
 const isSnapshotRequired = (cause: Cause.Cause<unknown>) => {
   const error = Cause.findErrorOption(cause)
-  return Option.isSome(error) && (error.value as { _tag?: unknown } | null)?._tag === "SnapshotRequired"
+  return Option.isSome(error) && Predicate.isTagged(error.value, "SnapshotRequired")
 }
 
 export interface FollowOptions {
@@ -95,13 +96,19 @@ export interface FollowOptions {
   readonly retryDelay?: Duration.Input
 }
 
+/** What one follow keeps between connections. */
+interface FollowState {
+  synced: Synced | null
+  unreadable: number
+}
+
 /** The last epoch any follow gave. */
 let epochs = 0
 
 /** Every state change as a stream: the snapshot first, then each applied batch and connection change. */
 export const follow = (source: SyncSource, options: FollowOptions = {}): Stream.Stream<Synced> =>
   Stream.callback<Synced>((queue) => {
-    const box: { synced: Synced | null; unreadable: number } = { synced: null, unreadable: 0 }
+    const box: FollowState = { synced: null, unreadable: 0 }
     const emit = (next: Synced) => {
       box.synced = next
       box.unreadable = next.unreadable
@@ -140,7 +147,7 @@ export const follow = (source: SyncSource, options: FollowOptions = {}): Stream.
       )
     })
 
-    const loop: Effect.Effect<never> = Effect.gen(function* () {
+    const loop = Effect.gen(function* () {
       while (true) {
         const exit = yield* Effect.exit(connectOnce)
         if (Exit.isFailure(exit)) {
@@ -153,7 +160,7 @@ export const follow = (source: SyncSource, options: FollowOptions = {}): Stream.
         if (box.synced !== null && box.synced.connection === "live") emit({ ...box.synced, connection: "reconnecting", batch: [] })
         yield* Effect.sleep(options.retryDelay ?? "1 second")
       }
-    }) as Effect.Effect<never>
+    })
 
     return Effect.forkScoped(loop)
   })

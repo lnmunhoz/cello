@@ -3,13 +3,16 @@
 // rest of the config is in mermaidConfig.ts. A diagram renders again only when its source or the
 // theme changes. A rendered diagram is a button that opens it in the image modal (`useDiagram` draws
 // the modal's copy), with the other images and diagrams of its page or packet.
+import { messageOf } from "@cello/domain/error"
+import { ImageButton } from "@cello/ui"
+import type * as MermaidModule from "mermaid"
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react"
 import { openGallery, zoomable } from "../viewer/gallery.ts"
 import { diagramTitle } from "./diagram.ts"
 import { backgroundOf, mermaidConfig } from "./mermaidConfig.ts"
 import { RenderSkipped, renderQueue } from "./renderQueue.ts"
 
-type MermaidApi = (typeof import("mermaid"))["default"]
+type MermaidApi = typeof MermaidModule.default
 
 let library: Promise<MermaidApi> | null = null
 let renders = 0
@@ -83,7 +86,8 @@ export function useDiagram(source: string, surface: RefObject<HTMLElement | null
     renderDiagram(source, dark, backgroundOf(backgroundsFrom(surface.current), dark ? "#1c1c1f" : "#ffffff"), () => current).then(
       (svg) => current && setRendered({ svg, title: diagramTitle(firstLabel(svg)), theme }),
       (error: unknown) =>
-        current && !(error instanceof RenderSkipped) && setRendered({ error: error instanceof Error ? error.message : String(error), theme }),
+        // oxlint-disable-next-line @nkzw/no-instanceof -- RenderSkipped is this folder's own Error subclass; the rule only lets names ending in "Error" through
+        current && !(error instanceof RenderSkipped) && setRendered({ error: messageOf(error), theme }),
     )
     return () => {
       current = false
@@ -101,16 +105,15 @@ export function Mermaid({ source }: { source: string }) {
     <figure ref={figure} className="page-diagram" data-mermaid="" data-theme={rendered?.theme} aria-busy={rendered === null}>
       {rendered !== null && "svg" in rendered ? (
         // Click or Enter: the image modal, fitted, with the page's or packet's other images and diagrams.
-        <button
-          type="button"
+        <ImageButton
+          variant="diagram"
           aria-label={`Open ${rendered.title}`}
           title="Open the diagram large"
           {...zoomable({ kind: "diagram", source, title: rendered.title })}
           onClick={(e) => openGallery(e.currentTarget)}
-          className="block w-full cursor-zoom-in rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <span className="block" dangerouslySetInnerHTML={{ __html: rendered.svg }} />
-        </button>
+        </ImageButton>
       ) : null}
       {rendered !== null && "error" in rendered ? (
         <>

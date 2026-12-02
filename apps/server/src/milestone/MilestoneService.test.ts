@@ -6,7 +6,7 @@ import * as EventStore from "../events/EventStore.ts"
 import * as ProjectService from "../project/ProjectService.ts"
 import * as SnapshotService from "../snapshot/SnapshotService.ts"
 import { cmd, setupProject } from "../testing/fixtures.ts"
-import { asAgent, asHuman, services, TEST_HUMAN } from "../testing/TestLayers.ts"
+import { asAgent, asHuman, services } from "../testing/TestLayers.ts"
 import * as MilestoneService from "./MilestoneService.ts"
 
 const run = <A, E>(effect: Effect.Effect<A, E, any>) => asHuman(effect).pipe(Effect.provide(services())) as Effect.Effect<A, E>

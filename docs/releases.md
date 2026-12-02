@@ -29,7 +29,7 @@ The release is split between two machines (CEL-139):
 flowchart TD
     A["Mac: bun run release"] --> B{"On main, clean, up to date with origin,<br/>the last release fully pushed?"}
     B -->|no| X(["refuses: nothing changed"])
-    B -->|yes| C["bun run typecheck<br/>bun run test"]
+    B -->|yes| C["bun run typecheck<br/>bun run lint<br/>bun run check:effect<br/>bun run test"]
     C -->|a failure| X
     C --> D["bump the version everywhere<br/>write the CHANGELOG.md section"]
     D --> E["commit chore(release): vX.Y.Z<br/>tag vX.Y.Z"]
@@ -83,7 +83,7 @@ people download and the one built from this repo live side by side on the human'
    - the root package.json's version matches the latest tag (nobody bumped it by hand)
    - the first release (no tag yet) is `minor` or an exact version, never a patch: 0.2.0 must become 0.3.0, not 0.2.1
    - when it will deploy: the `cello` on your PATH is this checkout's `apps/cli/dist/cello`
-2. **Checks:** `bun run typecheck`, then `bun run test`. A failure stops it before anything is written.
+2. **Checks:** `bun run typecheck`, `bun run lint`, `bun run check:effect`, then `bun run test` (`RELEASE_CHECKS` in `scripts/release/plan.ts`). A failure stops it before anything is written. `check:effect` runs Effect's diagnostics with `--strict`: an error or a warning fails it, a message (a suggestion) doesn't.
 3. **Bumps** the version everywhere it lives (`scripts/release/version.ts`). The root `package.json` is the one source of truth; the release writes the same version to `APP_VERSION` in `packages/release/src/version.ts` (what `cello --version`, the sidebar footer and backup manifests report) and to every workspace `package.json` that has a `version` (today `apps/desktop`, which electron-builder stamps into Cello.app), and to `bun.lock`'s record of the workspace versions. A unit test fails if they ever disagree.
 4. **Writes the changelog** section at the top of `CHANGELOG.md` (below).
 5. **Commits** `chore(release): vX.Y.Z` and **tags** `vX.Y.Z` (annotated).
@@ -176,7 +176,7 @@ Write subjects for the reader of the changelog: the merge subject is the line th
 
 - prints the version change and every step, marking the ones it skips
 - runs `git fetch --tags origin`: the one thing it changes, your remote-tracking refs and any tags origin has, so it can tell whether main is up to date. Then it says what a real release would refuse (another branch, uncommitted changes, behind origin, a live cello that isn't this checkout's), but carries on so you can see the rest
-- **runs** the typecheck and the tests
+- **runs** the checks: typecheck, lint, Effect's diagnostics and the tests
 - prints the CHANGELOG.md section the release would add, and release-it's own preview: the commands and hooks it would run
 
 Apart from that fetch, it writes, commits, tags, pushes, releases and deploys nothing, and doesn't build. To try the GitHub side without releasing, run the workflow by hand on main in build-only mode (`gh workflow run release.yml -f tag=v0.4.0 -f ref=main`, above).
@@ -196,7 +196,7 @@ Apart from that fetch, it writes, commits, tags, pushes, releases and deploys no
 
 When release-it fails, `bun run release` looks at how far it got (the release commit, the tag here and on GitHub, edited files) and prints exactly what to undo or finish. When it can't tell (git or the network failed), it says so and gives both ways, never "nothing was pushed". release-it's own rollback is off (`requireCleanWorkingDir: false` in `.release-it.json`; the clean-tree check is ours): it runs on process exit and would reset main and delete the tag even after they were pushed. Whatever fails before the deploy, the live `cello` and server are untouched: the new build only ever sits in `release/stage`.
 
-- **Refused, or the typecheck or tests failed:** nothing changed. Fix it and run it again.
+- **Refused, or a check failed:** nothing changed. Fix it and run it again.
 - **Stopped after the bump, before the commit:** `git checkout -- <the files it names>` drops the version and changelog edits.
 - **Stopped after the commit and tag, before the push** (the build failed, or the push was rejected): nothing reached GitHub. `git tag -d vX.Y.Z && git reset --hard HEAD~1 && rm -rf release`, then fix it and release again. The next release refuses until this is undone, and the deploy refuses a staged build that isn't a pushed release's. With `--local-artifacts`, when packaging Cello.app was what failed, the advice also offers `--skip-desktop`.
 - **Stopped after the push:** the tag is on GitHub, so don't undo it. GitHub Actions builds and publishes the release by itself; finish the deploy with `bun scripts/release/deploy.ts`. With `--local-artifacts` (the GitHub release from the Mac failed), first `bun scripts/release/publish.ts X.Y.Z`, which attaches every zip and DMG in `release/`.

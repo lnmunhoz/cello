@@ -9,7 +9,7 @@ import { feedFor, githubFeed } from "../../src/update/feed.ts"
 import { Updater } from "../../src/update/Updater.ts"
 import { startFakeReleaseFeed, type FakeReleaseFeed } from "../fakeReleaseFeed.ts"
 
-const cleanups: Array<() => unknown> = []
+const cleanups: Array<() => void | Promise<void>> = []
 afterEach(async () => {
   for (const run of cleanups.splice(0).reverse()) await run()
 })
@@ -43,7 +43,10 @@ const setup = (feed: FakeReleaseFeed, options: { current: string; settings?: str
   /** Resolves once the state's status is `status`. */
   const reaches = (status: string) =>
     new Promise<void>((resolve) => {
-      if (updater.state.status === status) return resolve()
+      if (updater.state.status === status) {
+        resolve()
+        return
+      }
       const off = updater.onChange((state) => {
         if (state.status !== status) return
         off()

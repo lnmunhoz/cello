@@ -8,6 +8,7 @@
 // Milestones (CEL-113) match any picked one, by name in any case; `none` is No milestone.
 import type { Label, LabelGroup, Milestone, Priority, Scope, Task } from "@cello/contract/entities"
 import { byPosition } from "@cello/domain/milestone"
+import { isRecord } from "@cello/domain/record"
 import type { BoardState } from "./applyEvents.ts"
 
 export type Maker = "agent" | "human"
@@ -221,27 +222,32 @@ export interface FilterSearch {
 }
 
 const PRIORITY_WORDS: Record<Priority, string> = { 0: "none", 1: "urgent", 2: "high", 3: "medium", 4: "low" }
+const PRIORITY_LEVELS = [0, 1, 2, 3, 4] as const satisfies ReadonlyArray<Priority>
 const words = (v: unknown): string[] =>
   typeof v === "string" && v !== "" ? [...new Set(v.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean))] : []
 const pick = <T extends string>(values: ReadonlyArray<string>, allowed: ReadonlyArray<T>): T[] =>
   values.filter((v): v is T => (allowed as ReadonlyArray<string>).includes(v))
 
 /** The filter a search names. Unknown values are dropped. */
-export const filterFromSearch = (s: Record<string, unknown>): TaskFilter => ({
-  labels: words(s["label"]),
-  milestones: words(s["milestone"]),
-  priority: words(s["priority"]).flatMap((w) => {
-    const entry = Object.entries(PRIORITY_WORDS).find(([, word]) => word === w)
-    return entry ? [Number(entry[0]) as Priority] : []
-  }),
-  maker: pick(words(s["by"]), ["agent", "human"] as const),
-  due: pick(words(s["due"]), ["overdue", "week", "none"] as const),
-  updated: s["updated"] === "day" || s["updated"] === "week" ? s["updated"] : null,
-  text: typeof s["q"] === "string" ? s["q"] : typeof s["q"] === "number" ? String(s["q"]) : "",
-})
+export const filterFromSearch = (search: unknown): TaskFilter => {
+  if (!isRecord(search)) return EMPTY_FILTER
+  const s = search
+  return {
+    labels: words(s["label"]),
+    milestones: words(s["milestone"]),
+    priority: words(s["priority"]).flatMap((w) => {
+      const level = PRIORITY_LEVELS.find((l) => PRIORITY_WORDS[l] === w)
+      return level === undefined ? [] : [level]
+    }),
+    maker: pick(words(s["by"]), ["agent", "human"] as const),
+    due: pick(words(s["due"]), ["overdue", "week", "none"] as const),
+    updated: s["updated"] === "day" || s["updated"] === "week" ? s["updated"] : null,
+    text: typeof s["q"] === "string" ? s["q"] : typeof s["q"] === "number" ? String(s["q"]) : "",
+  }
+}
 
 /** The search params for a filter; every empty field is undefined, which removes its param. */
-export const searchFromFilter = (f: TaskFilter): { [K in keyof Required<FilterSearch>]: Required<FilterSearch>[K] | undefined } => ({
+export const searchFromFilter = (f: TaskFilter) => ({
   label: f.labels.length ? f.labels.join(",") : undefined,
   milestone: f.milestones.length ? f.milestones.join(",") : undefined,
   priority: f.priority.length ? f.priority.map((p) => PRIORITY_WORDS[p]).join(",") : undefined,
@@ -255,7 +261,7 @@ const defined = (search: ReturnType<typeof searchFromFilter>): FilterSearch =>
   Object.fromEntries(Object.entries(search).filter(([, v]) => v !== undefined)) as FilterSearch
 
 /** The router's `validateSearch` part: only the params a filter sets. */
-export const parseFilterSearch = (s: Record<string, unknown>): FilterSearch => defined(searchFromFilter(filterFromSearch(s)))
+export const parseFilterSearch = (s: unknown): FilterSearch => defined(searchFromFilter(filterFromSearch(s)))
 
 // ---------- this device's copy ----------
 
@@ -266,8 +272,7 @@ export const storedFilter = (f: TaskFilter): string => (hasFilter(f) ? JSON.stri
 export const parseStoredFilter = (raw: string | null): TaskFilter => {
   if (!raw) return EMPTY_FILTER
   try {
-    const parsed: unknown = JSON.parse(raw)
-    return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed) ? filterFromSearch(parsed as Record<string, unknown>) : EMPTY_FILTER
+    return filterFromSearch(JSON.parse(raw))
   } catch {
     return EMPTY_FILTER
   }

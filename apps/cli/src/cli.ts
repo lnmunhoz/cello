@@ -1,10 +1,12 @@
 // The `cello` command tree. Each command parses its arguments, makes one RPC call (two when it must
 // first turn a task key or a status name into an id, or mark what it shows read), and prints short
 // text, or JSON with --json.
+import { messageOf } from "@cello/domain/error"
 import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
-import { CelloClient, newCommandId } from "@cello/client/client"
+import type { CelloClient } from "@cello/client/client"
+import { newCommandId } from "@cello/client/client"
 import type { HistoryNames } from "@cello/client/history"
 import type { Backup } from "@cello/contract/backups"
 import {
@@ -12,9 +14,8 @@ import {
   type DocumentKind,
   type Label,
   LABEL_GROUPS,
-  type LabelGroup,
+  LabelGroup,
   type Milestone,
-  type Priority,
   type Project,
   type ProjectRef,
   type Status,
@@ -23,7 +24,6 @@ import {
 import { configPath, type Endpoint, localEndpoint } from "@cello/host/endpoint"
 import { homeOf, portOf } from "@cello/host/serverLock"
 import { BACKUPS_DIR } from "@cello/server/backup/BackupService"
-import { isAlive } from "@cello/server/process/isAlive"
 import { BackupFailed, backupOffline, listBackups, reasonOf, restore } from "@cello/server/backup/offline"
 import { ACCEPTED, MAX_ATTACHMENT_BYTES, megabytes } from "@cello/text/attachment"
 import { celloOpenLink } from "@cello/release/celloLink"
@@ -41,6 +41,7 @@ import * as Console from "effect/Console"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Predicate from "effect/Predicate"
+import * as Schema from "effect/Schema"
 import * as Argument from "effect/cli/Argument"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
@@ -49,11 +50,11 @@ import { buildsText } from "./builds.ts"
 import { commentScreenshots, commentStart, commentText, type ScreenshotFile } from "./comments.ts"
 import { authHeaders, connectTo, endpointOf } from "./connect.ts"
 import { CliEnv, dataDirOf, flavorOf } from "./env.ts"
-import { CliFailure, explain, uploadRefused } from "./errors.ts"
+import { CliFailure, explain, isCliFailure, uploadRefused } from "./errors.ts"
 import { editFields, priorityProblem } from "./edit.ts"
 import { ago, andList, author, columns, eventCells, localTime, type Names, plural } from "./format.ts"
 import { GUIDE } from "./guide.ts"
-import { type Env, identityHeaders } from "./identity.ts"
+import { identityHeaders } from "./identity.ts"
 import { groupWord, labelArgs, labelListText, labelNames, parseChanges, parseGroup, unknownLabelsText } from "./labels.ts"
 import { contextMilestones, milestoneHeader, milestoneLine, milestoneListText, parseDue } from "./milestones.ts"
 import { openTarget } from "./open.ts"
@@ -77,7 +78,8 @@ const versionText = (build: CliEnv["Service"]["build"]) => build ? `${build.vers
 
 /** `fetch` for a path on the board (`/uploads`), with the token and, for an https board, the CA the WebSocket uses. */
 const boardFetch = (endpoint: Endpoint) => {
-  const tls = tlsFor(endpoint) as { ca: string[] } | undefined
+  const boardTls = tlsFor(endpoint)
+  const tls = boardTls === undefined ? undefined : { ca: [...boardTls.ca] }
   return (route: string, init: RequestInit = {}) => fetch(`${endpoint.httpUrl}${route}`, { ...init, headers: authHeaders(endpoint), tls })
 }
 
@@ -198,12 +200,12 @@ const context = Command.make("context", { project, json }, (input) =>
 /** Lookup tables for describeEvent: statuses, labels, milestones and actors (sources, CEL-232) by id. */
 const historyNamesOf = (names: {
   readonly statuses: ReadonlyArray<Status>
-  readonly labels: ReadonlyArray<{ id: string; name: string }>
+  readonly labels: ReadonlyArray<Label>
   readonly milestones?: ReadonlyArray<Milestone>
   readonly actors: ReadonlyArray<Actor>
 }): HistoryNames => ({
   statuses: Object.fromEntries(names.statuses.map((s) => [s.id, s])),
-  labels: Object.fromEntries(names.labels.map((l) => [l.id, l])) as never,
+  labels: Object.fromEntries(names.labels.map((l) => [l.id, l])),
   milestones: Object.fromEntries((names.milestones ?? []).map((m) => [m.id, m])),
   actors: Object.fromEntries(names.actors.map((a) => [a.id, a])),
 })
@@ -496,10 +498,15 @@ const saveScreenshots = (shots: ReadonlyArray<ScreenshotFile>) =>
       })
       if (ok) saved.set(attachment.id, file)
     }
-    return saved as ReadonlyMap<string, string>
+    return saved
   })
 
 // ── uploads ─────────────────────────────────────────────────────────────────────────────────────
+
+/** What POST /uploads answers that the CLI reads: the upload's id (201), or why it was refused. */
+const UploadAnswer = Schema.Struct({ id: Schema.optional(Schema.String), reason: Schema.optional(Schema.String) })
+const decodeUploadAnswer = Schema.decodeUnknownOption(UploadAnswer)
+const NO_ANSWER: typeof UploadAnswer.Type = {}
 
 /**
  * Uploads files to this run's board (POST /uploads, CEL-237), which may run on another machine, so a page or
@@ -518,12 +525,12 @@ const uploader = Effect.gen(function* () {
         if (!stat?.isFile()) throw new CliFailure({ message: `There's no file at ${file}.` })
         if (stat.size > MAX_ATTACHMENT_BYTES) throw new CliFailure({ message: `${name} is ${megabytes(stat.size)}; the limit is ${megabytes(MAX_ATTACHMENT_BYTES)}.` })
         const response = await post(`/uploads?name=${encodeURIComponent(name)}`, { method: "POST", body: Bun.file(file) })
-        const answer = await response.json().catch(() => ({})) as { id?: string; reason?: string }
+        const answer = Option.getOrElse(decodeUploadAnswer(await response.json().catch(() => null)), () => NO_ANSWER)
         if (response.status === 201 && answer.id !== undefined) return { path: file, upload: answer.id }
         throw new CliFailure({ message: uploadRefused(endpoint, name, response.status, answer.reason) })
       },
       catch: (error) =>
-        error instanceof CliFailure
+        isCliFailure(error)
           ? error
           : new CliFailure({ message: explain({ _tag: "RpcClientError", reason: { cause: error } }, { endpoint, now: now() }) }),
     })
@@ -603,13 +610,15 @@ const groupFlag = Flag.String("group").pipe(
   Flag.withDescription(`What the label says about a task: ${LABEL_GROUPS.join(", ")} (none is shown as Other; "other" works too). The Issues tab's filter groups labels by it.`),
 )
 
+const isLabelGroup = Schema.is(LabelGroup)
+
 /** `--group`, read; an unknown name fails before anything is sent. */
 const readGroup = (value: Option.Option<string>) =>
   Effect.gen(function* () {
     if (Option.isNone(value)) return undefined
     const group = parseGroup(value.value)
-    if (!LABEL_GROUPS.includes(group as LabelGroup)) return yield* new CliFailure({ message: group })
-    return group as LabelGroup
+    if (!isLabelGroup(group)) return yield* new CliFailure({ message: group })
+    return group
   })
 
 /** "Created label bug  #EF4444  Kind": the group shows when it was asked for or isn't none. */
@@ -1026,7 +1035,7 @@ const openCommand = Command.make("open", {
         try: () => open(link),
         catch: (error) => new CliFailure({
           message: [
-            `Couldn't open it in Cello: ${error instanceof Error ? error.message : String(error)}`,
+            `Couldn't open it in Cello: ${messageOf(error)}`,
             "Is Cello's desktop app installed? The link, for your reply, is still:",
             link,
           ].join("\n"),
@@ -1062,7 +1071,7 @@ const searchCommand = Command.make("search", {
     const kindText = Option.getOrUndefined(input.kind)
     const kinds = kindText === undefined
       ? undefined
-      : yield* Effect.try({ try: () => kindsOf(kindText), catch: (error) => new CliFailure({ message: (error as Error).message }) })
+      : yield* Effect.try({ try: () => kindsOf(kindText), catch: (error) => new CliFailure({ message: messageOf(error) }) })
     const ref = yield* projectRef(input.project)
     const results = yield* withClient((client) =>
       client["search.query"]({ query: input.query.join(" "), project: ref, limit: input.limit, ...(kinds ? { kinds } : {}) }))
@@ -1269,7 +1278,7 @@ const init = Command.make("init", {
   json,
 }, (input) =>
   Effect.gen(function* () {
-    const { cwd, env } = yield* CliEnv
+    const { cwd } = yield* CliEnv
     const repoPath = repoRootFor(cwd)
     if (repoPath === null) {
       return yield* new CliFailure({
@@ -1310,7 +1319,7 @@ const init = Command.make("init", {
       })
     )
     const url = boardUrl(yield* endpointOf, project.key)
-    const ignored = (["key", "name", "workspace"] as const).filter((flag) => Option.isSome(input[flag])).map((flag) => `--${flag}`)
+    const ignored = (["key", "name", "workspace"] as const).flatMap((flag) => (Option.isSome(input[flag]) ? [`--${flag}`] : []))
     if (input.json) return yield* printJson({ created, project, url })
     yield* print([
       created
@@ -1474,7 +1483,7 @@ const remoteSet = Command.make("set", {
 }, (input) =>
   Effect.gen(function* () {
     const { env, cwd, readStdin } = yield* CliEnv
-    const failure = (error: unknown) => new CliFailure({ message: (error as Error).message })
+    const failure = (error: unknown) => new CliFailure({ message: messageOf(error) })
     const stdin = yield* Effect.promise(readStdin)
     const { url, token } = yield* Effect.try({ try: () => parseRemote(input.url, stdin), catch: failure })
     const given = yield* Option.match(input.ca, {

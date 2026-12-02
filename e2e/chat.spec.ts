@@ -31,7 +31,9 @@ const installFakeChat = async (page: Page, initial: ChatState = initialChatState
     try {
       const raw = sessionStorage.getItem(STORAGE_KEY)
       if (raw) currentSnap = JSON.parse(raw) as ChatState
-    } catch {}
+    } catch {
+      // Storage can be blocked or hold something else; start from the given snapshot.
+    }
     const listeners = new Set<(entry: { seq: number; event: ChatEvent }) => void>()
     const commands: ChatCommand[] = []
     let seq = 0
@@ -45,7 +47,9 @@ const installFakeChat = async (page: Page, initial: ChatState = initialChatState
         try {
           if (next === null) sessionStorage.removeItem(STORAGE_KEY)
           else sessionStorage.setItem(STORAGE_KEY, JSON.stringify(next))
-        } catch {}
+        } catch {
+          // Storage can be blocked; the next snapshot is then only kept in memory.
+        }
       },
     }
     window.celloDesktop = {
@@ -78,7 +82,9 @@ const setTheme = async (page: Page, dark: boolean) => {
     document.documentElement.classList.toggle("dark", isDark)
     try {
       localStorage.setItem("cello:theme", isDark ? "dark" : "light")
-    } catch {}
+    } catch {
+      // Storage can be blocked; the class set above still applies.
+    }
   }, dark)
 }
 
@@ -671,7 +677,7 @@ test("approval card: bulk move, keyboard Space toggle, Enter never approves, unc
   await composer.fill("")
 
   // Keyboard: Enter on a checkbox must NOT approve; Space toggles the checkbox and updates count + button label.
-  const row3Box = card.locator('[data-chat-approval-row="3"] input[type="checkbox"]')
+  const row3Box = card.locator('[data-chat-approval-row="3"]').getByRole("checkbox")
   await row3Box.focus()
   await page.keyboard.press("Enter")
   expect((await sentCommands(page)).filter((c) => c.kind === "decide")).toHaveLength(0)
@@ -685,7 +691,7 @@ test("approval card: bulk move, keyboard Space toggle, Enter never approves, unc
 
   // Unchecking all rows disables Approve while Cancel stays enabled.
   for (const idx of [0, 1, 2]) {
-    await card.locator(`[data-chat-approval-row="${idx}"] input[type="checkbox"]`).uncheck()
+    await card.locator(`[data-chat-approval-row="${idx}"]`).getByRole("checkbox").uncheck()
   }
   await expect(card.locator("[data-chat-approval-count]")).toHaveText("0 of 4 selected")
   await expect(card.getByRole("button", { name: "Move 0 tasks" })).toBeDisabled()
@@ -693,7 +699,7 @@ test("approval card: bulk move, keyboard Space toggle, Enter never approves, unc
 
   // Re-check rows 0, 1, 2 and approve -> sends exact checked indexes [0, 1, 2].
   for (const idx of [0, 1, 2]) {
-    await card.locator(`[data-chat-approval-row="${idx}"] input[type="checkbox"]`).check()
+    await card.locator(`[data-chat-approval-row="${idx}"]`).getByRole("checkbox").check()
   }
   await card.getByRole("button", { name: "Move 3 tasks" }).click()
   expect(await sentCommands(page)).toContainEqual({
@@ -962,14 +968,14 @@ test("approval mode: the Ask/Auto switch and Shift+Tab, an auto write applies wi
   await caption(page, "The composer says the approval mode: Ask by default")
   await expect(modeSwitch).toHaveAttribute("data-chat-approval-mode", "ask")
   await expect(modeSwitch).toContainText("Ask")
-  await expect(modeSwitch).toHaveAttribute("title", /Ask: approve each change/)
+  await expect(modeSwitch).toHaveAccessibleDescription(/Ask: approve each change/)
 
   await caption(page, "Click it, or Shift+Tab in the composer, to switch")
   await modeSwitch.click()
   expect((await sentCommands(page)).filter((c) => c.kind === "setApprovalMode")).toEqual([{ kind: "setApprovalMode", mode: "auto" }])
   await emit(page, { kind: "approvalModeChanged", mode: "auto" })
   await expect(modeSwitch).toHaveAttribute("data-chat-approval-mode", "auto")
-  await expect(modeSwitch).toHaveAttribute("title", /Auto: changes apply without asking; archive still asks/)
+  await expect(modeSwitch).toHaveAccessibleDescription(/Auto: changes apply without asking; archive still asks/)
   await panel.getByRole("textbox", { name: "Message Cello chat" }).focus()
   await page.keyboard.press("Shift+Tab")
   await expect(panel.getByRole("textbox", { name: "Message Cello chat" })).toBeFocused()

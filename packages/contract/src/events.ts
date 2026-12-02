@@ -1,6 +1,8 @@
 // Every change is one of these events. `before`/`after` hold only the fields that changed.
+import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
 import * as SchemaGetter from "effect/SchemaGetter"
+import * as Struct from "effect/Struct"
 import { BuildRecord } from "./build.ts"
 import {
   Comment,
@@ -42,9 +44,7 @@ const event = <const T extends string, F extends Schema.Struct.Fields>(type: T, 
   Schema.Struct({ ...envelope, type: Schema.Literal(type), ...fields })
 
 const patch = <F extends Schema.Struct.Fields>(fields: F) =>
-  Schema.Struct(Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, Schema.optionalKey(v)])) as {
-    [K in keyof F]: Schema.optionalKey<F[K]>
-  })
+  Schema.Struct(Struct.map(Schema.optionalKey)(fields))
 
 export const WorkspacePatch = patch({ name: Schema.String })
 export const ProjectPatch = patch({ name: Schema.String, color: Schema.String, description: Schema.String })
@@ -209,9 +209,9 @@ export class UnknownSchemaVersion extends Error {
  * an unknown version is a defect and throws.
  */
 export const decodeEvent = (raw: unknown): CelloEvent => {
-  const version = (raw as { schemaVersion?: unknown } | null)?.schemaVersion
+  const version = Predicate.hasProperty(raw, "schemaVersion") ? raw.schemaVersion : undefined
   if (version !== CURRENT_SCHEMA_VERSION) {
-    throw new UnknownSchemaVersion(version, (raw as { type?: unknown } | null)?.type)
+    throw new UnknownSchemaVersion(version, Predicate.hasProperty(raw, "type") ? raw.type : undefined)
   }
   return decodeCurrent(raw)
 }

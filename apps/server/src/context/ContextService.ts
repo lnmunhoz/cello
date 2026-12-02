@@ -55,7 +55,7 @@ const taskIdOf = (e: CelloEvent): { readonly taskId: string } | { readonly comme
     case "comment.deleted":
       return { commentId: e.id }
     default:
-      return e.type.startsWith("task.") ? { taskId: (e as { id: string }).id } : null
+      return e.type.startsWith("task.") && "id" in e ? { taskId: e.id } : null
   }
 }
 

@@ -43,10 +43,10 @@ export default defineConfig({
       cwd: "apps/server",
       env: {
         CELLO_PORT: String(SERVER_PORT),
-        CELLO_DATA_DIR: process.env.CELLO_E2E_DATA!,
+        CELLO_DATA_DIR: process.env.CELLO_E2E_DATA,
         CELLO_WEB_PORT: String(WEB_PORT),
         // Claude Code's folder in the temp data folder, never ~/.claude.
-        CLAUDE_CONFIG_DIR: path.join(process.env.CELLO_E2E_DATA!, "claude"),
+        CLAUDE_CONFIG_DIR: path.join(process.env.CELLO_E2E_DATA, "claude"),
         CELLO_E2E: "1",
       },
       url: `http://127.0.0.1:${SERVER_PORT}/rpc`,

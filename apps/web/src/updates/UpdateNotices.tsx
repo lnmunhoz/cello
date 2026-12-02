@@ -1,6 +1,6 @@
 import { shouldNotify } from "@cello/release/updates"
+import { toast } from "@cello/ui"
 import { useEffect } from "react"
-import { toast } from "../components/ui/Toast.tsx"
 import { openWhatsNew, updateCommand, useUpdateState } from "./updates.ts"
 
 /**

@@ -1,7 +1,8 @@
-import type { WidthRule } from "../lib/resize.ts"
-
 // How an open task shows: the side panel beside the board (the default, no param) or a full page in the
 // main area (`/CEL/27?view=full`). It lives in the URL, so a reload and a link keep it.
+import type { WidthRule } from "@cello/ui"
+import type { SearchParams } from "../lib/searchParams.ts"
+
 export type TaskView = "panel" | "full"
 
 export interface TaskSearch {
@@ -11,7 +12,7 @@ export interface TaskSearch {
 }
 
 /** The task route's `validateSearch`: keeps `view=full` and `comment=<id>`, and drops anything it doesn't know. */
-export const parseTaskSearch = (search: Record<string, unknown>): TaskSearch => ({
+export const parseTaskSearch = (search: SearchParams): TaskSearch => ({
   ...(search["view"] === "full" ? { view: "full" as const } : {}),
   ...(typeof search["comment"] === "string" && search["comment"] !== "" ? { comment: search["comment"] } : {}),
 })

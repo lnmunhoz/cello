@@ -96,7 +96,7 @@ export const freePort = async (): Promise<number> => {
 }
 
 /** PATH and HOME, plus Xvfb's display in the Docker run (unset on macOS). */
-const baseEnv = (): Record<string, string> => ({
+const baseEnv = () => ({
   PATH: process.env.PATH ?? "",
   HOME: process.env.HOME ?? os.homedir(),
   ...Object.fromEntries((["DISPLAY", "XAUTHORITY"] as const).flatMap((name) => (process.env[name] ? [[name, process.env[name]]] : []))),
@@ -105,7 +105,10 @@ const baseEnv = (): Record<string, string> => ({
 /** Stops a process this test started, by its pid, and waits for it to exit. */
 const stopChild = (child: ChildProcess, signal: NodeJS.Signals = "SIGTERM") =>
   new Promise<void>((resolve) => {
-    if (child.exitCode !== null || child.signalCode !== null) return resolve()
+    if (child.exitCode !== null || child.signalCode !== null) {
+      resolve()
+      return
+    }
     child.once("exit", () => resolve())
     process.kill(child.pid!, signal)
   })
@@ -137,7 +140,7 @@ export const startCello = async (
   onCleanup(() => stopChild(child))
   const url = await new Promise<string>((resolve, reject) => {
     let output = ""
-    child.stdout!.setEncoding("utf8").on("data", (chunk: string) => {
+    child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
       output += chunk
       const found = parseBanner(output)
       if (found) resolve(found)
@@ -177,19 +180,19 @@ export const celloAsAgent = (port: number, ...args: string[]): string => {
 
 /** A local site for the panel: a page with a link that opens a new window, and the page it links to. */
 export const testSite = async (): Promise<{ url: string }> => {
-  const pages: Record<string, string> = {
-    "/": `<!doctype html><title>Panel test page</title><body style="font:16px system-ui;padding:24px">
+  const pages = new Map([
+    ["/", `<!doctype html><title>Panel test page</title><body style="font:16px system-ui;padding:24px">
       <h1>Cello panel test page</h1><p>Served by the e2e test on 127.0.0.1.</p>
-      <p><a href="/second" target="_blank">Open the second page</a></p></body>`,
-    "/second": `<!doctype html><title>Second page</title><body style="font:16px system-ui;padding:24px"><h1>Second test page</h1></body>`,
-  }
+      <p><a href="/second" target="_blank">Open the second page</a></p></body>`],
+    ["/second", `<!doctype html><title>Second page</title><body style="font:16px system-ui;padding:24px"><h1>Second test page</h1></body>`],
+  ])
   const server = http.createServer((request, response) => {
-    const page = pages[new URL(request.url ?? "/", "http://x").pathname]
+    const page = pages.get(new URL(request.url ?? "/", "http://x").pathname)
     response.writeHead(page ? 200 : 404, { "content-type": "text/html; charset=utf-8" })
     response.end(page ?? "Not found")
   })
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
-  onCleanup(() => new Promise<void>((resolve) => server.close(() => resolve())))
+  await new Promise<void>((resolve) => { server.listen(0, "127.0.0.1", resolve) })
+  onCleanup(() => new Promise<void>((resolve) => { server.close(() => resolve()) }))
   return { url: `http://127.0.0.1:${(server.address() as net.AddressInfo).port}/` }
 }
 
@@ -233,7 +236,7 @@ export const killOnCleanup = (pid: number) =>
 export const quitApp = async (app: ElectronApplication) => {
   const proc = app.process()
   if (proc.exitCode !== null || proc.signalCode !== null) return
-  const exited = new Promise<void>((resolve) => proc.once("exit", () => resolve()))
+  const exited = new Promise<void>((resolve) => { proc.once("exit", () => resolve()) })
   await app.evaluate(({ app: electronApp }) => {
     setImmediate(() => electronApp.quit())
   })
@@ -255,7 +258,7 @@ export const answerQuitQuestion = (app: ElectronApplication, response: number, r
     dialog.showMessageBox = (async (...args: unknown[]) => {
       fs.appendFileSync(record, `${JSON.stringify(args.at(-1))}\n`)
       return { response, checkboxChecked: false }
-    }) as typeof dialog.showMessageBox
+    })
   }, { response, record })
 
 /**
@@ -269,18 +272,18 @@ export const answerQuitThenShowNext = (app: ElectronApplication, response: numbe
     const controller = new AbortController()
     let shown: () => void = () => {}
     const scope = globalThis as { nextDialogShown?: Promise<void>; closeNextDialog?: () => void }
-    scope.nextDialogShown = new Promise<void>((resolve) => (shown = resolve))
+    scope.nextDialogShown = new Promise<void>((resolve) => { shown = resolve })
     scope.closeNextDialog = () => controller.abort()
     let calls = 0
     dialog.showMessageBox = (async (...args: unknown[]) => {
       const options = args.at(-1) as Electron.MessageBoxOptions
       fs.appendFileSync(record, `${JSON.stringify(options)}\n`)
       if (calls++ === 0) return { response, checkboxChecked: false }
-      dialog.showMessageBox = original as typeof dialog.showMessageBox
+      dialog.showMessageBox = original
       const result = original(...args.slice(0, -1), { ...options, signal: controller.signal })
       shown()
       return result
-    }) as typeof dialog.showMessageBox
+    })
   }, { response, record })
 
 /**
@@ -294,23 +297,23 @@ export const showNextDialogAnswering = (app: ElectronApplication, response: numb
     const controller = new AbortController()
     let shown: () => void = () => {}
     const scope = globalThis as { nextDialogShown?: Promise<void>; closeNextDialog?: () => void }
-    scope.nextDialogShown = new Promise<void>((resolve) => (shown = resolve))
+    scope.nextDialogShown = new Promise<void>((resolve) => { shown = resolve })
     scope.closeNextDialog = () => controller.abort()
     dialog.showMessageBox = (async (...args: unknown[]) => {
       const options = args.at(-1) as Electron.MessageBoxOptions
       fs.appendFileSync(record, `${JSON.stringify(options)}\n`)
-      dialog.showMessageBox = original as typeof dialog.showMessageBox
+      dialog.showMessageBox = original
       const closed = original(...args.slice(0, -1), { ...options, signal: controller.signal })
       shown()
       await closed
       return { response, checkboxChecked: false }
-    }) as typeof dialog.showMessageBox
+    })
   }, { response, record })
 
 /** Answers the next folder picker with `folder`, as if it had been chosen in it (CEL-149). */
 export const pickFolderNext = (app: ElectronApplication, folder: string) =>
   app.evaluate(({ dialog }, folder) => {
-    dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [folder] })) as typeof dialog.showOpenDialog
+    dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [folder] }))
   }, folder)
 
 /** A board in `dataDir` made by this build's `cello start`, then stopped cleanly (its lock released). */
@@ -319,7 +322,7 @@ export const makeBoard = async (dataDir: string): Promise<void> => {
   onCleanup(() => stopChild(child))
   await new Promise<void>((resolve, reject) => {
     let output = ""
-    child.stdout!.setEncoding("utf8").on("data", (chunk: string) => {
+    child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
       output += chunk
       if (parseBanner(output)) resolve()
     })
@@ -346,7 +349,7 @@ export const serviceProblem = (app: ElectronApplication) =>
 
 /** The questions `answerQuitQuestion` recorded. */
 export const quitQuestions = (record: string): Array<{ message: string; buttons: string[] }> =>
-  fs.existsSync(record) ? fs.readFileSync(record, "utf8").trim().split("\n").map((line) => JSON.parse(line)) : []
+  fs.existsSync(record) ? fs.readFileSync(record, "utf8").trim().split("\n").map((line) => JSON.parse(line) as { message: string; buttons: string[] }) : []
 
 /**
  * Starts quitting and lets the real quit question show (for a screenshot of it); resolves once the app
@@ -359,12 +362,12 @@ export const showQuitQuestion = (app: ElectronApplication) =>
       const controller = new AbortController()
       ;(globalThis as { closeQuitQuestion?: () => void }).closeQuitQuestion = () => controller.abort()
       dialog.showMessageBox = ((...args: unknown[]) => {
-        dialog.showMessageBox = original as typeof dialog.showMessageBox
+        dialog.showMessageBox = original
         const options = args.at(-1) as Electron.MessageBoxOptions
         const shown = original(...args.slice(0, -1), { ...options, signal: controller.signal })
         resolve()
         return shown
-      }) as typeof dialog.showMessageBox
+      })
       electronApp.quit()
     }))
 
@@ -403,7 +406,7 @@ export const screenshotScreen = async (app: ElectronApplication, file: string, s
 }
 
 /** The environment a launch gets: only what the test sets, plus PATH and HOME. */
-export const appEnv = (env: AppEnv): Record<string, string> => ({ ...baseEnv(), ...env })
+export const appEnv = (env: AppEnv) => ({ ...baseEnv(), ...env })
 
 export const launchApp = async (env: AppEnv): Promise<ElectronApplication> => {
   const app = await _electron.launch({ executablePath: ELECTRON, args: [...ELECTRON_FLAGS, DESKTOP_DIR], env: appEnv(env) })
@@ -503,7 +506,7 @@ export const relaunchedApp = async (port: number, boardUrl: string): Promise<{ p
   const pid = processInfo.find((info) => info.type === "browser")?.id
   if (!pid) throw new Error(`No browser process in ${JSON.stringify(processInfo)}`)
   onCleanup(async () => {
-    const gone = new Promise((resolve) => browser.once("disconnected", resolve))
+    const gone = new Promise((resolve) => { browser.once("disconnected", resolve) })
     process.kill(pid, "SIGTERM")
     await gone
   })
@@ -515,4 +518,4 @@ export const relaunchedApp = async (port: number, boardUrl: string): Promise<{ p
 }
 
 /** "Joins a running server: the board loads" → "joins-a-running-server-the-board-loads" */
-export const slug = (title: string) => title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 80).replace(/-$/, "")
+export const slug = (title: string) => title.toLowerCase().replaceAll(/[^a-z0-9]+/g, "-").replaceAll(/^-|-$/g, "").slice(0, 80).replace(/-$/, "")

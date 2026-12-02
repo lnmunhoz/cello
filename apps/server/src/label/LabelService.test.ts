@@ -91,7 +91,7 @@ describe("LabelService", () => {
       const celEvents = yield* store.readAfter({ workspaceId: workspace.id, projectId: cel.id }, seq! - 1)
       const thaiEvents = yield* store.readAfter({ workspaceId: workspace.id, projectId: thai.id }, seq! - 1)
       const labelEvents = (events: ReadonlyArray<{ type: string; projectId: string | null }>) =>
-        events.filter((e) => e.type.startsWith("label.")).map((e) => `${e.type} ${e.projectId}`)
+        events.flatMap((e) => (e.type.startsWith("label.") ? [`${e.type} ${e.projectId}`] : []))
       expect(labelEvents(celEvents)).toEqual([`label.created ${cel.id}`, `label.updated ${cel.id}`])
       expect(labelEvents(thaiEvents)).toEqual([`label.created ${thai.id}`, `label.created ${thai.id}`, `label.archived ${thai.id}`])
 

@@ -67,7 +67,7 @@ const EXTENDED = /^(?:old mode |new mode |deleted file mode |new file mode |copy
 /** A line of a `GIT binary patch` block: `literal N`, `delta N`, a base85 data line, or a blank separator. */
 const BINARY_BLOCK = /^(?:literal \d+|delta \d+|[A-Za-z][0-9A-Za-z!#$%&()*+\-;<=>?@^_`{|}~]*|)$/
 
-const ESCAPES: Record<string, number> = { a: 7, b: 8, f: 12, n: 10, r: 13, t: 9, v: 11, "\\": 92, '"': 34 }
+const ESCAPES: ReadonlyMap<string, number> = new Map([["a", 7], ["b", 8], ["f", 12], ["n", 10], ["r", 13], ["t", 9], ["v", 11], ["\\", 92], ['"', 34]])
 
 /** A path git quoted (`"caf\303\251.md"`): C-style escapes, octal ones being the UTF-8 bytes of the name. */
 const unquote = (quoted: string): string => {
@@ -81,13 +81,13 @@ const unquote = (quoted: string): string => {
     }
     const octal = /^[0-7]{1,3}/.exec(quoted.slice(i + 1, i + 4))?.[0]
     if (octal) {
-      bytes.push(parseInt(octal, 8))
+      bytes.push(Number.parseInt(octal, 8))
       i += octal.length
       continue
     }
     const escaped = quoted[i + 1]
     if (escaped === undefined) continue
-    bytes.push(ESCAPES[escaped] ?? escaped.charCodeAt(0))
+    bytes.push(ESCAPES.get(escaped) ?? escaped.charCodeAt(0))
     i++
   }
   return new TextDecoder().decode(new Uint8Array(bytes))
@@ -229,12 +229,23 @@ const takeLoose = (lines: ReadonlyArray<string>, from: number, bare: boolean, ou
 
 const countKind = (hunks: ReadonlyArray<DiffHunk>, kind: DiffLine["kind"]): number => hunks.reduce((n, h) => n + h.lines.filter((l) => l.kind === kind).length, 0)
 
+interface HunksRead {
+  readonly hunks: DiffHunk[]
+  readonly next: number
+}
+
+/** A file read from `lines`, and the index after its last line. */
+interface FileRead {
+  readonly file: DiffFile
+  readonly next: number
+}
+
 /**
  * Reads the hunks starting at `at` (a hunk header); returns them and the index after the last. Loose
  * (`parseDiffBlock`) it also reads what follows a hunk's counts, an `@@` line with no ranges, and, when
  * `allowBare` and the first thing there is a run of bare lines, that run as a hunk with no header.
  */
-const readHunks = (lines: ReadonlyArray<string>, at: number, loose = false, allowBare = false): { hunks: DiffHunk[]; next: number } => {
+const readHunks = (lines: ReadonlyArray<string>, at: number, loose = false, allowBare = false): HunksRead => {
   const hunks: DiffHunk[] = []
   let i = at
   for (;;) {
@@ -331,7 +342,7 @@ const finish = (draft: Draft, gitLine: readonly [string, string] | null, sides: 
 const emptyDraft = (): Draft => ({ oldPath: undefined, newPath: undefined, newFile: false, deletedFile: false, binary: false, hunks: [], qualifies: false })
 
 /** One file of a `diff --git` diff starting at `at`, or null when its header carries no change. */
-const readGitFile = (lines: ReadonlyArray<string>, at: number, loose: boolean): { file: DiffFile; next: number } | null => {
+const readGitFile = (lines: ReadonlyArray<string>, at: number, loose: boolean): FileRead | null => {
   const draft = emptyDraft()
   const gitLine = gitLinePaths(lines[at]!.slice("diff --git ".length))
   let sides: [string | null, string | null] | null = null
@@ -396,7 +407,7 @@ const readGitFile = (lines: ReadonlyArray<string>, at: number, loose: boolean): 
 }
 
 /** One file of a plain `diff -u` diff starting at `at` (the `---` line, already known to be followed by `+++` and a hunk). */
-const readPlainFile = (lines: ReadonlyArray<string>, at: number, loose: boolean): { file: DiffFile; next: number } => {
+const readPlainFile = (lines: ReadonlyArray<string>, at: number, loose: boolean): FileRead => {
   const draft = emptyDraft()
   const sides: [string | null, string | null] = [devNull(pathOf(lines[at]!.slice(4))), devNull(pathOf(lines[at + 1]!.slice(4)))]
   const read = readHunks(lines, at + 2, loose, true)
@@ -405,7 +416,7 @@ const readPlainFile = (lines: ReadonlyArray<string>, at: number, loose: boolean)
 }
 
 /** Loose mode: hunks with no file header, from an `@@` line or a run of bare lines at `at`; every hunk that follows joins them. */
-const readHeaderless = (lines: ReadonlyArray<string>, at: number, allowBare: boolean): { file: DiffFile; next: number } | null => {
+const readHeaderless = (lines: ReadonlyArray<string>, at: number, allowBare: boolean): FileRead | null => {
   if (!lines[at]!.startsWith("@@") && !(allowBare && startsBareRun(lines, at))) return null
   const read = readHunks(lines, at, true, allowBare)
   if (read.hunks.length === 0) return null
@@ -487,8 +498,14 @@ export const parseDiffBlock = (text: string): ParsedDiff => parse(text, true)
 /** True when `text` holds at least one file of a unified diff. */
 export const isUnifiedDiff = (text: string): boolean => parseUnifiedDiff(text).files.length > 0
 
+export interface DiffTotals {
+  files: number
+  additions: number
+  deletions: number
+}
+
 /** `files` counts the files that have a name; hunks without a file header add to the line counts only. */
-export const diffTotals = (files: ReadonlyArray<DiffFile>): { files: number; additions: number; deletions: number } => ({
+export const diffTotals = (files: ReadonlyArray<DiffFile>): DiffTotals => ({
   files: files.filter((f) => f.headerless !== true).length,
   additions: files.reduce((n, f) => n + f.additions, 0),
   deletions: files.reduce((n, f) => n + f.deletions, 0),

@@ -66,8 +66,8 @@ const record = (page: Page) =>
       if (ghosts.length === 1 && cursors.length === 1 && body && eyes) {
         const g = ghosts[0]!
         const r = g.getBoundingClientRect()
-        const w = parseFloat(g.style.width)
-        const h = parseFloat(g.style.height)
+        const w = Number.parseFloat(g.style.width)
+        const h = Number.parseFloat(g.style.height)
         const start = body.getPointAtLength(0)
         const tip = new DOMPoint(start.x, start.y).matrixTransform(body.getScreenCTM()!)
         const hold = { x: r.left + r.width / 2 - 0.2 * w, y: r.top + r.height / 2 + 0.05 * h }
@@ -312,7 +312,7 @@ test("CEL-6: Lucas picks up a card while an agent's moves are still flying out o
     const before = { top: el.offsetTop, below: below.offsetTop, holes: document.querySelectorAll("[data-agent-hole]").length }
     el.focus()
     el.dispatchEvent(new KeyboardEvent("keydown", { key: " ", code: "Space", bubbles: true, cancelable: true }))
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    await new Promise((resolve) => { requestAnimationFrame(() => requestAnimationFrame(resolve)) })
     const after = { top: el.offsetTop, below: below.offsetTop, holes: document.querySelectorAll("[data-agent-hole]").length }
     return { before, after, moving: el.hasAttribute("data-moving") }
   }, [`${key}-4`, `${key}-5`] as const)

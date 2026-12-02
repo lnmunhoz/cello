@@ -12,6 +12,8 @@
     "skipLibCheck": true,
     "exactOptionalPropertyTypes": false,
     "noUncheckedIndexedAccess": true,
-    "jsx": "react-jsx"
+    "jsx": "react-jsx",
+    // Effect's diagnostics (@effect/tsgo): `bun run check:effect`. Reactivity and rpc are unstable modules we use on purpose.
+    "plugins": [{ "name": "@effect/language-service", "diagnosticSeverity": { "unstableApiUsage": "off", "experimentalApiUsage": "off" } }]
   }
 }

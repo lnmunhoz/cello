@@ -11,6 +11,7 @@
 //   latest-mac.yml the release workflow would publish
 // - Cello's own swap: unpack the app zip next to /Applications/Cello.app, quit, move it over, relaunch
 // Either is an `Installer` whose `install` takes the downloaded file; nothing else here changes.
+import { messageOf } from "@cello/domain/error"
 import * as fs from "node:fs"
 import * as path from "node:path"
 import {
@@ -117,7 +118,7 @@ export class Updater {
       const releases = parseReleases(await this.#options.feed.read(), this.#options.trusted ?? [RELEASE_URL_PREFIX])
       this.#dispatch({ type: "checked", releases, at: this.#options.now() })
     } catch (error) {
-      this.#dispatch({ type: "check-failed", message: error instanceof Error ? error.message : String(error), at: this.#options.now() })
+      this.#dispatch({ type: "check-failed", message: messageOf(error), at: this.#options.now() })
     }
     this.#prepare()
   }
@@ -193,7 +194,7 @@ export class Updater {
       } catch (error) {
         // Nothing to clean up: fetchFile writes `<file>.part` and removes it itself, so a file of the
         // user's own with the DMG's name stays as it was.
-        this.#dispatch({ type: "download-failed", version, message: error instanceof Error ? error.message : String(error) })
+        this.#dispatch({ type: "download-failed", version, message: messageOf(error) })
         return false
       } finally {
         this.#downloads.delete(version)
@@ -218,6 +219,8 @@ export class Updater {
     try {
       this.#options.settings.write(text)
       this.#saved = text
-    } catch {}
+    } catch {
+      // A failed write is tried again at the next change.
+    }
   }
 }

@@ -20,6 +20,7 @@ import { useNavigate, useParams, useSearch } from "@tanstack/react-router"
 import { useEffect } from "react"
 import { useBoard, useWorkspaceId } from "../lib/hooks.ts"
 import { readStored, useStored, writeStored } from "../lib/storage.ts"
+import { useNow } from "../lib/useNow.ts"
 import { filterKey, sanitize, shownFilter } from "./facets.ts"
 
 export interface FilterState {
@@ -39,12 +40,13 @@ const labelScope = (board: BoardState, workspaceId: string, projectKey: string):
 /** The filter on screen and how to change it: each change is kept on this device and put in the URL. */
 export const useFilter = (): FilterState => {
   const { projectKey } = useParams({ from: "/$projectKey" })
-  const search = useSearch({ from: "/$projectKey" }) as Record<string, unknown>
+  const search = useSearch({ from: "/$projectKey" })
   const key = filterKey(projectKey)
   const board = useBoard()
   const workspaceId = useWorkspaceId()
+  const now = useNow()
   const shown = shownFilter(search, parseStoredFilter(useStored(key)))
-  const filter = board && workspaceId ? sanitize(shown, matchContext(board, labelScope(board, workspaceId, projectKey), Date.now())) : shown
+  const filter = board && workspaceId ? sanitize(shown, matchContext(board, labelScope(board, workspaceId, projectKey), now)) : shown
   const navigate = useNavigate()
   const set = (next: TaskFilter) => {
     writeStored(key, storedFilter(next))
@@ -66,7 +68,7 @@ export const useFilter = (): FilterState => {
  */
 export const useKeepLinkedFilter = (): void => {
   const { projectKey } = useParams({ from: "/$projectKey" })
-  const search = useSearch({ from: "/$projectKey" }) as Record<string, unknown>
+  const search = useSearch({ from: "/$projectKey" })
   const key = filterKey(projectKey)
   const linked = filterFromSearch(search)
   const raw = hasFilter(linked) ? storedFilter(linked) : null
@@ -92,12 +94,14 @@ export const useFiltered = (): Filtered => {
   const { filter, active } = useFilter()
   const board = useBoard()
   const workspaceId = useWorkspaceId()
+  // The clock useFilter sanitized the filter with, so a date filter keeps the cards its facets count.
+  const now = useNow()
   return {
     filter,
     active,
     keep: (tasks) =>
       active && board && workspaceId
-        ? applyFilter(tasks, filter, matchContext(board, labelScope(board, workspaceId, projectKey), Date.now()))
+        ? applyFilter(tasks, filter, matchContext(board, labelScope(board, workspaceId, projectKey), now))
         : [...tasks],
   }
 }

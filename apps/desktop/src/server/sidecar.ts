@@ -111,12 +111,13 @@ export const connectServer = async (options: ConnectOptions): Promise<Server> =>
         `Cello is running for ${options.dataDir} (pid ${plan.pid}) but doesn't answer at ${plan.url}. Stop it, or wait for it to finish starting.`,
       )
     }
-    if (!options.command || options.command.length === 0) {
+    const [file, ...args] = options.command ?? []
+    if (file === undefined) {
       throw new ServerStartError(
         `No Cello server is running on port ${options.port} and there's no cello binary to start one. Run \`cello start\`, or build the CLI (bun run build in apps/cli).`,
       )
     }
-    const started = await startServer(options, options.command)
+    const started = await startServer(options, [file, ...args])
     if (started.kind === "started") return serviceProblem ? { ...started.server, serviceProblem } : started.server
     if (started.kind === "failed") throw new ServerStartError(started.message)
   }
@@ -126,7 +127,7 @@ export const connectServer = async (options: ConnectOptions): Promise<Server> =>
 const waitUntilAnswers = async (url: string): Promise<boolean> => {
   for (let waited = 0; waited < WAIT_LIMIT_MS; waited += WAIT_STEP_MS) {
     if (await probe(url)) return true
-    await new Promise((resolve) => setTimeout(resolve, WAIT_STEP_MS))
+    await new Promise((resolve) => { setTimeout(resolve, WAIT_STEP_MS) })
   }
   return false
 }
@@ -137,9 +138,8 @@ type StartResult =
   | { readonly kind: "failed"; readonly message: string }
 
 /** Spawns `cello start` and resolves once its banner says it's listening, or it exits. */
-const startServer = (options: ConnectOptions, command: ReadonlyArray<string>): Promise<StartResult> =>
+const startServer = (options: ConnectOptions, [file, ...args]: readonly [string, ...string[]]): Promise<StartResult> =>
   new Promise((resolve) => {
-    const [file, ...args] = command as [string, ...string[]]
     const child = spawn(file, [...args, "start"], {
       env: { ...sidecarEnv(options.env), CELLO_PORT: String(options.port), CELLO_DATA_DIR: options.dataDir },
       stdio: ["ignore", "pipe", "pipe"],
@@ -154,14 +154,14 @@ const startServer = (options: ConnectOptions, command: ReadonlyArray<string>): P
       resolve(result)
     }
     // Keep draining both pipes for the server's whole life, or it blocks once a pipe fills.
-    child.stdout!.setEncoding("utf8").on("data", (chunk: string) => {
+    child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
       log(chunk)
       if (settled) return
       stdout += chunk
       const url = parseBanner(stdout)
       if (url) settle({ kind: "started", server: { url, startedByUs: true, stop: () => stopChild(child) } })
     })
-    child.stderr!.setEncoding("utf8").on("data", (chunk: string) => {
+    child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
       log(chunk)
       if (!settled) stderr += chunk
     })
@@ -180,13 +180,13 @@ const startServer = (options: ConnectOptions, command: ReadonlyArray<string>): P
  * at `url`, or null if it doesn't.
  */
 export const startDetached = async (options: {
-  readonly command: ReadonlyArray<string>
+  readonly command: readonly [string, ...string[]]
   readonly url: string
   readonly dataDir: string
   readonly env: Readonly<Record<string, string | undefined>>
   readonly logPath: string
 }): Promise<number | null> => {
-  const [file, ...args] = options.command as [string, ...string[]]
+  const [file, ...args] = options.command
   fs.mkdirSync(path.dirname(options.logPath), { recursive: true })
   rotateLog(options.logPath)
   const out = fs.openSync(options.logPath, "a")
@@ -220,8 +220,8 @@ export const installService = (options: {
       stdio: ["ignore", "pipe", "pipe"],
     })
     let output = ""
-    child.stdout!.setEncoding("utf8").on("data", (chunk: string) => (output += chunk))
-    child.stderr!.setEncoding("utf8").on("data", (chunk: string) => (output += chunk))
+    child.stdout.setEncoding("utf8").on("data", (chunk: string) => (output += chunk))
+    child.stderr.setEncoding("utf8").on("data", (chunk: string) => (output += chunk))
     child.on("error", (error) => resolve({ ok: false, output: `Couldn't run ${options.command}: ${error.message}` }))
     child.on("close", (code) => resolve({ ok: code === 0, output: output.trim() }))
   })
@@ -229,7 +229,7 @@ export const installService = (options: {
 /** Stops a server the app started: SIGTERM lets it release its lock; SIGKILL if it hangs. */
 const stopChild = async (child: ChildProcess): Promise<void> => {
   if (child.exitCode !== null || child.signalCode !== null) return
-  const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()))
+  const exited = new Promise<void>((resolve) => { child.once("exit", () => resolve()) })
   child.kill("SIGTERM")
   const timer = setTimeout(() => child.kill("SIGKILL"), STOP_GRACE_MS)
   await exited

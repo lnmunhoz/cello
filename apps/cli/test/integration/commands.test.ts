@@ -12,7 +12,12 @@ import * as Effect from "effect/Effect"
 import { connect } from "../../../server/test/integration/harness.ts"
 import { cello, gitRepo } from "./cli.ts"
 
-let server: { readonly port: number; readonly dataDir: string; readonly human: Effect.Success<ReturnType<typeof connect>> }
+interface SharedServer {
+  readonly port: number
+  readonly dataDir: string
+  readonly human: Effect.Success<ReturnType<typeof connect>>
+}
+let server: SharedServer
 beforeAll(() =>
   Effect.gen(function* () {
     const dataDir = yield* tempDataDir
@@ -69,7 +74,7 @@ describe("cello commands against a real server", () => {
       yield* agent("task", "create", "From stdin")
       expect((yield* agent("task", "list")).out).toBe(`${key}-1  Todo  Write the CLI`)
       expect((yield* agent("task", "list", "--status", "Backlog")).out).toBe(`${key}-2  Backlog  From stdin`)
-      expect(json(yield* agent("task", "list", "--json")).tasks.map((t: { key: string }) => t.key)).toEqual([`${key}-1`])
+      expect(json<{ tasks: Array<{ key: string }> }>(yield* agent("task", "list", "--json")).tasks.map((t) => t.key)).toEqual([`${key}-1`])
     }).pipe(Effect.scoped))
 
   it.live("comment, from an argument and from stdin", () =>
@@ -141,10 +146,14 @@ describe("cello commands against a real server", () => {
       expect(detail).toContain("  Claude Code · Terminal · just now")
       expect(detail).toContain("Halfway there")
       expect(detail).toMatch(/CLI moved it from Backlog to In Progress/)
-      const full = json(yield* agent("task", "get", `${key}-1`, "--json"))
-      const actor = (name: string) => full.actors.find((a: { name: string }) => a.name === name)?.id
+      const full = json<{
+        actors: Array<{ id: string; name: string }>
+        task: { createdByActorId: string }
+        history: Array<{ type: string; source: string | null }>
+      }>(yield* agent("task", "get", `${key}-1`, "--json"))
+      const actor = (name: string) => full.actors.find((a) => a.name === name)?.id
       expect(full.task.createdByActorId).toBe(actor("Claude Code · Terminal"))
-      expect(full.history.map((e: { type: string; source: string | null }) => [e.type, e.source])).toEqual([
+      expect(full.history.map((e) => [e.type, e.source])).toEqual([
         ["task.created", "Claude Code · Terminal"],
         ["task.moved", "CLI"],
       ])

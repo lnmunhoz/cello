@@ -115,7 +115,9 @@ export const CHANGELOG_HEADER = [
 ].join("\n")
 
 // A release's heading in CHANGELOG.md: `## [0.3.1](…compare…) (date)` or, for the first, `## 0.3.0 (date)`.
-const sectionHeading = (version: string) => new RegExp(`^## \\[?${version.replace(/\./g, "\\.")}[\\] ].*$`, "m")
+/** The version as literal text in a pattern: it comes from the command line. */
+const literal = (text: string) => text.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`)
+const sectionHeading = (version: string) => new RegExp(`^## \\[?${literal(version)}[\\] ].*$`, "m")
 
 /** CHANGELOG.md with `section` added above the earlier releases; refuses a version it already has. */
 export const prependSection = (existing: string | null, section: string, version: string): string => {
@@ -162,8 +164,8 @@ export const latestTag = (cwd: string, options: { readonly stable?: boolean } = 
   return result.status === 0 ? result.stdout.trim() || null : null
 }
 
-const FIELD = "\x1f"
-const RECORD = "\x1e"
+const FIELD = "\u001f"
+const RECORD = "\u001e"
 
 /** Main's own commits (first parents) since `from` (a tag), or the whole history; each merge with its branch's subjects. */
 export const readCommits = (cwd: string, from: string | null): Commit[] => {
@@ -174,7 +176,7 @@ export const readCommits = (cwd: string, from: string | null): Commit[] => {
     .map((record) => record.trim())
     .filter(Boolean)
     .map((record) => {
-      const [sha, parents, date, subject] = record.split(FIELD) as [string, string, string, string]
+      const [sha = "", parents = "", date = "", subject = ""] = record.split(FIELD)
       const [first, second] = parents.split(" ")
       if (!second) return { sha, date, subject }
       const branch = git(cwd, ["log", "--format=%s", `${first}..${second}`]).split("\n").filter(Boolean)

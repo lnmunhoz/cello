@@ -53,6 +53,11 @@ ipcRenderer.on(CHAT_EVENT, (_event, next: DesktopChatEvent) => {
   for (const listener of chatListeners) listener(next)
 })
 
+/** Sends a command to main as plain data. */
+const sendPlain = (channel: string, command: unknown) =>
+  // oxlint-disable-next-line unicorn/prefer-structured-clone -- the JSON round trip is the filter: it drops functions, undefined and prototypes, where structuredClone throws on a function
+  ipcRenderer.send(channel, JSON.parse(JSON.stringify(command ?? null)))
+
 const bridge: CelloDesktop = {
   isDesktop: true,
   openPanel: (url, title) => {
@@ -81,7 +86,7 @@ const bridge: CelloDesktop = {
       }
     },
     // Main checks every field (parseUpdateCommand); only plain data crosses.
-    command: (command) => ipcRenderer.send(UPDATE_COMMAND, JSON.parse(JSON.stringify(command ?? null))),
+    command: (command) => sendPlain(UPDATE_COMMAND, command),
   },
   board: {
     onState: (listener) => {
@@ -94,7 +99,7 @@ const bridge: CelloDesktop = {
       }
     },
     // Main checks every field (parseDesktopBoardCommand, then the folder and port); only plain data crosses.
-    command: (command) => ipcRenderer.send(BOARD_COMMAND, JSON.parse(JSON.stringify(command ?? null))),
+    command: (command) => sendPlain(BOARD_COMMAND, command),
   },
   chat: {
     onEvent: (listener) => {
@@ -107,7 +112,7 @@ const bridge: CelloDesktop = {
     },
     snapshot: () => ipcRenderer.invoke(CHAT_SNAPSHOT),
     // Main checks every field (parseChatCommand); only plain data crosses.
-    command: (command) => ipcRenderer.send(CHAT_COMMAND, JSON.parse(JSON.stringify(command ?? null))),
+    command: (command) => sendPlain(CHAT_COMMAND, command),
   },
 }
 

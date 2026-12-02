@@ -1,20 +1,22 @@
 // The thin atom layer over the pure sync and command code: one synced atom fed by `follow`,
 // a list of optimistic patches, the view the screens read, and command atoms for writes.
-import type { Comment, Document, DocumentVersion, KnownStatusCategory, LabelGroup, Priority, Scope } from "@cello/contract/entities"
+import type { KnownStatusCategory, LabelGroup, Priority, Scope } from "@cello/contract/entities"
 import type { CelloEvent } from "@cello/contract/events"
 import type { SearchResults } from "@cello/contract/search"
 import type { TaskTimeline } from "@cello/contract/views"
 import * as Cause from "effect/Cause"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
+import * as Option from "effect/Option"
 import * as Queue from "effect/Queue"
+import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import * as Atom from "effect/reactivity/Atom"
 import * as AsyncResult from "effect/reactivity/AsyncResult"
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry"
-import { type ActivityFeed, actorIdsOf, feedOf, withLive } from "./activity.ts"
+import { actorIdsOf, feedOf, withLive } from "./activity.ts"
 import { CelloClient, newCommandId } from "./client.ts"
-import { describeError } from "./commands/describeError.ts"
+import { type CommandError, describeCause } from "./commands/describeError.ts"
 import { begin, confirm, pendingOf, prune, rollback, view, type Patch, type Pending } from "./commands/optimistic.ts"
 import * as patches from "./commands/patches.ts"
 import { applyCommentEvents } from "./sync/comments.ts"
@@ -25,7 +27,7 @@ import type { BoardState } from "./sync/applyEvents.ts"
 
 type Client = CelloClient["Service"]
 
-export interface CommandSpec<Args, A, E> {
+export interface CommandSpec<Args, A, E extends CommandError> {
   /** The change to show at once, or null for none. `commandId` doubles as a temporary row id. */
   readonly patch?: (args: Args, ctx: { readonly state: BoardState; readonly commandId: string }) => Patch | null
   readonly call: (client: Client, args: Args, commandId: string) => Effect.Effect<{ readonly result: A; readonly seq: number | null }, E>
@@ -33,9 +35,12 @@ export interface CommandSpec<Args, A, E> {
   readonly subject?: (args: Args, state: BoardState) => string | undefined
   /** Runs after the RPC succeeds, with the registry. */
   readonly onSuccess?: (registry: AtomRegistry.AtomRegistry) => void
-  /** Errors the screen shows itself, so no toast. */
-  readonly quiet?: (error: unknown) => boolean
+  /** Errors every screen that runs it shows itself, so no toast. A screen that shows them all runs `.inline`. */
+  readonly quiet?: (error: E) => boolean
 }
+
+/** Who tells the human a command failed: the toast, or the screen that ran it (it shows the error itself). */
+export type Report = "toast" | "inline"
 
 /** Which activity to show: a project by key, and optionally only one source's changes. */
 export interface ActivityQuery {
@@ -47,13 +52,21 @@ export interface ActivityQuery {
   readonly source?: string
 }
 
+/** A refusal about a column's name, which the screen shows next to the field. */
+const isInvalidName = (error: CommandError): boolean => error._tag === "Invalid" && error.field === "name"
+
+/** The JSON key of `searchFamily`. */
+const decodeSearchKey = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Struct({ query: Schema.String, workspaceId: Schema.NullOr(Schema.String), limit: Schema.Finite })),
+)
+
 export interface CelloAtomsOptions {
   /** Shown when a command fails, after its patch is rolled back. */
   readonly onError?: (message: string, error: unknown) => void
   readonly retryDelay?: number
 }
 
-export const makeCelloAtoms = (runtime: Atom.AtomRuntime<CelloClient, any>, options: CelloAtomsOptions = {}) => {
+export const makeCelloAtoms = (runtime: Atom.AtomRuntime<CelloClient>, options: CelloAtomsOptions = {}) => {
   /** The workspace to follow; null follows the server's default. */
   const workspaceIdAtom = Atom.make<string | null>(null).pipe(Atom.keepAlive)
 
@@ -76,7 +89,7 @@ export const makeCelloAtoms = (runtime: Atom.AtomRuntime<CelloClient, any>, opti
    * The synced state of the workspace asked for. While a switch loads, the synced atom still holds
    * the old workspace's state; this waits instead, so no screen acts on the old workspace's rows.
    */
-  const currentAtom = Atom.make((get): AsyncResult.AsyncResult<Synced, unknown> => {
+  const currentAtom = Atom.make((get): AsyncResult.AsyncResult<Synced, Cause.NoSuchElementError> => {
     const synced = get(syncedAtom)
     const wanted = get(workspaceIdAtom)
     if (AsyncResult.isSuccess(synced) && !followsWorkspace(synced.value, wanted)) return AsyncResult.initial(true)
@@ -131,7 +144,7 @@ export const makeCelloAtoms = (runtime: Atom.AtomRuntime<CelloClient, any>, opti
     return AsyncResult.isSuccess(synced) ? synced.value : null
   }
 
-  const command = <Args, A, E>(spec: CommandSpec<Args, A, E>) =>
+  const commandAtom = <Args, A, E extends CommandError>(spec: CommandSpec<Args, A, E>, report: Report) =>
     runtime.fn(
       (args: Args, get) =>
         Effect.gen(function* () {
@@ -151,14 +164,20 @@ export const makeCelloAtoms = (runtime: Atom.AtomRuntime<CelloClient, any>, opti
             return exit.value.result
           }
           registry.set(pendingAtom, rollback(registry.get(pendingAtom), commandId))
-          if (!Cause.hasInterruptsOnly(exit.cause)) {
-            const error = Cause.squash(exit.cause)
-            if (!spec.quiet?.(error)) options.onError?.(describeError(error, { subject: shown ? spec.subject?.(args, shown) : undefined }), error)
+          const error = Cause.findErrorOption(exit.cause)
+          const quiet = Option.isSome(error) && spec.quiet?.(error.value) === true
+          if (report === "toast" && !quiet && !Cause.hasInterruptsOnly(exit.cause)) {
+            const subject = shown ? spec.subject?.(args, shown) : undefined
+            options.onError?.(describeCause(exit.cause, { subject }), Cause.squash(exit.cause))
           }
           return yield* Effect.failCause(exit.cause)
         }),
       { concurrent: true },
     )
+
+  /** A command's atom, which toasts its failure; its `.inline` twin leaves the failure to the screen that ran it. */
+  const command = <Args, A, E extends CommandError>(spec: CommandSpec<Args, A, E>) =>
+    Object.assign(commandAtom(spec, "toast"), { inline: commandAtom(spec, "inline") })
 
   const taskKey = (args: { readonly id: string }, state: BoardState) => state.tasks[args.id]?.key
 
@@ -171,7 +190,6 @@ export const makeCelloAtoms = (runtime: Atom.AtomRuntime<CelloClient, any>, opti
     createProject: command({
       call: (c, a: { workspaceId: string; name: string; key: string; color?: string; repoPath?: string }, commandId) =>
         c["project.create"]({ commandId, ...a }),
-      quiet: (e) => (e as { _tag?: string })._tag === "KeyTaken",
     }),
     updateProject: command({
       patch: (a: { id: string; name?: string; color?: string; description?: string }) => patches.updateProject(a.id, a),
@@ -347,7 +365,7 @@ export const makeCelloAtoms = (runtime: Atom.AtomRuntime<CelloClient, any>, opti
         const { position: _, ...rest } = a
         return c["status.create"]({ commandId, ...rest })
       },
-      quiet: (e) => (e as { _tag?: string; field?: string })._tag === "Invalid" && (e as { field?: string }).field === "name",
+      quiet: isInvalidName,
     }),
     updateStatus: command({
       patch: (a: {
@@ -371,13 +389,13 @@ export const makeCelloAtoms = (runtime: Atom.AtomRuntime<CelloClient, any>, opti
         const { position: _, ...rest } = a
         return c["status.update"]({ commandId, ...rest })
       },
-      quiet: (e) => (e as { _tag?: string; field?: string })._tag === "Invalid" && (e as { field?: string }).field === "name",
+      quiet: isInvalidName,
     }),
     // No optimistic patch: its tasks' moves and the delete arrive as events, all from one command.
     // Invalid refusals show inline in the delete dialog; NotFound still toasts.
     deleteStatus: command({
       call: (c, a: { id: string; moveTo?: string }, commandId) => c["status.delete"]({ commandId, ...a }),
-      quiet: (e) => (e as { _tag?: string })._tag === "Invalid",
+      quiet: (e) => e._tag === "Invalid",
     }),
     createLabel: command({
       patch: (a: { projectId: string; name: string; color: string; group?: LabelGroup }, { commandId }) => {
@@ -419,21 +437,26 @@ export const makeCelloAtoms = (runtime: Atom.AtomRuntime<CelloClient, any>, opti
    * A value loaded once with `load`, then kept current by `apply` over each batch of events (the same value:
    * no change). `reloadOnSnapshot` loads it again after a fresh snapshot, whose gap no batch covers.
    */
-  const followed = <V>(
-    load: (client: Client, get: Atom.AtomContext) => Effect.Effect<V, unknown>,
+  const followed = <V, E>(
+    load: (client: Client, get: Atom.AtomContext) => Effect.Effect<V, E>,
     apply: (value: V, events: ReadonlyArray<CelloEvent>, synced: Synced) => V,
     options: { readonly reloadOnSnapshot?: boolean } = {},
   ) =>
     runtime.atom((get) => {
       if (options.reloadOnSnapshot) get(epochAtom)
-      // Listen before `load` starts: a batch that arrives while it runs waits here, then goes through
-      // `apply`, which skips what the loaded value already has. Listening after would lose it.
-      const changes = Effect.runSync(Queue.unbounded<Synced>())
-      get.subscribe(syncedAtom, (synced) => {
-        if (AsyncResult.isSuccess(synced)) Queue.offerUnsafe(changes, synced.value)
-      })
       return Stream.unwrap(
         Effect.gen(function* () {
+          // Listen before `load` starts: a batch that arrives while it runs waits here, then goes through
+          // `apply`, which skips what the loaded value already has. Listening after would lose it. Both
+          // end with the stream, so a failed `load` leaves nothing queueing batches for nobody.
+          const changes = yield* Effect.acquireRelease(Queue.unbounded<Synced>(), Queue.shutdown)
+          yield* Effect.acquireRelease(
+            Effect.sync(() =>
+              get.registry.subscribe(syncedAtom, (synced) => {
+                if (AsyncResult.isSuccess(synced)) Queue.offerUnsafe(changes, synced.value)
+              })),
+            (cancel) => Effect.sync(cancel),
+          )
           const first = yield* load(yield* CelloClient, get)
           return Stream.concat(
             Stream.make(first),
@@ -463,7 +486,7 @@ export const makeCelloAtoms = (runtime: Atom.AtomRuntime<CelloClient, any>, opti
    * a fresh snapshot.
    */
   const activityFamily = Atom.family((query: ActivityQuery) =>
-    followed<ActivityFeed>(
+    followed(
       (c, get) => activityInput(get, query).pipe(Effect.flatMap((input) => c["activity.list"](input)), Effect.map(feedOf)),
       (feed, events, synced) => {
         const project = projectByKey(synced.state, query.project)
@@ -484,7 +507,7 @@ export const makeCelloAtoms = (runtime: Atom.AtomRuntime<CelloClient, any>, opti
 
   /** A task's comments. */
   const commentsFamily = Atom.family((taskId: string) =>
-    followed<ReadonlyArray<Comment>>((c) => c["comment.list"]({ taskId }), (list, events) => applyCommentEvents(list, taskId, events)))
+    followed((c) => c["comment.list"]({ taskId }), (list, events) => applyCommentEvents(list, taskId, events)))
 
   /**
    * The server's version of one task. It changes only when that task does, and an optimistic edit
@@ -567,7 +590,7 @@ export const makeCelloAtoms = (runtime: Atom.AtomRuntime<CelloClient, any>, opti
           project: { key: page.slice(0, slash) },
           slug: page.slice(slash + 1),
           ...(pinned === undefined ? {} : { version: pinned }),
-        })) as Document
+        }))
       })
     }))
 
@@ -578,7 +601,7 @@ export const makeCelloAtoms = (runtime: Atom.AtomRuntime<CelloClient, any>, opti
       return Effect.gen(function* () {
         void version
         const client = yield* CelloClient
-        return (yield* client["document.history"]({ id: documentId })) as ReadonlyArray<DocumentVersion>
+        return (yield* client["document.history"]({ id: documentId }))
       })
     }))
 
@@ -589,7 +612,7 @@ export const makeCelloAtoms = (runtime: Atom.AtomRuntime<CelloClient, any>, opti
    */
   const searchFamily = Atom.family((key: string) =>
     runtime.atom(Effect.gen(function* () {
-      const { query, workspaceId, limit } = JSON.parse(key) as { query: string; workspaceId: string | null; limit: number }
+      const { query, workspaceId, limit } = decodeSearchKey(key)
       if (query.trim() === "" || workspaceId === null) return { query, terms: [], key: null, jump: null, groups: [] } satisfies SearchResults
       return yield* (yield* CelloClient)["search.query"]({ query, workspaceId, limit })
     })))

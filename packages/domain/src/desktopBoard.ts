@@ -2,6 +2,7 @@
 // main process keeps it (apps/desktop/src/server/board.ts, in board.json in the app's state folder, never in a
 // board's data folder) and sends this state to the board; the board sends a switch back, which main checks
 // field by field here and then again for what the folder and port may be.
+import { isRecord } from "./record.ts"
 
 /** What the board's Settings shows. */
 export interface DesktopBoardState {
@@ -30,8 +31,8 @@ export interface DesktopBoardState {
 export type DesktopBoardCommand = { readonly kind: "switch"; readonly dataDir: string; readonly port: number }
 
 export const parseDesktopBoardCommand = (value: unknown): DesktopBoardCommand | null => {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return null
-  const raw = value as Record<string, unknown>
-  if (raw["kind"] !== "switch" || typeof raw["dataDir"] !== "string" || typeof raw["port"] !== "number") return null
-  return { kind: "switch", dataDir: raw["dataDir"], port: raw["port"] }
+  if (!isRecord(value)) return null
+  const { kind, dataDir, port } = value
+  if (kind !== "switch" || typeof dataDir !== "string" || typeof port !== "number") return null
+  return { kind, dataDir, port }
 }

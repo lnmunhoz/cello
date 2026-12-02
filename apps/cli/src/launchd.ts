@@ -9,6 +9,7 @@
 import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
+import { errorCode } from "@cello/host/field"
 import { isAlive } from "@cello/server/process/isAlive"
 import { DEFAULT_PORT, homeOf, type LockInfo, lockPath, readLock } from "@cello/host/serverLock"
 import {
@@ -173,7 +174,7 @@ const stopServer = (pid: number) =>
     try {
       process.kill(pid, "SIGTERM")
     } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code
+      const code = errorCode(error)
       return yield* fail(
         code === "EPERM"
           ? `Not allowed to stop pid ${pid} (it belongs to another user). Stop it yourself, then install again.`
@@ -350,7 +351,7 @@ export const restartService = <R>(serverBuild: ServerBuild<R>) =>
     const deadline = Date.now() + waitMs
     for (;;) {
       const now = yield* jobState(bin, env)
-      if (now?.pid != null && now.pid !== job.pid && (yield* serverBuild(port)) !== null) return { program: installed.program, pid: now.pid, port }
+      if (now !== null && now.pid !== null && now.pid !== job.pid && (yield* serverBuild(port)) !== null) return { program: installed.program, pid: now.pid, port }
       if (Date.now() > deadline) return yield* fail(restartTimeoutText(port, waitMs / 1000))
       yield* Effect.sleep(STEP)
     }

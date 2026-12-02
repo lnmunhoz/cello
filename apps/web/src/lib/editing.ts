@@ -30,15 +30,17 @@ export const SAVES_ON_BLUR = { "data-saves-on-blur": "" } as const
 export interface DraftField extends FieldLike {
   readonly value: string
   readonly savesOnBlur: boolean
+  /** `aria-hidden="true"`: a field nobody types in, like the one a Select, Checkbox or Switch keeps its value in for forms. */
+  readonly ariaHidden?: boolean
 }
 
 /** Whether any of these fields holds text that isn't saved: a comment being written, a new label's name typed and left. */
 export const holdsDraft = (fields: ReadonlyArray<DraftField>): boolean =>
-  fields.some((f) => isTextEntry(f) && !f.savesOnBlur && f.value.trim() !== "")
+  fields.some((f) => isTextEntry(f) && !f.savesOnBlur && !f.ariaHidden && f.value.trim() !== "")
 
 /** Typing in a field, a dialog open (a new project, a send-back note), or unsaved text in a field. */
 export const isEditing = (doc: Document = document): boolean =>
-  isTextEntry(doc.activeElement as (Element & FieldLike) | null) ||
+  isTextEntry(doc.activeElement) ||
   doc.querySelector('[role="dialog"], [role="alertdialog"]') !== null ||
   holdsDraft(
     [...doc.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")].map((f) => ({
@@ -48,5 +50,6 @@ export const isEditing = (doc: Document = document): boolean =>
       disabled: f.disabled,
       value: f.value,
       savesOnBlur: f.hasAttribute("data-saves-on-blur"),
+      ariaHidden: f.getAttribute("aria-hidden") === "true",
     })),
   )

@@ -7,6 +7,7 @@
 //
 // Every SDK call can fail (a deleted transcript, a claude that exits): each becomes an `error` event with a short
 // sentence of ours, never claude's own error text, which can carry its stderr and an apiKeyHelper's output.
+import { messageOf } from "@cello/domain/error"
 import * as fs from "node:fs"
 import { CelloClient } from "@cello/client/client"
 import type { BoardState } from "@cello/client/sync/applyEvents"
@@ -24,7 +25,7 @@ import * as Exit from "effect/Exit"
 import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
 import * as Stream from "effect/Stream"
-import { TaskActions } from "../actions/TaskActions.ts"
+import type { TaskActions } from "../actions/TaskActions.ts"
 import { boardContext, type ChatScope } from "./boardContext.ts"
 import { type CanUseTool, type ChatQuery, ClaudeQuery, type Options, type QueryOptions, type SDKMessage, type SDKUserMessage } from "./ClaudeQuery.ts"
 import { claudeEnv } from "./env.ts"
@@ -32,7 +33,7 @@ import { appliesAtOnce, approvalBook, CANCELLED, cardQueue, CLOSED, toolPolicy, 
 import { type Preview, previewOf } from "./preview.ts"
 import { SYSTEM_PROMPT } from "./prompt.ts"
 import { chatFolder, itemsOf, seedText, threadsOf, threadTitle } from "./threads.ts"
-import { type ChatTool, readTools, startSummary, toolErrorText, ToolProblem, type WriteResult } from "./tools.ts"
+import { type ChatTool, readTools, startSummary, stringField, toolErrorText, ToolProblem, type WriteResult } from "./tools.ts"
 import { keptInput, limitsFor, parseWriteInput, type WriteInput, writeTools } from "./writeTools.ts"
 
 type Env = Readonly<Record<string, string | undefined>>
@@ -121,7 +122,7 @@ export const lockdownBreach = (init: {
 
 /** A short reason for a claude that failed, never its error text: "exited with code 1", else "stopped". */
 export const shortReason = (error: unknown): string => {
-  const code = /exited with code (\d+)/.exec(error instanceof Error ? error.message : String(error))?.[1]
+  const code = /exited with code (\d+)/.exec(messageOf(error))?.[1]
   return code === undefined ? "stopped unexpectedly" : `exited with code ${code}`
 }
 
@@ -143,7 +144,7 @@ export interface ChatConfig {
   readonly timeZone: string
 }
 
-class BoardUnreachable extends Data.TaggedError("BoardUnreachable")<{}> {}
+class BoardUnreachable extends Data.TaggedError("BoardUnreachable") {}
 
 /** An SDK call that failed; `message` is the panel's sentence, `cause` goes to the log only. */
 class SdkFailed extends Data.TaggedError("SdkFailed")<{ readonly message: string; readonly cause: unknown }> {}
@@ -162,7 +163,11 @@ const inbox = () => {
       const next = pending.shift()
       if (next) yield next
       else if (ended) return
-      else await new Promise<void>((resolve) => (wake = resolve))
+      else {
+        await new Promise<void>((resolve) => {
+          wake = resolve
+        })
+      }
     }
   }
   return {
@@ -215,7 +220,7 @@ const STATUS_TEXT = {
 const otherError = (message: string): ChatEvent => ({ kind: "error", error: "other", message, resetsAt: null })
 
 const textOf = (content: unknown): string =>
-  typeof content === "string" ? content : Array.isArray(content) ? content.map((b) => (b as { text?: string }).text ?? "").join("") : ""
+  typeof content === "string" ? content : Array.isArray(content) ? content.map((b) => stringField(b, "text") ?? "").join("") : ""
 
 export class ChatAgent extends Context.Service<ChatAgent, {
   readonly status: () => Effect.Effect<void>
@@ -320,7 +325,7 @@ export class ChatAgent extends Context.Service<ChatAgent, {
        * it is when the card reaches the front) the card approves itself with every row, on the same path, so the
        * handler's checks and the queue's order hold.
        */
-      const approve = async (tool: WriteTool, raw: Record<string, unknown>, toolUseId: string, signal: AbortSignal) => {
+      const approve = async (tool: WriteTool, raw: unknown, toolUseId: string, signal: AbortSignal) => {
         const parsed = parseWriteInput(tool, raw)
         if ("problem" in parsed) return { behavior: "deny" as const, message: parsed.problem }
         const turnSignal = turn?.aborts.signal
@@ -337,7 +342,7 @@ export class ChatAgent extends Context.Service<ChatAgent, {
         const input = keptInput(tool, (preview as Preview).input, answer.kept)
         const unchecked = rows.filter((r) => !answer.kept.includes(r.index)).map((r) => r.key ?? r.title)
         book.record(toolUseId, { tool, input, baseId: `chat:${sessionId}:${toolUseId}`, versions, unchecked, ...(turnSignal ? { signal: turnSignal } : {}) })
-        return { behavior: "allow" as const, updatedInput: input as Record<string, unknown> }
+        return { behavior: "allow" as const, updatedInput: input }
       }
 
       const canUseTool: CanUseTool = async (toolName, input, options) => {
@@ -358,7 +363,7 @@ export class ChatAgent extends Context.Service<ChatAgent, {
         )
 
       /** A session the SDK says isn't there: deleting or renaming it is then already done. */
-      const gone = (e: SdkFailed) => /not found/i.test(e.cause instanceof Error ? e.cause.message : String(e.cause))
+      const gone = (e: SdkFailed) => /not found/i.test(messageOf(e.cause))
       const unlessGone = <R>(effect: Effect.Effect<void, SdkFailed, R>) => Effect.catchIf(effect, gone, () => Effect.void)
 
       /** A failed SDK call ends the command with its sentence on the panel. */
@@ -456,7 +461,7 @@ export class ChatAgent extends Context.Service<ChatAgent, {
             for (const block of m.message.content) {
               if (block.type !== "tool_use") continue
               const tool = block.name.replace(/^mcp__cello__/, "")
-              const summary = startSummary(tool, (block.input ?? {}) as Record<string, unknown>)
+              const summary = startSummary(tool, block.input)
               if (!results.has(block.id)) results.set(block.id, { summary })
               emit({ kind: "toolStarted", toolUseId: block.id, tool, summary })
             }
@@ -488,6 +493,9 @@ export class ChatAgent extends Context.Service<ChatAgent, {
           case "result":
             // A "success" can still be an error (is_error): it ends the turn as one, and keeps the seed.
             return endTurn(handle, m.subtype === "success" && m.is_error ? "error_during_execution" : m.subtype)
+          // The rest (sign-in status, progress, suggestions, resets) change nothing on the panel.
+          default:
+            return
         }
       }
 

@@ -3,7 +3,7 @@
 
 /** A value made safe inside a double-quoted CSS string: backslashes, quotes and line breaks escaped. */
 export const cssString = (value: string): string =>
-  value.replace(/[\\"\n\r\f]/g, (c) => (c === "\\" ? "\\\\" : c === '"' ? '\\"' : c === "\n" ? "\\a " : c === "\r" ? "\\d " : "\\c "))
+  value.replaceAll(/[\\"\n\r\f]/g, (c) => (c === "\\" ? String.raw`\\` : c === '"' ? String.raw`\"` : c === "\n" ? String.raw`\a ` : c === "\r" ? String.raw`\d ` : String.raw`\c `))
 
 /**
  * The rules for cards waiting on a step: hidden at their new slot (`queued`), or keeping the space a

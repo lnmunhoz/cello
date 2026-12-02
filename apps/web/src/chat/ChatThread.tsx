@@ -3,16 +3,20 @@
 // outcomes, write rows with live task links, streaming markdown, inline error notice, and expired view.
 import type { ChatCommand, ChatState } from "@cello/domain/chat"
 import {
+  Button,
+  Collapsible,
+  CollapsibleChevron,
+  CollapsiblePanel,
+  CollapsibleTrigger,
   createScrollAreaController,
   ScrollArea,
   ScrollAreaContent,
   ScrollAreaScrollToEnd,
   ScrollAreaViewport,
-} from "@ui-sdk/react/scroll-area"
-import { ArrowRightLeftIcon, ChevronDownIcon, ChevronRightIcon, ListIcon, PlusIcon, SearchIcon } from "lucide-react"
+} from "@cello/ui"
+import { ArrowRightLeftIcon, ListIcon, PlusIcon, SearchIcon } from "lucide-react"
 import { useEffect, useState } from "react"
-import { Button } from "../components/ui/Button.tsx"
-import { Markdown } from "../components/ui/Markdown.tsx"
+import { Markdown } from "../markdown/Markdown.tsx"
 import { ErrorNotice } from "./ChatStatusViews.tsx"
 import { ApprovalCard, DecidedCardRow } from "./ApprovalCard.tsx"
 import { ChatMark } from "./ChatMark.tsx"
@@ -70,7 +74,6 @@ export function ChatThread({
   }, [controller, scrollTrigger])
 
   const centered = layout === "centered"
-  const innerClass = centered ? "mx-auto flex min-h-full w-full max-w-[700px] flex-col justify-end gap-3.5 px-6 pt-5 pb-3" : "flex min-h-full flex-col justify-end gap-3.5 px-4 pt-4 pb-2"
 
   const showError = state.error !== null && state.error.error !== "child-exited"
   if (state.mode === "expired") {
@@ -137,16 +140,15 @@ export function ChatThread({
     !(lastBlock?.kind === "write" && lastBlock.tool.ok === null)
 
   return (
-    <ScrollArea stickToEnd controller={controller} className="relative flex min-h-0 flex-1 flex-col">
+    <ScrollArea stickToEnd controller={controller}>
       <ScrollAreaViewport
         role="log"
         aria-label="Chat messages"
         aria-live="polite"
         data-chat-stream=""
         data-chat-layout={layout}
-        className="min-h-0 flex-1 overflow-y-auto outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
       >
-        <ScrollAreaContent className={innerClass}>
+        <ScrollAreaContent layout={centered ? "streamPage" : "stream"}>
           {blocks.map((block, index) => {
             const fresh = index >= settledCount
             switch (block.kind) {
@@ -181,6 +183,7 @@ export function ChatThread({
                   </div>
                 )
             }
+            return block satisfies never
           })}
 
           {state.openCard !== null ? (
@@ -209,37 +212,31 @@ export function ChatThread({
           ) : null}
         </ScrollAreaContent>
       </ScrollAreaViewport>
-      <div className="pointer-events-none absolute right-3 bottom-2 z-10">
-        <ScrollAreaScrollToEnd aria-label="Scroll to latest" render={<Button variant="scrollToEnd" size="iconPill" />}>
-          <ChevronDownIcon aria-hidden className="size-4" />
-        </ScrollAreaScrollToEnd>
-      </div>
+      <ScrollAreaScrollToEnd aria-label="Scroll to latest" />
     </ScrollArea>
   )
 }
 
 function ReadsRow({ tools, fresh }: { readonly tools: ReadonlyArray<ToolItem>; readonly fresh: boolean }) {
-  const [open, setOpen] = useState(false)
   const label = readsSummary(tools)
   return (
     <div data-chat-reads="" className={`-mx-1.5 flex flex-col ${fresh ? "chat-enter" : ""}`}>
-      <Button variant="disclosure" size="rowSm" aria-expanded={open} onClick={() => setOpen((was) => !was)}>
-        <SearchIcon aria-hidden className="size-3 shrink-0 text-faint" />
-        <span className="min-w-0 flex-1 truncate text-left">{label}</span>
-        <ChevronRightIcon
-          aria-hidden
-          className={`size-3 shrink-0 text-faint transition-transform duration-(--motion-fast) ease-motion-out ${open ? "rotate-90" : ""}`}
-        />
-      </Button>
-      {open ? (
-        <ol className="mt-0.5 flex flex-col gap-0.5 pr-1.5 pl-6 text-xs text-muted" data-chat-reads-list="">
-          {tools.map((tool) => (
-            <li key={tool.toolUseId} className={`truncate ${tool.ok === false ? "text-danger" : ""}`}>
-              {tool.summary || tool.tool}
-            </li>
-          ))}
-        </ol>
-      ) : null}
+      <Collapsible>
+        <CollapsibleTrigger variant="stream">
+          <SearchIcon aria-hidden className="size-3 shrink-0 text-faint" />
+          <span className="min-w-0 flex-1 truncate text-left">{label}</span>
+          <CollapsibleChevron size="sm" />
+        </CollapsibleTrigger>
+        <CollapsiblePanel>
+          <ol className="mt-0.5 flex flex-col gap-0.5 pr-1.5 pl-6 text-xs text-muted" data-chat-reads-list="">
+            {tools.map((tool) => (
+              <li key={tool.toolUseId} className={`truncate ${tool.ok === false ? "text-danger" : ""}`}>
+                {tool.summary || tool.tool}
+              </li>
+            ))}
+          </ol>
+        </CollapsiblePanel>
+      </Collapsible>
     </div>
   )
 }

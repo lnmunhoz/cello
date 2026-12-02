@@ -1,13 +1,67 @@
 // Every error a command can end with, as one sentence that says what to do next. One table, keyed
 // by error tag; commands fail with CliFailure carrying that sentence.
+import { messageOf } from "@cello/domain/error"
+import type { HumanOnly, Invalid, KeyTaken, NotFound, VersionConflict } from "@cello/contract/errors"
 import type { Endpoint } from "@cello/host/endpoint"
 import { serverUrl } from "@cello/host/serverLock"
+import type { BackupDamaged, BackupFailed, BackupNotFound, BackupTooNew, NothingToBackUp, RestoreBlocked, RestoreFailed } from "@cello/server/backup/offline"
+import type { ServerAlreadyRunning } from "@cello/server/server/ServerLock"
 import * as Data from "effect/Data"
+import * as Predicate from "effect/Predicate"
 
 /** A command's failure, already explained. `cello` prints the message to stderr and exits 1. */
 export class CliFailure extends Data.TaggedError("CliFailure")<{ readonly message: string }> {}
 
-type Tagged = { readonly _tag?: unknown } & Record<string, any>
+export const isCliFailure = (error: unknown): error is CliFailure => Predicate.isTagged(error, "CliFailure")
+
+/** What `explain` reads of a lost connection: effect's RpcClientError, or an upload's failure wrapped as one (cli.ts). */
+interface ConnectionLost {
+  readonly _tag: "RpcClientError"
+  readonly reason?: { readonly _tag?: string; readonly cause?: unknown }
+}
+
+/** Every error `explain` has a sentence for. */
+type Explained =
+  | NotFound
+  | Invalid
+  | KeyTaken
+  | VersionConflict
+  | HumanOnly
+  | ConnectionLost
+  | RestoreBlocked
+  | RestoreFailed
+  | BackupFailed
+  | ServerAlreadyRunning
+  | BackupNotFound
+  | BackupTooNew
+  | BackupDamaged
+  | NothingToBackUp
+  | CliFailure
+
+const EXPLAINED: ReadonlySet<string> = new Set<Explained["_tag"]>([
+  "NotFound",
+  "Invalid",
+  "KeyTaken",
+  "VersionConflict",
+  "HumanOnly",
+  "RpcClientError",
+  "RestoreBlocked",
+  "RestoreFailed",
+  "BackupFailed",
+  "ServerAlreadyRunning",
+  "BackupNotFound",
+  "BackupTooNew",
+  "BackupDamaged",
+  "NothingToBackUp",
+  "CliFailure",
+])
+
+const isExplained = (error: unknown): error is Explained =>
+  Predicate.hasProperty(error, "_tag") && typeof error._tag === "string" && EXPLAINED.has(error._tag)
+
+/** The message of a WebSocket's failure, when it has one. */
+const socketMessage = (cause: unknown): string | null =>
+  Predicate.hasProperty(cause, "message") && typeof cause.message === "string" && cause.message !== "" ? cause.message : null
 
 export interface Where {
   /** The board this run talks to. */
@@ -16,7 +70,8 @@ export interface Where {
 }
 
 export const explain = (error: unknown, where: Where): string => {
-  const e = (typeof error === "object" && error !== null ? error : {}) as Tagged
+  if (!isExplained(error)) return `Something went wrong: ${messageOf(error)}`
+  const e = error
   const { endpoint } = where
   const port = endpoint.kind === "local" ? endpoint.port : null
   switch (e._tag) {
@@ -47,7 +102,7 @@ export const explain = (error: unknown, where: Where): string => {
       return `Only ${e.human} can ${e.action}.`
     case "RpcClientError":
       // Connected, then cut off: the server stopped mid-command, and a write it had started still commits.
-      if (["SocketCloseError", "SocketReadError", "SocketWriteError"].includes(e.reason?._tag)) {
+      if (["SocketCloseError", "SocketReadError", "SocketWriteError"].includes(e.reason?._tag ?? "")) {
         return `${port === null ? `The board at ${endpoint.httpUrl}` : `Cello on 127.0.0.1:${port}`} closed the connection before answering; ` +
           "it may have stopped or restarted. If this command changes something, the change may have gone through: check (for example " +
           "with `cello task get`) before running it again, because a rerun is a new command."
@@ -55,8 +110,8 @@ export const explain = (error: unknown, where: Where): string => {
       if (port === null) {
         // A refused token, a TLS failure and a box that's down all fail the WebSocket's opening.
         // Bun's ErrorEvent: "WebSocket connection to '<url>' failed: Expected 101 status code: 401".
-        const message = e.reason?.cause?.message
-        const cause = typeof message === "string" && message !== "" ? ` (${message.replace(/^WebSocket connection to .* failed: /, "")})` : ""
+        const message = socketMessage(e.reason?.cause)
+        const cause = message === null ? "" : ` (${message.replace(/^WebSocket connection to .* failed: /, "")})`
         return `Can't reach the board at ${endpoint.httpUrl}${cause}. Check that the box is up and on your tailnet, ` +
           "and that the token is right: `cello remote status`."
       }
@@ -97,9 +152,8 @@ export const explain = (error: unknown, where: Where): string => {
     case "NothingToBackUp":
       return `There's no Cello database in ${e.dataDir} yet, so there's nothing to back up.`
     case "CliFailure":
-      return String(e.message)
+      return e.message
   }
-  return `Something went wrong: ${error instanceof Error ? error.message : String(error)}`
 }
 
 /**

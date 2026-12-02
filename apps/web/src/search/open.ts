@@ -2,6 +2,7 @@
 // empty. Pure, so the rules are tested without a browser.
 import type { SearchHit } from "@cello/contract/search"
 import { parseTaskKey } from "@cello/domain/taskKey"
+import * as Predicate from "effect/Predicate"
 
 export type Target =
   /**
@@ -67,11 +68,11 @@ export const withRecent = (list: ReadonlyArray<RecentItem>, item: RecentItem): R
   [item, ...list.filter((other) => idOf(other) !== idOf(item))].slice(0, MAX_RECENT)
 
 const isRecent = (value: unknown): value is RecentItem => {
-  if (typeof value !== "object" || value === null) return false
-  const v = value as Record<string, unknown>
-  if (v["kind"] === "task") return typeof v["key"] === "string"
-  if (v["kind"] === "document") return typeof v["projectKey"] === "string" && typeof v["slug"] === "string"
-  if (v["kind"] === "project") return typeof v["projectKey"] === "string"
+  const has = (key: string) => Predicate.hasProperty(value, key) && typeof value[key] === "string"
+  if (!Predicate.hasProperty(value, "kind")) return false
+  if (value.kind === "task") return has("key")
+  if (value.kind === "document") return has("projectKey") && has("slug")
+  if (value.kind === "project") return has("projectKey")
   return false
 }
 

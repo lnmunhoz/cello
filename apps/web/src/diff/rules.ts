@@ -1,7 +1,10 @@
 // The diff view's own rules (CEL-173), pure so they are tested here and the components only draw them.
+import * as Schema from "effect/Schema"
 
 /** How a diff shows: one column of lines, old and new side by side, or the file's own text. */
-export type DiffMode = "unified" | "split" | "raw"
+const DiffMode = Schema.Literals(["unified", "split", "raw"])
+export type DiffMode = typeof DiffMode.Type
+export const isDiffMode = Schema.is(DiffMode)
 
 /**
  * The view width (px) from which Split is offered. Each half then has 360 px, which after its line-number
@@ -26,7 +29,7 @@ export const formatCount = (n: number): string => n.toLocaleString("en-US")
 export const INLINE_SHOW_AS_MIN_WIDTH = 360
 
 /** What the summary row of a diff inside a comment or page offers at this width (Copy is always there). */
-export const inlineControls = (width: number): { showAs: boolean; split: boolean } => ({ showAs: width >= INLINE_SHOW_AS_MIN_WIDTH, split: canSplit(width) })
+export const inlineControls = (width: number) => ({ showAs: width >= INLINE_SHOW_AS_MIN_WIDTH, split: canSplit(width) })
 
 /**
  * The summary row's three pieces: "6 files changed", "+42" and "−17" (a real minus sign), the last two

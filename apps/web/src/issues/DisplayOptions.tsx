@@ -1,11 +1,8 @@
 import { ORDERING_LABELS, ORDERINGS, parseOrdering } from "@cello/client/sync/ordering"
+import { Popover, PopoverContent, PopoverTrigger, SegmentedControl, SegmentedControlItem, Select, Switch } from "@cello/ui"
 import { useNavigate, useSearch } from "@tanstack/react-router"
 import { KanbanIcon, ListIcon, SlidersHorizontalIcon } from "lucide-react"
 import type { ReactNode } from "react"
-import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/Popover.tsx"
-import { SegmentedControl, SegmentedControlItem } from "../components/ui/SegmentedControl.tsx"
-import { Select } from "../components/ui/Select.tsx"
-import { Switch } from "../components/ui/Switch.tsx"
 import { showAgentCursors, useAgentCursorsShown } from "../board/cursors/settings.ts"
 import { showCardMilestone, useCardMilestone } from "../board/cardMilestone.ts"
 import { groupingOf, groupSearch, layoutOf, searchFor, type Layout } from "./layout.ts"
@@ -29,7 +26,7 @@ export function DisplayOptions() {
 
   return (
     <DisplayMenu note={ordering === "manual" ? null : ORDERING_LABELS[ordering]}>
-      <SegmentedControl aria-label="Layout" value={layout} onValueChange={(value) => value && pickLayout(value as Layout)}>
+      <SegmentedControl aria-label="Layout" value={layout} onValueChange={(value) => value && pickLayout(value === "list" ? "list" : "board")}>
         <SegmentedControlItem value="list">
           <ListIcon aria-hidden className="size-3.5" />
           List

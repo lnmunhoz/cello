@@ -26,7 +26,7 @@ export interface Slot {
 export const closeHole = (holes: ReadonlyArray<Hole>, id: number): Hole[] => {
   const closed = holes.find((h) => h.id === id)
   if (!closed) return [...holes]
-  return holes.filter((h) => h.id !== id).map((h) => (h.after === closed.card && h.statusId === closed.statusId ? { ...h, after: closed.after } : h))
+  return holes.flatMap((h) => (h.id === id ? [] : [h.after === closed.card && h.statusId === closed.statusId ? { ...h, after: closed.after } : h]))
 }
 
 /** A column's cards with its holes put back after the card each one followed. */

@@ -3,16 +3,15 @@
 // outdated, cannot-start), live conversation with threads, read-only/expired threads, and stopped bar.
 import { projectsOf } from "@cello/client/sync/selectors"
 import { formatTaskKey } from "@cello/domain/taskKey"
+import { Button, ResizeHandle, type WidthRule } from "@cello/ui"
+import { useAtomMount } from "@effect/atom-react"
 import { useNavigate, useParams } from "@tanstack/react-router"
 import { Maximize2Icon, PanelLeftIcon, PanelRightIcon, SquarePenIcon, XIcon } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
-import { Button } from "../components/ui/Button.tsx"
-import { ResizeHandle } from "../components/ui/ResizeHandle.tsx"
 import { useBoard, useWorkspaceId } from "../lib/hooks.ts"
-import type { WidthRule } from "../lib/resize.ts"
 import { useViewerItem } from "../viewer/store.ts"
 import { viewerTaskOf } from "../viewer/viewer.ts"
-import { chatCommand, useDesktopChat } from "./chatAtom.ts"
+import { chatAtom, chatCommand, useDesktopChat } from "./chatAtom.ts"
 import { ChatComposer } from "./ChatComposer.tsx"
 import { ChatMark } from "./ChatMark.tsx"
 import {
@@ -33,7 +32,11 @@ import {
   syncPickedProject,
   type ChatSide,
 } from "./panelState.ts"
+import { panelThreadsAtom } from "./homeFlow.ts"
 import { ThreadsMenu } from "./ThreadsMenu.tsx"
+import { isNode } from "../lib/dom.ts"
+
+const panelThreads = panelThreadsAtom(chatAtom, chatCommand)
 
 export function ChatPanel({
   routeProjectKey,
@@ -61,11 +64,13 @@ export function ChatPanel({
   readonly onClose: () => void
 }) {
   const store = useDesktopChat()
+  // Refresh threads when the panel opens or becomes ready.
+  useAtomMount(panelThreads)
   const board = useBoard()
   const workspaceId = useWorkspaceId()
   const viewerItem = useViewerItem()
   const navigate = useNavigate()
-  const params = useParams({ strict: false }) as { projectKey?: string; number?: string }
+  const params = useParams({ strict: false })
   const [draft, setDraft] = useState("")
   const [scrollTrigger, setScrollTrigger] = useState(0)
   // Default to the board page's project; reset only when the route's project key changes (case-insensitively).
@@ -101,24 +106,21 @@ export function ChatPanel({
   const isInitialChecking = isChatInitialChecking(store)
   const isUnavailable = status === "off" || SETUP_STATUSES.has(status) || isInitialChecking
 
-  // Refresh threads when the panel opens or becomes ready.
-  useEffect(() => {
-    if (status === "ready") chatCommand({ kind: "listThreads" })
-  }, [status])
-
-  // Focus the composer when opening an empty ready thread or starting a new chat.
+  // Focus the composer when opening an empty ready thread or starting a new chat. An effect: focus is the DOM's, and
+  // the composer's textarea exists only once this has rendered.
   const emptyLive = !isUnavailable && status === "ready" && chat?.mode === "live" && chat.items.length === 0 && pendingSend === null
   useEffect(() => {
     if (emptyLive) textareaRef.current?.focus({ preventScroll: true })
   }, [emptyLive, chat?.sessionId])
 
   // Esc stops a running turn only when focus is inside the chat panel or on body with nothing else open.
-  // Bubble phase so viewer, dialogs, popups, open rows, task panel and keyboard card moves always win first.
+  // Bubble phase so viewer, dialogs, popups, open rows, task panel and keyboard card moves always win first. An effect:
+  // it listens on the window, for as long as a turn runs.
   useEffect(() => {
     if (!running) return
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return
-      const target = e.target instanceof Node ? e.target : null
+      const target = isNode(e.target) ? e.target : null
       if (!chatTakesEscape(target, panelRef.current, document)) return
       e.preventDefault()
       e.stopPropagation()
@@ -220,17 +222,17 @@ export function ChatPanel({
               onDeleteThread={(sessionId) => chatCommand({ kind: "deleteThread", sessionId })}
               onAllThreads={() => void navigate({ to: "/chat", search: { project: fullProjectKey } })}
             />
-            <Button variant="ghost" size="icon" aria-label="New chat" title="New chat" onClick={() => handleNewChat()}>
+            <Button variant="ghost" size="icon" aria-label="New chat" tooltip="New chat" onClick={() => handleNewChat()}>
               <SquarePenIcon className="size-3.5" />
             </Button>
-            <Button variant="ghost" size="icon" aria-label="Open full" title="Open full" onClick={handleOpenFull}>
+            <Button variant="ghost" size="icon" aria-label="Open full" tooltip="Open full" onClick={handleOpenFull}>
               <Maximize2Icon className="size-3.5" />
             </Button>
             <Button
               variant="ghost"
               size="icon"
               aria-label={`Move chat to the ${otherSide(side)}`}
-              title={`Move chat to the ${otherSide(side)}`}
+              tooltip={`Move chat to the ${otherSide(side)}`}
               data-chat-move-side={otherSide(side)}
               onClick={() => setChatSide(otherSide(side))}
             >
@@ -240,7 +242,7 @@ export function ChatPanel({
         ) : (
           <span className="flex-1" />
         )}
-        <Button variant="ghost" size="icon" aria-label="Close chat" title="Close" onClick={onClose}>
+        <Button variant="ghost" size="icon" aria-label="Close chat" tooltip="Close" onClick={onClose}>
           <XIcon className="size-3.5" />
         </Button>
       </header>

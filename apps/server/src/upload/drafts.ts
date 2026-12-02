@@ -14,16 +14,16 @@ import * as Effect from "effect/Effect"
 import type * as SqlClient from "effect/sql/SqlClient"
 import { newId } from "../persistence/ids.ts"
 import { toAttachment } from "../persistence/rows.ts"
-import * as AssetStore from "../attachment/AssetStore.ts"
+import type * as AssetStore from "../attachment/AssetStore.ts"
 
 /** The image types the human can paste. */
-export const UPLOAD_TYPES: Readonly<Record<string, string>> = {
-  ".png": "image/png",
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-  ".gif": "image/gif",
-  ".webp": "image/webp",
-}
+export const UPLOAD_TYPES: ReadonlyMap<string, string> = new Map([
+  [".png", "image/png"],
+  [".jpg", "image/jpeg"],
+  [".jpeg", "image/jpeg"],
+  [".gif", "image/gif"],
+  [".webp", "image/webp"],
+])
 export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 /** How long a screenshot pasted into a comment box and never sent is kept: the box keeps its draft across reloads. */
 export const COMMENT_DRAFT_TTL_MS = 7 * 24 * 60 * 60 * 1000
@@ -67,7 +67,7 @@ export const make = (sql: Sql, assets: AssetStore.AssetStore["Service"], human: 
       if (caller.source !== null) return yield* new HumanOnly({ action, human: human.name })
       const name = path.basename(upload.name)
       const ext = path.extname(name).toLowerCase()
-      const mime = UPLOAD_TYPES[ext]
+      const mime = UPLOAD_TYPES.get(ext)
       if (mime === undefined) return yield* new Invalid({ field: "file", reason: `${name} isn't a PNG, JPEG, GIF or WebP image` })
       if (upload.bytes.byteLength > MAX_UPLOAD_BYTES) {
         return yield* new Invalid({ field: "file", reason: `${name} is over ${megabytes(MAX_UPLOAD_BYTES)}` })

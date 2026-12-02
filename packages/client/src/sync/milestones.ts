@@ -6,8 +6,13 @@ import type { BoardState } from "./applyEvents.ts"
 import { listGroups, type ListGroup } from "./list.ts"
 import { comparePosition, statusesOf } from "./selectors.ts"
 
+export interface ProjectMilestones {
+  readonly open: Milestone[]
+  readonly closed: Milestone[]
+}
+
 /** A project's milestones in the human's order, split into open and closed (closed: the latest closed first). */
-export const milestonesOf = (state: BoardState, projectId: string): { readonly open: Milestone[]; readonly closed: Milestone[] } => {
+export const milestonesOf = (state: BoardState, projectId: string): ProjectMilestones => {
   const all = Object.values(state.milestones).filter((m) => m.projectId === projectId).sort(byPosition)
   return {
     open: all.filter((m) => m.state === "open"),

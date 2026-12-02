@@ -55,7 +55,7 @@ export default Effect.gen(function* () {
     sql<{ key: string }>`SELECT lower(trim(${name})) AS key`.pipe(Effect.map((r) => r[0]!.key))
 
   const changes: Array<Change> = []
-  for (const workspaceId of [...new Set(rows.map((r) => r.workspace_id))]) {
+  for (const workspaceId of new Set(rows.map((r) => r.workspace_id))) {
     const inWorkspace = rows.filter((r) => r.workspace_id === workspaceId)
     /** Every name in the workspace, so a new " 2" name never lands on one a later column already has. */
     const taken = new Set(inWorkspace.map((r) => r.name_key))

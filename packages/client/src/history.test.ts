@@ -22,7 +22,7 @@ const state = {
 } as unknown as BoardState
 
 const ev = (body: EventBody, actorId = "me"): CelloEvent =>
-  ({ seq: 1, ts: 1, commandId: "c", actorId, source: null, workspaceId: "w", projectId: "p", schemaVersion: 1, ...body }) as CelloEvent
+  ({ seq: 1, ts: 1, commandId: "c", actorId, source: null, workspaceId: "w", projectId: "p", schemaVersion: 1, ...body })
 
 describe("describeEvent", () => {
   it("says who did what in plain words", () => {
@@ -52,7 +52,7 @@ describe("describeEvent", () => {
     expect(changed("m3", null)).toBe("Lucas took it out of M3")
     expect(changed(null, "gone")).toBe("Lucas put it in a milestone")
     // Without the names (`cello task get` has none from an old server), still a line.
-    expect(describeEvent(ev({ type: "task.milestone_changed", id: "t", version: 2, before: null, after: "m3" }), { ...state, milestones: undefined } as never)).toBe(
+    expect(describeEvent(ev({ type: "task.milestone_changed", id: "t", version: 2, before: null, after: "m3" }), { ...state, milestones: undefined })).toBe(
       "Lucas put it in a milestone",
     )
     expect(changed(null, "m3", ["M3"])).toBe("Cello turned its M3 label into the milestone M3")

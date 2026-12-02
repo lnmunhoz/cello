@@ -52,14 +52,14 @@ export const feed = (state: RunProgress, whole: string): RunProgress => {
   if (total) return { ...state, total: Number(total[1]) }
   const test = TEST.exec(line)
   if (test) {
-    const [, mark, file, at, title] = test as unknown as [string, string, string, string, string]
+    const [, mark = "", file = "", at = "", title = ""] = test
     if (mark === "✓" || mark === "ok") return { ...state, passed: state.passed + 1, current: file }
     if (mark === "-") return { ...state, skipped: state.skipped + 1, current: file }
     return { ...state, failed: state.failed + 1, current: file, failures: withFailure(state, `${file}:${at} › ${title}`) }
   }
   const vitest = VITEST.exec(line)
   if (vitest) {
-    const [, , file, tests, failed] = vitest as unknown as [string, string, string, string, string | undefined]
+    const [, , file = "", tests = "0", failed] = vitest
     const bad = Number(failed ?? 0)
     return {
       ...state,

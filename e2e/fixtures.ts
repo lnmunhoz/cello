@@ -59,25 +59,31 @@ const overlay = (mark: typeof pointer) => {
     const style = getComputedStyle(frame)
     relay({
       kind: point.kind,
-      x: point.x + rect.left + frame.clientLeft + parseFloat(style.paddingLeft),
-      y: point.y + rect.top + frame.clientTop + parseFloat(style.paddingTop),
+      x: point.x + rect.left + frame.clientLeft + Number.parseFloat(style.paddingLeft),
+      y: point.y + rect.top + frame.clientTop + Number.parseFloat(style.paddingTop),
     })
   })
   if (!isTop) return
 
   const KEY = "e2e-caption"
-  const saved = (): { text: string; url: boolean } => {
+  const saved = () => {
     try {
-      return JSON.parse(sessionStorage.getItem(KEY) ?? "null") ?? { text: "", url: false }
+      const parsed: unknown = JSON.parse(sessionStorage.getItem(KEY) ?? "null")
+      if (typeof parsed === "object" && parsed !== null && "text" in parsed && typeof parsed.text === "string" && "url" in parsed && typeof parsed.url === "boolean") {
+        return { text: parsed.text, url: parsed.url }
+      }
     } catch {
-      return { text: "", url: false }
+      // Unreadable storage or broken JSON: no caption.
     }
+    return { text: "", url: false }
   }
   let render = () => {}
   window.__e2eCaption = (text, url) => {
     try {
       sessionStorage.setItem(KEY, JSON.stringify({ text, url }))
-    } catch {}
+    } catch {
+      // Session storage can be blocked; the caption then isn't kept across a reload.
+    }
     render()
   }
   // In-app navigation changes the URL without a new page: a caption showing it follows.
@@ -129,7 +135,9 @@ const overlay = (mark: typeof pointer) => {
         try {
           if (layer.matches(":popover-open")) layer.hidePopover()
           layer.showPopover()
-        } catch {}
+        } catch {
+          // The popover can't be shown (not a popover, or already open).
+        }
       })
     }
     new MutationObserver((records) => {
@@ -177,7 +185,7 @@ export const hold = (page: Page) => (HOLD_MS > 0 && !page.isClosed() ? page.wait
 export const caption = async (
   page: Page,
   text: string,
-  options: { readonly url?: boolean; readonly beforeShowing?: () => Promise<unknown> } = {},
+  options: { readonly url?: boolean; readonly beforeShowing?: () => Promise<void> } = {},
 ) => {
   await hold(page)
   await options.beforeShowing?.()
@@ -189,11 +197,11 @@ export const caption = async (
 export const captionWithUrl = (page: Page, text: string) => caption(page, text, { url: true })
 
 /** A project key no other test uses. */
-export const uniqueKey = (prefix: string) => `${prefix}${Date.now().toString(36).toUpperCase().slice(-5)}`.replace(/[^A-Z0-9]/g, "").slice(0, 10)
+export const uniqueKey = (prefix: string) => `${prefix}${Date.now().toString(36).toUpperCase().slice(-5)}`.replaceAll(/[^A-Z0-9]/g, "").slice(0, 10)
 
 /** "17: drag a card in tab 1; it moves in tab 2" → "17-drag-a-card-in-tab-1-it-moves-in-tab-2" */
 const slug = (title: string) => {
-  const full = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")
+  const full = title.toLowerCase().replaceAll(/[^a-z0-9]+/g, "-").replaceAll(/^-|-$/g, "")
   return full.length <= 80 ? full : full.slice(0, 80).replace(/-[^-]*$/, "")
 }
 
@@ -203,6 +211,7 @@ export const test = base.extend<{ cello: PromiseClient; captions: boolean }>({
   /** An RPC client for seeding data, through the preview server's /rpc proxy like the page itself. */
   cello: async ({ baseURL }, use) => {
     const client = await openClient(`${baseURL!.replace(/^http/, "ws")}/rpc`)
+    // oxlint-disable-next-line react-hooks/rules-of-hooks -- `use` is Playwright's fixture callback, not a React hook
     await use(client)
     await client.close()
   },
@@ -216,7 +225,9 @@ export const test = base.extend<{ cello: PromiseClient; captions: boolean }>({
         if (sessionStorage.getItem("e2e:review-undo-seeded") !== null) return
         sessionStorage.setItem("e2e:review-undo-seeded", "1")
         if (localStorage.getItem("cello:review-undo") === null) localStorage.setItem("cello:review-undo", "off")
-      } catch {}
+      } catch {
+        // Storage can be blocked on some pages; the board then keeps its default.
+      }
     })
     // Each tab's video, and the viewport sizes it showed, so teardown can crop away the grey
     // Playwright draws around a page smaller than the video (a phone width, a short window).
@@ -241,6 +252,7 @@ export const test = base.extend<{ cello: PromiseClient; captions: boolean }>({
         }
       }
     })
+    // oxlint-disable-next-line react-hooks/rules-of-hooks -- `use` is Playwright's fixture callback, not a React hook
     await use(context)
     // Review videos end on the final state for a moment.
     const last = context.pages().at(-1)
@@ -282,6 +294,7 @@ export const animationsSettled = (page: Page): Promise<void> =>
 export const contentAnimations = (page: Page): Promise<number> =>
   page.evaluate(() =>
     document.getAnimations().filter((a) => {
+      // oxlint-disable-next-line @nkzw/no-instanceof -- a DOM node in the page's own realm, where instanceof is the check
       const target = a.effect instanceof KeyframeEffect ? a.effect.target : null
       return target === null || target.closest("main") !== null
     }).length

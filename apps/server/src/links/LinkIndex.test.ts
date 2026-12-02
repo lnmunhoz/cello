@@ -90,7 +90,7 @@ describe("links from tasks", () => {
 
   it.effect("a subtask links to its parent; changing the parent moves the link and clearing it removes it", () =>
     run(Effect.gen(function* () {
-      const { tasks, project, make, cel2, cel3 } = yield* setup
+      const { tasks, project, cel2, cel3 } = yield* setup
       const child = (yield* tasks.create({ commandId: cmd(), projectId: project.id, title: "Child", parentId: cel2.id })).result
       expect(yield* lines).toEqual(["subtask CEL-4 > CEL-2 [CEL]"])
 
@@ -245,7 +245,7 @@ describe("LinkIndex never fails on odd data", () => {
     })))
 
   it("jsonStrings collects every string in a JSON text, at any depth, and nothing from text that isn't JSON", () => {
-    expect(LinkIndex.jsonStrings('[{"prompt":"Which?","options":[{"label":"A","because":"x\\nCEL-3"}],"n":1,"ok":true,"none":null}]'))
+    expect(LinkIndex.jsonStrings(String.raw`[{"prompt":"Which?","options":[{"label":"A","because":"x\nCEL-3"}],"n":1,"ok":true,"none":null}]`))
       .toEqual(["Which?", "A", "x\nCEL-3"])
     expect(LinkIndex.jsonStrings('"just a string"')).toEqual(["just a string"])
     expect(LinkIndex.jsonStrings(null)).toEqual([])

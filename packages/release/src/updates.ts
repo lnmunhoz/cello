@@ -9,6 +9,8 @@
 // - Preview: prereleases too (`v0.6.0-beta.1`, `bun run release -- preminor --preid beta`), and any
 //   stable release that's newer than them.
 
+import { isRecord } from "@cello/domain/record"
+
 // ---- versions (semver, prerelease-aware) ----
 
 export interface Version {
@@ -84,8 +86,7 @@ export interface Release {
   readonly assets: ReadonlyArray<ReleaseAsset>
 }
 
-const record = (value: unknown): Record<string, unknown> | null =>
-  typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null
+const record = (value: unknown) => (isRecord(value) ? value : null)
 const text = (value: unknown): string => (typeof value === "string" ? value : "")
 
 /**
@@ -186,11 +187,17 @@ export interface UpdateSettings {
   readonly lastRun: string | null
 }
 
-export const parseUpdateSettings = (json: string | null): UpdateSettings => {
-  let raw: Record<string, unknown> | null = null
+/** The JSON object in `json`; null when there is none, or the text isn't JSON. */
+const parsedRecord = (json: string | null) => {
   try {
-    raw = json === null ? null : record(JSON.parse(json))
-  } catch {}
+    return json === null ? null : record(JSON.parse(json))
+  } catch {
+    return null
+  }
+}
+
+export const parseUpdateSettings = (json: string | null): UpdateSettings => {
+  const raw = parsedRecord(json)
   const version = (value: unknown) => (typeof value === "string" && parseVersion(value) ? value : null)
   return {
     channel: raw?.["channel"] === "preview" ? "preview" : "stable",

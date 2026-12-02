@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest"
 import { parseActivitySearch, sourceLabel, sourceOptions } from "./source.ts"
 
 const actor = (id: string, name: string, kind: "human" | "agent"): Actor => ({ id, name, kind, client: name, color: "#888888", createdAt: 0 })
-const actors: Record<string, Actor> = {
+const actors = {
   me: actor("me", "Lucas", "human"),
   cc: actor("cc", "Claude Code · T3 Code", "agent"),
   codex: actor("codex", "Codex", "agent"),

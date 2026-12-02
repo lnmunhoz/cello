@@ -1,7 +1,7 @@
 // The filter panel's own state (CEL-52), kept on this device: whether it's open or folded to the rail,
 // which sections are folded, and what's picked in each (the rail's count, a folded heading's words).
 import { type FilterField, NO_MILESTONE, type TaskFilter } from "@cello/client/sync/filters"
-import { PRIORITY_LABELS } from "../components/ui/PriorityIcon.tsx"
+import { PRIORITY_LABELS } from "../components/PriorityIcon.tsx"
 
 /** Where this device keeps whether the panel is open ("open") or folded to the rail ("rail"). */
 export const PANEL_KEY = "cello:filter-panel"

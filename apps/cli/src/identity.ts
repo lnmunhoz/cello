@@ -6,4 +6,4 @@ import { SOURCE_HEADER } from "@cello/contract/rpcs"
 export type Env = Readonly<Record<string, string | undefined>>
 
 /** `x-cello-source`: where this run came from, by the variables its tool sets (@cello/domain/origin). */
-export const identityHeaders = (env: Env): Record<string, string> => ({ [SOURCE_HEADER]: sourceOf(env) })
+export const identityHeaders = (env: Env) => ({ [SOURCE_HEADER]: sourceOf(env) })

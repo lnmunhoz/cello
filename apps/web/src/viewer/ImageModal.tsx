@@ -1,7 +1,6 @@
+import { Button, Dialog, DialogContent, DialogDescription, DialogTitle } from "@cello/ui"
 import { ChevronLeftIcon, ChevronRightIcon, ImageOffIcon, MinusIcon, PanelRightOpenIcon, PlusIcon, XIcon } from "lucide-react"
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react"
-import { Button } from "../components/ui/Button.tsx"
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../components/ui/Dialog.tsx"
 import { diagramSize } from "../docs/diagram.ts"
 import { useDiagram } from "../docs/Mermaid.tsx"
 import { openInPanel } from "../lib/desktop.ts"
@@ -44,7 +43,7 @@ function Content({ state }: { state: ImageModalState }) {
   const zoom = useZoom(key)
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return
-    const action = KEYS[e.key]
+    const action = KEYS.get(e.key)
     if (!action) return
     e.preventDefault()
     if (action === "previous") stepImage(-1)
@@ -66,14 +65,14 @@ function Content({ state }: { state: ImageModalState }) {
           </DialogDescription>
         ) : null}
         <div role="toolbar" aria-label="Zoom" className="ml-2 flex items-center gap-0.5">
-          <Button variant="overlay" size="iconMd" aria-label="Zoom out" title="Zoom out (−)" disabled={zoom.broken || !zoom.zoomed} onClick={() => zoom.button("out")}>
+          <Button variant="overlay" size="iconMd" aria-label="Zoom out" tooltip="Zoom out (−)" disabled={zoom.broken || !zoom.zoomed} onClick={() => zoom.button("out")}>
             <MinusIcon aria-hidden className="size-4" />
           </Button>
           <Button
             variant="overlay"
             size="md"
             aria-label={zoom.zoomed ? "Fit to screen" : "Zoom to 100%"}
-            title={zoom.zoomed ? "Fit to screen (0)" : "Zoom to 100% (double-click)"}
+            tooltip={zoom.zoomed ? "Fit to screen (0)" : "Zoom to 100% (double-click)"}
             aria-pressed={zoom.zoomed}
             disabled={zoom.broken}
             onClick={() => zoom.button("toggle")}
@@ -82,7 +81,7 @@ function Content({ state }: { state: ImageModalState }) {
               {zoom.percent}%
             </span>
           </Button>
-          <Button variant="overlay" size="iconMd" aria-label="Zoom in" title="Zoom in (+)" disabled={zoom.broken} onClick={() => zoom.button("in")}>
+          <Button variant="overlay" size="iconMd" aria-label="Zoom in" tooltip="Zoom in (+)" disabled={zoom.broken} onClick={() => zoom.button("in")}>
             <PlusIcon aria-hidden className="size-4" />
           </Button>
         </div>
@@ -98,7 +97,7 @@ function Content({ state }: { state: ImageModalState }) {
             Open in viewer
           </Button>
         ) : null}
-        <Button variant="overlay" size="iconMd" aria-label="Close" title="Close (Esc)" onClick={() => closeImageModal()}>
+        <Button variant="overlay" size="iconMd" aria-label="Close" tooltip="Close (Esc)" onClick={() => closeImageModal()}>
           <XIcon aria-hidden className="size-4" />
         </Button>
       </header>
@@ -113,14 +112,14 @@ function Content({ state }: { state: ImageModalState }) {
   )
 }
 
-const KEYS: Record<string, "previous" | "next" | "in" | "out" | "fit"> = {
-  ArrowLeft: "previous",
-  ArrowRight: "next",
-  "+": "in",
-  "=": "in",
-  "-": "out",
-  "0": "fit",
-}
+const KEYS = new Map<string, "previous" | "next" | "in" | "out" | "fit">([
+  ["ArrowLeft", "previous"],
+  ["ArrowRight", "next"],
+  ["+", "in"],
+  ["=", "in"],
+  ["-", "out"],
+  ["0", "fit"],
+])
 
 function Step({ side, disabled }: { side: "previous" | "next"; disabled: boolean }) {
   const Icon = side === "previous" ? ChevronLeftIcon : ChevronRightIcon
@@ -130,7 +129,7 @@ function Step({ side, disabled }: { side: "previous" | "next"; disabled: boolean
         variant="floating"
         size="iconLg"
         aria-label={side === "previous" ? "Previous image" : "Next image"}
-        title={side === "previous" ? "Previous (←)" : "Next (→)"}
+        tooltip={side === "previous" ? "Previous (←)" : "Next (→)"}
         disabled={disabled}
         onClick={() => stepImage(side === "previous" ? -1 : 1)}
       >
@@ -220,7 +219,7 @@ function Stage({ item, itemKey, zoom }: { item: ModalItem; itemKey: string; zoom
   const placed = view
     ? { width: zoom.state.image!.width, height: zoom.state.image!.height, transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }
     : undefined
-  const placement = `absolute top-0 left-0 max-w-none origin-top-left ${view && !zoom.broken ? "" : "invisible"} ${zoom.zoomed ? "" : "cursor-zoom-in"} ${zoom.state.smooth ? "transition-transform duration-150 ease-out motion-reduce:transition-none" : ""}`
+  const placement = `absolute top-0 left-0 max-w-none origin-top-left ${view && !zoom.broken ? "" : "invisible"} ${zoom.zoomed ? "" : "cursor-zoom-in"} ${zoom.state.smooth ? "transition-transform duration-(--motion-fast) ease-motion-out motion-reduce:transition-none" : ""}`
   const at = (e: { clientX: number; clientY: number }): Point => {
     const box = ref.current!.getBoundingClientRect()
     return { x: e.clientX - box.left, y: e.clientY - box.top }

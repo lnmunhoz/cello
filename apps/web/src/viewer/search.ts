@@ -3,6 +3,7 @@
 // can return to it. Only what the address doesn't already say is written: the kind for evidence known
 // to be an image or a video, the title and the file name. Pure, so the codec is tested once here.
 import { toViewerItem, type ViewerItem } from "./viewer.ts"
+import type { SearchParams } from "../lib/searchParams.ts"
 
 export interface ViewerSearch {
   /** The item's address: a path on the board, or an absolute URL for another site. */
@@ -12,12 +13,10 @@ export interface ViewerSearch {
   readonly viewerName?: string
 }
 
-const KEYS = ["viewer", "viewerKind", "viewerTitle", "viewerName"] as const
-
 const text = (value: unknown): string | undefined => (typeof value === "string" && value !== "" ? value : undefined)
 
 /** The root route's validation of the viewer's params: strings only, a known kind only, nothing without `viewer`. */
-export const parseViewerSearch = (search: Record<string, unknown>): ViewerSearch => {
+export const parseViewerSearch = (search: SearchParams): ViewerSearch => {
   const viewer = text(search["viewer"])
   if (!viewer) return {}
   const kind = search["viewerKind"]
@@ -49,9 +48,10 @@ export const viewerItemOf = (search: ViewerSearch, origin: string): ViewerItem |
   search.viewer ? toViewerItem({ url: search.viewer, kind: search.viewerKind, title: search.viewerTitle, name: search.viewerName }, origin) : null
 
 /** `search` with the viewer closed: each of its params set to undefined, which the router drops. */
-export const withoutViewer = <S extends Record<string, unknown>>(search: S): S & Record<(typeof KEYS)[number], undefined> =>
-  ({ ...search, ...Object.fromEntries(KEYS.map((key) => [key, undefined])) }) as S & Record<(typeof KEYS)[number], undefined>
-
-/** Just the viewer's params, for a page that writes its own search and keeps the viewer open beside it. */
-export const keepViewer = (search: Record<string, unknown>): ViewerSearch =>
-  Object.fromEntries(KEYS.filter((key) => search[key] !== undefined).map((key) => [key, search[key]])) as ViewerSearch
+export const withoutViewer = <S extends SearchParams>(search: S) => ({
+  ...search,
+  viewer: undefined,
+  viewerKind: undefined,
+  viewerTitle: undefined,
+  viewerName: undefined,
+})

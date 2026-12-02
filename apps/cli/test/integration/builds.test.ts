@@ -30,9 +30,9 @@ describe("cello builds", () => {
       const run = cello({ port, cwd: dir, env: { CELLO_DATA_DIR: dataDir } })
 
       const text = (yield* run("builds")).out.split("\n")
-      expect(text[0]).toMatch(new RegExp(`^#2  build bbbbbbb  Cello ${APP_VERSION.replaceAll(".", "\\.")}  live since \\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d, for under a minute  running$`))
+      expect(text[0]).toMatch(new RegExp(`^#2  build bbbbbbb  Cello ${APP_VERSION.replaceAll(".", String.raw`\.`)}  live since \\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d, for under a minute  running$`))
       expect(text[1]).toBe("    merge: build history (CEL-50)")
-      expect(text[2]).toMatch(/^#1  build aaaaaaa  /)
+      expect(text[2]).toMatch(/^#1 {2}build aaaaaaa {2}/)
       expect(text[2]).not.toContain("running")
       expect(text[3]).toBe("    no changes since the build before it")
 
@@ -42,7 +42,7 @@ describe("cello builds", () => {
 
       const first = (yield* run("builds", "--limit", "1")).out.split("\n")
       expect(first.at(-1)).toBe("Older builds: cello builds --before 2")
-      expect((yield* run("builds", "--before", "2")).out.split("\n")[0]).toMatch(/^#1  build aaaaaaa/)
+      expect((yield* run("builds", "--before", "2")).out.split("\n")[0]).toMatch(/^#1 {2}build aaaaaaa/)
       expect((yield* run("builds", "--limit", "500")).failure).toContain("limit")
     }).pipe(Effect.scoped))
 })

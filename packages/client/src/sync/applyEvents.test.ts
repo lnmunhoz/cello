@@ -47,7 +47,7 @@ const ev = (seq: number, body: EventBody): CelloEvent =>
     projectId: "p1",
     schemaVersion: 1,
     ...body,
-  }) as CelloEvent
+  })
 
 describe("applyEvents: custom columns (CEL-234)", () => {
   const column = (id: string, overrides: Partial<Status> = {}): Status => ({
@@ -154,7 +154,7 @@ describe("applyEvents: documents", () => {
 })
 
 describe("applyEvents: last change and sources (CEL-5, CEL-232)", () => {
-  const agent = (seq: number, body: EventBody): CelloEvent => ({ ...ev(seq, body), actorId: "claude", source: "Claude Code · T3 Code" }) as CelloEvent
+  const agent = (seq: number, body: EventBody): CelloEvent => ({ ...ev(seq, body), actorId: "claude", source: "Claude Code · T3 Code" })
 
   it("every task change records its author as the last change", () => {
     const state = fromSnapshot(snapshot([task("t1")]))

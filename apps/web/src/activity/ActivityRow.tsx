@@ -4,14 +4,14 @@
 import type { ActivityRow as Row } from "@cello/client/activity"
 import type { BoardState } from "@cello/client/sync/applyEvents"
 import type { Project } from "@cello/contract/entities"
+import { layoutTransition } from "@cello/ui/motion"
 import { Link } from "@tanstack/react-router"
 import { Columns3Icon, FileTextIcon, MilestoneIcon } from "lucide-react"
 import { motion } from "motion/react"
 import type { ReactNode } from "react"
-import { StatusIcon } from "../components/ui/StatusIcon.tsx"
+import { StatusIcon } from "../components/StatusIcon.tsx"
 import { authorName } from "../lib/author.ts"
 import { relativeTime } from "../lib/format.ts"
-import { layoutTransition } from "../lib/motion.ts"
 import type { ActivitySearch } from "./source.ts"
 
 const rowLook =

@@ -209,6 +209,11 @@ describe("notesOf", () => {
   it("refuses a version it has no section for", () => {
     expect(() => notesOf(changelog, "0.2.0")).toThrow(/no 0.2.0 section/)
   })
+
+  it("reads the version as text, never as a pattern", () => {
+    expect(() => notesOf(changelog, "0.3.[01]")).toThrow(/no 0\.3\.\[01\] section/)
+    expect(() => notesOf(changelog, "0.3.(1")).toThrow(/no 0\.3\.\(1 section/)
+  })
 })
 
 describe("repoUrlOf", () => {

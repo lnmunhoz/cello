@@ -44,8 +44,14 @@ interface EventRow {
   payload: string
 }
 
+/** The entity an event is about. */
+export interface EntityRef {
+  readonly type: string
+  readonly id: string
+}
+
 /** The entity an event is about: the `type` prefix, and the id from the payload. */
-export const entityOf = (body: EventBody): { readonly type: string; readonly id: string } => {
+export const entityOf = (body: EventBody): EntityRef => {
   const type = body.type.slice(0, body.type.indexOf("."))
   switch (body.type) {
     case "workspace.created":
@@ -131,6 +137,7 @@ const make = Effect.gen(function* () {
       VALUES (${context.ts}, ${type}, ${entity.type}, ${entity.id}, ${context.workspaceId}, ${context.projectId},
               ${context.commandId}, ${context.actorId}, ${context.source}, ${CURRENT_SCHEMA_VERSION}, ${JSON.stringify(payload)}, ${context.ts})
       RETURNING seq`
+    // oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- tsc needs this cast (without it, TS2719); oxlint's type-aware pass (tsrs) disagrees and its fix would remove it
     return { ...context, ...body, seq: rows[0]!.seq, schemaVersion: CURRENT_SCHEMA_VERSION } as CelloEvent
   })
 

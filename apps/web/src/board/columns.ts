@@ -5,7 +5,7 @@ import { STATUS_KIND_NAMES, type Status, type StatusCategory } from "@cello/cont
 import { positionBetween } from "@cello/domain/position"
 import { isClosedCategory } from "@cello/domain/status"
 import { plural } from "@cello/domain/words"
-import { PALETTE } from "../components/ui/ColorPicker.tsx"
+import { PALETTE } from "@cello/ui"
 
 /** A column still waiting for the server's confirmation: no drops, no inline create, no menu. */
 export const isOptimisticStatus = (id: string): boolean => id.startsWith("optimistic:")

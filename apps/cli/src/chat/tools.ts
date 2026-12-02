@@ -4,17 +4,18 @@
 // go. Each handler decodes (the SDK checks the shape), calls one TaskActions method or RPC and maps the result to
 // what the model reads: keys and names, never ids. Errors come back as one sentence that says how to fix the call.
 import { CelloClient } from "@cello/client/client"
-import { describeError } from "@cello/client/commands/describeError"
+import { describeFailure } from "@cello/client/commands/describeError"
 import { activityRows } from "@cello/client/activity"
 import type { BoardState } from "@cello/client/sync/applyEvents"
 import { projectsOf } from "@cello/client/sync/selectors"
 import type { Label, Milestone, ProjectRef, Status, Task } from "@cello/contract/entities"
+import type { NotFound } from "@cello/contract/errors"
 import type { ItemResult } from "@cello/domain/chat"
 import { findNamed, type NameProblem, nameProblemText, nameOf, PRIORITY_LABELS } from "@cello/domain/names"
 import { plural } from "@cello/domain/words"
 import { celloTaskLink } from "@cello/release/celloLink"
 import type { Flavor } from "@cello/release/flavor"
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js"
+import type { SdkMcpToolDefinition } from "@anthropic-ai/claude-agent-sdk"
 import * as Cause from "effect/Cause"
 import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
@@ -29,7 +30,7 @@ export interface ChatTool {
   readonly name: string
   readonly description: string
   readonly shape: z.ZodRawShape
-  readonly handler: (args: Record<string, unknown>, extra: unknown) => Promise<CallToolResult>
+  readonly handler: SdkMcpToolDefinition["handler"]
 }
 
 /** What the tools need from the agent. */
@@ -56,8 +57,16 @@ export class ToolProblem extends Data.TaggedError("ToolProblem")<{ readonly mess
 
 /** Claude Code passes the tool call's id in `_meta` (measured on 2.1.274; undocumented, so null when missing). */
 export const toolUseIdOf = (extra: unknown): string | null => {
-  const id = (extra as { _meta?: Record<string, unknown> } | null)?._meta?.["claudecode/toolUseId"]
+  const meta = Predicate.hasProperty(extra, "_meta") ? extra._meta : undefined
+  const id = Predicate.hasProperty(meta, "claudecode/toolUseId") ? meta["claudecode/toolUseId"] : undefined
   return typeof id === "string" ? id : null
+}
+
+/** The SDK's signal for this tool call, when it passes one. */
+export const toolSignalOf = (extra: unknown): AbortSignal | undefined => {
+  const signal = Predicate.hasProperty(extra, "signal") ? extra.signal : undefined
+  // oxlint-disable-next-line @nkzw/no-instanceof -- AbortSignal is a platform class from this realm; nothing else tells one apart
+  return signal instanceof AbortSignal ? signal : undefined
 }
 
 const KINDS: Record<NameProblem["kind"], readonly [string, string]> = {
@@ -91,21 +100,26 @@ export const projectRef = (board: BoardState, scope: ChatScope, wanted: string |
   return "found" in match ? Effect.succeed<ProjectRef>({ key: match.found.name }) : Effect.fail(new ToolProblem({ message: problemText(match.problem, null) }))
 }
 
+/** A guard for one tagged error, by its tag. */
+const isTag = <E extends { readonly _tag: string }>(tag: E["_tag"]) => (error: unknown): error is E => Predicate.isTagged(error, tag)
+const isToolProblem = isTag<ToolProblem>("ToolProblem")
+const isNamesNotFound = isTag<NamesNotFound>("NamesNotFound")
+const isNotFound = isTag<NotFound>("NotFound")
+
 /** The sentence a failed call returns to the model. */
 export const toolErrorText = (error: unknown): string => {
-  if (Predicate.isTagged(error, "ToolProblem")) return (error as ToolProblem).message
-  if (Predicate.isTagged(error, "NamesNotFound")) {
-    return (error as NamesNotFound).problems.map((p) => problemText(p, p.projectKey)).join(" ")
-  }
-  if (Predicate.isTagged(error, "NotFound")) {
-    const { entity, id } = error as unknown as { entity: string; id: string }
+  if (isToolProblem(error)) return error.message
+  if (isNamesNotFound(error)) return error.problems.map((p) => problemText(p, p.projectKey)).join(" ")
+  if (isNotFound(error)) {
+    const { entity, id } = error
     return entity === "task" ? `No task ${id}. Find it with task_list or search.` : `No ${entity} "${id}".`
   }
-  return describeError(error)
+  return describeFailure(error)
 }
 
 /** `text` cut to `max` characters, by code point so an emoji never splits in half. */
 export const cut = (text: string, max: number) => {
+  // oxlint-disable-next-line typescript/no-misused-spread -- code points on purpose: the cut never splits a surrogate pair (tools.test.ts)
   const chars = [...text]
   return chars.length > max ? `${chars.slice(0, max).join("")}…` : text
 }
@@ -127,45 +141,61 @@ const rowOf = (task: Task, names: Names, flavor: Flavor) => ({
 
 export const PRIORITIES = ["urgent", "high", "medium", "low", "none"] as const
 
-/** The row's line while a call runs, from its input. */
-export const startSummary = (tool: string, input: Record<string, unknown>): string => {
+/** The row's line while a call runs, from its input (the SDK's, not yet checked). */
+export const startSummary = (tool: string, raw: unknown): string => {
+  // As the model sent it, before its input is checked: a number prints as one, a missing field as "undefined".
+  const text = (name: string) => String(Predicate.hasProperty(raw, name) ? raw[name] : undefined)
   switch (tool) {
-    case "task_list":
-      return `Listing tasks${typeof input.column === "string" ? ` in ${input.column}` : ""}`
+    case "task_list": {
+      const column = stringField(raw, "column")
+      return `Listing tasks${column === undefined ? "" : ` in ${column}`}`
+    }
     case "task_get":
-      return `Reading ${String(input.key)}`
+      return `Reading ${text("key")}`
     case "search":
-      return `Searching "${String(input.query)}"`
+      return `Searching "${text("query")}"`
     case "activity_list":
       return "Reading activity"
     case "doc_get":
-      return `Reading ${String(input.slug)}`
+      return `Reading ${text("slug")}`
     case "task_create":
-      return `Creating ${count(input.items)}`
+      return `Creating ${count(raw, "items")}`
     case "task_change":
-      return `Changing ${count(input.items)}`
+      return `Changing ${count(raw, "items")}`
     case "task_comment":
-      return `Commenting on ${String(input.key)}`
+      return `Commenting on ${text("key")}`
     case "task_archive":
-      return `Archiving ${count(input.keys)}`
+      return `Archiving ${count(raw, "keys")}`
   }
   return tool
 }
 
-const count = (list: unknown) => plural(Array.isArray(list) ? list.length : 0, "task")
+/** `input[name]` of a value not yet checked, when it's a string. */
+export const stringField = (input: unknown, name: string): string | undefined => {
+  const value = Predicate.hasProperty(input, name) ? input[name] : undefined
+  return typeof value === "string" ? value : undefined
+}
+
+/** How many tasks the list `input[name]` names. */
+const count = (input: unknown, name: string) => {
+  const list = Predicate.hasProperty(input, name) ? input[name] : undefined
+  return plural(Array.isArray(list) ? list.length : 0, "task")
+}
 
 export const readTools = (deps: ToolDeps): ReadonlyArray<ChatTool> => {
   const define = <S extends z.ZodRawShape>(
     name: string,
     description: string,
     shape: S,
-    run: (args: z.infer<z.ZodObject<S>>) => Effect.Effect<{ readonly summary: string; readonly body: unknown }, unknown, CelloClient | TaskActions>,
+    run: (args: z.infer<ReturnType<typeof z.object<S>>>) => Effect.Effect<{ readonly summary: string; readonly body: unknown }, unknown, CelloClient | TaskActions>,
   ): ChatTool => ({
     name,
     description,
     shape,
-    handler: async (args, extra) => {
-      const exit = await deps.run(Effect.exit(Effect.suspend(() => run(args as z.infer<z.ZodObject<S>>))))
+    handler: async (raw, extra) => {
+      // The SDK checked the call against the shape already; this gives it the shape's type.
+      const args = z.object(shape).safeParse(raw)
+      const exit = await deps.run(Effect.exit(Effect.suspend(() => (args.success ? run(args.data) : Effect.fail(new ToolProblem({ message: args.error.message }))))))
       const id = toolUseIdOf(extra)
       if (Exit.isSuccess(exit)) {
         deps.finished(id, exit.value.summary)
@@ -298,9 +328,10 @@ export const readTools = (deps: ToolDeps): ReadonlyArray<ChatTool> => {
       Effect.fn("tools.doc_get")(function* (args) {
         const ref = yield* projectOf(args.project)
         const doc = yield* (yield* CelloClient)["document.get"]({ project: ref, slug: args.slug })
+        const body = cut(doc.body, 12_288)
         return {
           summary: `Read ${doc.title}`,
-          body: { title: doc.title, kind: doc.kind, body: cut(doc.body, 12_288), truncated: [...doc.body].length > 12_288 },
+          body: { title: doc.title, kind: doc.kind, body, truncated: body !== doc.body },
         }
       }),
     ),

@@ -128,20 +128,22 @@ describe("containerScript", () => {
     expect(script).toMatch(/^step install .* \|\| exit 1$/m)
   })
 
-  it("the full run: unit and integration with coverage, typecheck, web e2e and desktop e2e (Electron on a virtual screen that fits its 1440×900 window at 2x)", () => {
+  it("the full run: unit and integration with coverage, typecheck, lint, Effect's diagnostics, web e2e and desktop e2e (Electron on a virtual screen that fits its 1440×900 window at 2x)", () => {
     const script = containerScript("all", [])
     expect(stepArgv(script, "unit")).toEqual(["bun", "run", "test:coverage"])
     expect(stepArgv(script, "typecheck")).toEqual(["bun", "run", "typecheck"])
+    expect(stepArgv(script, "lint")).toEqual(["bun", "run", "lint"])
+    expect(stepArgv(script, "check-effect")).toEqual(["bun", "run", "check:effect"])
     expect(stepArgv(script, "web-e2e")).toEqual(["bun", "run", "test:e2e:local"])
     expect(stepArgv(script, "desktop-e2e")).toEqual(["cd", "apps/desktop", "xvfb-run", "-a", "-s", "-screen 0 3200x2000x24", "bun", "run", "test:e2e:local"])
   })
 
   it("one suite runs alone, with the Playwright arguments quoted", () => {
     const web = containerScript("e2e", ["e2e/board.spec.ts", "--grep", "Lucas's card"])
-    expect(web).not.toMatch(/step (unit|typecheck|desktop-e2e) /)
+    expect(web).not.toMatch(/step (unit|typecheck|lint|check-effect|desktop-e2e) /)
     expect(stepArgv(web, "web-e2e")).toEqual(["bun", "run", "test:e2e:local", "e2e/board.spec.ts", "--grep", "Lucas's card"])
     const desktop = containerScript("desktop", ["-g", "CEL-12"])
-    expect(desktop).not.toMatch(/step (unit|typecheck|web-e2e) /)
+    expect(desktop).not.toMatch(/step (unit|typecheck|lint|check-effect|web-e2e) /)
     expect(stepArgv(desktop, "desktop-e2e")).toEqual([
       "cd", "apps/desktop", "xvfb-run", "-a", "-s", "-screen 0 3200x2000x24", "bun", "run", "test:e2e:local", "-g", "CEL-12",
     ])

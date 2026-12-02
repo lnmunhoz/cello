@@ -118,8 +118,8 @@ test("CEL-153: Settings → Chat starts cello chat serve for the board, shows Cl
     walk(Menu.getApplicationMenu()?.items ?? [])
     return all
   })
-  expect(menuItems.filter((i) => /^(cmdorctrl|commandorcontrol|cmd|command|ctrl|control|super|meta)\+e$/i.test(i.accelerator.replace(/\s/g, "")))).toEqual([])
-  expect(menuItems.some((i) => i.label === "Open Location…" && /^cmdorctrl\+l$/i.test(i.accelerator.replace(/\s/g, "")))).toBe(true)
+  expect(menuItems.filter((i) => /^(cmdorctrl|commandorcontrol|cmd|command|ctrl|control|super|meta)\+e$/i.test(i.accelerator.replaceAll(/\s/g, "")))).toEqual([])
+  expect(menuItems.some((i) => i.label === "Open Location…" && /^cmdorctrl\+l$/i.test(i.accelerator.replaceAll(/\s/g, "")))).toBe(true)
 
   const mod = process.platform === "darwin" ? "meta" : "control"
   await expect(board.locator("[data-chat-toggle]")).toContainText(process.platform === "darwin" ? "⌘E" : "Ctrl+E")

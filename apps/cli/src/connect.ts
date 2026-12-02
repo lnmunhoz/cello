@@ -1,5 +1,6 @@
 // Connecting to a board: the token, the WebSocket (with the pinned CA for an https board) and a client
 // that speaks as the caller it's given. The CLI passes its own identity (identityHeaders); chat passes its own.
+import { messageOf } from "@cello/domain/error"
 import * as BunSocket from "@effect/platform-bun/BunSocket"
 import { CelloClient, makeClientLayer } from "@cello/client/client"
 import { type Endpoint, readConfigFile, resolveEndpoint } from "@cello/host/endpoint"
@@ -10,7 +11,7 @@ import * as Layer from "effect/Layer"
 import * as Predicate from "effect/Predicate"
 import * as Socket from "effect/socket/Socket"
 import { CliEnv } from "./env.ts"
-import { CliFailure, explain } from "./errors.ts"
+import { CliFailure, explain, isCliFailure } from "./errors.ts"
 import { boxVersionVerdict, tlsFor, webSocketWithTls } from "./remote.ts"
 
 /** The `Authorization` header a remote board needs; none for the local server. */
@@ -37,7 +38,7 @@ export const endpointOf = Effect.gen(function* () {
       tlsFor(endpoint)
       return endpoint
     },
-    catch: (error) => new CliFailure({ message: (error as Error).message }),
+    catch: (error) => new CliFailure({ message: messageOf(error) }),
   })
 })
 
@@ -75,6 +76,6 @@ export const connectTo = <A, E, B = never>(
         options.whenDown !== undefined && endpoint.kind === "local" && Predicate.isTagged(error, "RpcClientError")
           ? options.whenDown
           : Effect.fail(error)),
-      Effect.mapError((error) => error instanceof CliFailure ? error : new CliFailure({ message: explain(error, { endpoint, now: now() }) })),
+      Effect.mapError((error) => isCliFailure(error) ? error : new CliFailure({ message: explain(error, { endpoint, now: now() }) })),
     )
   })

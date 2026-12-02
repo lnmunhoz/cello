@@ -1,7 +1,7 @@
 // The box's shared token (CEL-237). The CLI sends it in an Authorization header and the board keeps it in a
 // cookie, so both refuse the same characters: RFC 6265 cookie-octets only, which rules out whitespace, control
 // and non-ASCII characters, quotes, commas, semicolons and backslashes.
-const TOKEN_TEXT = /^[\x21\x23-\x2b\x2d-\x3a\x3c-\x5b\x5d-\x7e]+$/
+const TOKEN_TEXT = /^[\u0021\u0023-\u002b\u002d-\u003a\u003c-\u005b\u005d-\u007e]+$/
 
 /** The cookie that carries the token for browsers (set by /login; the server reads it, rpc/Auth.ts). The desktop app sends a header instead and removes this cookie where earlier builds set it. */
 export const AUTH_COOKIE = "cello_token"

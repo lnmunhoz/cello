@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { keepViewer, parseViewerSearch, viewerItemOf, viewerSearchOf, withoutViewer } from "./search.ts"
+import { parseViewerSearch, viewerItemOf, viewerSearchOf, withoutViewer } from "./search.ts"
 import { toViewerItem } from "./viewer.ts"
 
 const ORIGIN = "http://localhost:4747"
@@ -65,10 +65,5 @@ describe("the viewer's item in the URL (CEL-117), so a reload and browser back/f
       viewerTitle: undefined,
       viewerName: undefined,
     })
-  })
-
-  it("a page that sets its own search (the Review page's open packet) keeps the viewer beside it", () => {
-    expect(keepViewer({ open: "CEL-1", viewer: "/a", viewerTitle: "A", layout: "list" })).toEqual({ viewer: "/a", viewerTitle: "A" })
-    expect(keepViewer({ open: "CEL-1" })).toEqual({})
   })
 })

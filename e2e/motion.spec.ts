@@ -22,9 +22,11 @@ const recordMotion = (page: Page) =>
       el.getAttribute("data-side-panel") ?? el.getAttribute("role") ?? (el.querySelector("[role=listbox]") ? "listbox" : el.tagName.toLowerCase())
     const phase = (el: Element) => (el.hasAttribute("data-ending-style") || el.hasAttribute("data-closing") ? "closing" : "open")
     document.addEventListener("transitionrun", (e) => {
+      // oxlint-disable-next-line @nkzw/no-instanceof -- a DOM node in the page's own realm, where instanceof is the check
       if (e.target instanceof Element) log.push(`${name(e.target)} ${phase(e.target)} ${e.propertyName}`)
     })
     document.addEventListener("animationstart", (e) => {
+      // oxlint-disable-next-line @nkzw/no-instanceof -- a DOM node in the page's own realm, where instanceof is the check
       if (e.target instanceof Element) log.push(`${name(e.target)} ${phase(e.target)} ${e.animationName}`)
     })
   })

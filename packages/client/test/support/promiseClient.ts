@@ -21,7 +21,7 @@ export interface PromiseClient {
  * `identity` is the CLI's headers (`x-cello-source`): with it, calls come from that source's agent actor.
  */
 export const openClient = async (url: string, identity: Readonly<Record<string, string>> = {}): Promise<PromiseClient> => {
-  const scope = Effect.runSync(Scope.make())
+  const scope = Scope.makeUnsafe()
   const socket = Socket.layerWebSocket(url).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal))
   const context = await Effect.runPromise(Layer.buildWithScope(makeClientLayer(socket, identity), scope))
   const client = Context.get(context, CelloClient)

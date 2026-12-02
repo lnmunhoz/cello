@@ -175,6 +175,7 @@ export class CursorQueue<S extends QueueStep> {
 
   /** Lucas started dragging: every step that holds a card lands now, so nothing moves under his hand. */
   releaseAll(): void {
+    // oxlint-disable-next-line unicorn/no-useless-spread -- a copy on purpose: release() changes byCard and can start a lane's next step
     for (const card of [...this.byCard.keys()]) this.release(card)
   }
 

@@ -50,8 +50,8 @@ describe("cello label", () => {
       expect(yield* agent("label", "update", "server", "--color", "#8D7B68")).toEqual({ out: "Label server is already #8D7B68.", failure: null })
       expect(yield* agent("label", "update", "misc", "--name", "chore")).toEqual({ out: "Updated label chore  " + colorFromSeed("misc"), failure: null })
 
-      const list = json(yield* agent("label", "list", "--json"))
-      expect(list.labels.map((l: any) => [l.label.name, l.label.color, l.tasks])).toEqual([
+      const list = json<{ labels: Array<{ label: { name: string; color: string }; tasks: number }> }>(yield* agent("label", "list", "--json"))
+      expect(list.labels.map((l) => [l.label.name, l.label.color, l.tasks])).toEqual([
         ["board", "#5B9A74", 0],
         ["chore", colorFromSeed("misc"), 0],
         ["server", "#8D7B68", 0],
@@ -99,8 +99,8 @@ describe("cello label", () => {
         ].join("\n"),
         failure: null,
       })
-      const list = json(yield* agent("label", "list", "--json"))
-      expect(list.labels.map((l: any) => [l.label.name, l.label.group])).toEqual([["M2", "milestone"], ["bug", "kind"], ["server", "area"], ["ui", "none"]])
+      const list = json<{ labels: Array<{ label: { name: string; group: string } }> }>(yield* agent("label", "list", "--json"))
+      expect(list.labels.map((l) => [l.label.name, l.label.group])).toEqual([["M2", "milestone"], ["bug", "kind"], ["server", "area"], ["ui", "none"]])
 
       // Back to none, and refused names change nothing.
       expect(yield* agent("label", "update", "server", "--group", "none")).toEqual({ out: "Updated label server  #22C55E  Other", failure: null })
@@ -168,8 +168,8 @@ describe("cello task label", () => {
         out: "CEL-1 labels: board, feature (added board and feature; removed ui)",
         failure: null,
       })
-      const detail = json(yield* agent("task", "get", "CEL-1", "--json"))
-      const changes = detail.history.filter((e: { type: string }) => e.type === "task.labels_changed")
+      const detail = json<{ history: Array<{ type: string }> }>(yield* agent("task", "get", "CEL-1", "--json"))
+      const changes = detail.history.filter((e) => e.type === "task.labels_changed")
       expect(changes).toHaveLength(1)
       expect(changes[0]).toMatchObject({ added: [expect.any(String), expect.any(String)], removed: [expect.any(String)] })
       expect((yield* agent("task", "get", "CEL-1")).out).toContain("Status: Backlog · Priority: None · Labels: board, feature")

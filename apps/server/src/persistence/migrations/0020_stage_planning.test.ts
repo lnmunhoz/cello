@@ -48,7 +48,7 @@ describe("migration 0020_stage_planning", () => {
       yield* beforePlanning
       const sql = yield* SqlClient.SqlClient
       // As Commands stores them: JSON.stringify of what the command returned.
-      const results: Record<string, unknown> = {
+      const results = {
         stage: { id: "t1", key: "CEL-1", stage: "designing", version: 3 },
         claim: { task: { id: "t2", stage: "designing" }, claimTaken: null },
         list: [{ id: "t3", stage: "designing" }, { id: "t4", stage: "building" }],

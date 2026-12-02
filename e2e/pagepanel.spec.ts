@@ -236,7 +236,7 @@ test("CEL-60: text files a page links (a terminal transcript, markdown) open in 
   await expect(viewer.getByRole("note")).toHaveText("Showing the first 1 MB. Download for all of it.")
   const big = viewer.locator("pre[data-text-view=plain]")
   await expect(big).toContainText("line 000001 ")
-  expect(await big.evaluate((el) => el.textContent!.length)).toBeLessThanOrEqual(1024 * 1024)
+  expect(await big.evaluate((el) => el.textContent.length)).toBeLessThanOrEqual(1024 * 1024)
   expect(await big.textContent()).not.toContain(BIG_LAST_LINE)
   await viewer.getByRole("button", { name: "Copy" }).click()
   await expect(page.getByRole("region", { name: "Notifications" }).getByText("Copied the first 1 MB")).toBeVisible()
@@ -319,10 +319,10 @@ const THAI_138_DIFF = [
   "@@ -40,2 +40,3 @@ ## Commands",
   " Docker runs need OrbStack.",
   "-Versions are pinned.",
-  "\\ No newline at end of file",
+  String.raw`\ No newline at end of file`,
   "+Versions are pinned: Bun 1.4.4.",
   "+Effect 4.1.4.",
-  "\\ No newline at end of file",
+  String.raw`\ No newline at end of file`,
   "",
 ].join("\n")
 

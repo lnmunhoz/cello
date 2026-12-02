@@ -1,5 +1,6 @@
 // Where each view sits in the main window, how wide the panel may be, the saved window state, and
 // the panel's keyboard shortcut. Pure, so MainWindow only applies the numbers.
+import { isRecord } from "@cello/domain/record"
 
 export interface Rect {
   readonly x: number
@@ -18,6 +19,13 @@ export const DEFAULT_PANEL_WIDTH = 560
 export const DEFAULT_WINDOW_SIZE = { width: 1440, height: 900 } as const
 export const MIN_WINDOW_SIZE = { width: 800, height: 560 } as const
 
+/** Where the board, the panel's toolbar and the page sit; the last two are null while the panel is closed. */
+export interface ViewLayout {
+  readonly board: Rect
+  readonly chrome: Rect | null
+  readonly page: Rect | null
+}
+
 /**
  * The board fills the window, less the panel when it's open. The panel's chrome view (edge and
  * toolbar) covers the whole panel area behind the page, so its edge shows left of the page.
@@ -27,7 +35,7 @@ export const layoutViews = (options: {
   readonly height: number
   readonly panelOpen: boolean
   readonly panelWidth: number
-}): { board: Rect; chrome: Rect | null; page: Rect | null } => {
+}): ViewLayout => {
   const { width, height } = options
   if (!options.panelOpen) return { board: { x: 0, y: 0, width, height }, chrome: null, page: null }
   const panel = clampPanelWidth(options.panelWidth, width)
@@ -59,20 +67,26 @@ export interface WindowState {
 }
 
 const isRect = (value: unknown): value is Rect =>
-  typeof value === "object" && value !== null &&
-  (["x", "y", "width", "height"] as const).every((k) => Number.isFinite((value as Record<string, unknown>)[k]))
+  isRecord(value) && [value.x, value.y, value.width, value.height].every((side) => Number.isFinite(side))
+
+/** The JSON object in the saved text; undefined when there's none, or it's broken or isn't an object. */
+const savedObject = (text: string | null) => {
+  if (text === null) return undefined
+  try {
+    const parsed: unknown = JSON.parse(text)
+    return isRecord(parsed) ? parsed : undefined
+  } catch {
+    return undefined
+  }
+}
 
 /** The saved window state (window-state.json), with defaults for anything missing or broken. */
 export const parseWindowState = (text: string | null): WindowState => {
-  let saved: Record<string, unknown> = {}
-  try {
-    const parsed: unknown = text === null ? {} : JSON.parse(text)
-    if (typeof parsed === "object" && parsed !== null) saved = parsed as Record<string, unknown>
-  } catch {}
-  const panelWidth = typeof saved.panelWidth === "number" && saved.panelWidth >= MIN_PANEL_WIDTH ? saved.panelWidth : DEFAULT_PANEL_WIDTH
+  const saved = savedObject(text)
+  const panelWidth = typeof saved?.panelWidth === "number" && saved.panelWidth >= MIN_PANEL_WIDTH ? saved.panelWidth : DEFAULT_PANEL_WIDTH
   return {
-    ...(isRect(saved.bounds) ? { bounds: saved.bounds } : {}),
-    maximized: saved.maximized === true,
+    ...(isRect(saved?.bounds) ? { bounds: saved.bounds } : {}),
+    maximized: saved?.maximized === true,
     panelWidth,
   }
 }

@@ -5,15 +5,13 @@ import type { BoardState } from "@cello/client/sync/applyEvents"
 import { columnTaskCounts } from "@cello/client/sync/selectors"
 import type { Status } from "@cello/contract/entities"
 import { plural } from "@cello/domain/words"
+import { Button, Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, Field, Select } from "@cello/ui"
 import { useAtomSet } from "@effect/atom-react"
 import * as Cause from "effect/Cause"
 import * as Exit from "effect/Exit"
+import * as Option from "effect/Option"
 import { useState, type FormEvent } from "react"
-import { Button } from "../components/ui/Button.tsx"
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "../components/ui/Dialog.tsx"
-import { Field } from "../components/ui/Field.tsx"
-import { Select } from "../components/ui/Select.tsx"
-import { StatusIcon } from "../components/ui/StatusIcon.tsx"
+import { StatusIcon } from "../components/StatusIcon.tsx"
 import { commands } from "../lib/cello.ts"
 import { defaultDeleteTarget, deleteTaskSummary, isOptimisticStatus } from "./columns.ts"
 
@@ -73,10 +71,10 @@ export function DeleteColumnDialog({
       onClose()
       return
     }
-    const err = Cause.squash(exit.cause)
-    if ((err as { _tag?: string })._tag === "Invalid") {
-      if ((err as { field?: string }).field === "moveTo") setNeedsTarget(true)
-      setError(describeError(err))
+    const error = Cause.findErrorOption(exit.cause)
+    if (Option.isSome(error) && error.value._tag === "Invalid") {
+      if (error.value.field === "moveTo") setNeedsTarget(true)
+      setError(describeError(error.value))
     } else {
       // NotFound (already deleted elsewhere) and connection errors are toasted by onError.
       onClose()
@@ -92,7 +90,7 @@ export function DeleteColumnDialog({
     >
       <DialogContent size="sm">
         {status ? (
-          <form onSubmit={submit} className="flex flex-col gap-4">
+          <form onSubmit={(e) => void submit(e)} className="flex flex-col gap-4">
             <div className="flex flex-col gap-1">
               <DialogTitle>Delete {status.name}?</DialogTitle>
               {taskSummary ? (

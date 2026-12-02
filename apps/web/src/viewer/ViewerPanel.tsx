@@ -2,8 +2,8 @@ import { documentBySlug } from "@cello/client/sync/documents"
 import { projectByKey } from "@cello/client/sync/selectors"
 import { embedUrl } from "@cello/text/embed"
 import { formatTaskKey } from "@cello/domain/taskKey"
+import { Button, ButtonLink, ImageButton, readWidth, ResizeHandle, useShortcut, widthLimits, withSibling } from "@cello/ui"
 import { useNavigate, useRouter } from "@tanstack/react-router"
-import { useShortcut, useShortcutHint } from "@ui-sdk/react/shortcuts"
 import {
   ArrowLeftIcon,
   CopyIcon,
@@ -18,35 +18,35 @@ import {
   Maximize2Icon,
   SquareArrowOutUpRightIcon,
   XIcon,
+  type LucideIcon,
 } from "lucide-react"
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type SyntheticEvent } from "react"
-import { Button, ButtonLink } from "../components/ui/Button.tsx"
-import { ResizeHandle, useStoredWidth } from "../components/ui/ResizeHandle.tsx"
+import { StatusIcon } from "../components/StatusIcon.tsx"
 import { copyText } from "../lib/clipboard.ts"
 import type { ParsedDiff } from "@cello/text/diff"
 import { DiffText } from "../diff/DiffText.tsx"
 import { PageBody } from "../docs/PageBody.tsx"
 import { DocumentReader } from "../docs/PageReader.tsx"
-import { openInPanel, type OpenMessage } from "../lib/desktop.ts"
+import { openInPanel } from "../lib/desktop.ts"
 import { popupTakesEscape } from "../lib/escape.ts"
 import { useBoard, useKeyedTask, useProjectKeys } from "../lib/hooks.ts"
-import { readWidth, widthLimits, withSibling } from "../lib/resize.ts"
 import { useStored } from "../lib/storage.ts"
 import { ChatPanelContext } from "../app/AppShell.tsx"
 import { CHAT_WIDTH, CHAT_WIDTH_KEY } from "../chat/panelState.ts"
-import { StatusIcon } from "../components/ui/StatusIcon.tsx"
+import { useStoredWidth } from "../lib/useStoredWidth.ts"
 import { openTaskHere } from "../task/openTaskHere.ts"
 import { TaskInViewer } from "../task/TaskPanel.tsx"
 import { ReleaseNotes } from "../updates/ReleasesPage.tsx"
 import { markPanelClick, routerViewerDriver, useBackTarget } from "./panelBack.ts"
 import { sideOf, type Spot } from "./panelHistory.ts"
-import { viewerItemOf, type ViewerSearch } from "./search.ts"
+import { viewerItemOf } from "./search.ts"
 import { closeViewer, setViewerDriver, showInViewer, useViewerItem } from "./store.ts"
 import { asDiff, downloadName, MAX_SHOWN_LABEL, readShown, shownText, textFormat } from "./text.ts"
 import {
   FRAME_TIMEOUT_MS,
   fullPageHref,
   nextFrameState,
+  openTargetFrom,
   openTaskFrom,
   pageRef,
   refusesFraming,
@@ -60,6 +60,7 @@ import {
   type ViewerItem,
   type ViewerKind,
 } from "./viewer.ts"
+import { isHTMLElement } from "../lib/dom.ts"
 
 /**
  * The side panel (the viewer), docked on the right of the main area at full height while something is
@@ -88,18 +89,11 @@ export function ViewerPanel() {
       if (e.source !== null && [...frames].some((frame) => frame.contentWindow === e.source)) markPanelClick()
       const task = openTaskFrom(e, location.origin)
       if (task) return openTaskHere(router, task)
-      const data = e.data as Partial<OpenMessage> | null
-      if (e.origin !== location.origin || data?.type !== "cello:open" || typeof data.item?.url !== "string") return
-      const { url, title, kind, name, place } = data.item
-      const linked = taskOfHref(url, location.origin)
+      const target = openTargetFrom(e, location.origin)
+      if (target === null) return
+      const linked = taskOfHref(target.url, location.origin)
       if (linked) return openOnBoard(linked)
-      openInPanel({
-        url,
-        title: typeof title === "string" ? title : undefined,
-        kind: kind === "image" || kind === "video" || kind === "text" ? kind : undefined,
-        name: typeof name === "string" ? name : undefined,
-        place: place === "viewer" ? place : undefined,
-      })
+      openInPanel(target)
     }
     window.addEventListener("message", onMessage)
     return () => window.removeEventListener("message", onMessage)
@@ -110,12 +104,12 @@ export function ViewerPanel() {
 /** Esc closes the viewer, unless you're typing or a dialog, menu or hover card is open (Esc closes that first). */
 const closesOnEscape = (e: KeyboardEvent, doc: Document) => {
   if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return false
-  const target = e.target as HTMLElement | null
+  const target = isHTMLElement(e.target) ? e.target : null
   if (target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target?.tagName ?? "")) return false
   return !popupTakesEscape(doc)
 }
 
-const KIND_ICON = { image: ImageIcon, video: FilmIcon, text: FileCodeIcon, page: FileTextIcon, external: GlobeIcon } satisfies Record<ViewerKind, unknown>
+const KIND_ICON = { image: ImageIcon, video: FilmIcon, text: FileCodeIcon, page: FileTextIcon, external: GlobeIcon } satisfies Record<ViewerKind, LucideIcon>
 
 /** A document's own title, live from the board, for the header (a `cello://open` link names only its address). */
 const useDocumentTitle = (item: ViewerItem | null): string | undefined => {
@@ -128,7 +122,7 @@ const useDocumentTitle = (item: ViewerItem | null): string | undefined => {
 /** What the side panel showed at `spot`, in a few words: the task's key, or the item's title. */
 const useSideLabel = (spot: Spot | undefined): string | undefined => {
   const side = spot ? sideOf(spot) : null
-  const item = spot && side?.type === "viewer" ? viewerItemOf(spot.search as ViewerSearch, location.origin) : null
+  const item = spot && side?.type === "viewer" ? viewerItemOf(spot.search, location.origin) : null
   const title = useDocumentTitle(item)
   return side?.type === "task" ? side.key : (title ?? item?.title)
 }
@@ -145,11 +139,10 @@ export function PanelBack() {
   const router = useRouter()
   const target = useBackTarget()
   const label = useSideLabel(target)
-  const hint = useShortcutHint(PANEL_BACK_SHORTCUT)
   if (!target) return null
   const name = label ? `Back to ${label}` : "Back"
   return (
-    <Button variant="ghost" size="iconMd" aria-label={name} aria-keyshortcuts={hint.ariaKeyshortcuts} title={`${name} (${hint.text})`} onClick={() => router.history.back()}>
+    <Button variant="ghost" size="iconMd" aria-label={name} tooltip={name} shortcut={PANEL_BACK_SHORTCUT} onClick={() => router.history.back()}>
       <ArrowLeftIcon className="size-4" />
     </Button>
   )
@@ -176,7 +169,7 @@ function Viewer({ item }: { item: ViewerItem }) {
   // Focus moves into the viewer (it may cover what you clicked), and back when it closes.
   useEffect(() => {
     const el = ref.current
-    const before = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const before = isHTMLElement(document.activeElement) ? document.activeElement : null
     el?.focus({ preventScroll: true })
     return () => {
       const now = document.activeElement
@@ -221,16 +214,16 @@ function Viewer({ item }: { item: ViewerItem }) {
         )}
         {task ? (
           // The task on its own project's board, docked there; ⌘-click on its key does the same in a new tab.
-          <Button variant="ghost" size="iconMd" aria-label="Open in board" title="Open in board" onClick={() => router.history.push(fullPageHref(item.url))}>
+          <Button variant="ghost" size="iconMd" aria-label="Open in board" tooltip="Open in board" onClick={() => router.history.push(fullPageHref(item.url))}>
             <SquareArrowOutUpRightIcon className="size-4" />
           </Button>
         ) : item.kind === "page" ? (
           // The page in the main area, in the board's place; its address has no `?viewer`, so the viewer closes.
-          <Button variant="ghost" size="iconMd" aria-label="Expand to full page" title="Expand to full page" onClick={() => router.history.push(fullPageHref(item.url))}>
+          <Button variant="ghost" size="iconMd" aria-label="Expand to full page" tooltip="Expand to full page" onClick={() => router.history.push(fullPageHref(item.url))}>
             <Maximize2Icon className="size-4" />
           </Button>
         ) : (
-          <ButtonLink href={item.url} variant="ghost" size="iconMd" aria-label="Open in new tab" title="Open in new tab">
+          <ButtonLink href={item.url} variant="ghost" size="iconMd" aria-label="Open in new tab" tooltip="Open in new tab">
             <ExternalLinkIcon className="size-4" />
           </ButtonLink>
         )}
@@ -289,8 +282,8 @@ function ImageView({ item }: { item: ViewerItem }) {
 
   return (
     <div ref={scroller} className="flex min-h-0 flex-1 overflow-auto bg-sunken">
-      <button
-        type="button"
+      <ImageButton
+        variant={zoom ? "full" : "fit"}
         aria-label={zoom ? "Fit to panel" : "Zoom to full size"}
         aria-pressed={zoom !== null}
         onClick={(e) => {
@@ -302,11 +295,6 @@ function ImageView({ item }: { item: ViewerItem }) {
           const y = e.detail === 0 ? box.top + box.height / 2 : e.clientY
           setZoom({ fx: (x - box.left) / box.width, fy: (y - box.top) / box.height, px: x - area.left, py: y - area.top })
         }}
-        className={
-          zoom
-            ? "m-auto shrink-0 cursor-zoom-out outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-            : "flex size-full cursor-zoom-in items-center justify-center p-4 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-        }
       >
         <img
           data-viewer-image
@@ -314,7 +302,7 @@ function ImageView({ item }: { item: ViewerItem }) {
           alt={item.title}
           className={zoom ? "max-w-none" : "max-h-full max-w-full rounded-md border border-line object-contain shadow-card"}
         />
-      </button>
+      </ImageButton>
     </div>
   )
 }
@@ -334,7 +322,9 @@ const closeOnEscapeIn = (e: SyntheticEvent<HTMLIFrameElement>) => {
     frame?.addEventListener("keydown", (k) => {
       if (closesOnEscape(k, frame.document)) closeViewer()
     })
-  } catch {}
+  } catch {
+    // Another origin's page: its keys can't be listened to, and Esc on the board still closes the viewer.
+  }
 }
 
 /**
@@ -387,25 +377,28 @@ type TextFile =
 function TextView({ item }: { item: ViewerItem }) {
   const [file, setFile] = useState<TextFile>({ state: "loading" })
   const projectKeys = useProjectKeys()
+  const { url, title, kind, name } = item
 
+  // An effect: it fetches the file. The item is read from the URL on each render, so it's rebuilt here from
+  // the fields that name the file, and it's the same file while these are.
   useEffect(() => {
+    const shownItem: ViewerItem = { url, title, kind, ...(name === undefined ? {} : { name }) }
     const request = new AbortController()
-    fetch(item.url, { signal: request.signal })
+    fetch(url, { signal: request.signal })
       .then(async (response) => {
         if (!response.ok) throw new Error(`HTTP ${response.status}`)
         const mime = response.headers.get("content-type")
         const media = mime?.startsWith("image/") ? "image" : mime?.startsWith("video/") ? "video" : null
-        if (media) return showInViewer({ ...item, kind: media }, { replace: true })
+        if (media) return showInViewer({ ...shownItem, kind: media }, { replace: true })
         const read = response.body ? await readShown(response.body) : { text: await response.text(), clipped: false }
-        const diff = asDiff(textFormat(mime, nameOf(item)), read.text)
+        const diff = asDiff(textFormat(mime, nameOf(shownItem)), read.text)
         setFile({ state: "shown", ...read, mime, diff })
       })
       .catch(() => {
         if (!request.signal.aborted) setFile({ state: "failed" })
       })
     return () => request.abort()
-    // The item is read from the URL on each render; it's the same file while these are.
-  }, [item.url, item.kind, item.name, item.title])
+  }, [url, title, kind, name])
 
   // A `.diff` that doesn't parse is plain text, as any other file.
   const textKind = file.state === "shown" ? textFormat(file.mime, nameOf(item)) : "plain"
@@ -431,7 +424,7 @@ function TextView({ item }: { item: ViewerItem }) {
           variant="secondary"
           size="sm"
           disabled={file.state !== "shown"}
-          title={clipped ? `Copies the first ${MAX_SHOWN_LABEL}, as shown` : undefined}
+          tooltip={clipped ? `Copies the first ${MAX_SHOWN_LABEL}, as shown` : undefined}
           onClick={() => copyText(shown, clipped ? `Copied the first ${MAX_SHOWN_LABEL}` : "Copied")}
         >
           <CopyIcon aria-hidden className="size-3.5" />
@@ -485,7 +478,7 @@ function ExternalView({ item }: { item: ViewerItem }) {
   return (
     <>
       <p className="flex shrink-0 items-center gap-3 border-b border-line bg-sunken py-1.5 pr-2 pl-4 text-xs text-muted">
-        <span className="min-w-0 flex-1">Blank? Some sites can't be shown inside Cello.</span>
+        <span className="min-w-0 flex-1">Blank? Some sites can’t be shown inside Cello.</span>
         <ButtonLink href={item.url} variant="secondary" size="sm">
           Open in browser
         </ButtonLink>
@@ -511,7 +504,7 @@ function FrameFallback({ item }: { item: ViewerItem }) {
           <GlobeLockIcon aria-hidden className="size-5" />
         </span>
         <div className="flex flex-col gap-1">
-          <h3 className="text-[15px] font-semibold text-ink">This site can't be shown inside Cello</h3>
+          <h3 className="text-[15px] font-semibold text-ink">This site can’t be shown inside Cello</h3>
           <p className="text-[13px] text-muted">
             <span className="font-medium text-ink">{host}</span>{" "}
             {refusesFraming(item.url) ? "doesn't allow other apps to show its pages." : "didn't load in the viewer."}

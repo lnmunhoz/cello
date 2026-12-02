@@ -24,6 +24,7 @@ import {
   isChatModel,
   parseChatEvent,
 } from "@cello/domain/chat"
+import { isRecord } from "@cello/domain/record"
 
 /** The running `cello chat serve`, as ChatHost drives it. */
 export interface ChatChild {
@@ -78,7 +79,8 @@ const DEFAULTS: Settings = { enabled: true, approvalMode: "ask", model: DEFAULT_
  */
 const settingsIn = (text: string | null): Settings => {
   try {
-    const saved = JSON.parse(text ?? "{}") as { enabled?: unknown; approvalMode?: unknown; model?: unknown; effort?: unknown } | null
+    const parsed: unknown = JSON.parse(text ?? "{}")
+    const saved = isRecord(parsed) ? parsed : undefined
     return {
       enabled: saved?.enabled !== false,
       approvalMode: isApprovalMode(saved?.approvalMode) ? saved.approvalMode : DEFAULTS.approvalMode,
@@ -188,7 +190,9 @@ export class ChatHost {
       this.#options.settings.write(
         JSON.stringify({ enabled: this.#enabled, approvalMode: this.#approvalMode, model: this.#model, effort: this.#effort }),
       )
-    } catch {}
+    } catch {
+      // Not saved, the setting still holds until the app quits.
+    }
   }
 
   /** Saved and shown here, whether or not a child runs; a running one hears it, a new one hears it at start. */
@@ -330,20 +334,20 @@ export const spawnServe = (
     exited = true
     handlers.exit(code, problem)
   }
-  readline.createInterface({ input: child.stdout! }).on("line", (text) => handlers.line(text))
-  child.stderr!.setEncoding("utf8").on("data", (chunk: string) => {
+  readline.createInterface({ input: child.stdout }).on("line", (text) => handlers.line(text))
+  child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
     log(chunk)
     stderr = (stderr + chunk).slice(-2_000)
   })
   // A write after it exited fails with EPIPE; its exit already says what happened.
-  child.stdin!.on("error", () => {})
+  child.stdin.on("error", () => {})
   child.on("error", (error) => exit(null, `Couldn't run ${command}: ${error.message}`))
   child.on("close", (code) => exit(code, scrubStderr(stderr).trim() || null))
   return {
     write: (line) => {
-      if (child.stdin!.writable) child.stdin!.write(line)
+      if (child.stdin.writable) child.stdin.write(line)
     },
-    end: () => child.stdin!.end(),
+    end: () => child.stdin.end(),
     // After it exited, its pid may belong to another process.
     kill: () => {
       if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL")

@@ -5,6 +5,7 @@
 import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
+import { field, isNumber, isString } from "./field.ts"
 
 type Env = Readonly<Record<string, string | undefined>>
 
@@ -51,9 +52,12 @@ export interface LockInfo {
 /** The pid, port and host in a lock file's text; null when there is no numeric pid or the text can't be read. */
 export const parseLock = (text: string): LockInfo | null => {
   try {
-    const info = JSON.parse(text) as Partial<LockInfo>
-    if (typeof info.pid !== "number") return null
-    return { pid: info.pid, port: typeof info.port === "number" ? info.port : 0, ...(typeof info.host === "string" ? { host: info.host } : {}) }
+    const info: unknown = JSON.parse(text)
+    const pid = field(info, "pid", isNumber)
+    const port = field(info, "port", isNumber)
+    const host = field(info, "host", isString)
+    if (pid === undefined) return null
+    return { pid, port: port ?? 0, ...(host === undefined ? {} : { host }) }
   } catch {
     return null
   }

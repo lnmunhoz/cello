@@ -55,7 +55,7 @@ test("CEL-67: click the key to copy it; the ••• menu copies the key, or th
   await expect(panel.getByLabel("Title")).toHaveValue(TITLE)
   const keyButton = panel.getByRole("button", { name: `Copy key ${key}` })
   await expect(keyButton).toHaveText(key)
-  await expect(keyButton).toHaveAttribute("title", /^Copy key/)
+  await expect(keyButton).toHaveAccessibleDescription(/^Copy key/)
 
   await caption(page, "Click the key: it's on the clipboard, and a quiet note says so")
   await keyButton.click()

@@ -1,12 +1,24 @@
+import * as AtomRegistry from "effect/reactivity/AtomRegistry"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { closeImageModal, imageModal } from "../viewer/imageModal.ts"
 import { closeViewer, viewerItem } from "../viewer/store.ts"
-import { openInPanel, openTask } from "./desktop.ts"
+import { bridgeAtom, openInPanel, openTask } from "./desktop.ts"
 
 const ORIGIN = "http://localhost:4747"
+type Fn = ReturnType<typeof vi.fn>
+/** As much of a window as desktop.ts reads. */
+interface StubWindow {
+  location: { readonly origin: string; readonly search: string }
+  open?: Fn
+  parent?: { readonly postMessage: Fn }
+  celloDesktop?: { readonly isDesktop: boolean; readonly openPanel: Fn; readonly closePanel: Fn }
+  self?: StubWindow
+  top?: StubWindow | StubWindow["parent"]
+}
+
 /** A top-level page on the board's origin, plus whatever the test adds. */
-const stubWindow = (extra: object = {}) => {
-  const win: Record<string, unknown> = { location: { origin: ORIGIN, search: "" }, open: vi.fn(), ...extra }
+const stubWindow = (extra: Partial<StubWindow> = {}) => {
+  const win: StubWindow = { location: { origin: ORIGIN, search: "" }, open: vi.fn(), ...extra }
   win.self = win
   win.top = win
   vi.stubGlobal("window", win)
@@ -52,7 +64,7 @@ describe("openInPanel", () => {
 
   it("from a Cello page framed in the viewer, asks the board's window to open it", () => {
     const postMessage = vi.fn()
-    const win: Record<string, unknown> = { location: { origin: ORIGIN, search: "?embed=1" }, parent: { postMessage } }
+    const win: StubWindow = { location: { origin: ORIGIN, search: "?embed=1" }, parent: { postMessage } }
     win.self = win
     win.top = win.parent
     vi.stubGlobal("window", win)
@@ -81,7 +93,7 @@ describe("openTask", () => {
 
   it("from a Cello page framed in the viewer, asks the board's window to open it", () => {
     const postMessage = vi.fn()
-    const win: Record<string, unknown> = { location: { origin: ORIGIN, search: "?embed=1" }, parent: { postMessage } }
+    const win: StubWindow = { location: { origin: ORIGIN, search: "?embed=1" }, parent: { postMessage } }
     win.self = win
     win.top = win.parent
     vi.stubGlobal("window", win)
@@ -96,5 +108,37 @@ describe("openTask", () => {
     const navigate = vi.fn()
     expect(openTask("CEL-12", navigate)).toBe(false)
     expect(navigate).not.toHaveBeenCalled()
+  })
+})
+
+describe("bridgeAtom: a value the desktop app pushes, read as an atom", () => {
+  it("listens once while it's read, keeps what the app sends now and later, and stops when nobody reads it", () => {
+    const listeners = new Set<(value: string) => void>()
+    const atom = bridgeAtom<string>((listener) => {
+      listeners.add(listener)
+      listener("now")
+      return () => listeners.delete(listener)
+    })
+    const tasks: Array<() => void> = []
+    const registry = AtomRegistry.make({
+      scheduleTask: (task) => {
+        tasks.push(task)
+        return () => undefined
+      },
+    })
+    const first = registry.subscribe(atom, () => {})
+    const second = registry.subscribe(atom, () => {})
+    expect(registry.get(atom)).toBe("now")
+    expect(listeners.size).toBe(1)
+    for (const listener of listeners) listener("later")
+    expect(registry.get(atom)).toBe("later")
+    first()
+    second()
+    for (const task of tasks.splice(0)) task()
+    expect(listeners.size).toBe(0)
+  })
+
+  it("is null outside the desktop app", () => {
+    expect(AtomRegistry.make().get(bridgeAtom<string>(() => undefined))).toBeNull()
   })
 })

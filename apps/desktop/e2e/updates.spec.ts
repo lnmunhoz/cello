@@ -63,7 +63,7 @@ const recordOpenedFiles = (app: ElectronApplication) =>
 const firstOpened = (app: ElectronApplication) =>
   app.evaluate(() => {
     const scope = globalThis as { opened?: string[]; openWaiters?: Array<(file: string) => void> }
-    return scope.opened![0] ?? new Promise<string>((resolve) => scope.openWaiters!.push(resolve))
+    return scope.opened![0] ?? new Promise<string>((resolve) => { scope.openWaiters!.push(resolve) })
   })
 
 const toastOf = (board: Page, title: string) => board.locator("li", { hasText: title })

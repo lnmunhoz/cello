@@ -4,6 +4,7 @@
 // The rule: the app never stops a server it joined (the background service, a terminal's `cello start`).
 // A server it started itself is the only one quitting can stop, and only once Lucas said so: the first
 // quit asks Keep Running / Stop Server / Install Background Service, and Keep or Stop is remembered.
+import { isRecord } from "@cello/domain/record"
 
 /** A remembered answer. Install isn't remembered: once the service is installed, quitting never asks. */
 export type QuitChoice = "keep" | "stop"
@@ -47,7 +48,8 @@ export const answerOf = (response: number): QuitAnswer => ANSWERS[response] ?? "
 export const parseQuitChoice = (text: string | null): QuitChoice | null => {
   if (text === null) return null
   try {
-    const choice = (JSON.parse(text) as { onQuit?: unknown }).onQuit
+    const saved: unknown = JSON.parse(text)
+    const choice = isRecord(saved) ? saved.onQuit : undefined
     return choice === "keep" || choice === "stop" ? choice : null
   } catch {
     return null

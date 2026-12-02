@@ -67,7 +67,7 @@ const kanban = /* @__PURE__ */ definePrimitive({
     }
   },
   slots: (slot) => ({
-    root: slot<{}, { lists: TransferLists; movingKey: string | null; pointer: boolean }>({
+    root: slot<Record<never, never>, { lists: TransferLists; movingKey: string | null; pointer: boolean }>({
       state: (state, { api }) => ({
         lists: api.transfer.lists(state),
         movingKey: state.moving?.key ?? null,

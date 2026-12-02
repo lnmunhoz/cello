@@ -3,23 +3,9 @@
 // and Send / Stop button swap.
 import type { Project } from "@cello/contract/entities"
 import { isChatEffort, isChatModel, MAX_MESSAGE, type ApprovalMode, type ChatEffort, type ChatModel } from "@cello/domain/chat"
+import { Button, Menu, MenuContent, MenuGroup, MenuGroupLabel, MenuItemIndicator, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger, ProjectDot, Textarea, variants } from "@cello/ui"
 import { ArrowUpIcon, CheckIcon, ChevronDownIcon, HandIcon, LayoutGridIcon, XIcon, ZapIcon } from "lucide-react"
 import { type ReactNode, type RefObject, useEffect, useRef } from "react"
-import { Button } from "../components/ui/Button.tsx"
-import { Textarea } from "../components/ui/Input.tsx"
-import {
-  Menu,
-  MenuContent,
-  MenuGroup,
-  MenuGroupLabel,
-  MenuItemIndicator,
-  MenuRadioGroup,
-  MenuRadioItem,
-  MenuSeparator,
-  MenuTrigger,
-} from "../components/ui/Menu.tsx"
-import { ProjectDot } from "../components/ui/ProjectDot.tsx"
-import { variants } from "../components/ui/variants.ts"
 import { APPROVAL_MODES } from "./approval.ts"
 import { CHAT_EFFORTS, CHAT_MODELS, modelLabel } from "./model.ts"
 
@@ -191,7 +177,7 @@ export function ChatComposer({
             size="sm"
             disabled={disabled}
             aria-label={`Approval mode: ${mode.label}. Switch to ${APPROVAL_MODES[mode.next].label}`}
-            title={`${mode.hint} · Shift+Tab to switch`}
+            tooltip={`${mode.hint} · Shift+Tab to switch`}
             data-chat-approval-mode={approvalMode}
             onClick={() => onApprovalModeChange(mode.next)}
           >
@@ -254,26 +240,20 @@ export function ChatComposer({
               className="inline-flex h-[22px] min-w-0 shrink items-center gap-1 rounded-full border border-line pr-1 pl-2 text-xs whitespace-nowrap text-muted tabular-nums"
             >
               <span className="truncate">{taskKey}</span>
-              <button
-                type="button"
-                aria-label={`Remove ${taskKey} from context`}
-                onClick={onDismissTask}
-                disabled={disabled}
-                className="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-faint outline-none hover:bg-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
-              >
+              <Button variant="dismiss" size="iconXs" aria-label={`Remove ${taskKey} from context`} onClick={onDismissTask} disabled={disabled}>
                 <XIcon aria-hidden className="size-3" />
-              </button>
+              </Button>
             </span>
           ) : null}
 
           <div className="ml-auto flex shrink-0 items-center">
             {running ? (
               // Send's size, in Send's place: the swap doesn't move the toolbar, and a narrow panel keeps it in view.
-              <Button variant="secondary" size="iconMd" aria-label="Stop" title="Stop" onClick={onStop}>
+              <Button variant="secondary" size="iconMd" aria-label="Stop" tooltip="Stop" onClick={onStop}>
                 <span aria-hidden className="size-2.5 rounded-[2px] bg-current" />
               </Button>
             ) : (
-              <Button variant="primary" size="iconMd" aria-label="Send" title="Send" disabled={!canSend} onClick={onSend}>
+              <Button variant="primary" size="iconMd" aria-label="Send" tooltip="Send" disabled={!canSend} onClick={onSend}>
                 <ArrowUpIcon className="size-4" />
               </Button>
             )}

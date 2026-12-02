@@ -6,7 +6,8 @@ import { jsonLines, MAX_LINE, ndjsonLine, TOO_LONG } from "./ndjson.ts"
 const bytes = (...chunks: string[]) => {
   const all = new TextEncoder().encode(chunks.join(""))
   // Cut where the chunks were, in bytes, so a character can be split between two reads.
-  const cuts = chunks.reduce<number[]>((at, chunk) => [...at, (at.at(-1) ?? 0) + new TextEncoder().encode(chunk).length], [])
+  const cuts: number[] = []
+  for (const chunk of chunks) cuts.push((cuts.at(-1) ?? 0) + new TextEncoder().encode(chunk).length)
   return Stream.fromIterable(cuts.map((end, i) => all.slice(i === 0 ? 0 : cuts[i - 1]!, end)))
 }
 

@@ -43,7 +43,7 @@ export const sidecarEnv = (env: Env): Env => withoutRemoteEnv(env, SERVER_NETWOR
  * folder, as the sidecar starts it; for a board on another machine (null) none, so the child reads
  * ~/.config/cello/config.json like every `cello`.
  */
-export const chatEnv = (env: Env, local: { readonly url: string; readonly dataDir: string } | null, chatDir: string): Env => ({
+export const chatEnv = (env: Env, local: { readonly url: string; readonly dataDir: string } | null, chatDir: string) => ({
   ...sidecarEnv(env),
   ...(local ? { CELLO_PORT: new URL(local.url).port, CELLO_DATA_DIR: local.dataDir } : {}),
   CELLO_CHAT_DIR: chatDir,
@@ -120,7 +120,7 @@ export const celloCommand = (options: {
 /** Whether an installed plist (its text, null when there's none) is the background service for `dataDir`. */
 export const serviceFor = (plist: string | null, dataDir: string): boolean => {
   const installed = plist === null ? null : parsePlist(plist)
-  return installed?.dataDir != null && path.resolve(installed.dataDir) === path.resolve(dataDir)
+  return typeof installed?.dataDir === "string" && path.resolve(installed.dataDir) === path.resolve(dataDir)
 }
 
 /**

@@ -66,7 +66,7 @@ test.afterEach(async () => {
   await cleanup()
 })
 
-test("joins a running server: the board loads, openPanel shows a local page, ⌘\\ (Ctrl+\\ on Linux) toggles the panel", async ({}, testInfo) => {
+test(String.raw`joins a running server: the board loads, openPanel shows a local page, ⌘\ (Ctrl+\ on Linux) toggles the panel`, async ({}, testInfo) => {
   const site = await testSite()
   const dataDir = tempDir("cello-desktop-e2e-")
   const server = await startCello(dataDir)
@@ -217,7 +217,7 @@ async function expectBoardFills(app: ElectronApplication, board: Page, size?: Si
 }
 
 /** Resolves once the board has painted what's in the DOM now (two frames), so a capture shows it. */
-const painted = (board: Page) => board.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+const painted = (board: Page) => board.evaluate(() => new Promise<void>((resolve) => { requestAnimationFrame(() => requestAnimationFrame(() => resolve())) }))
 
 /**
  * Puts the window in full screen and resolves once the board view has followed it to the screen's
@@ -327,7 +327,7 @@ test("CEL-24: ⌘B in the board collapses the sidebar to a rail and expands it a
     return all
   })
   // Every spelling Electron takes for ⌘B or Ctrl+B.
-  expect(accelerators.filter((a) => /^(cmdorctrl|commandorcontrol|cmd|command|ctrl|control|super|meta)\+b$/i.test(a.replace(/\s/g, "")))).toEqual([])
+  expect(accelerators.filter((a) => /^(cmdorctrl|commandorcontrol|cmd|command|ctrl|control|super|meta)\+b$/i.test(a.replaceAll(/\s/g, "")))).toEqual([])
 
   await video.caption("⌘B: the sidebar collapses to a rail of icons")
   await pressKey(app, VIEW.board, "b", [mod])
@@ -595,6 +595,12 @@ test("CEL-54: the main window goes back and forward with ⌘[ and ⌘] (Ctrl on 
 
   await video.caption("The mouse's back and forward buttons (an app command on Linux and Windows)")
   const appCommand = (command: string) => app.evaluate(({ BaseWindow }, command) => BaseWindow.getAllWindows()[0]!.emit("app-command", {}, command), command)
+  const clickMenuItem = (id: string) =>
+    app.evaluate(({ Menu }, id) => {
+      const item = Menu.getApplicationMenu()!.getMenuItemById(id)!
+      // oxlint-disable-next-line typescript/no-unsafe-call -- Electron types MenuItem.click as `Function`, so there's no typed call to make
+      item.click()
+    }, id)
   await appCommand("browser-backward")
   await board.waitForURL(issues)
   await appCommand("browser-forward")
@@ -605,9 +611,9 @@ test("CEL-54: the main window goes back and forward with ⌘[ and ⌘] (Ctrl on 
     Menu.getApplicationMenu()!.items.find((item) => item.label === "History")!.submenu!.items.map((item) => [item.label, item.accelerator]),
   )
   expect(menu).toEqual([["Back", "CmdOrCtrl+["], ["Forward", "CmdOrCtrl+]"]])
-  await app.evaluate(({ Menu }) => Menu.getApplicationMenu()!.getMenuItemById("history-back")!.click())
+  await clickMenuItem("history-back")
   await board.waitForURL(issues)
-  await app.evaluate(({ Menu }) => Menu.getApplicationMenu()!.getMenuItemById("history-forward")!.click())
+  await clickMenuItem("history-forward")
   await board.waitForURL(docs)
 
   await video.caption("A link to a file that isn't there (what stranded Lucas): Cello's own Not found screen, with a way out")

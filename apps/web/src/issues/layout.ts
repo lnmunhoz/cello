@@ -4,6 +4,7 @@
 // on this device applies.
 import { parseFilterSearch, type FilterSearch } from "@cello/client/sync/filters"
 import { parseOrdering, type Ordering } from "@cello/client/sync/ordering"
+import type { SearchParams } from "../lib/searchParams.ts"
 
 export type Layout = "board" | "list"
 
@@ -18,7 +19,7 @@ export interface IssuesSearch extends FilterSearch {
 }
 
 /** The project route's `validateSearch`: keeps `layout=list`, a known `order` and the filter's params, and drops anything it doesn't know. */
-export const parseIssuesSearch = (search: Record<string, unknown>): IssuesSearch => {
+export const parseIssuesSearch = (search: SearchParams): IssuesSearch => {
   const order = parseOrdering(search["order"])
   return {
     ...(search["layout"] === "list" ? { layout: "list" as const } : {}),

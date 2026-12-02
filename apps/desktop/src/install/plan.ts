@@ -81,7 +81,7 @@ export const findBuildCopies = (roots: readonly string[], readDir: ReadDir): str
   return found
 }
 
-const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+const escape = (text: string) => text.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`)
 
 // <checkout>/apps/desktop/dist*/…/Cello.app (or Cello Dev.app), for a known checkout or any folder in .claude/worktrees.
 const buildCopyPattern = (mainRoot: string, roots: readonly string[]): RegExp => {

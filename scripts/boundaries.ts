@@ -7,9 +7,11 @@
 //   text     markdown, diffs, links, search text. Pure; may import domain.
 //   release  builds, versions, update channels. Pure; may import domain.
 //   host     Node and macOS only (server lock, launchd, log rotation). The web app never imports it.
+//   ui       the design system (packages/ui/AGENTS.md). React, @ui-sdk/react and lucide-react only; only the web app imports it.
 
 import * as fs from "node:fs"
 import * as path from "node:path"
+import { readJsonObject, stringMap } from "./json.ts"
 
 export interface Violation {
   readonly file: string
@@ -41,8 +43,10 @@ export const sourceFiles = (root: string): ReadonlyArray<string> => {
   const found: string[] = []
   for (const top of ROOTS) walk(path.join(root, top), found)
   return found
-    .map((file) => path.relative(root, file).split(path.sep).join("/"))
-    .filter((file) => !TALKS_ABOUT_IMPORTS.has(file))
+    .flatMap((file) => {
+      const relative = path.relative(root, file).split(path.sep).join("/")
+      return TALKS_ABOUT_IMPORTS.has(relative) ? [] : [relative]
+    })
     .sort()
 }
 
@@ -66,7 +70,7 @@ export const importsOf = (source: string, file = "x.ts"): ReadonlyArray<string> 
   try {
     scanned = transpiler.scanImports(source)
   } catch (error) {
-    throw new Error(`${file} can't be parsed: ${error instanceof Error ? error.message : String(error)}`)
+    throw new Error(`${file} can't be parsed: ${error instanceof Error ? error.message : String(error)}`, { cause: error })
   }
   for (const { kind, path: specifier } of scanned) {
     // The JSX runtime Bun adds to a .tsx file's imports is not something the file wrote.
@@ -95,11 +99,12 @@ export const celloPackageOf = (specifier: string): string | null => {
 const externalName = (specifier: string): string => (specifier.startsWith("@") ? specifier.split("/").slice(0, 2).join("/") : specifier.split("/")[0]!)
 
 /** What a file may import from outside the repo, by the package it sits in. Null means no rule. */
-const PURE_ALLOWED: Readonly<Record<string, { readonly external: ReadonlyArray<string>; readonly cello: ReadonlyArray<string> }>> = {
+const PURE_ALLOWED = new Map(Object.entries({
   "packages/domain": { external: ["effect", "fractional-indexing"], cello: [] },
   "packages/text": { external: ["effect"], cello: ["@cello/domain"] },
   "packages/release": { external: ["effect"], cello: ["@cello/domain"] },
-}
+  "packages/ui": { external: ["react", "@ui-sdk/react", "lucide-react"], cello: [] },
+}))
 /** Only tests may use these, as the test runner. */
 const TEST_ONLY = new Set(["vitest", "@effect/vitest"])
 
@@ -108,8 +113,8 @@ const isNode = (specifier: string): boolean => specifier.startsWith("node:")
 const dependenciesOf = (root: string, owner: string): ReadonlySet<string> => {
   const file = path.join(root, owner, "package.json")
   if (!fs.existsSync(file)) return new Set()
-  const json = JSON.parse(fs.readFileSync(file, "utf8")) as Record<string, Record<string, string> | undefined>
-  return new Set([...Object.keys(json["dependencies"] ?? {}), ...Object.keys(json["devDependencies"] ?? {}), ...Object.keys(json["peerDependencies"] ?? {})])
+  const json = readJsonObject(file)
+  return new Set([...Object.keys(stringMap(json["dependencies"])), ...Object.keys(stringMap(json["devDependencies"])), ...Object.keys(stringMap(json["peerDependencies"]))])
 }
 
 /** Every import in the tree that breaks a rule, in file order. Empty means the boundaries hold. */
@@ -133,7 +138,7 @@ export const checkBoundaries = (root: string): ReadonlyArray<Violation> => {
       }
 
       // 2, 3 and 6. The pure packages: domain imports nothing of ours, text and release only domain, and none touch node:.
-      const pure = owner === null ? undefined : PURE_ALLOWED[owner]
+      const pure = owner === null ? undefined : PURE_ALLOWED.get(owner)
       if (owner !== null && pure !== undefined && !specifier.startsWith(".")) {
         if (isNode(specifier)) add("pure-no-node", `imports ${specifier}: ${owner} stays free of Node so the browser can import it`)
         else if (cello !== null) {
@@ -142,6 +147,9 @@ export const checkBoundaries = (root: string): ReadonlyArray<Violation> => {
           add("pure-imports", `imports ${specifier}: ${owner} may import only ${pure.external.join(" and ")}`)
         }
       }
+
+      // 7. The design system is the web app's: nothing else imports it.
+      if (cello === "@cello/ui" && owner !== "apps/web" && owner !== "packages/ui") add("ui-web-only", `imports ${specifier}: only apps/web may import @cello/ui`)
 
       // 4. A package imports only the @cello packages its package.json lists.
       if (owner !== null && cello !== null && cello !== "@cello/shared" && cello !== `@cello/${owner.split("/")[1]}`) {

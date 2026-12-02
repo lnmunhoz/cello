@@ -171,6 +171,8 @@ describe("releaseSteps", () => {
     expect(titles(releaseSteps({ ...options, increment: "minor", dryRun: true }, "0.3.0", files))).toEqual([
       "refuse unless on a clean main, up to date with origin, after a fully pushed release [runs]",
       "bun run typecheck [runs]",
+      "bun run lint [runs]",
+      "bun run check:effect [runs]",
       "bun run test [runs]",
       "bump to 0.3.0: package.json, packages/release/src/version.ts, apps/desktop/package.json [skipped]",
       "write the 0.3.0 section of CHANGELOG.md [skipped]",

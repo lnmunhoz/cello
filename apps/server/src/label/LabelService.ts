@@ -3,11 +3,13 @@
 // its project's, so a project subscription gets them and another project's doesn't.
 import type { Label, LabelGroup } from "@cello/contract/entities"
 import { Invalid, NotFound } from "@cello/contract/errors"
+import type { LabelPatch } from "@cello/contract/events"
 import type { Caller } from "@cello/contract/rpcs"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as SqlClient from "effect/sql/SqlClient"
+import type { Mutable } from "effect/Types"
 import * as Commands from "../commands/Commands.ts"
 import { newId } from "../persistence/ids.ts"
 import { selectLabels } from "../persistence/rows.ts"
@@ -84,8 +86,8 @@ const make = Effect.gen(function* () {
     return yield* commands.write({ commandId: input.commandId, rpc: "label.update" }, ({ now, emit }) =>
       Effect.gen(function* () {
         const current = yield* load(input.id)
-        const before: { name?: string; color?: string; group?: LabelGroup } = {}
-        const after: { name?: string; color?: string; group?: LabelGroup } = {}
+        const before: Mutable<typeof LabelPatch.Type> = {}
+        const after: Mutable<typeof LabelPatch.Type> = {}
         if (name !== undefined && name !== current.name) {
           yield* ensureNameFree(current.projectId, name, current.id)
           before.name = current.name

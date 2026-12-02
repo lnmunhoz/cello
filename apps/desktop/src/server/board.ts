@@ -4,6 +4,7 @@
 // file (board.json in the app's state folder, never in a board's data folder) and carries the switch out.
 import * as path from "node:path"
 import type { DesktopBoardState } from "@cello/domain/desktopBoard"
+import { isRecord } from "@cello/domain/record"
 import { DEFAULT_PORT, defaultDataDir } from "@cello/host/serverLock"
 
 /** Where the choice is kept, in the app's user data folder. */
@@ -43,8 +44,8 @@ export const readBoardFile = (text: string | null, file: string): SavedBoard => 
     problem: `The board setting in ${file} can't be read, so the app didn't open any board. Use the default board (~/.cello on 4747), or pick another.`,
   }
   try {
-    const raw = JSON.parse(text) as Partial<Record<keyof Board, unknown>> | null
-    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return unreadable
+    const raw: unknown = JSON.parse(text)
+    if (!isRecord(raw)) return unreadable
     const { dataDir, port } = raw
     return typeof dataDir === "string" && path.isAbsolute(dataDir) && validPort(port) ? { kind: "board", board: { dataDir: path.resolve(dataDir), port } } : unreadable
   } catch {
@@ -56,17 +57,20 @@ export const boardFileText = (board: Board): string => `${JSON.stringify({ dataD
 
 type Env = Readonly<Record<string, string | undefined>>
 
+/** What `launchBoard` decides. */
+export interface LaunchBoard {
+  readonly board: Board
+  readonly setBy: string[]
+  readonly problem: string | null
+}
+
 /**
  * The board the app opens at launch: the saved one, else the default; CELLO_DATA_DIR and CELLO_PORT win over
  * both, each on its own (`bun run dev` and the e2e tests set them), and `setBy` names the ones that did.
  * `problem` says why the app can't open any board yet: board.json is there but unreadable, or CELLO_PORT isn't
  * a port. The app then asks what to do instead of opening one.
  */
-export const launchBoard = (options: { readonly env: Env; readonly saved: SavedBoard; readonly home: string }): {
-  board: Board
-  setBy: string[]
-  problem: string | null
-} => {
+export const launchBoard = (options: { readonly env: Env; readonly saved: SavedBoard; readonly home: string }): LaunchBoard => {
   const { env } = options
   const base = options.saved.kind === "board" ? options.saved.board : defaultBoard(options.home)
   const setBy = (["CELLO_DATA_DIR", "CELLO_PORT"] as const).filter((name) => !!env[name])

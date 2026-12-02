@@ -20,8 +20,8 @@ describe("listenFromEnv", () => {
   })
 
   it("reads the token from CELLO_SERVER_TOKEN_FILE, trimmed; CELLO_SERVER_TOKEN wins over it", () => {
-    const files = { "/run/secrets/token": `  ${TOKEN}\n` } as Record<string, string>
-    const read = (file: string) => files[file] ?? noFile(file)
+    const files = new Map([["/run/secrets/token", `  ${TOKEN}\n`]])
+    const read = (file: string) => files.get(file) ?? noFile(file)
     expect(listenFromEnv({ CELLO_SERVER_TOKEN_FILE: "/run/secrets/token" }, read).token).toBe(TOKEN)
     expect(listenFromEnv({ CELLO_SERVER_TOKEN_FILE: "/run/secrets/token", CELLO_SERVER_TOKEN: "b".repeat(70) }, read).token).toBe("b".repeat(70))
   })

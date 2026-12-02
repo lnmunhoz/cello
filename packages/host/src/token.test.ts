@@ -9,7 +9,7 @@ describe("isTokenText", () => {
   })
 
   it("refuses whitespace, control and non-ASCII characters, and what a cookie can't hold", () => {
-    for (const bad of ["", "tok en", "tok\ten", "tok\nen", "tok\u0007en", "tökén", "tok en", "tok\"en", "tok,en", "tok;en", "tok\\en", "tok\u007fen"]) {
+    for (const bad of ["", "tok en", "tok\ten", "tok\nen", "tok\u0007en", "tökén", "tok en", "tok\"en", "tok,en", "tok;en", String.raw`tok\en`, "tok\u007fen"]) {
       expect(isTokenText(bad), JSON.stringify(bad)).toBe(false)
     }
   })

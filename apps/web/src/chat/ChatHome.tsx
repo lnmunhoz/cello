@@ -2,9 +2,11 @@
 // One mounted page over the shared desktop chat atom, so moving between home, centered thread,
 // and the docked side panel keeps the exact same live thread without starting a second query.
 import { projectsOf } from "@cello/client/sync/selectors"
-import { isSessionId, type ChatCommand } from "@cello/domain/chat"
+import { isSessionId } from "@cello/domain/chat"
 import { formatTaskKey } from "@cello/domain/taskKey"
-import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router"
+import { Button } from "@cello/ui"
+import { useAtomValue } from "@effect/atom-react"
+import { Link, useNavigate, useParams, useRouter, useSearch } from "@tanstack/react-router"
 import {
   ArrowRightLeftIcon,
   ChevronRightIcon,
@@ -19,12 +21,12 @@ import {
 import { useContext, useEffect, useRef, useState } from "react"
 import { ChatDockedContext } from "../app/AppShell.tsx"
 import { SidebarContext } from "../app/Sidebar.tsx"
-import { Button, LinkButton } from "../components/ui/Button.tsx"
+import { LinkButton } from "../components/LinkButton.tsx"
 import { useBoard, useWorkspaceId } from "../lib/hooks.ts"
 import { useNow } from "../lib/useNow.ts"
 import { TaskOpenContext } from "../task/TaskKey.tsx"
 import { closeViewer, useViewerItem } from "../viewer/store.ts"
-import { chatCommand, hasDesktopChat, useDesktopChat } from "./chatAtom.ts"
+import { chatAtom, chatCommand, hasDesktopChat, useDesktopChat } from "./chatAtom.ts"
 import { ChatComposer } from "./ChatComposer.tsx"
 import { ChatMark } from "./ChatMark.tsx"
 import {
@@ -51,10 +53,11 @@ import {
   type DockedProjectState,
 } from "./chatHomeState.ts"
 import { DockedBoard, type DockedTaskRef } from "./DockedBoard.tsx"
-import { busyThread, homeSendStep, openThreadStep, type HomeSend, type OpenRequest } from "./homeFlow.ts"
+import { busyThread, homeFlowOf } from "./homeFlow.ts"
 import { chatTakesEscape, retryPayload, setChatOpen, useChatSide } from "./panelState.ts"
 import { ThreadRow } from "./ThreadRow.tsx"
 import { ThreadsMenu } from "./ThreadsMenu.tsx"
+import { isNode } from "../lib/dom.ts"
 
 const HOME_PROMPTS = [
   { icon: ListIcon, label: "What's stuck?", fill: "What's in progress, and what's stuck?" },
@@ -63,15 +66,6 @@ const HOME_PROMPTS = [
 ] as const
 
 const INITIAL_THREAD_LIMIT = 8
-
-type SendCommand = Extract<ChatCommand, { kind: "send" }>
-
-/** A send from Chat home until its message lands: the draft stays and the composer is locked meanwhile. */
-interface PendingHomeSend extends HomeSend {
-  readonly command: SendCommand
-}
-
-const UNREACHABLE = "Couldn't reach chat. Try again."
 
 export function ChatHomePage() {
   if (!hasDesktopChat()) return <BrowserOnlyChatPage />
@@ -94,7 +88,7 @@ function BrowserOnlyChatPage() {
         </span>
         <h2 className="text-[15px] font-semibold text-ink">Chat runs in the desktop app</h2>
         <p className="mt-1.5 max-w-[360px] text-[13px] leading-relaxed text-muted">
-          Cello chat drives the Claude Code installed on your Mac, so it isn't available in a browser.
+          Cello chat drives the Claude Code installed on your Mac, so it isn&apos;t available in a browser.
         </p>
       </div>
     </div>
@@ -110,13 +104,14 @@ function DesktopChatHome() {
   const setChatDocked = useContext(ChatDockedContext)
   const viewerItem = useViewerItem()
   const sidebarHidden = useContext(SidebarContext) === "hidden"
-  const params = useParams({ strict: false }) as { sessionId?: string }
-  const search = useSearch({ strict: false }) as ChatRouteSearch
+  const params = useParams({ strict: false })
+  const search = useSearch({ strict: false })
   const routeSessionId = params.sessionId ?? null
   const now = useNow()
+  // Opening a thread, a send from here, a new chat started from a thread: the flow runs them as chat and the address change.
+  const homeFlow = homeFlowOf(useRouter(), chatAtom, chatCommand)
+  const { draft, scrollTrigger, homeSend, homeError, ...flow } = useAtomValue(homeFlow.atom)
 
-  const [draft, setDraft] = useState("")
-  const [scrollTrigger, setScrollTrigger] = useState(0)
   const [showAllThreads, setShowAllThreads] = useState(false)
   const [boardVisible, setBoardVisible] = useState(true)
   const [openTask, setOpenTask] = useState<DockedTaskRef | null>(null)
@@ -124,12 +119,6 @@ function DesktopChatHome() {
 
   const chatColRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
-  // "Start a new chat from here": the thread showing then, so its replacement's id can be followed to `/chat/<id>`.
-  const seededFromRef = useRef<{ readonly beforeId: string | null; readonly errorBefore: unknown } | null>(null)
-  const [homeSend, setHomeSend] = useState<PendingHomeSend | null>(null)
-  const [homeError, setHomeError] = useState<string | null>(null)
-  const [openRequest, setOpenRequest] = useState<OpenRequest | null>(null)
-  const [openFailure, setOpenFailure] = useState<{ readonly sessionId: string; readonly message: string } | null>(null)
 
   const chat = store?.chat ?? null
   const pendingSend = store?.pendingSend ?? null
@@ -140,6 +129,8 @@ function DesktopChatHome() {
   const isUnavailable = status === "off" || SETUP_STATUSES.has(status) || isInitialChecking
   const busy = chat ? busyThread(chat, pendingSend) : null
   const routeIsThread = routeSessionId !== null && isSessionId(routeSessionId)
+  // The flow hears of a move once it has rendered; until then a failure it holds is the last address's.
+  const openFailure = flow.openFailure?.sessionId === routeSessionId ? flow.openFailure : null
 
   const projects = board && workspaceId ? projectsOf(board, workspaceId) : []
   const validKeys = new Set(projects.map((p) => p.key.toUpperCase()))
@@ -171,10 +162,6 @@ function DesktopChatHome() {
     setOpenTask(null)
     setDismissedTaskKey(null)
     setPickedState((prev) => ({ key: prev.key, seenWriteId: null }))
-    setOpenRequest(null)
-    setOpenFailure(null)
-    // A send from Chat home belongs to Chat home: on another thread it would land in that one.
-    setHomeSend(null)
   }
   // Follow new writes in the centered thread to whichever project they land in.
   const syncedPicked =
@@ -215,109 +202,23 @@ function DesktopChatHome() {
   }
   const sentTaskKey = activeTaskKey !== null && activeTaskKey !== dismissedTaskKey ? activeTaskKey : null
 
-  // Refresh the threads list whenever chat becomes ready or returning to Chat home.
-  useEffect(() => {
-    if (status === "ready") chatCommand({ kind: "listThreads" })
-  }, [status, routeSessionId])
-
-  // Every thread shown at `/chat/<id>` that isn't the live one is opened here, once per visit: a reload, a deep
-  // link, a pick from the threads list. Never over a live thread that's running or waiting on a card, which opening
-  // another would cut off, and only while chat is ready. A rejected open shows its error; Try again clears it to ask
-  // once more. A request chat stopped before answering (its child exited) is forgotten, so it's sent again once ready.
-  useEffect(() => {
-    if (!routeIsThread || routeSessionId === null || !chat) return
-    // Opened: forget the request, so a thread that closes under us (a restart, a failed resume) is opened again.
-    if (chat.sessionId === routeSessionId) {
-      if (openRequest !== null) setOpenRequest(null)
-      return
-    }
-    if (openFailure?.sessionId === routeSessionId) return
-    if (openRequest?.sessionId === routeSessionId) {
-      const step = openThreadStep(openRequest, chat)
-      if (step.kind === "failed") setOpenFailure({ sessionId: routeSessionId, message: step.message })
-      else if (step.kind === "lost") setOpenRequest(null)
-      return
-    }
-    if (status !== "ready" || busy !== null) return
-    if (chatCommand({ kind: "openThread", sessionId: routeSessionId })) {
-      setOpenRequest({ sessionId: routeSessionId, errorBefore: chat.error })
-    } else {
-      setOpenFailure({ sessionId: routeSessionId, message: UNREACHABLE })
-    }
-  }, [routeIsThread, routeSessionId, chat, status, openRequest, openFailure, busy])
-
-  // A send from Chat home: send once the fresh thread is there, keep the draft until the message lands, then go to
-  // the thread. A failure leaves the draft and shows why.
-  useEffect(() => {
-    if (homeSend === null || chat === null) return
-    const step = homeSendStep(homeSend, chat, pendingSend)
-    switch (step.kind) {
-      case "wait":
-        return
-      case "dispatch":
-        if (chatCommand(homeSend.command)) setHomeSend({ ...homeSend, dispatched: true })
-        else {
-          setHomeSend(null)
-          setHomeError(UNREACHABLE)
-        }
-        return
-      case "failed":
-        setHomeSend(null)
-        setHomeError(step.message)
-        return
-      // The page shows why (signed out, stopped): the draft is still in the composer for when chat is back.
-      case "cut-off":
-        setHomeSend(null)
-        return
-      case "sent":
-        setHomeSend(null)
-        setDraft("")
-        setScrollTrigger((n) => n + 1)
-        void navigate({
-          to: "/chat/$sessionId",
-          params: { sessionId: step.sessionId },
-          search: homeSend.command.projectKey ? { project: homeSend.command.projectKey } : {},
-        })
-    }
-  }, [homeSend, chat, pendingSend, navigate])
-
-  // "Start a new chat from here" lands on the new thread once `threadOpened` names it.
-  const currentSessionId = chat?.sessionId ?? null
-  const currentError = chat?.error ?? null
-  useEffect(() => {
-    const seeded = seededFromRef.current
-    if (seeded === null) return
-    // It failed (the thread shows why), or chat stopped before answering: stop waiting, or a later thread would be
-    // taken for it.
-    if ((currentError !== null && currentError !== seeded.errorBefore) || status !== "ready") {
-      seededFromRef.current = null
-      return
-    }
-    if (currentSessionId === null || currentSessionId === seeded.beforeId) return
-    seededFromRef.current = null
-    setScrollTrigger((n) => n + 1)
-    void navigate({
-      to: "/chat/$sessionId",
-      params: { sessionId: currentSessionId },
-      search: pickedProject ? { project: pickedProject.key } : {},
-    })
-  }, [currentSessionId, currentError, status, navigate, pickedProject])
-
   // Focus the composer on Chat home or an empty centered thread.
   const shouldFocusComposer =
     !isUnavailable &&
     status === "ready" &&
     (routeSessionId === null || (chat?.mode === "live" && chat.items.length === 0 && pendingSend === null))
+  // An effect: focus is the DOM's, and the composer's textarea exists only once this has rendered.
   useEffect(() => {
     if (shouldFocusComposer) textareaRef.current?.focus({ preventScroll: true })
   }, [shouldFocusComposer, routeSessionId])
 
-  // Esc stops a running turn when focus is inside the chat column or on body with nothing else open.
+  // Esc stops a running turn when focus is inside the chat column or on body with nothing else open. An effect: it
+  // listens on the window, for as long as a turn runs.
   useEffect(() => {
     if (!running || routeSessionId === null) return
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return
-      const target = e.target instanceof Node ? e.target : null
+      const target = isNode(e.target) ? e.target : null
       if (!chatTakesEscape(target, chatColRef.current, document)) return
       e.preventDefault()
       e.stopPropagation()
@@ -333,7 +234,7 @@ function DesktopChatHome() {
   }
 
   const handlePickPrompt = (prompt: string) => {
-    setDraft(prompt)
+    homeFlow.setDraft(prompt)
     const el = textareaRef.current
     if (el) {
       el.focus({ preventScroll: true })
@@ -341,45 +242,13 @@ function DesktopChatHome() {
     }
   }
 
-  const handleSendFromHome = () => {
-    const text = draft.trim()
-    if (!text || !workspaceId || !chat || status !== "ready" || homeSend !== null || busy !== null) return
-    const command: SendCommand = { kind: "send", text, workspaceId, projectKey: pickedProject?.key ?? null, taskKey: null }
-    setHomeError(null)
-    const fresh = chat.mode === "live" && chat.items.length === 0 && !running && chat.openCard === null
-    // A fresh empty thread takes the message; any other thread showing gives way to a new one first.
-    const ok = chatCommand(fresh ? command : { kind: "newChat" })
-    if (!ok) {
-      setHomeError(UNREACHABLE)
-      return
-    }
-    setHomeSend({ text, command, beforeId: chat.sessionId, errorBefore: chat.error, dispatched: fresh })
-  }
+  const handleSendFromHome = () => homeFlow.sendFromHome({ workspaceId, projectKey: pickedProject?.key ?? null })
 
-  const handleSendInThread = () => {
-    const text = draft.trim()
-    if (!text || !workspaceId || !chat || running || chat.openCard !== null || status !== "ready") return
-    const sent = chatCommand({
-      kind: "send",
-      text,
-      workspaceId,
-      projectKey: pickedProject?.key ?? null,
-      taskKey: sentTaskKey,
-    })
-    if (!sent) return
-    setDraft("")
-    setScrollTrigger((n) => n + 1)
-  }
+  const handleSendInThread = () => homeFlow.sendInThread({ workspaceId, projectKey: pickedProject?.key ?? null, taskKey: sentTaskKey })
 
   const handleNewChat = (seed?: string) => {
-    setHomeSend(null)
-    if (seed) {
-      seededFromRef.current = { beforeId: chat?.sessionId ?? null, errorBefore: chat?.error ?? null }
-      if (!chatCommand({ kind: "newChat", seed })) seededFromRef.current = null
-      return
-    }
-    seededFromRef.current = null
-    chatCommand({ kind: "newChat" })
+    if (seed) return homeFlow.startFrom(seed, pickedProject?.key ?? null)
+    homeFlow.newChat()
     if (routeSessionId !== null) {
       void navigate({ to: "/chat", search: pickedProject ? { project: pickedProject.key } : {} })
     } else {
@@ -387,10 +256,9 @@ function DesktopChatHome() {
     }
   }
 
-  // The route opens it (see the effect above), so a busy live thread is never cut off by a pick from a list.
+  // The route opens it (the flow does), so a busy live thread is never cut off by a pick from a list.
   const handleOpenThread = (sessionId: string) => {
-    seededFromRef.current = null
-    setHomeSend(null)
+    homeFlow.leave()
     void navigate({
       to: "/chat/$sessionId",
       params: { sessionId },
@@ -424,6 +292,7 @@ function DesktopChatHome() {
   const dockWanted =
     threadMatchesRoute && !isUnavailable && board !== null && workspaceId !== null && dockedProject !== null && boardVisible
   const dockShown = dockWanted && viewerItem === null
+  // Effects: the shell lays out the sidebar around this page, from state it holds, so it hears after this renders.
   useEffect(() => {
     setChatDocked(dockWanted)
   }, [dockWanted, setChatDocked])
@@ -493,7 +362,7 @@ function DesktopChatHome() {
                 size="home"
                 placeholder="Ask about your projects, or say what to change"
                 draft={draft}
-                onDraftChange={setDraft}
+                onDraftChange={homeFlow.setDraft}
                 textareaRef={textareaRef}
                 projects={projects}
                 projectKey={projectKey}
@@ -665,7 +534,7 @@ function DesktopChatHome() {
                 variant="ghost"
                 size="icon"
                 aria-label="Show board"
-                title="Show board"
+                tooltip="Show board"
                 onClick={() => setBoardVisible(true)}
               >
                 {chatSide === "left" ? (
@@ -700,14 +569,7 @@ function DesktopChatHome() {
                       ? `Couldn't open this thread. ${openFailure?.message ?? ""}`.trim()
                       : "Couldn't open this thread. This address doesn't name one."
                   }
-                  onRetry={
-                    routeIsThread
-                      ? () => {
-                          setOpenRequest(null)
-                          setOpenFailure(null)
-                        }
-                      : null
-                  }
+                  onRetry={routeIsThread ? homeFlow.retryOpen : null}
                   retryDisabled={status !== "ready"}
                 >
                   <LinkButton variant="ghost" size="sm" to="/chat" search={pickedProject ? { project: pickedProject.key } : {}}>
@@ -741,7 +603,7 @@ function DesktopChatHome() {
                 onRetryError={
                   retryCmd
                     ? () => {
-                        if (chatCommand(retryCmd)) setScrollTrigger((n) => n + 1)
+                        if (chatCommand(retryCmd)) homeFlow.scrolled()
                       }
                     : null
                 }
@@ -760,7 +622,7 @@ function DesktopChatHome() {
                   size="centered"
                   placeholder={chat.openCard !== null ? "Or say how to narrow it" : "Ask about the board, or say what to change"}
                   draft={draft}
-                  onDraftChange={setDraft}
+                  onDraftChange={homeFlow.setDraft}
                   textareaRef={textareaRef}
                   projects={projects}
                   projectKey={projectKey}

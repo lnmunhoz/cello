@@ -26,6 +26,7 @@
 import * as fs from "node:fs"
 import * as path from "node:path"
 import { spawnSync } from "node:child_process"
+import { type JsonValue, readJsonObject, stringMap } from "./json.ts"
 import { celloPackageOf, importsOf, ownerOf, sourceFiles } from "./boundaries.ts"
 
 /** Where each module goes. `web` means apps/web/src/lib: its only user is the web app. */
@@ -51,11 +52,12 @@ export const MAP = {
 } as const satisfies Record<string, ReadonlyArray<string>>
 
 type Group = keyof typeof MAP
+const isGroup = (name: string): name is Group => name in MAP
 const PACKAGES = ["domain", "text", "release", "host"] as const
 type PackageName = (typeof PACKAGES)[number]
 
 /** The versions a new package's dependencies are written with (what packages/shared pinned). */
-const EXTERNAL_VERSIONS: Readonly<Record<string, string>> = { effect: "4.1.4", "fractional-indexing": "4.0.0" }
+const EXTERNAL_VERSIONS = new Map([["effect", "4.1.4"], ["fractional-indexing", "4.0.0"]])
 /** Imports a package doesn't list: the test runner (the repo's root devDependency) and Bun's own modules. */
 const UNLISTED = new Set(["vitest", "@effect/vitest", "bun", "bun:test", "bun:sqlite"])
 
@@ -66,8 +68,9 @@ interface Target {
   readonly dir: string
 }
 const TARGETS = new Map<string, Target>()
-for (const group of Object.keys(MAP) as Group[]) {
-  for (const name of MAP[group]) TARGETS.set(name, { group, dir: group === "web" ? WEB_DIR : `packages/${group}/src` })
+for (const [group, names] of Object.entries(MAP)) {
+  if (!isGroup(group)) continue
+  for (const name of names) TARGETS.set(name, { group, dir: group === "web" ? WEB_DIR : `packages/${group}/src` })
 }
 
 const importPath = (name: string, group: Group): string => (group === "web" ? `${WEB_DIR}/${name}` : `@cello/${group}/${name}`)
@@ -77,7 +80,7 @@ const NOT_REWRITTEN = new Set(["scripts/split-shared.ts", "scripts/split-shared.
 const TEXT_FILE = /\.(?:ts|tsx|mts|cts|js|mjs|cjs|json|md|css|html|yml|yaml|sh|txt)$/
 
 // Longest names first, so `diff.fixture` wins over `diff` and `testingProfile` over `testRun`'s prefix.
-const NAMES = [...TARGETS.keys()].sort((a, b) => b.length - a.length).map((name) => name.replace(/\./g, "\\."))
+const NAMES = [...TARGETS.keys()].sort((a, b) => b.length - a.length).map((name) => name.replaceAll(".", String.raw`\.`))
 const NAME = `(${NAMES.join("|")})(?![A-Za-z0-9])`
 const QUOTED_AGENT_MARK = /(["'])@cello\/shared\/agentMark\1/g
 const PACKAGE_SPECIFIER = new RegExp(`@cello/shared/${NAME}`, "g")
@@ -87,13 +90,13 @@ const ART_URL = /(`)\.\.\/\.\.\/\.\.\/art\/icon\//g
 
 /** The new text of `text`, a file at repo-relative `file`, with every old path and import rewritten. */
 export const rewriteText = (text: string, file: string): string => {
-  let out = text.replace(QUOTED_AGENT_MARK, (_, quote: string) => {
+  let out = text.replaceAll(QUOTED_AGENT_MARK, (_, quote: string) => {
     const relative = path.posix.relative(path.posix.dirname(file), `${WEB_DIR}/agentMark.ts`)
     return `${quote}${relative.startsWith(".") ? relative : `./${relative}`}${quote}`
   })
-  out = out.replace(PACKAGE_SPECIFIER, (_, name: string) => importPath(name, TARGETS.get(name)!.group))
-  out = out.replace(PATH_MENTION, (_, name: string) => `${TARGETS.get(name)!.dir}/${name}`)
-  if (file === `${WEB_DIR}/agentMark.test.ts`) out = out.replace(ART_URL, "$1../../../../art/icon/")
+  out = out.replaceAll(PACKAGE_SPECIFIER, (_, name: string) => importPath(name, TARGETS.get(name)!.group))
+  out = out.replaceAll(PATH_MENTION, (_, name: string) => `${TARGETS.get(name)!.dir}/${name}`)
+  if (file === `${WEB_DIR}/agentMark.test.ts`) out = out.replaceAll(ART_URL, "$1../../../../art/icon/")
   return out
 }
 
@@ -102,7 +105,7 @@ const RELATIVE_IMPORT = /(from\s*|import\s*\(?\s*)(["'])\.\/([A-Za-z.]+?)(?:\.ts
 /** A moved file's `./x` imports of modules that now live in another package become `@cello/<package>/x`. */
 export const rewriteRelativeImports = (text: string, file: string): string => {
   const own = ownerOf(file)
-  return text.replace(RELATIVE_IMPORT, (whole, lead: string, quote: string, name: string) => {
+  return text.replaceAll(RELATIVE_IMPORT, (whole, lead: string, quote: string, name: string) => {
     const target = TARGETS.get(name)
     const inNewPackage = PACKAGES.some((name) => own === `packages/${name}`)
     if (target === undefined || !inNewPackage || target.group === "web" || own === `packages/${target.group}`) return whole
@@ -183,10 +186,10 @@ const rewriteEverything = (root: string, report: Report): void => {
 
 // --- package.json -----------------------------------------------------------------------------------------------------
 
-type Json = Record<string, unknown>
+type Json = { [key: string]: JsonValue }
 const readJson = (root: string, file: string): Json | null => {
   const full = path.join(root, file)
-  return fs.existsSync(full) ? (JSON.parse(fs.readFileSync(full, "utf8")) as Json) : null
+  return fs.existsSync(full) ? { ...readJsonObject(full) } : null
 }
 const sortedObject = (value: Record<string, string>): Record<string, string> => Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)))
 const stringify = (json: Json): string => `${JSON.stringify(json, null, 2)}\n`
@@ -210,7 +213,7 @@ const importsByOwner = (root: string): Map<string, { cello: Set<string>; externa
   return byOwner
 }
 
-const newPackageJson = (name: PackageName): Json => ({
+const newPackageJson = (name: PackageName) => ({
   name: `@cello/${name}`,
   private: true,
   type: "module",
@@ -223,14 +226,15 @@ const writePackageJsons = (root: string, report: Report): void => {
   for (const owner of imports.keys()) {
     const used = imports.get(owner)!
     const file = `${owner}/package.json`
-    const isNew = PACKAGES.some((name) => owner === `packages/${name}`)
+    const created = PACKAGES.find((name) => owner === `packages/${name}`)
+    const isNew = created !== undefined
     let json = readJson(root, file)
     if (json === null) {
-      if (!isNew) continue
-      json = newPackageJson(owner.split("/")[1] as PackageName)
+      if (created === undefined) continue
+      json = newPackageJson(created)
     }
-    const dependencies = { ...((json["dependencies"] as Record<string, string> | undefined) ?? {}) }
-    const devDependencies = { ...((json["devDependencies"] as Record<string, string> | undefined) ?? {}) }
+    const dependencies = stringMap(json["dependencies"])
+    const devDependencies = stringMap(json["devDependencies"])
     const listed = (name: string) => name in dependencies || name in devDependencies
     const own = `@cello/${owner.split("/")[1]}`
 
@@ -247,12 +251,12 @@ const writePackageJsons = (root: string, report: Report): void => {
     if (isNew) {
       for (const name of [...used.external].sort()) {
         if (UNLISTED.has(name) || listed(name)) continue
-        const version = EXTERNAL_VERSIONS[name]
+        const version = EXTERNAL_VERSIONS.get(name)
         if (version === undefined) throw new Error(`${owner} imports ${name}, which has no version in EXTERNAL_VERSIONS in scripts/split-shared.ts.`)
         dependencies[name] = version
       }
     }
-    const next: Json = { ...json }
+    const next = { ...json }
     if (Object.keys(dependencies).length > 0) next["dependencies"] = sortedObject(dependencies)
     else delete next["dependencies"]
     if (Object.keys(devDependencies).length > 0) next["devDependencies"] = sortedObject(devDependencies)
@@ -312,11 +316,11 @@ const checkExternals = (root: string): void => {
     })() : ownerOf(file)
     if (owner === null || !PACKAGES.some((name) => owner === `packages/${name}`)) continue
     const manifest = readJson(root, `${owner}/package.json`)
-    const listed = new Set([...Object.keys((manifest?.["dependencies"] as object | undefined) ?? {}), ...Object.keys((manifest?.["devDependencies"] as object | undefined) ?? {})])
+    const listed = new Set([...Object.keys(stringMap(manifest?.["dependencies"])), ...Object.keys(stringMap(manifest?.["devDependencies"]))])
     for (const specifier of importsOf(fs.readFileSync(path.join(root, file), "utf8"), file)) {
       if (specifier.startsWith(".") || specifier.startsWith("node:") || celloPackageOf(specifier) !== null) continue
       const name = externalName(specifier)
-      if (!UNLISTED.has(name) && !listed.has(name) && EXTERNAL_VERSIONS[name] === undefined) missing.add(`${name} (${file})`)
+      if (!UNLISTED.has(name) && !listed.has(name) && !EXTERNAL_VERSIONS.has(name)) missing.add(`${name} (${file})`)
     }
   }
   if (missing.size > 0) throw new Error(`No version in EXTERNAL_VERSIONS in scripts/split-shared.ts for: ${[...missing].join(", ")}. Add each one, then run again.`)

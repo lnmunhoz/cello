@@ -4,6 +4,7 @@
 // cookie isn't scoped by port, and on an http board it isn't Secure, so it would reach every port on that host. Only
 // the root `cello remote set` pinned vouches for the board's host (boardCertificate.ts). A board that fails, or one
 // given up, leaves neither behind, so Try Again after `cello remote clear` or a new address starts clean.
+import { messageOf } from "@cello/domain/error"
 import { AUTH_COOKIE } from "@cello/host/token"
 import { boardCertificateCheck } from "./boardCertificate.ts"
 import type { RemoteBoard } from "./plan.ts"
@@ -65,7 +66,7 @@ export const openRemote = async (
     headers: { Authorization: `Bearer ${board.token}` },
     redirect: "manual",
     signal: AbortSignal.timeout(10_000),
-  }).then((response) => response.status, (error: unknown) => (error instanceof Error ? error.message : String(error)))
+  }).then((response) => response.status, (error: unknown) => messageOf(error))
   if (typeof answer === "number" && answer < 300) return null
   await forgetRemote(sessions)
   const clear = "or `cello remote clear` to use the board on this Mac"

@@ -22,6 +22,7 @@ import {
   type Updated,
 } from "@cello/client/sync/filters"
 import type { Label, Milestone, Priority, Task } from "@cello/contract/entities"
+import { Button, type Checked, Collapsible, CollapsibleChevron, CollapsiblePanel, CollapsibleTrigger, FacetOption, SearchInput } from "@cello/ui"
 import {
   BotIcon,
   CalendarClockIcon,
@@ -33,10 +34,7 @@ import {
   UserIcon,
 } from "lucide-react"
 import { type ReactNode, useState } from "react"
-import { Button } from "../components/ui/Button.tsx"
-import { type Checked, FacetOption } from "../components/ui/FacetOption.tsx"
-import { SearchInput } from "../components/ui/Input.tsx"
-import { PRIORITY_LABELS, PriorityIcon } from "../components/ui/PriorityIcon.tsx"
+import { PRIORITY_LABELS, PriorityIcon } from "../components/PriorityIcon.tsx"
 import { useNow } from "../lib/useNow.ts"
 import { labelSections, milestoneRows, TOP_AREAS } from "./facets.ts"
 import { FilterRail, HidePanelButton, useFolded, usePanelOpen } from "./FilterRail.tsx"
@@ -191,46 +189,39 @@ function Section({ name, field, filter, folds, summary, children }: {
   summary: ReadonlyArray<string>
   children: ReactNode
 }) {
-  const tone = isActive(filter, field) ? "text-ink" : "text-muted"
   const folded = folds.folded.includes(field)
   return (
     <section aria-label={name} data-facet={field} data-folded={folded ? "" : undefined} className="flex shrink-0 flex-col gap-0.5">
-      <h3>
-        <FoldHeading name={name} folded={folded} summary={summary} tone={tone} onToggle={() => folds.toggle(field)} size="section" />
-      </h3>
-      {folded ? null : children}
+      <Collapsible open={!folded} onOpenChange={() => folds.toggle(field)}>
+        <h3>
+          <FoldHeading name={name} folded={folded} summary={summary} variant={isActive(filter, field) ? "sectionActive" : "section"} />
+        </h3>
+        <CollapsiblePanel>{children}</CollapsiblePanel>
+      </Collapsible>
     </section>
   )
 }
 
 /**
- * A heading that folds what's under it. Folded, it still says what's picked there ("Area  agents"), so
- * a folded section never hides a filter.
+ * The trigger of a Collapsible that folds what's under it. Folded, it still says what's picked there
+ * ("Area  agents"), so a folded section never hides a filter.
  */
-function FoldHeading({ name, folded, summary, tone, onToggle, size }: {
+function FoldHeading({ name, folded, summary, variant }: {
   name: string
   folded: boolean
   summary: ReadonlyArray<string>
-  tone: string
-  onToggle: () => void
-  size: "section" | "group"
+  variant: "section" | "sectionActive" | "group"
 }) {
   return (
-    <button
-      type="button"
-      aria-expanded={!folded}
-      data-fold={name}
-      onClick={onToggle}
-      className={`flex h-6 w-full min-w-0 items-center gap-1 rounded-md px-2 text-left outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring ${size === "section" ? `text-xs font-medium ${tone}` : "text-[11px] tracking-wide text-faint uppercase"}`}
-    >
-      <ChevronDownIcon aria-hidden className={`size-3 shrink-0 text-faint ${folded ? "-rotate-90" : ""}`} />
+    <CollapsibleTrigger variant={variant} data-fold={name}>
+      <CollapsibleChevron size="sm" />
       <span className="shrink-0">{name}</span>
       {folded && summary.length > 0 ? (
         <span className="ml-auto min-w-0 truncate pl-2 text-xs font-normal tracking-normal text-ink normal-case" data-fold-summary>
           {summary.join(", ")}
         </span>
       ) : null}
-    </button>
+    </CollapsibleTrigger>
   )
 }
 
@@ -262,33 +253,38 @@ function LabelFacet({ props, labels }: { props: PanelProps; labels: ReadonlyArra
   if (sections.length === 0) return <p className="px-2 text-xs text-faint">No labels yet</p>
   return (
     <>
-      {sections.map((section) => (
-        <div key={section.group} className="flex flex-col" data-label-group={section.group}>
-          {section.heading ? (
-            <FoldHeading
-              name={section.heading}
-              folded={folds.folded.includes(groupKey(section.group))}
-              summary={section.rows.filter((l) => picked.includes(l.name.toLowerCase())).map((l) => l.name)}
-              tone=""
-              onToggle={() => folds.toggle(groupKey(section.group))}
-              size="group"
-            />
-          ) : null}
-          {folds.folded.includes(groupKey(section.group)) ? null : section.rows.map((l) => {
-            const name = l.name.toLowerCase()
-            return (
-              <FacetOption key={l.id} id={`label-${name}`} name={l.name} icon={dot(l.color)} checked={on(picked.includes(name))}
-                count={labelCount(tasks, state.filter, ctx, name)} onToggle={() => state.patch({ labels: toggled(picked, name) })} />
-            )
-          })}
-          {section.group === "area" && section.size > TOP_AREAS && !folds.folded.includes(groupKey("area")) ? (
-            <Button variant="more" size="row" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
-              <ChevronDownIcon aria-hidden className={`size-3.5 ${showAll ? "rotate-180" : ""}`} />
-              {showAll ? "Show fewer" : `Show all ${section.size}`}
-            </Button>
-          ) : null}
-        </div>
-      ))}
+      {sections.map((section) => {
+        const folded = folds.folded.includes(groupKey(section.group))
+        return (
+          <div key={section.group} className="flex flex-col" data-label-group={section.group}>
+            <Collapsible open={!folded} onOpenChange={() => folds.toggle(groupKey(section.group))}>
+              {section.heading ? (
+                <FoldHeading
+                  name={section.heading}
+                  folded={folded}
+                  summary={section.rows.filter((l) => picked.includes(l.name.toLowerCase())).map((l) => l.name)}
+                  variant="group"
+                />
+              ) : null}
+              <CollapsiblePanel>
+                {section.rows.map((l) => {
+                  const name = l.name.toLowerCase()
+                  return (
+                    <FacetOption key={l.id} id={`label-${name}`} name={l.name} icon={dot(l.color)} checked={on(picked.includes(name))}
+                      count={labelCount(tasks, state.filter, ctx, name)} onToggle={() => state.patch({ labels: toggled(picked, name) })} />
+                  )
+                })}
+                {section.group === "area" && section.size > TOP_AREAS ? (
+                  <Button variant="more" size="row" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
+                    <ChevronDownIcon aria-hidden className={`size-3.5 ${showAll ? "rotate-180" : ""}`} />
+                    {showAll ? "Show fewer" : `Show all ${section.size}`}
+                  </Button>
+                ) : null}
+              </CollapsiblePanel>
+            </Collapsible>
+          </div>
+        )
+      })}
     </>
   )
 }

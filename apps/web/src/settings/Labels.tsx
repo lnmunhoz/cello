@@ -1,11 +1,9 @@
-import { type Label, LABEL_GROUP_NAMES, LABEL_GROUPS, type LabelGroup, type Project } from "@cello/contract/entities"
+import { type Label, LABEL_GROUP_NAMES, LABEL_GROUPS, LabelGroup, type Project } from "@cello/contract/entities"
+import * as Schema from "effect/Schema"
+import { Button, ColorPicker, Input, PALETTE, Select } from "@cello/ui"
 import { useAtomSet } from "@effect/atom-react"
 import { ArchiveIcon } from "lucide-react"
 import { useState } from "react"
-import { Button } from "../components/ui/Button.tsx"
-import { ColorPicker, PALETTE } from "../components/ui/ColorPicker.tsx"
-import { Input } from "../components/ui/Input.tsx"
-import { Select } from "../components/ui/Select.tsx"
 import { commands } from "../lib/cello.ts"
 import { useBoard } from "../lib/hooks.ts"
 import { NameField } from "./NameField.tsx"
@@ -29,6 +27,7 @@ export function ProjectLabels({ project }: { project: Project }) {
   )
 }
 
+const isLabelGroup = Schema.is(LabelGroup)
 const GROUP_OPTIONS = LABEL_GROUPS.map((value) => ({ value, label: LABEL_GROUP_NAMES[value] }))
 
 function LabelRow({ label }: { label: Label }) {
@@ -46,7 +45,7 @@ function LabelRow({ label }: { label: Label }) {
         label={`${label.name} group`}
         value={label.group}
         options={GROUP_OPTIONS}
-        onValueChange={(group) => group && update({ id: label.id, group: group as LabelGroup })}
+        onValueChange={(group) => isLabelGroup(group) && update({ id: label.id, group })}
       />
       <Button variant="ghost" size="icon" aria-label={`Archive ${label.name}`} onClick={() => archive({ id: label.id })}>
         <ArchiveIcon className="size-3.5" />

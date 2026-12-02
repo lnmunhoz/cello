@@ -1,4 +1,5 @@
 import { projectsOf, byPosition } from "@cello/client/sync/selectors"
+import { Button, createTooltipController, Menu, MenuContent, MenuItem, MenuTrigger, ProjectDot, ResizeHandle, Tooltip, TooltipContent, TooltipShortcut, TooltipTrigger, useShortcutHint, widthLimits } from "@cello/ui"
 import { WorkspaceMark } from "./WorkspaceMark.tsx"
 import { useAtomSet } from "@effect/atom-react"
 import { Link, useNavigate } from "@tanstack/react-router"
@@ -14,43 +15,24 @@ import {
   SettingsIcon,
   SunIcon,
 } from "lucide-react"
-import { useShortcutHint } from "@ui-sdk/react/shortcuts"
-import { createContext, useState, type ReactElement } from "react"
+import { createContext, useState } from "react"
 import { ChatMark } from "../chat/ChatMark.tsx"
 import { CHAT_SHORTCUT } from "../chat/panelState.ts"
-import { Button } from "../components/ui/Button.tsx"
-import { Menu, MenuContent, MenuItem, MenuTrigger } from "../components/ui/Menu.tsx"
-import { ProjectDot } from "../components/ui/ProjectDot.tsx"
-import { ResizeHandle } from "../components/ui/ResizeHandle.tsx"
-import { createTooltipController, Tooltip, TooltipContent, TooltipShortcut, TooltipTrigger } from "../components/ui/Tooltip.tsx"
+import { LinkButton } from "../components/LinkButton.tsx"
 import { workspaceIdAtom } from "../lib/cello.ts"
 import { useBoard, useWorkspaceId } from "../lib/hooks.ts"
-import { widthLimits } from "../lib/resize.ts"
 import { toggleTheme, useDark } from "../lib/theme.ts"
 import { COMMAND_BAR_SHORTCUT } from "../search/layout.ts"
 import { UpdateFooter } from "../updates/UpdateFooter.tsx"
 import { BuildFooter } from "./BuildFooter.tsx"
 import { ConnectionStatus, useConnectionText } from "./ConnectionStatus.tsx"
-import { SIDEBAR_SHORTCUT, SIDEBAR_WIDTH, type SidebarMode } from "./sidebarState.ts"
+import { railHintOf, SIDEBAR_SHORTCUT, SIDEBAR_WIDTH, type RailHint, type RailItem, type SidebarMode } from "./sidebarState.ts"
 
 /** The sidebar's mode as shown, for the pieces outside it (the breadcrumb makes room for "Show sidebar"). Null outside the app shell. */
 export const SidebarContext = createContext<SidebarMode | null>(null)
 
-/** A sidebar row, and one that also marks the page it opens as the current one. */
-const rowBase =
-  "flex h-7 items-center gap-2 rounded-md px-2 text-[13px] font-medium text-ink outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring"
-const row = `${rowBase} data-[status=active]:bg-selected`
-/** What the rail's one tooltip says for the item under the pointer (or focused). */
-interface RailHint {
-  readonly label: string
-  readonly shortcut?: string | undefined
-}
 type RailTips = ReturnType<typeof createTooltipController<RailHint>>
 
-/** A rail item: an icon the size of an icon button, with its tooltip on the right. */
-const railItemBase =
-  "relative flex size-7 shrink-0 items-center justify-center rounded-md text-muted outline-none hover:bg-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
-const railItem = `${railItemBase} data-[status=active]:bg-selected data-[status=active]:text-ink`
 
 /**
  * The left sidebar, expanded (resizable by its right edge) or as a rail of icons with tooltips. Hidden,
@@ -127,7 +109,7 @@ export function Sidebar({
         <Tooltip controller={tips}>
           <TooltipContent>
             {(state) => {
-              const hint = state.payload as RailHint | undefined
+              const hint = railHintOf(state.payload)
               return (
                 <>
                   {hint?.label}
@@ -157,22 +139,22 @@ export function Sidebar({
 
         <nav aria-label="Search" className="flex flex-col items-center gap-1">
           <RailTip tips={tips} label="Search" shortcut={COMMAND_BAR_SHORTCUT}>
-            <button type="button" onClick={onSearch} className={railItemBase} aria-keyshortcuts={searchHint.ariaKeyshortcuts}>
+            <Button variant="rail" size="iconMd" onClick={onSearch} aria-keyshortcuts={searchHint.ariaKeyshortcuts}>
               <SearchIcon aria-hidden className="size-4" />
               <span className="sr-only">Search</span>
-            </button>
+            </Button>
           </RailTip>
           {onChat ? (
             <RailTip tips={tips} label={chatWaiting ? "Cello chat · Waiting for you" : "Cello chat"} shortcut={CHAT_SHORTCUT}>
-              <button
-                type="button"
+              <Button
+                variant="rail"
+                size="iconMd"
                 onClick={onChat}
                 aria-pressed={chatOpen}
                 aria-current={chatActive ? "page" : undefined}
                 aria-keyshortcuts={chatHint.ariaKeyshortcuts}
                 data-chat-toggle=""
                 data-status={chatActive ? "active" : undefined}
-                className={`${railItem} aria-pressed:bg-selected aria-pressed:text-ink`}
               >
                 <ChatMark size={16} />
                 {chatWaiting ? (
@@ -183,7 +165,7 @@ export function Sidebar({
                   />
                 ) : null}
                 <span className="sr-only">Chat</span>
-              </button>
+              </Button>
             </RailTip>
           ) : null}
         </nav>
@@ -191,11 +173,11 @@ export function Sidebar({
         <nav aria-label="Projects" className="flex min-h-0 flex-col items-center gap-1 overflow-y-auto py-0.5">
           {projects.map((p) => (
             <RailTip key={p.id} tips={tips} label={p.name}>
-              <Link to="/$projectKey" params={{ projectKey: p.key }} activeOptions={{ exact: false }} aria-label={p.name} className={railItem} data-project-key={p.key}>
+              <LinkButton variant="rail" size="iconMd" to="/$projectKey" params={{ projectKey: p.key }} activeOptions={{ exact: false }} aria-label={p.name} data-project-key={p.key}>
                 <span aria-hidden className="flex size-5 items-center justify-center rounded-md text-[11px] font-semibold text-white" style={{ background: p.color }}>
                   {p.name.slice(0, 1).toUpperCase()}
                 </span>
-              </Link>
+              </LinkButton>
             </RailTip>
           ))}
           <RailTip tips={tips} label="New project">
@@ -208,16 +190,16 @@ export function Sidebar({
         <div className="mt-auto flex flex-col items-center gap-1">
           {offline ? (
             <RailTip tips={tips} label={offline}>
-              <span role="status" tabIndex={0} className={railItem}>
+              <span role="status" tabIndex={0} className="relative flex size-7 shrink-0 items-center justify-center rounded-md text-muted outline-none hover:bg-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-ring">
                 <CloudOffIcon aria-hidden className="size-4" />
                 <span className="sr-only">{offline}</span>
               </span>
             </RailTip>
           ) : null}
           <RailTip tips={tips} label="Settings">
-            <Link to="/settings" aria-label="Settings" className={railItem}>
+            <LinkButton variant="rail" size="iconMd" to="/settings" aria-label="Settings">
               <SettingsIcon className="size-3.5" />
-            </Link>
+            </LinkButton>
           </RailTip>
           <RailTip tips={tips} label={dark ? "Use light theme" : "Use dark theme"}>
             {theme}
@@ -270,21 +252,21 @@ export function Sidebar({
       </div>
 
       <nav aria-label="Search" className="flex flex-col gap-0.5">
-        <button type="button" onClick={onSearch} className={`${rowBase} text-muted`} aria-keyshortcuts={searchHint.ariaKeyshortcuts}>
+        <Button variant="navQuiet" size="row" onClick={onSearch} aria-keyshortcuts={searchHint.ariaKeyshortcuts}>
           <SearchIcon aria-hidden className="size-3.5" />
           Search
           <kbd className="ml-auto font-sans text-[11px] font-normal text-faint">{searchHint.text}</kbd>
-        </button>
+        </Button>
         {onChat ? (
-          <button
-            type="button"
+          <Button
+            variant="nav"
+            size="row"
             onClick={onChat}
             aria-pressed={chatOpen}
             aria-current={chatActive ? "page" : undefined}
             aria-keyshortcuts={chatHint.ariaKeyshortcuts}
             data-chat-toggle=""
             data-status={chatActive ? "active" : undefined}
-            className={`${row} aria-pressed:bg-selected`}
           >
             <ChatMark size={14} />
             Chat
@@ -299,7 +281,7 @@ export function Sidebar({
             ) : (
               <kbd className="ml-auto font-sans text-[11px] font-normal text-faint">{chatHint.text}</kbd>
             )}
-          </button>
+          </Button>
         ) : null}
       </nav>
 
@@ -312,20 +294,15 @@ export function Sidebar({
           </Button>
         </div>
         {projects.map((p) => (
-          <Link key={p.id} to="/$projectKey" params={{ projectKey: p.key }} className={`${row} shrink-0`} activeOptions={{ exact: false }} data-project-key={p.key}>
+          <LinkButton key={p.id} variant="nav" size="row" to="/$projectKey" params={{ projectKey: p.key }} activeOptions={{ exact: false }} data-project-key={p.key}>
             <ProjectDot color={p.color} />
             <span className="truncate" data-project-name>{p.name}</span>
-          </Link>
+          </LinkButton>
         ))}
-        <button
-          type="button"
-          onClick={onNewProject}
-          disabled={!workspaceId}
-          className="flex h-7 shrink-0 items-center gap-2 rounded-md px-2 text-[13px] text-muted outline-none hover:bg-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-        >
+        <Button variant="navQuiet" size="row" onClick={onNewProject} disabled={!workspaceId}>
           <PlusIcon className="size-3.5" />
           New project
-        </button>
+        </Button>
       </nav>
 
       {/* The running build sits just above Settings, which stays at the very bottom. */}
@@ -349,7 +326,7 @@ export function Sidebar({
 }
 
 /** A rail item, named by the rail's shared tooltip (with `shortcut`'s keys, when it has one). */
-function RailTip({ tips, label, shortcut, children }: { tips: RailTips; label: string; shortcut?: string; children: ReactElement<Record<string, unknown>> }) {
+function RailTip({ tips, label, shortcut, children }: { tips: RailTips; label: string; shortcut?: string; children: RailItem }) {
   return <TooltipTrigger controller={tips} payload={{ label, shortcut } satisfies RailHint} render={children} />
 }
 

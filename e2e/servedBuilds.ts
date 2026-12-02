@@ -77,11 +77,11 @@ export const startCello = (build: ServedBuild, port: number, dataDir: string) =>
     })
     servers.push(child)
     let output = ""
-    child.stdout!.setEncoding("utf8").on("data", (chunk: string) => {
+    child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
       output += chunk
       if (output.includes("Cello is running at")) resolve(child)
     })
-    child.stderr!.setEncoding("utf8").on("data", (chunk: string) => (output += chunk))
+    child.stderr.setEncoding("utf8").on("data", (chunk: string) => (output += chunk))
     child.once("exit", (code) => reject(new Error(`cello start exited (${code}): ${output}`)))
   })
 
@@ -92,7 +92,10 @@ export const startCello = (build: ServedBuild, port: number, dataDir: string) =>
  */
 export const stop = (child: ChildProcess) =>
   new Promise<void>((resolve) => {
-    if (child.exitCode !== null || child.signalCode !== null) return resolve()
+    if (child.exitCode !== null || child.signalCode !== null) {
+      resolve()
+      return
+    }
     child.once("exit", () => resolve())
     process.kill(child.pid!, "SIGKILL")
   })

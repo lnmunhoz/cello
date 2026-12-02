@@ -154,7 +154,7 @@ describe("parseUnifiedDiff: binary files", () => {
 
 describe("parseUnifiedDiff: no newline at end of file", () => {
   it("marks the line before it and counts nothing for the marker", () => {
-    const file = only(join("diff --git a/AGENTS.md b/AGENTS.md", "--- a/AGENTS.md", "+++ b/AGENTS.md", "@@ -1,2 +1,2 @@", " keep", "-last", "\\ No newline at end of file", "+last!", "\\ No newline at end of file"))
+    const file = only(join("diff --git a/AGENTS.md b/AGENTS.md", "--- a/AGENTS.md", "+++ b/AGENTS.md", "@@ -1,2 +1,2 @@", " keep", "-last", String.raw`\ No newline at end of file`, "+last!", String.raw`\ No newline at end of file`))
     expect(file.hunks[0]!.lines).toEqual([
       { kind: "context", text: "keep", oldLine: 1, newLine: 1 },
       { kind: "remove", text: "last", oldLine: 2, noNewline: true },
@@ -217,7 +217,7 @@ describe("parseUnifiedDiff: plain diff -u", () => {
 
 describe("parseUnifiedDiff: quoted paths", () => {
   it("unquotes C-style octal escapes as UTF-8 and handles a path with a space", () => {
-    const file = only(join('diff --git "a/caf\\303\\251.md" "b/caf\\303\\251.md"', '--- "a/caf\\303\\251.md"', '+++ "b/caf\\303\\251.md"', "@@ -1 +1 @@", "-a", "+b"))
+    const file = only(join(String.raw`diff --git "a/caf\303\251.md" "b/caf\303\251.md"`, String.raw`--- "a/caf\303\251.md"`, String.raw`+++ "b/caf\303\251.md"`, "@@ -1 +1 @@", "-a", "+b"))
     expect(file.path).toBe("café.md")
     const spaced = only(join("diff --git a/my notes.md b/my notes.md", "index 1111111..2222222 100644", "Binary files a/my notes.md and b/my notes.md differ"))
     expect(spaced.path).toBe("my notes.md")
@@ -472,9 +472,9 @@ describe("parseDiffBlock: real git output reads the same as parseUnifiedDiff", (
       join("diff --git a/run.sh b/run.sh", "old mode 100644", "new mode 100755"),
       join("diff --git a/art/logo.png b/art/logo.png", "index 1111111..2222222 100644", "Binary files a/art/logo.png and b/art/logo.png differ"),
       join("diff --git a/art/logo.png b/art/logo.png", "index 1111111..2222222 100644", "GIT binary patch", "literal 12", "zcmV-Y0Oxyn", "", "literal 0", "HcmV?d00001", "", "diff --git a/a.txt b/a.txt", "--- a/a.txt", "+++ b/a.txt", "@@ -1 +1 @@", "-x", "+y"),
-      join("diff --git a/AGENTS.md b/AGENTS.md", "--- a/AGENTS.md", "+++ b/AGENTS.md", "@@ -1,2 +1,2 @@", " keep", "-last", "\\ No newline at end of file", "+last!", "\\ No newline at end of file"),
+      join("diff --git a/AGENTS.md b/AGENTS.md", "--- a/AGENTS.md", "+++ b/AGENTS.md", "@@ -1,2 +1,2 @@", " keep", "-last", String.raw`\ No newline at end of file`, "+last!", String.raw`\ No newline at end of file`),
       join("--- old/notes.txt\t2024-05-01 10:00:00.000000000 +0000", "+++ new/notes.txt\t2024-05-02 10:00:00.000000000 +0000", "@@ -1 +1 @@", "-a", "+b"),
-      join('diff --git "a/caf\\303\\251.md" "b/caf\\303\\251.md"', '--- "a/caf\\303\\251.md"', '+++ "b/caf\\303\\251.md"', "@@ -1 +1 @@", "-a", "+b"),
+      join(String.raw`diff --git "a/caf\303\251.md" "b/caf\303\251.md"`, String.raw`--- "a/caf\303\251.md"`, String.raw`+++ "b/caf\303\251.md"`, "@@ -1 +1 @@", "-a", "+b"),
       "diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1,3 +1,3 @@\n one\n\n-two\n+three\n",
       "diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1,10 +1,10 @@\n one\n-two\n+t",
       "diff --git a/a b/a\r\n--- a/a\r\n+++ b/a\r\n@@ -1 +1 @@\r\n-x\r\n+y\r\n",

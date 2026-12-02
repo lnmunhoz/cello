@@ -1,17 +1,16 @@
 import { buildLine } from "@cello/release/build"
+import { Button, Input, SegmentedControl, SegmentedControlItem } from "@cello/ui"
 import { useAtomSet } from "@effect/atom-react"
 import { Link } from "@tanstack/react-router"
 import { LayoutListIcon, PanelRightIcon } from "lucide-react"
 import { useState } from "react"
 import { Breadcrumb } from "../app/Breadcrumb.tsx"
 import { Centered } from "../app/Home.tsx"
-import { Button } from "../components/ui/Button.tsx"
-import { Input } from "../components/ui/Input.tsx"
-import { SegmentedControl, SegmentedControlItem } from "../components/ui/SegmentedControl.tsx"
 import { runningBuild, useServerBuild } from "../lib/build.ts"
 import { commands } from "../lib/cello.ts"
 import { useBoard, useWorkspaceId } from "../lib/hooks.ts"
 import { writeStored } from "../lib/storage.ts"
+import { useNow } from "../lib/useNow.ts"
 import { BAR_LAYOUT_KEY, LAYOUT_NAMES, useBarLayout } from "../search/layout.ts"
 import { useUpdateState } from "../updates/updates.ts"
 import { BoardSettings, useDesktopBoard } from "./BoardSettings.tsx"
@@ -89,10 +88,11 @@ function SearchLayout() {
 
 function RunningBuild() {
   const build = useServerBuild()
+  const now = useNow()
   return (
     <div className="flex items-center gap-3 rounded-lg border border-line px-3 py-2.5 text-[13px]">
       <span className="min-w-0 flex-1 truncate text-muted tabular-nums">
-        {build ? buildLine(runningBuild(build), Date.now()) : "Asking the server…"}
+        {build ? buildLine(runningBuild(build), now) : "Asking the server…"}
       </span>
       <Link to="/builds" className="shrink-0 font-medium text-ink hover:underline">
         See all builds →

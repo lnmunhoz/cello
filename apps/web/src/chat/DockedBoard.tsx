@@ -7,6 +7,7 @@ import { listGroups } from "@cello/client/sync/list"
 import { boardColumns, comparePosition } from "@cello/client/sync/selectors"
 import type { Project } from "@cello/contract/entities"
 import { formatTaskKey } from "@cello/domain/taskKey"
+import { Button, Chip, Collapsible, CollapsiblePanel, ProjectDot, ResizeHandle, SegmentedControl, SegmentedControlItem, widthLimits } from "@cello/ui"
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
@@ -22,18 +23,14 @@ import {
 import { useEffect, useRef, useState } from "react"
 import { CARD, CardBody } from "../board/Card.tsx"
 import { readUnfolded, unfoldedKey } from "../board/unfolded.ts"
-import { Button, LinkButton } from "../components/ui/Button.tsx"
-import { Chip } from "../components/ui/Chip.tsx"
-import { ProjectDot } from "../components/ui/ProjectDot.tsx"
-import { ResizeHandle, useStoredWidth } from "../components/ui/ResizeHandle.tsx"
-import { SegmentedControl, SegmentedControlItem } from "../components/ui/SegmentedControl.tsx"
-import { StatusIcon } from "../components/ui/StatusIcon.tsx"
+import { LinkButton } from "../components/LinkButton.tsx"
+import { StatusIcon } from "../components/StatusIcon.tsx"
 import { popupTakesEscape } from "../lib/escape.ts"
 import { relativeTime } from "../lib/format.ts"
 import { useKeyedTask } from "../lib/hooks.ts"
-import { widthLimits } from "../lib/resize.ts"
 import { readStored, writeStored } from "../lib/storage.ts"
 import { useNow } from "../lib/useNow.ts"
+import { useStoredWidth } from "../lib/useStoredWidth.ts"
 import { GroupHeading } from "../list/GroupHeading.tsx"
 import { ListRow } from "../list/ListRow.tsx"
 import { isCollapsed, keyChars } from "../list/rows.ts"
@@ -52,6 +49,7 @@ import {
   type DockedBoardView,
   type TouchedTask,
 } from "./chatHomeState.ts"
+import { isHTMLElement } from "../lib/dom.ts"
 
 export interface DockedTaskRef {
   readonly projectKey: string
@@ -115,7 +113,7 @@ export function DockedBoard({
     if (openTask === null) return
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return
-      const target = e.target as HTMLElement | null
+      const target = isHTMLElement(e.target) ? e.target : null
       if (target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target?.tagName ?? "")) return
       if (popupTakesEscape(document)) return
       if (target !== null && asideRef.current && !asideRef.current.contains(target) && target !== document.body) return
@@ -181,7 +179,7 @@ export function DockedBoard({
             >
               <ArrowUpRightIcon className="size-3.5" />
             </LinkButton>
-            <Button variant="ghost" size="icon" aria-label="Hide board" title="Hide board" onClick={onHide}>
+            <Button variant="ghost" size="icon" aria-label="Hide board" tooltip="Hide board" onClick={onHide}>
               {/* Folds toward the board's own edge: the right one when the chat is on the left. */}
               {chatSide === "left" ? <PanelRightCloseIcon className="size-3.5" /> : <PanelLeftCloseIcon className="size-3.5" />}
             </Button>
@@ -237,7 +235,7 @@ function DockedTaskPane({
           variant="ghost"
           size="iconMd"
           aria-label={`Back to ${projectName}`}
-          title={`Back to ${projectName}`}
+          tooltip={`Back to ${projectName}`}
           onClick={onClose}
         >
           <ArrowLeftIcon className="size-4" />
@@ -259,7 +257,7 @@ function DockedTaskPane({
         >
           <SquareArrowOutUpRightIcon className="size-4" />
         </LinkButton>
-        <Button variant="ghost" size="iconMd" aria-label="Close task" title="Close" onClick={onClose}>
+        <Button variant="ghost" size="iconMd" aria-label="Close task" tooltip="Close" onClick={onClose}>
           <XIcon className="size-4" />
         </Button>
       </header>
@@ -313,58 +311,57 @@ function DockedGroupedList({
             aria-labelledby={`group-${status.id}`}
             className="pb-1.5"
           >
-            <GroupHeading
-              status={status}
-              folded={folded}
-              onToggle={() => onToggleGroup(status.id, folded)}
-              count={tasks.length}
-            >
-              {status.hidden ? <Chip size="sm">hidden on the board</Chip> : null}
-            </GroupHeading>
-            {folded || tasks.length === 0 ? null : (
-              <ul className="flex flex-col gap-0.5 pt-1">
-                {tasks.map((task) => {
-                  const keyUpper = task.key.toUpperCase()
-                  const touched = touchedTasks.get(keyUpper)
-                  const pendingTarget = pendingColumns.get(keyUpper)
-                  return (
-                    <li key={task.id}>
-                      <ListRow
-                        task={task}
-                        board={board}
-                        project={project}
-                        keyChars={chars}
-                        current={false}
-                        tabbable
-                        size="compact"
-                        tint={touched ? CHAT_COLOR : undefined}
-                        data-chat-touched={touched ? "" : undefined}
-                        data-chat-pending={pendingTarget}
-                        onOpen={() => onOpenTask({ projectKey: project.key, number: task.number })}
-                        trailing={
-                          touched || pendingTarget ? (
-                            <>
-                              {touched ? (
-                                <span className="inline-flex items-center gap-1.5 text-xs whitespace-nowrap text-muted tabular-nums">
-                                  <span aria-hidden className="size-1.5 shrink-0 rounded-full" style={{ background: CHAT_COLOR }} />
-                                  {touched.action} {relativeTime(task.updatedAt, now)}
-                                </span>
-                              ) : null}
-                              {pendingTarget ? (
-                                <span className="inline-flex items-center gap-1 text-xs font-medium whitespace-nowrap text-accent">
-                                  <ArrowRightIcon aria-hidden className="size-3" />
-                                  {pendingTarget}
-                                </span>
-                              ) : null}
-                            </>
-                          ) : null
-                        }
-                      />
-                    </li>
-                  )
-                })}
-              </ul>
-            )}
+            <Collapsible open={!folded} onOpenChange={() => onToggleGroup(status.id, folded)}>
+              <GroupHeading status={status} count={tasks.length}>
+                {status.hidden ? <Chip size="sm">hidden on the board</Chip> : null}
+              </GroupHeading>
+              <CollapsiblePanel>
+                {tasks.length === 0 ? null : (
+                  <ul className="flex flex-col gap-0.5 pt-1">
+                    {tasks.map((task) => {
+                      const keyUpper = task.key.toUpperCase()
+                      const touched = touchedTasks.get(keyUpper)
+                      const pendingTarget = pendingColumns.get(keyUpper)
+                      return (
+                        <li key={task.id}>
+                          <ListRow
+                            task={task}
+                            board={board}
+                            project={project}
+                            keyChars={chars}
+                            current={false}
+                            tabbable
+                            size="compact"
+                            tint={touched ? CHAT_COLOR : undefined}
+                            data-chat-touched={touched ? "" : undefined}
+                            data-chat-pending={pendingTarget}
+                            onOpen={() => onOpenTask({ projectKey: project.key, number: task.number })}
+                            trailing={
+                              touched || pendingTarget ? (
+                                <>
+                                  {touched ? (
+                                    <span className="inline-flex items-center gap-1.5 text-xs whitespace-nowrap text-muted tabular-nums">
+                                      <span aria-hidden className="size-1.5 shrink-0 rounded-full" style={{ background: CHAT_COLOR }} />
+                                      {touched.action} {relativeTime(task.updatedAt, now)}
+                                    </span>
+                                  ) : null}
+                                  {pendingTarget ? (
+                                    <span className="inline-flex items-center gap-1 text-xs font-medium whitespace-nowrap text-accent">
+                                      <ArrowRightIcon aria-hidden className="size-3" />
+                                      {pendingTarget}
+                                    </span>
+                                  ) : null}
+                                </>
+                              ) : null
+                            }
+                          />
+                        </li>
+                      )
+                    })}
+                  </ul>
+                )}
+              </CollapsiblePanel>
+            </Collapsible>
           </section>
         )
       })}
@@ -445,7 +442,7 @@ function DockedColumnsBoard({
                       variant="ghost"
                       size="icon"
                       aria-label={`Hide ${status.name}`}
-                      title={`Hide ${status.name}`}
+                      tooltip={`Hide ${status.name}`}
                       onClick={() => onFoldHidden(status.id)}
                     >
                       <XIcon className="size-3" />

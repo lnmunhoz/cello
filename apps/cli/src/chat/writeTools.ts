@@ -2,7 +2,7 @@
 // canUseTool), and the handler runs only the input that was approved, under command ids from its tool call, with
 // the versions the card showed: an SDK replay of the call writes nothing twice, and a change someone made since is
 // refused.
-import { CelloClient } from "@cello/client/client"
+import type { CelloClient } from "@cello/client/client"
 import type { ItemResult } from "@cello/domain/chat"
 import { nameOf, PRIORITY_LABELS, sameName } from "@cello/domain/names"
 import { plural } from "@cello/domain/words"
@@ -13,7 +13,7 @@ import * as Exit from "effect/Exit"
 import { z } from "zod"
 import { type Changed, type ChangeItem, commandIds, type Failure, type Limits, TaskActions } from "../actions/TaskActions.ts"
 import { type Approval, NOT_APPROVED, type WriteTool } from "./policy.ts"
-import { type ChatTool, PRIORITIES, projectRef, type ToolDeps, toolErrorText, toolUseIdOf, type WriteResult } from "./tools.ts"
+import { type ChatTool, PRIORITIES, projectRef, type ToolDeps, toolErrorText, toolSignalOf, toolUseIdOf, type WriteResult } from "./tools.ts"
 
 /** What the write tools need besides the reads': the approval their call was given, claimed once. */
 export interface WriteDeps extends ToolDeps {
@@ -59,24 +59,45 @@ export const WRITE_SHAPES = {
   task_archive: { keys: z.array(key).min(1).max(25) },
 } as const
 
-export type WriteInput<T extends WriteTool> = z.infer<z.ZodObject<(typeof WRITE_SHAPES)[T]>>
+const WRITE_SCHEMAS = {
+  task_create: z.object(WRITE_SHAPES.task_create),
+  task_change: z.object(WRITE_SHAPES.task_change),
+  task_comment: z.object(WRITE_SHAPES.task_comment),
+  task_archive: z.object(WRITE_SHAPES.task_archive),
+}
+
+/**
+ * Each write tool's input. Code generic over the tool looks its input up in records keyed by tool (TS #47109), so
+ * the input's type follows the tool without a cast.
+ */
+type WriteInputs = { [K in WriteTool]: z.infer<(typeof WRITE_SCHEMAS)[K]> }
+export type WriteInput<T extends WriteTool> = WriteInputs[T]
+
+type WriteSchemas = { readonly [K in WriteTool]: z.ZodType<WriteInputs[K]> }
+const schemaOf: WriteSchemas = WRITE_SCHEMAS
 
 /** A call's input as the tool reads it, or the sentence for one that doesn't fit. */
 export const parseWriteInput = <T extends WriteTool>(tool: T, input: unknown): { readonly input: WriteInput<T> } | { readonly problem: string } => {
-  const parsed = z.object(WRITE_SHAPES[tool]).safeParse(input)
+  const parsed = schemaOf[tool].safeParse(input)
   return parsed.success
-    ? { input: parsed.data as unknown as WriteInput<T> }
+    ? { input: parsed.data }
     : { problem: `The ${tool} call doesn't fit its schema: ${parsed.error.issues.map((i) => `${i.path.join(".") || "input"}: ${i.message}`).join("; ")}.` }
 }
 
-/** The input with only the rows left checked on the card. */
-export const keptInput = <T extends WriteTool>(tool: T, input: WriteInput<T>, kept: ReadonlyArray<number>): WriteInput<T> => {
-  const keep = <A>(list: ReadonlyArray<A>) => list.filter((_, i) => kept.includes(i))
-  const value = input as Record<string, unknown>
-  if (tool === "task_create" || tool === "task_change") return { ...value, items: keep(value.items as unknown[]) } as unknown as WriteInput<T>
-  if (tool === "task_archive") return { ...value, keys: keep(value.keys as unknown[]) } as unknown as WriteInput<T>
-  return input
+type Keep = <A>(list: ReadonlyArray<A>) => A[]
+
+/** How each tool's input keeps only some of its rows. */
+type Keepers = { readonly [K in WriteTool]: (input: WriteInputs[K], keep: Keep) => WriteInputs[K] }
+const KEEPERS: Keepers = {
+  task_create: (input, keep) => ({ ...input, items: keep(input.items) }),
+  task_change: (input, keep) => ({ ...input, items: keep(input.items) }),
+  task_comment: (input) => input,
+  task_archive: (input, keep) => ({ ...input, keys: keep(input.keys) }),
 }
+
+/** The input with only the rows left checked on the card. */
+export const keptInput = <T extends WriteTool>(tool: T, input: WriteInput<T>, kept: ReadonlyArray<number>): WriteInput<T> =>
+  KEEPERS[tool](input, (list) => list.filter((_, i) => kept.includes(i)))
 
 /** Chat's limits: an answer to each RPC within 10 s, no new RPC after 90 s, both under the SDK's 120 s per call. */
 export const limitsFor = (signal: AbortSignal | undefined): Limits => ({ rpc: "10 seconds", total: "90 seconds", ...(signal ? { signal } : {}) })
@@ -169,13 +190,15 @@ export const writeTools = (deps: WriteDeps): ReadonlyArray<ChatTool> => {
     handler: async (args, extra) => {
       const id = toolUseIdOf(extra)
       const approval = deps.claim(name, id, args)
-      if (approval === null) {
+      // An approved call's args are the input its card parsed, so they parse here too.
+      const parsed = parseWriteInput(name, args)
+      if (approval === null || "problem" in parsed) {
         deps.finished(id, NOT_APPROVED)
         return { isError: true, content: [{ type: "text", text: NOT_APPROVED }] }
       }
       // The SDK's signal for this call, and the turn's: Stop ends the write even if the SDK leaves the handler running.
-      const signals = [(extra as { signal?: AbortSignal } | null)?.signal, approval.signal].filter((s) => s !== undefined)
-      const exit = await deps.run(Effect.exit(Effect.suspend(() => run(args as WriteInput<T>, approval, limitsFor(signals.length ? AbortSignal.any(signals) : undefined)))))
+      const signals = [toolSignalOf(extra), approval.signal].filter((s) => s !== undefined)
+      const exit = await deps.run(Effect.exit(Effect.suspend(() => run(parsed.input, approval, limitsFor(signals.length ? AbortSignal.any(signals) : undefined)))))
       if (Exit.isSuccess(exit)) {
         const result = exit.value
         deps.finished(id, writeRowSummary(name, result.items), result)

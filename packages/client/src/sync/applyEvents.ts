@@ -38,34 +38,38 @@ type Collection = Exclude<keyof BoardState, "seq">
 
 /** Copies each collection at most once per batch; untouched rows keep their identity. */
 class Draft {
-  private copies = new Map<Collection, Record<string, unknown>>()
+  private copies: { [K in Collection]?: BoardState[K] } = {}
   constructor(private base: BoardState) {}
 
   get<K extends Collection>(key: K): BoardState[K] {
-    return (this.copies.get(key) ?? this.base[key]) as BoardState[K]
+    return this.copies[key] ?? this.base[key]
+  }
+
+  /** The copy of a collection that is safe to change, made on first use. */
+  private copyOf<K extends Collection>(key: K): BoardState[K] {
+    const copy = this.copies[key] ?? { ...this.base[key] }
+    this.copies[key] = copy
+    return copy
   }
 
   set<K extends Collection>(key: K, id: string, row: BoardState[K][string]) {
-    let copy = this.copies.get(key)
-    if (!copy) this.copies.set(key, (copy = { ...this.base[key] }))
-    copy[id] = row
+    Object.assign(this.copyOf(key), { [id]: row })
   }
 
   delete<K extends Collection>(key: K, id: string) {
     if (!(id in this.get(key))) return
-    let copy = this.copies.get(key)
-    if (!copy) this.copies.set(key, (copy = { ...this.base[key] }))
-    delete copy[id]
+    Reflect.deleteProperty(this.copyOf(key), id)
   }
 
   update<K extends Collection>(key: K, id: string, change: (row: BoardState[K][string]) => BoardState[K][string]) {
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- TypeScript can't tie the generic key to its collection's row type
     const row = this.get(key)[id] as BoardState[K][string] | undefined
     if (row !== undefined) this.set(key, id, change(row))
   }
 
   finish(seq: number): BoardState {
-    if (this.copies.size === 0 && seq === this.base.seq) return this.base
-    return { ...this.base, ...Object.fromEntries(this.copies), seq } as BoardState
+    if (Object.keys(this.copies).length === 0 && seq === this.base.seq) return this.base
+    return { ...this.base, ...this.copies, seq }
   }
 }
 
@@ -81,7 +85,7 @@ const activity = (e: CelloEvent, t: Task) => ({
  * its actor. Events of older builds carry no source; their actors are in the snapshot.
  */
 const learnActor = (d: Draft, e: CelloEvent) => {
-  if (e.source == null || e.actorId in d.get("actors")) return
+  if (e.source === null || e.source === undefined || e.actorId in d.get("actors")) return
   d.set("actors", e.actorId, { id: e.actorId, kind: "agent", name: e.source, client: e.source, color: colorFromSeed(e.source), createdAt: e.ts })
 }
 

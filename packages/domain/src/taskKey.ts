@@ -11,29 +11,29 @@ export const isValidProjectKey = (key: string): boolean => PROJECT_KEY.test(key)
  * hidden behind the Builds page. The board's top-level routes (apps/web/src/app/router.tsx) and the
  * server's own paths. Add a word here with every new top-level route.
  */
-const RESERVED_KEYS: Readonly<Record<string, string>> = {
-  BUILDS: "Builds page",
-  RELEASES: "Releases page",
-  SETTINGS: "Settings page",
-  REVIEW: "Review page",
-  AGENTS: "Agents page",
-  CHAT: "Chat page",
-  ASSETS: "app files",
-  ICONS: "app icons",
-  ATTACHMENTS: "evidence files",
-  RPC: "server connection",
-}
+const RESERVED_KEYS: ReadonlyMap<string, string> = new Map([
+  ["BUILDS", "Builds page"],
+  ["RELEASES", "Releases page"],
+  ["SETTINGS", "Settings page"],
+  ["REVIEW", "Review page"],
+  ["AGENTS", "Agents page"],
+  ["CHAT", "Chat page"],
+  ["ASSETS", "app files"],
+  ["ICONS", "app icons"],
+  ["ATTACHMENTS", "evidence files"],
+  ["RPC", "server connection"],
+])
 
 /** Why `key` can't be a project key ("can't be BUILDS, the address of…"), when a page of Cello's has that address; null when it can. */
 export const reservedKeyProblem = (key: string): string | null => {
   const upper = key.toUpperCase()
-  const what = RESERVED_KEYS[upper]
+  const what = RESERVED_KEYS.get(upper)
   return what === undefined ? null : `can't be ${upper}, the address of Cello's ${what} (/${upper.toLowerCase()})`
 }
 
 /** First letters of each word for multi-word names, else the first four letters (min 3). */
 export const suggestProjectKey = (name: string): string => {
-  const words = name.toUpperCase().replace(/[^A-Z0-9 ]/g, " ").split(/\s+/).filter(Boolean)
+  const words = name.toUpperCase().replaceAll(/[^A-Z0-9 ]/g, " ").split(/\s+/).filter(Boolean)
   let key = words.length > 1 ? words.map((w) => w[0]).join("") : (words[0] ?? "").slice(0, name.length > 5 ? 4 : 3)
   key = key.replace(/^[0-9]+/, "")
   if (key.length < 2) key = (key + "PRJ").slice(0, 3)
@@ -46,8 +46,8 @@ export const suggestProjectKey = (name: string): string => {
  */
 export const freeProjectKey = (name: string, taken: (key: string) => boolean): string => {
   const base = suggestProjectKey(name)
-  const letters = name.toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/^[0-9]+/, "")
-  const longer = [...Array(11).keys()].filter((n) => n > base.length).map((n) => letters.slice(0, n))
+  const letters = name.toUpperCase().replaceAll(/[^A-Z0-9]/g, "").replace(/^[0-9]+/, "")
+  const longer = [...Array(11).keys()].flatMap((n) => (n > base.length ? [letters.slice(0, n)] : []))
   const usable = (key: string) => !taken(key) && reservedKeyProblem(key) === null
   const free = [base, ...longer].find((key) => isValidProjectKey(key) && usable(key))
   if (free) return free

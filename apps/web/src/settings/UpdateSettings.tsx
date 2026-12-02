@@ -1,10 +1,8 @@
 // Settings → Updates (CEL-140), in Cello.app only: the release channel, Check now, downloading updates
 // automatically, and when it last checked. The app's main process keeps these (userData/updates.json).
 import { CHANNEL_NAMES, CHANNELS, updateLine, type Channel, type UpdateState } from "@cello/release/updates"
+import { Button, SegmentedControl, SegmentedControlItem, Switch } from "@cello/ui"
 import { Link } from "@tanstack/react-router"
-import { Button } from "../components/ui/Button.tsx"
-import { SegmentedControl, SegmentedControlItem } from "../components/ui/SegmentedControl.tsx"
-import { Switch } from "../components/ui/Switch.tsx"
 import { relativeTime } from "../lib/format.ts"
 import { updateCommand } from "../updates/updates.ts"
 
@@ -39,7 +37,7 @@ export function UpdateSettings({ state }: { state: UpdateState }) {
           <Switch checked={state.autoDownload} onCheckedChange={(on) => updateCommand({ kind: "auto-download", on })} />
         </label>
         <p className="mt-1 text-[13px] text-muted">
-          A new version's disk image downloads to your Downloads folder in the background, so Download opens it at once. Installing stays yours:
+          A new version&apos;s disk image downloads to your Downloads folder in the background, so Download opens it at once. Installing stays yours:
           drag Cello onto Applications.
         </p>
       </li>

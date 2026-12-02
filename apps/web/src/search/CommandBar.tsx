@@ -7,19 +7,13 @@ import { byPosition, projectsOf, taskOfKey } from "@cello/client/sync/selectors"
 import type { SearchHit, SearchResults } from "@cello/contract/search"
 import { matchesAll, searchTerms, wordPrefixRanges } from "@cello/text/search"
 import { formatTaskKey, parseTaskQuery } from "@cello/domain/taskKey"
+import { ChipButton, Command, CommandEmpty, CommandGroup, CommandGroupLabel, CommandInput, CommandItem, CommandList, CommandShortcut, Dialog, DialogContent, DialogTitle, formatShortcut, Kbd, ProjectDot, SegmentedControl, SegmentedControlItem, Tabs, TabsList, TabsTab } from "@cello/ui"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { useNavigate, useRouter } from "@tanstack/react-router"
-import { formatShortcut } from "@ui-sdk/react/shortcuts"
 import * as AsyncResult from "effect/reactivity/AsyncResult"
 import { ArrowRightIcon, FolderIcon, HistoryIcon, MessageSquareIcon, PlusIcon, SearchIcon, type LucideIcon } from "lucide-react"
 import { useState, type ReactNode } from "react"
-import { Chip } from "../components/ui/Chip.tsx"
-import { Command, CommandEmpty, CommandGroup, CommandGroupLabel, CommandInput, CommandItem, CommandList, CommandShortcut, Kbd } from "../components/ui/Command.tsx"
-import { Dialog, DialogContent, DialogTitle } from "../components/ui/Dialog.tsx"
-import { ProjectDot } from "../components/ui/ProjectDot.tsx"
-import { SegmentedControl, SegmentedControlItem } from "../components/ui/SegmentedControl.tsx"
-import { StatusIcon } from "../components/ui/StatusIcon.tsx"
-import { Tabs, TabsList, TabsTab } from "../components/ui/Tabs.tsx"
+import { StatusIcon } from "../components/StatusIcon.tsx"
 import { KIND_LABELS, KindIcon } from "../docs/kinds.tsx"
 import { searchFamily, workspaceIdAtom } from "../lib/cello.ts"
 import { openTaskHere } from "../task/openTaskHere.ts"
@@ -31,8 +25,9 @@ import { jumpKeys, withoutTasks } from "./jumps.ts"
 import { BAR_LAYOUT_KEY, LAYOUT_NAMES, PEEK_MIN_WIDTH, shownLayout, useBarLayout, type BarLayout } from "./layout.ts"
 import { readRecent, RECENT_KEY, recentOf, targetOf, withRecent, type RecentItem, type Target } from "./open.ts"
 import { ActionPreview, Marked, Preview } from "./Preview.tsx"
-import { hitValue, SCOPES, scopeCounts, scopeOf, sectionsOf, type Scope, type Section } from "./sections.ts"
+import { hitValue, SCOPES, scopeCounts, sectionsOf, type Scope, type Section } from "./sections.ts"
 import { useActions, type ActionOutcome } from "./useActions.ts"
+import { isKeyOrMouseEvent } from "../lib/dom.ts"
 
 /** Hits per kind asked of the server: Peek lists them all, Palette the first few. */
 const LIMIT = 12
@@ -155,7 +150,7 @@ function Bar({ chosen, layout, onClose, onToggleSidebar }: { chosen: BarLayout; 
 
   const run = (value: string, event: Event | undefined) => {
     // ⌘Enter, or ⌘-click on a row: the task's board, as ⌘-click on a task link.
-    const toBoard = event instanceof KeyboardEvent || event instanceof MouseEvent ? event.metaKey || event.ctrlKey : false
+    const toBoard = isKeyOrMouseEvent(event) ? event.metaKey || event.ctrlKey : false
     const row = rowByValue.get(value)
     if (row) {
       const target = targetOf(row.hit, toBoard)
@@ -284,9 +279,9 @@ function Bar({ chosen, layout, onClose, onToggleSidebar }: { chosen: BarLayout; 
       <div className="flex items-center gap-2.5 border-b border-line px-4">
         <SearchIcon aria-hidden className="size-4 shrink-0 text-faint" />
         {page ? (
-          <button type="button" onClick={() => setPage(null)} className="shrink-0" aria-label="Back to search">
-            <Chip size="sm">{page === "projects" ? "Switch project" : page === "workspaces" ? "Switch workspace" : "Create task"}</Chip>
-          </button>
+          <ChipButton size="sm" onClick={() => setPage(null)} aria-label="Back to search">
+            {page === "projects" ? "Switch project" : page === "workspaces" ? "Switch workspace" : "Create task"}
+          </ChipButton>
         ) : null}
         <CommandInput
           aria-label="Search Cello"
@@ -310,7 +305,7 @@ function Bar({ chosen, layout, onClose, onToggleSidebar }: { chosen: BarLayout; 
       </div>
       {peek && typed !== "" && page === null && results && results.key === null && counts.all > 0 ? (
         <div className="flex items-center gap-1 border-b border-line px-3 py-1.5">
-          <Tabs value={scope} onValueChange={(value) => value && setScope(value as Scope)}>
+          <Tabs value={scope} onValueChange={(value) => value && setScope(value)}>
             <TabsList aria-label="Search in">
               {SCOPES.map((s) =>
                 s.id !== "all" && counts[s.id] === 0 ? null : (
@@ -380,7 +375,7 @@ const taskHit = (board: BoardState, taskId: string): SearchHit | null => {
     taskKey: task.key,
     title: task.title,
     titleRanges: [],
-    snippet: task.description.replace(/\s+/g, " ").trim().slice(0, 160),
+    snippet: task.description.replaceAll(/\s+/g, " ").trim().slice(0, 160),
     snippetRanges: [],
     text: task.description,
     textRanges: [],

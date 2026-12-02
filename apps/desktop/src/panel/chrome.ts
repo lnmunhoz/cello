@@ -9,7 +9,11 @@ declare global {
 }
 
 const panel = window.celloPanel
-const element = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
+const element = <T extends HTMLElement>(id: string): T => {
+  const found = document.querySelector<T>(`#${id}`)
+  if (found === null) throw new Error(`#${id} is missing from the page`)
+  return found
+}
 
 const back = element<HTMLButtonElement>("back")
 const forward = element<HTMLButtonElement>("forward")

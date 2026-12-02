@@ -1,15 +1,12 @@
 import type { BoardState } from "@cello/client/sync/applyEvents"
-import { describeError } from "@cello/client/commands/describeError"
+import { type CommandError, describeCause } from "@cello/client/commands/describeError"
 import type { Milestone, Task } from "@cello/contract/entities"
+import { Button, Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, Field, Input } from "@cello/ui"
 import { useAtomSet } from "@effect/atom-react"
-import * as Cause from "effect/Cause"
 import * as Exit from "effect/Exit"
 import { useState, type FormEvent } from "react"
-import { Button } from "../components/ui/Button.tsx"
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "../components/ui/Dialog.tsx"
-import { Field } from "../components/ui/Field.tsx"
-import { Input } from "../components/ui/Input.tsx"
 import { commands } from "../lib/cello.ts"
+import { useFailureReport } from "../lib/dialogFailure.ts"
 import { newMilestoneStep } from "../task/newMilestone.ts"
 
 type Mode =
@@ -24,9 +21,9 @@ type Mode =
  * anything is sent (newMilestone.ts).
  */
 export function MilestoneDialog({ open, onOpenChange, board, mode }: { open: boolean; onOpenChange: (open: boolean) => void; board: BoardState; mode: Mode }) {
-  const create = useAtomSet(commands.createMilestone, { mode: "promiseExit" })
-  const assign = useAtomSet(commands.setTaskMilestone, { mode: "promiseExit" })
-  const update = useAtomSet(commands.updateMilestone, { mode: "promiseExit" })
+  const create = useAtomSet(commands.createMilestone.inline, { mode: "promiseExit" })
+  const assign = useAtomSet(commands.setTaskMilestone.inline, { mode: "promiseExit" })
+  const update = useAtomSet(commands.updateMilestone.inline, { mode: "promiseExit" })
   const editing = mode.kind === "edit" ? mode.milestone : null
   const projectId = mode.kind === "edit" ? mode.milestone.projectId : mode.projectId
   const task = mode.kind === "create" ? mode.task : undefined
@@ -47,11 +44,13 @@ export function MilestoneDialog({ open, onOpenChange, board, mode }: { open: boo
     }
   }
   const close = () => onOpenChange(false)
+  const failureReport = useFailureReport(open, setError)
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
+    const failed = failureReport()
     const targetDate = date === "" ? null : date
-    let exit: Exit.Exit<unknown, unknown>
+    let exit: Exit.Exit<unknown, CommandError>
     if (editing) {
       if (name.trim() === "") return setError("Give it a name")
       exit = await update({
@@ -76,7 +75,7 @@ export function MilestoneDialog({ open, onOpenChange, board, mode }: { open: boo
         })
     }
     if (Exit.isSuccess(exit)) close()
-    else setError(describeError(Cause.squash(exit.cause)))
+    else failed(describeCause(exit.cause))
   }
 
   return (
@@ -90,25 +89,23 @@ export function MilestoneDialog({ open, onOpenChange, board, mode }: { open: boo
               : `A goal for ${project?.name ?? "the project"}, last in its order.${task ? ` ${task.key} goes in it.` : ""}`}
           </DialogDescription>
         </div>
-        <form onSubmit={submit} className="flex flex-col gap-4">
-          <Field label="Name" htmlFor="milestone-name" error={error}>
+        <form onSubmit={(e) => void submit(e)} className="flex flex-col gap-4">
+          <Field label="Name" error={error}>
             <Input
-              id="milestone-name"
               autoFocus
               value={name}
               placeholder="M4"
-              aria-invalid={error ? true : undefined}
               onChange={(e) => {
                 setName(e.currentTarget.value)
                 setError(null)
               }}
             />
           </Field>
-          <Field label="Goal (optional)" htmlFor="milestone-goal">
-            <Input id="milestone-goal" value={goal} placeholder="What it's for, in one line" onChange={(e) => setGoal(e.currentTarget.value)} />
+          <Field label="Goal (optional)">
+            <Input value={goal} placeholder="What it's for, in one line" onChange={(e) => setGoal(e.currentTarget.value)} />
           </Field>
-          <Field label="Target date (optional)" htmlFor="milestone-date">
-            <Input id="milestone-date" type="date" value={date} onChange={(e) => setDate(e.currentTarget.value)} />
+          <Field label="Target date (optional)">
+            <Input type="date" value={date} onChange={(e) => setDate(e.currentTarget.value)} />
           </Field>
           <div className="flex justify-end gap-2">
             <DialogClose>Cancel</DialogClose>

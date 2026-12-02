@@ -2,7 +2,7 @@
 // on, and a dot on each section that filters. A click on any of them, or ⌘⇧F, opens the panel again.
 // Open or folded, and which sections are folded, are kept on this device (./panelState.ts).
 import { type FilterField, isActive, type TaskFilter } from "@cello/client/sync/filters"
-import { useShortcut, useShortcutHint } from "@ui-sdk/react/shortcuts"
+import { Button, createTooltipController, Tooltip, TooltipContent, TooltipShortcut, TooltipTrigger, useShortcut, useShortcutHint } from "@cello/ui"
 import {
   CalendarIcon,
   ClockIcon,
@@ -13,9 +13,8 @@ import {
   SignalHighIcon,
   TagIcon,
 } from "lucide-react"
-import { type ReactElement, type ReactNode, useState } from "react"
-import { Button } from "../components/ui/Button.tsx"
-import { createTooltipController, Tooltip, TooltipContent, TooltipShortcut, TooltipTrigger } from "../components/ui/Tooltip.tsx"
+import { type ReactNode, useState } from "react"
+import { railHintOf, type RailHint, type RailItem } from "../app/sidebarState.ts"
 import { readStored, useStored, writeStored } from "../lib/storage.ts"
 import { FOLDED_KEY, foldedKeys, isPanelOpen, PANEL_KEY, PANEL_SHORTCUT, panelValue, toggleFold } from "./panelState.ts"
 
@@ -52,11 +51,6 @@ export function HidePanelButton() {
   )
 }
 
-interface RailHint {
-  readonly label: string
-  readonly shortcut?: string | undefined
-}
-
 const SECTIONS: ReadonlyArray<{ field: FilterField; name: string; icon: ReactNode }> = [
   { field: "labels", name: "Label", icon: <TagIcon aria-hidden className="size-4" /> },
   { field: "priority", name: "Priority", icon: <SignalHighIcon aria-hidden className="size-4" /> },
@@ -65,15 +59,12 @@ const SECTIONS: ReadonlyArray<{ field: FilterField; name: string; icon: ReactNod
   { field: "updated", name: "Updated", icon: <ClockIcon aria-hidden className="size-4" /> },
 ]
 
-const item =
-  "relative flex size-7 shrink-0 items-center justify-center rounded-md text-muted outline-none hover:bg-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-ring data-[active]:text-ink"
-
 /** The folded panel: open it, how many filters are on, then one icon per section (a dot when it filters). */
 export function FilterRail({ filter, count }: { filter: TaskFilter; count: number }) {
   // The rail's items share one tooltip, as the sidebar's rail does.
   const [tips] = useState(() => createTooltipController<RailHint>())
   const hint = useShortcutHint(PANEL_SHORTCUT)
-  const tip = (label: string, child: ReactElement<Record<string, unknown>>, shortcut?: string) => (
+  const tip = (label: string, child: RailItem, shortcut?: string) => (
     <TooltipTrigger controller={tips} payload={{ label, shortcut } satisfies RailHint} render={child} />
   )
   const counted = count > 0 ? `${count} ${count === 1 ? "filter" : "filters"} on` : "No filters on"
@@ -87,7 +78,7 @@ export function FilterRail({ filter, count }: { filter: TaskFilter; count: numbe
       <Tooltip controller={tips}>
         <TooltipContent>
           {(state) => {
-            const h = state.payload as RailHint | undefined
+            const h = railHintOf(state.payload)
             return (
               <>
                 {h?.label}
@@ -106,7 +97,7 @@ export function FilterRail({ filter, count }: { filter: TaskFilter; count: numbe
       )}
       {tip(
         counted,
-        <button type="button" aria-label={counted} data-active={count > 0 ? "" : undefined} className={item} onClick={() => setOpen(true)}>
+        <Button variant="rail" size="iconMd" aria-label={counted} data-active={count > 0 ? "" : undefined} onClick={() => setOpen(true)}>
           <ListFilterIcon aria-hidden className="size-4" />
           {count > 0 ? (
             <span
@@ -116,7 +107,7 @@ export function FilterRail({ filter, count }: { filter: TaskFilter; count: numbe
               {count}
             </span>
           ) : null}
-        </button>,
+        </Button>,
       )}
       <span aria-hidden className="my-1 h-px w-5 bg-line" />
       {SECTIONS.map((s) => {
@@ -125,10 +116,10 @@ export function FilterRail({ filter, count }: { filter: TaskFilter; count: numbe
           <span key={s.field} className="contents">
             {tip(
               s.name,
-              <button type="button" aria-label={s.name} data-rail-facet={s.field} data-active={active ? "" : undefined} className={item} onClick={() => setOpen(true)}>
+              <Button variant="rail" size="iconMd" aria-label={s.name} data-rail-facet={s.field} data-active={active ? "" : undefined} onClick={() => setOpen(true)}>
                 {s.icon}
                 {active ? <i aria-hidden className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-accent ring-2 ring-canvas" /> : null}
-              </button>,
+              </Button>,
             )}
           </span>
         )

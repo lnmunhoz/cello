@@ -33,7 +33,7 @@ export const diskFiles: RemoteFiles = {
 const caStores = (): CaStores => ({ system: tls.getCACertificates("system"), bundled: tls.getCACertificates("bundled") })
 
 /** The address and token `cello remote set` was given; throws an EndpointError for one it can't use. */
-export const parseRemote = (rawUrl: string, rawToken: string): { readonly url: string; readonly token: string } => {
+export const parseRemote = (rawUrl: string, rawToken: string) => {
   const url = parseBoardUrl(rawUrl)
   if (url === null) throw new EndpointError(`Give the board's address: ${BOARD_ADDRESS}.`)
   const token = rawToken.trim()
@@ -139,5 +139,7 @@ export const webSocketWithTls = (boardTls: BoardTls, Ctor: typeof globalThis.Web
       ? { protocols: typeof options === "string" ? [options] : options }
       : { protocols: typeof options.protocols === "string" ? [options.protocols] : options.protocols, headers: options.headers }
     // Bun takes headers and tls here; bun-types picks the DOM overload, which hides them.
-    return new (Ctor as unknown as new(url: string, init: object) => globalThis.WebSocket)(url, { ...init, tls: boardTls })
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion, quality/no-chained-type-assertions -- with lib DOM on, bun-types shows only the DOM constructor; this is Bun's own
+    const BunWebSocket = Ctor as unknown as new(url: string, init: Bun.WebSocketOptions) => globalThis.WebSocket
+    return new BunWebSocket(url, { ...init, tls: { ca: [...boardTls.ca] } })
   }

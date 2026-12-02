@@ -6,6 +6,8 @@ import { applyChatEvent, initialChatState, type ChatEvent } from "@cello/domain/
 import { CHAT_SOURCE } from "@cello/domain/origin"
 import type { ClaudeProbe } from "@cello/host/claudeCode"
 import { SOURCE_HEADER } from "@cello/contract/rpcs"
+import { parseVersion } from "@cello/release/updates"
+import { APP_VERSION } from "@cello/release/version"
 import { startServer, tempDataDir } from "@cello/server/testing/servers"
 import { describe, expect, it } from "@effect/vitest"
 import * as Context from "effect/Context"
@@ -22,6 +24,12 @@ import { CANCELLED, CLOSED, NOT_APPROVED } from "../../src/chat/policy.ts"
 import { serveLines } from "../../src/chat/serve.ts"
 
 const CLAUDE = { kind: "found", path: "/fake/claude", version: "2.1.333", PATH: "/fake" } as const
+
+/** A CLI one patch newer than the test board, which runs this checkout's APP_VERSION. */
+const NEXT_PATCH = (() => {
+  const { major, minor, patch } = parseVersion(APP_VERSION)!
+  return `${major}.${minor}.${patch + 1}`
+})()
 
 /** What a script can do in one turn. */
 interface Turn {
@@ -113,7 +121,9 @@ const fakeClaude = (scripts: Script[], options: FakeOptions = {}) => {
           if (queryOptions.sessionId !== undefined && !sessions.has(queryOptions.sessionId)) {
             sessions.set(queryOptions.sessionId, { summary: queryOptions.title ?? "", lastModified: sessions.size, messages: [] })
           }
-          const interrupted = new Promise<void>((resolve) => (interrupt = resolve))
+          const interrupted = new Promise<void>((resolve) => {
+            interrupt = resolve
+          })
           yield* scripts.shift()!({ text, options: queryOptions, call, run, interrupted })
         }
       }
@@ -198,7 +208,7 @@ const recorder = () => {
 }
 
 /** A board with CEL ("Cello": CEL-1 "Sidebar" labelled ui, CEL-2 "Toolbar") and chat's agent on it. */
-/** `version`: the CLI's, against the board's 0.9.0. */
+/** `version`: the CLI's, against the board's APP_VERSION (the default). */
 const setup = (scripts: Script[], options: FakeOptions & { readonly findClaude?: () => Promise<ClaudeProbe>; readonly version?: string } = {}) =>
   Effect.gen(function* () {
     const dataDir = yield* tempDataDir
@@ -219,7 +229,7 @@ const setup = (scripts: Script[], options: FakeOptions & { readonly findClaude?:
         chatDir: `${dataDir}/chat`,
         boardUrl: `http://127.0.0.1:${port}`,
         env: { HOME: dataDir, ANTHROPIC_API_KEY: "leak", PATH: "/usr/bin" },
-        version: options.version ?? "0.9.0",
+        version: options.version ?? APP_VERSION,
         flavor: "release",
         emit: recorded.emit,
         findClaude: options.findClaude ?? (async () => CLAUDE),
@@ -648,14 +658,15 @@ describe("Cello chat", () => {
       yield* human["document.publish"]({ commandId: newCommandId(), project: { key: "CEL" }, title: "Zebra notes", body: "All about the zebra." })
       yield* send("zebra?")
       yield* next("turnEnded")
-      const words = JSON.parse(seen[0]!.text)
-      expect(words.hits.map((h: { kind: string }) => h.kind).sort()).toEqual(["comment", "document", "task"])
-      expect(words.hits.find((h: { kind: string }) => h.kind === "document")).toMatchObject({ project: "CEL", slug: expect.any(String) })
+      type Hits = { hits: Array<{ kind: string; key?: string }> }
+      const words = JSON.parse(seen[0]!.text) as Hits
+      expect(words.hits.map((h) => h.kind).sort()).toEqual(["comment", "document", "task"])
+      expect(words.hits.find((h) => h.kind === "document")).toMatchObject({ project: "CEL", slug: expect.any(String) })
       yield* send("CEL-1?")
       yield* next("turnEnded")
-      const key = JSON.parse(seen[1]!.text)
+      const key = JSON.parse(seen[1]!.text) as Hits
       expect(key.hits[0]).toMatchObject({ kind: "task", key: "CEL-1", link: "cello://CEL-1" })
-      expect(key.hits.filter((h: { key?: string; kind: string }) => h.kind === "task" && h.key === "CEL-1")).toHaveLength(1)
+      expect(key.hits.filter((h) => h.kind === "task" && h.key === "CEL-1")).toHaveLength(1)
     }).pipe(Effect.scoped))
 
   it.live("tasks in task_get and activity_list carry their links", () =>
@@ -823,8 +834,8 @@ describe("Cello chat writes", () => {
           yield assistant([{ type: "tool_use", id: "tu1", name: "mcp__cello__task_archive", input: archive }, { type: "tool_use", id: "tu2", name: "mcp__cello__task_comment", input: comment }])
           const both = await Promise.all([call("tu1", "task_archive", archive), call("tu2", "task_comment", comment)])
           seen.push(...both)
-          yield toolResult("tu1", both[0]!)
-          yield toolResult("tu2", both[1]!)
+          yield toolResult("tu1", both[0])
+          yield toolResult("tu2", both[1])
           yield* reply("Done.")({} as Turn)
         },
       ])
@@ -912,7 +923,7 @@ describe("Cello chat writes", () => {
       yield* send("File it")
       for (let i = 0; i < 2; i++) yield* agent.decide({ kind: "decide", requestId: (yield* next("approvalRequested")).requestId, allow: true })
       yield* next("turnEnded")
-      expect(seen.map((s) => JSON.parse(s.text).done[0].key)).toEqual(["CEL-3", "CEL-3"])
+      expect(seen.map((s) => (JSON.parse(s.text) as { done: Array<{ key: string }> }).done[0]!.key)).toEqual(["CEL-3", "CEL-3"])
       expect((yield* human["task.get"]({ key: "CEL-3" })).task.title).toBe("Once")
       expect(yield* Effect.flip(human["task.get"]({ key: "CEL-4" }))).toMatchObject({ _tag: "NotFound" })
     }).pipe(Effect.scoped))
@@ -947,7 +958,7 @@ describe("Cello chat writes", () => {
       const row = second.rows[0]!.changes[0]!
       expect(row).toMatchObject({ field: "description", to: "New plan", body: description, links: ["https://spec.example"] })
       expect(row.from).toMatch(/^Old plan x+…$/)
-      expect([...row.from!].length).toBe(301)
+      expect(row.from!.length).toBe(301)
       yield* agent.decide({ kind: "decide", requestId: second.requestId, allow: false })
       yield* next("turnEnded")
     }).pipe(Effect.scoped))
@@ -956,13 +967,13 @@ describe("Cello chat writes", () => {
     Effect.gen(function* () {
       const reads: ToolAnswer[] = []
       const writes: ToolAnswer[] = []
-      const { next, send, events } = yield* setup([useTool("task_list", {}, reads), useTool("task_archive", { keys: ["CEL-1"] }, writes)], { version: "0.9.1" })
+      const { next, send, events } = yield* setup([useTool("task_list", {}, reads), useTool("task_archive", { keys: ["CEL-1"] }, writes)], { version: NEXT_PATCH })
       yield* send("What's open?")
       yield* next("turnEnded")
       expect(reads[0]).toMatchObject({ isError: false })
       yield* send("Archive the sidebar")
       yield* next("turnEnded")
-      expect(writes[0]).toEqual({ text: "This board runs Cello 0.9.0; update it to 0.9.1 before chat can change tasks.", isError: true, denied: true })
+      expect(writes[0]).toEqual({ text: `This board runs Cello ${APP_VERSION}; update it to ${NEXT_PATCH} before chat can change tasks.`, isError: true, denied: true })
       expect(events.some((e) => e.kind === "approvalRequested")).toBe(false)
     }).pipe(Effect.scoped))
 
@@ -1151,11 +1162,11 @@ describe("Cello chat approval modes", () => {
   it.live("auto: a board older than this CLI still refuses the write, with no card", () =>
     Effect.gen(function* () {
       const seen: ToolAnswer[] = []
-      const { agent, next, send, events, human } = yield* setup([useTool("task_comment", { key: "CEL-1", body: "hi" }, seen)], { version: "0.10.0" })
+      const { agent, next, send, events, human } = yield* setup([useTool("task_comment", { key: "CEL-1", body: "hi" }, seen)], { version: NEXT_PATCH })
       yield* agent.setApprovalMode("auto")
       yield* send("Comment")
       yield* next("turnEnded")
-      expect(seen[0]).toMatchObject({ denied: true, text: expect.stringContaining("update it to 0.10.0") })
+      expect(seen[0]).toMatchObject({ denied: true, text: expect.stringContaining(`update it to ${NEXT_PATCH}`) })
       expect(events.some((e) => e.kind === "approvalRequested")).toBe(false)
       expect((yield* human["task.get"]({ key: "CEL-1" })).comments).toEqual([])
     }).pipe(Effect.scoped))
@@ -1164,7 +1175,9 @@ describe("Cello chat approval modes", () => {
     Effect.gen(function* () {
       const calls = ["one", "two", "three"].map((body) => ({ args: { key: "CEL-1", body } }))
       let go: () => void = () => {}
-      const later = new Promise<void>((resolve) => (go = resolve))
+      const later = new Promise<void>((resolve) => {
+        go = resolve
+      })
       const { agent, next, send, human, events } = yield* setup([
         async function* ({ call }) {
           const first = call("tu1", "task_comment", calls[0]!.args)
@@ -1285,7 +1298,9 @@ describe("Cello chat model and effort", () => {
   it.live("a switch while a reply runs leaves that reply alone; it applies at the next message", () =>
     Effect.gen(function* () {
       let go: () => void = () => {}
-      const later = new Promise<void>((resolve) => (go = resolve))
+      const later = new Promise<void>((resolve) => {
+        go = resolve
+      })
       const { agent, claude, next, send } = yield* setup([
         async function* () {
           yield streamStart("m1")

@@ -45,7 +45,7 @@ async function expectFills(page: Page, probe: Locator, { panels = [], sideways =
         bottom: areaBox.bottom,
         overflowX: area.scrollWidth - area.clientWidth,
         // What the borders don't explain is the horizontal scrollbar.
-        scrollbar: area.offsetHeight - area.clientHeight - area.clientTop - (parseFloat(getComputedStyle(area).borderBottomWidth) || 0),
+        scrollbar: area.offsetHeight - area.clientHeight - area.clientTop - (Number.parseFloat(getComputedStyle(area).borderBottomWidth) || 0),
       },
     }
   })
@@ -73,7 +73,7 @@ async function expectFills(page: Page, probe: Locator, { panels = [], sideways =
 async function scrollEnd(el: Locator): Promise<() => Promise<number>> {
   await el.evaluate((node) => {
     const target = node as HTMLElement & { e2eScrollEnd?: Promise<number> }
-    target.e2eScrollEnd = new Promise((resolve) => node.addEventListener("scrollend", () => resolve(node.scrollTop + node.scrollLeft), { once: true }))
+    target.e2eScrollEnd = new Promise((resolve) => { node.addEventListener("scrollend", () => resolve(node.scrollTop + node.scrollLeft), { once: true }) })
   })
   return () => el.evaluate((node) => (node as HTMLElement & { e2eScrollEnd?: Promise<number> }).e2eScrollEnd!)
 }

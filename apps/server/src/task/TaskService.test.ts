@@ -8,7 +8,7 @@ import * as MilestoneService from "../milestone/MilestoneService.ts"
 import * as ProjectService from "../project/ProjectService.ts"
 import * as StatusService from "../status/StatusService.ts"
 import { cmd, setupProject } from "../testing/fixtures.ts"
-import { asHuman, services, TEST_HUMAN } from "../testing/TestLayers.ts"
+import { asHuman, services } from "../testing/TestLayers.ts"
 import * as TaskService from "./TaskService.ts"
 
 const run = <A, E>(effect: Effect.Effect<A, E, any>) => asHuman(effect).pipe(Effect.provide(services())) as Effect.Effect<A, E>

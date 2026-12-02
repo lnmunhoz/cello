@@ -92,7 +92,7 @@ test("CEL-12: a comment's screenshot opens in the viewer beside the task; it zoo
   await panel.getByRole("button", { name: "Comment", exact: true }).click()
   await panel.locator("[data-comment-id]").getByRole("link", { name: pr }).click()
   const fallback = viewer.getByRole("region", { name: "Can't show this site" })
-  await expect(fallback.getByRole("heading", { name: "This site can't be shown inside Cello" })).toBeVisible()
+  await expect(fallback.getByRole("heading", { name: "This site can’t be shown inside Cello" })).toBeVisible()
   await expect(fallback.getByRole("link", { name: "Open in browser" })).toHaveAttribute("href", pr)
   await expect(fallback).toContainText("The Cello desktop app shows any site in its built-in browser")
   await expect(viewer.locator("iframe")).toHaveCount(0)
@@ -152,7 +152,7 @@ test("CEL-12: on the board, a comment's screenshot opens the viewer in the task 
   await panel.getByRole("button", { name: "Comment", exact: true }).click()
   await panel.locator("[data-comment-id]").getByRole("link", { name: site.url }).click()
   await expect(viewer.frameLocator("iframe").getByRole("heading", { name: "A dev server page" })).toBeVisible()
-  await expect(viewer.getByText("Blank? Some sites can't be shown inside Cello.")).toBeVisible()
+  await expect(viewer.getByText("Blank? Some sites can’t be shown inside Cello.")).toBeVisible()
   await expect(viewer.getByRole("link", { name: "Open in browser" })).toHaveAttribute("href", site.url)
   await page.keyboard.press("Escape")
   await expect(viewer).toHaveCount(0)
@@ -167,9 +167,9 @@ async function framableSite() {
     response.writeHead(200, { "content-type": "text/html; charset=utf-8" })
     response.end(`<!doctype html><title>Dev server</title><body style="font:16px system-ui;padding:24px"><h1>A dev server page</h1></body>`)
   })
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+  await new Promise<void>((resolve) => { server.listen(0, "127.0.0.1", resolve) })
   return {
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/`,
-    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+    close: () => new Promise<void>((resolve) => { server.close(() => resolve()) }),
   }
 }

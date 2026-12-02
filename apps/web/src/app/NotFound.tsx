@@ -1,14 +1,15 @@
 import { projectByKey } from "@cello/client/sync/selectors"
+import { Button } from "@cello/ui"
 import { useCanGoBack, useLocation, useParams, useRouter } from "@tanstack/react-router"
 import { ArrowLeftIcon } from "lucide-react"
 import type { ReactNode } from "react"
-import { Button, LinkButton } from "../components/ui/Button.tsx"
+import { LinkButton } from "../components/LinkButton.tsx"
 import { useBoard } from "../lib/hooks.ts"
 import { Centered } from "./Home.tsx"
 
 /** An address no route matches: `/CEL/pages/a/b`, `/CEL/demo.mp4`. Inside a project, its board is the way out. */
 export function RouteNotFound() {
-  const { projectKey } = useParams({ strict: false }) as { projectKey?: string }
+  const { projectKey } = useParams({ strict: false })
   const board = useBoard()
   const project = board && projectKey ? projectByKey(board, projectKey) : undefined
   const { pathname } = useLocation()

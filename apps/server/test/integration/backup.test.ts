@@ -113,22 +113,22 @@ describe("backups of a running server", () => {
       expect(first.assets).toMatchObject({ files: 2, linked: 0, copied: 2 })
 
       // One screenshot changes; the other doesn't.
-      fs.writeFileSync(path.join(taskFiles, txt!), "Tests 13 passed")
+      fs.writeFileSync(path.join(taskFiles, txt), "Tests 13 passed")
       const second = yield* human["backup.create"]({})
       expect(second.assets).toMatchObject({ files: 2, linked: 1, copied: 1, copiedBytes: "Tests 13 passed".length })
 
       const inode = (backup: { path: string }, name: string) => fs.statSync(path.join(backup.path, "assets", task.id, name)).ino
-      expect(inode(second, png!)).toBe(inode(first, png!))
-      expect(inode(second, txt!)).not.toBe(inode(first, txt!))
-      expect(fs.readFileSync(path.join(second.path, "assets", task.id, txt!), "utf8")).toBe("Tests 13 passed")
-      expect(fs.readFileSync(path.join(first.path, "assets", task.id, txt!)).equals(fs.readFileSync(path.join(dataDir, "scratch", "list.png")))).toBe(true)
+      expect(inode(second, png)).toBe(inode(first, png))
+      expect(inode(second, txt)).not.toBe(inode(first, txt))
+      expect(fs.readFileSync(path.join(second.path, "assets", task.id, txt), "utf8")).toBe("Tests 13 passed")
+      expect(fs.readFileSync(path.join(first.path, "assets", task.id, txt)).equals(fs.readFileSync(path.join(dataDir, "scratch", "list.png")))).toBe(true)
 
       // Touched but identical (a new modification time, the same bytes): recognized by sha256 and linked.
       const later = new Date(Date.now() + 60_000)
-      fs.utimesSync(path.join(taskFiles, png!), later, later)
+      fs.utimesSync(path.join(taskFiles, png), later, later)
       const third = yield* human["backup.create"]({})
       expect(third.assets).toMatchObject({ linked: 2, copied: 0, copiedBytes: 0 })
-      expect(inode(third, png!)).toBe(inode(first, png!))
+      expect(inode(third, png)).toBe(inode(first, png))
       expectNoSharedInodes(dataDir)
     }).pipe(Effect.scoped))
 })

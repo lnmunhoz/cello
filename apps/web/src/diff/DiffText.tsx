@@ -1,12 +1,11 @@
 import type { ParsedDiff } from "@cello/text/diff"
+import { Button, SegmentedControl, SegmentedControlItem } from "@cello/ui"
 import { CopyIcon } from "lucide-react"
 import { useState, type ReactNode } from "react"
-import { Button } from "../components/ui/Button.tsx"
-import { SegmentedControl, SegmentedControlItem } from "../components/ui/SegmentedControl.tsx"
 import { copyText } from "../lib/clipboard.ts"
 import { useElementWidth } from "../lib/useElementWidth.ts"
 import { DiffSummary, DiffView } from "./DiffView.tsx"
-import { canSplit, inlineControls, shownMode, type DiffMode } from "./rules.ts"
+import { canSplit, inlineControls, isDiffMode, shownMode, type DiffMode } from "./rules.ts"
 
 /**
  * A diff with its "Show as" choice: Unified, Split or Raw. Split is offered only while this view is wide
@@ -32,14 +31,14 @@ export function DiffText(props: DiffTextProps) {
     <div ref={measure} {...(inline ? { "data-diff-block": "" } : {})} className={inline ? "overflow-hidden rounded-md border border-line" : "flex min-h-0 flex-1 flex-col"}>
       <DiffSummary diff={diff}>
         {controls.showAs ? (
-          <SegmentedControl size="sm" aria-label="Show as" value={mode} onValueChange={(value) => value && setChosen(value as DiffMode)}>
+          <SegmentedControl size="sm" aria-label="Show as" value={mode} onValueChange={(value) => isDiffMode(value) && setChosen(value)}>
             <SegmentedControlItem value="unified">Unified</SegmentedControlItem>
             {controls.split ? <SegmentedControlItem value="split">Split</SegmentedControlItem> : null}
             <SegmentedControlItem value="raw">Raw</SegmentedControlItem>
           </SegmentedControl>
         ) : null}
         {props.variant === "inline" ? (
-          <Button variant="ghost" size="icon" aria-label="Copy" title="Copy the diff" onClick={() => copyText(props.source, "Copied")}>
+          <Button variant="ghost" size="icon" aria-label="Copy" tooltip="Copy the diff" onClick={() => copyText(props.source, "Copied")}>
             <CopyIcon aria-hidden className="size-3.5" />
           </Button>
         ) : null}

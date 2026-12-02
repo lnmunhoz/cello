@@ -12,15 +12,21 @@ import * as path from "node:path"
  * Returns the file written (a symlink's target) and the backup, if one was kept. `io` is for tests
  * that fail the write.
  */
+/** The file written (a symlink's target) and its backup, if one was kept. */
+export interface AtomicWrite {
+  readonly target: string
+  readonly backup: string | null
+}
+
 export const writeFileAtomically = (
   file: string,
   text: string,
   options: {
-    readonly io?: { readonly writeSync: (fd: number, data: string) => unknown }
+    readonly io?: { readonly writeSync: (fd: number, data: string) => void }
     readonly backup?: boolean | "new"
     readonly mode?: number
   } = {},
-): { readonly target: string; readonly backup: string | null } => {
+): AtomicWrite => {
   const { io = fs, backup = true } = options
   const target = fs.existsSync(file) ? fs.realpathSync(file) : file
   const folder = path.dirname(target)

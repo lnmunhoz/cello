@@ -125,7 +125,7 @@ test("performance: dragging a card across columns on a 200-task board stays near
 })
 
 test("performance: a 200-task board with three agent cursors flying at once stays near 60 fps (CEL-6)", async ({ page, cello, baseURL }, testInfo) => {
-  const { key, statuses, ids } = await board200(page, cello, "PERFC")
+  const { statuses, ids } = await board200(page, cello, "PERFC")
   await caption(page, `200 tasks. Three agents move cards for 2.5 seconds, counting frames`)
   const agents = await Promise.all(["Claude Code · T3 Code", "Codex", "CLI"].map((source) => agentAs(baseURL!, source)))
 
@@ -138,6 +138,7 @@ test("performance: a 200-task board with three agent cursors flying at once stay
     new MutationObserver((records) => {
       for (const r of records)
         for (const node of r.addedNodes) {
+          // oxlint-disable-next-line @nkzw/no-instanceof -- a DOM node in the page's own realm, where instanceof is the check
           if (!(node instanceof HTMLElement)) continue
           if (node.dataset.agentGhost) w.__carried.add(node.dataset.agentGhost)
           if (node.dataset.agentNotice) w.__notices++

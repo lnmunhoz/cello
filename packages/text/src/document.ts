@@ -14,11 +14,11 @@ const MAX_SUMMARY = 280
 export const slugify = (text: string): string =>
   text
     .normalize("NFKD")
-    .replace(/[̀-ͯ]/g, "")
+    .replaceAll(/[̀-ͯ]/g, "")
     .toLowerCase()
-    .replace(/['’]/g, "")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
+    .replaceAll(/['’]/g, "")
+    .replaceAll(/[^a-z0-9]+/g, "-")
+    .replaceAll(/^-+|-+$/g, "")
     .slice(0, MAX_SLUG)
     .replace(/-+$/, "")
 
@@ -39,7 +39,7 @@ export const pagePath = (projectKey: string, slug: string): string => `/${projec
 
 // ── lines and fences ──────────────────────────────────────────────────────────────────────────────
 
-const linesOf = (markdown: string): string[] => markdown.replace(/\r\n?/g, "\n").split("\n")
+const linesOf = (markdown: string): string[] => markdown.replaceAll(/\r\n?/g, "\n").split("\n")
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})/
 
@@ -108,7 +108,7 @@ export const titleOf = (markdown: string): string | null => {
 
 /** "/tmp/billing_audit-q3.md" → "Billing audit q3". */
 export const titleFromFileName = (file: string): string => {
-  const base = file.split(/[\\/]/).pop()!.replace(/\.[^.]+$/, "").replace(/[-_\s]+/g, " ").trim()
+  const base = file.split(/[\\/]/).pop()!.replace(/\.[^.]+$/, "").replaceAll(/[-_\s]+/g, " ").trim()
   return base.charAt(0).toUpperCase() + base.slice(1)
 }
 
@@ -122,22 +122,26 @@ export const readerContent = (markdown: string, title: string): string => {
   return lines.slice(next).join("\n")
 }
 
+/** plainText parks each code span between two NULs while it strips the rest, so no other pattern touches it. Built from a string: a NUL escape in a regex literal trips no-control-regex. */
+const NUL = String.fromCharCode(0)
+const PARKED = new RegExp(`${NUL}(\\d+)${NUL}`, "g")
+
 /** Inline markdown as plain text: `**Bold** [link](x)` → "Bold link". Display text, never HTML: not a sanitizer. Its callers render it as text. */
 export const plainText = (inline: string): string => {
   const codes: string[] = []
   return inline
-    .replace(/(`+)([\s\S]*?[^`])\1(?!`)/g, (_, _ticks, code: string) => `\u0000${codes.push(code.trim()) - 1}\u0000`)
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/\[([^\]]*)\]\[[^\]]*\]/g, "$1")
-    .replace(/<[^>]+>/g, "")
-    .replace(/(\*\*|__)(.+?)\1/g, "$2")
-    .replace(/(^|[^\w\\])\*(?!\s)(.+?)\*(?!\w)/g, "$1$2")
-    .replace(/(^|[^\w\\])_(?!\s)(.+?)_(?!\w)/g, "$1$2")
-    .replace(/~~(.+?)~~/g, "$1")
-    .replace(/\\([\\`*_{}[\]()#+\-.!|~>])/g, "$1")
-    .replace(/\u0000(\d+)\u0000/g, (_, i: string) => codes[Number(i)]!)
-    .replace(/\s+/g, " ")
+    .replaceAll(/(`+)([\s\S]*?[^`])\1(?!`)/g, (_, _ticks, code: string) => `${NUL}${codes.push(code.trim()) - 1}${NUL}`)
+    .replaceAll(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replaceAll(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replaceAll(/\[([^\]]*)\]\[[^\]]*\]/g, "$1")
+    .replaceAll(/<[^>]+>/g, "")
+    .replaceAll(/(\*\*|__)(.+?)\1/g, "$2")
+    .replaceAll(/(^|[^\w\\])\*(?!\s)(.+?)\*(?!\w)/g, "$1$2")
+    .replaceAll(/(^|[^\w\\])_(?!\s)(.+?)_(?!\w)/g, "$1$2")
+    .replaceAll(/~~(.+?)~~/g, "$1")
+    .replaceAll(/\\([\\`*_{}[\]()#+\-.!|~>])/g, "$1")
+    .replaceAll(PARKED, (_, i: string) => codes[Number(i)]!)
+    .replaceAll(/\s+/g, " ")
     .trim()
 }
 
@@ -196,7 +200,7 @@ const EXCERPT = 60
 /** The first line of some markdown as plain text, cut at a word near 60 characters: what a cursor bubble or an activity row shows. */
 export const excerpt = (markdown: string): string => {
   const line = markdown.split("\n").map((l) => l.trim()).find((l) => l !== "") ?? ""
-  const text = line.replace(/^#+\s*/, "").replace(/[*_`~]/g, "").replace(/\s+/g, " ").trim()
+  const text = line.replace(/^#+\s*/, "").replaceAll(/[*_`~]/g, "").replaceAll(/\s+/g, " ").trim()
   if (text.length <= EXCERPT) return text
   const cut = text.slice(0, EXCERPT)
   const space = cut.lastIndexOf(" ")
@@ -248,7 +252,7 @@ export const splitSections = (content: string): SectionBlock[] => {
     if (inCode) return
     const atx = ATX.exec(line)
     if (atx) {
-      starts.push({ index: i, level: atx[1]!.length as 2 | 3, title: atx[2]! })
+      starts.push({ index: i, level: atx[1]!.length === 3 ? 3 : 2, title: atx[2]! })
       return
     }
     const next = lines[i + 1]
@@ -326,7 +330,7 @@ const replaceTarget = (raw: string, link: LinkTarget, map: MapTarget) => {
 
 /** Maps the links in text outside code spans; a link's own text is mapped too (an image inside a link). */
 const mapInline = (text: string, map: MapTarget): string =>
-  text.replace(INLINE_LINK, (_all, bang: string, label: string, pre: string, raw: string, rest: string) => {
+  text.replaceAll(INLINE_LINK, (_all, bang: string, label: string, pre: string, raw: string, rest: string) => {
     const inner = mapInline(label, map)
     return `${bang}[${inner}](${pre}${replaceTarget(raw, { target: decode(raw), image: bang === "!" }, map)}${rest})`
   })

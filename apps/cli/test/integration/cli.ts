@@ -4,7 +4,6 @@ import * as os from "node:os"
 import * as path from "node:path"
 import { DEFAULT_PORT, portOf } from "@cello/host/serverLock"
 import { readConfigFile, resolveEndpoint } from "@cello/host/endpoint"
-import { tempDataDir } from "@cello/server/testing/servers"
 import * as BunServices from "@effect/platform-bun/BunServices"
 import * as Console from "effect/Console"
 import * as Effect from "effect/Effect"
@@ -57,7 +56,7 @@ export const cello = (options: {
     Effect.gen(function* () {
       const lines: string[] = []
       const errors: string[] = []
-      const console: Console.Console = Object.assign(Object.create(globalThis.console), {
+      const console: Console.Console = Object.assign(Object.create(globalThis.console) as Console.Console, {
         log: (...parts: ReadonlyArray<unknown>) => {
           lines.push(parts.join(" "))
           options.onOut?.(parts.join(" "))

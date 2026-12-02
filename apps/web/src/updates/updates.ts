@@ -2,15 +2,13 @@
 // (packages/release/src/updates.ts), read through the preload's bridge. In a browser, or a dev build of
 // the app (which checks nothing), there's no state and the board shows none of the update UI.
 import type { UpdateCommand, UpdateState } from "@cello/release/updates"
-import { useEffect, useState } from "react"
-import { openInPanel } from "../lib/desktop.ts"
+import { useAtomValue } from "@effect/atom-react"
+import { bridgeAtom, openInPanel } from "../lib/desktop.ts"
 
 /** The app's update state, live; null outside Cello.app or before the app has sent one. */
-export const useUpdateState = (): UpdateState | null => {
-  const [state, setState] = useState<UpdateState | null>(null)
-  useEffect(() => window.celloDesktop?.updates?.onState(setState), [])
-  return state
-}
+const updateStateAtom = bridgeAtom<UpdateState>((listener) => window.celloDesktop?.updates?.onState(listener))
+
+export const useUpdateState = (): UpdateState | null => useAtomValue(updateStateAtom)
 
 export const updateCommand = (command: UpdateCommand): void => window.celloDesktop?.updates?.command(command)
 

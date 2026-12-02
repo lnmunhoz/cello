@@ -1,23 +1,10 @@
 // One chat thread in a list (CEL-153): Chat home's recent threads and the threads menu. Its title, how long ago, and
 // whether it waits on you, is working, or how many changes it made.
 import type { ChatState } from "@cello/domain/chat"
+import { Chip, RowButton } from "@cello/ui"
 import type { Ref } from "react"
-import { Chip } from "../components/ui/Chip.tsx"
-import { variants } from "../components/ui/variants.ts"
 import { relativeTime } from "../lib/format.ts"
 import { CHAT_COLOR } from "./ChatMark.tsx"
-
-/** home: a full-width row, time on the right. menu: a compact row, time under the title, actions beside it. */
-const rowLook = variants(
-  "min-w-0 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring",
-  {
-    layout: {
-      home: "grid w-full grid-cols-[1fr_auto] items-center gap-4 rounded-md px-2.5 py-2.5 transition-colors hover:bg-hover focus-visible:bg-hover",
-      menu: "flex-1 rounded-sm",
-    },
-  },
-  { layout: "home" },
-)
 
 export interface ThreadRowProps {
   readonly thread: ChatState["threads"][number]
@@ -56,7 +43,7 @@ export function ThreadRow({
     </span>
   ) : null
   return (
-    <button {...data} ref={buttonRef} type="button" onClick={onOpen} className={rowLook({ layout })}>
+    <RowButton {...data} ref={buttonRef} variant={layout === "home" ? "thread" : "threadCompact"} onClick={onOpen}>
       {layout === "home" ? (
         <>
           <span className="min-w-0">
@@ -81,6 +68,6 @@ export function ThreadRow({
           </span>
         </>
       )}
-    </button>
+    </RowButton>
   )
 }

@@ -5,6 +5,7 @@
 import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
+import type { Locator } from "@playwright/test"
 import { caption, expect, test } from "./fixtures.ts"
 import { buildWeb, entryOf, freePort, loadedEntry, seed as seedBoard, startCello, still, stop, stopAll } from "./servedBuilds.ts"
 
@@ -23,7 +24,7 @@ const C_CHANGES = [
 ]
 
 /** The update notice's width on screen. */
-const widthOf = async (bar: import("@playwright/test").Locator) => (await bar.boundingBox())!.width
+const widthOf = async (bar: Locator) => (await bar.boundingBox())!.width
 
 const seed = (port: number) => seedBoard(port, "Ship the reload bar")
 

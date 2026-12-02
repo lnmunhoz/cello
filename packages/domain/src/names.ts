@@ -27,11 +27,15 @@ export const nameProblemText = (
 }
 
 /** A row's name by its id (a status, label, milestone or actor), else `missing`. */
-export const nameOf = <M extends string | null = string>(
+export function nameOf(rows: ReadonlyArray<{ readonly id: string; readonly name: string }>, id: string | null | undefined): string
+export function nameOf<M extends string | null>(
   rows: ReadonlyArray<{ readonly id: string; readonly name: string }>,
   id: string | null | undefined,
-  missing: M = "?" as M,
-): string | M => rows.find((row) => row.id === id)?.name ?? missing
+  missing: M,
+): string | M
+export function nameOf(rows: ReadonlyArray<{ readonly id: string; readonly name: string }>, id: string | null | undefined, missing: string | null = "?") {
+  return rows.find((row) => row.id === id)?.name ?? missing
+}
 
 /** Two names are the same in any case, spaces at either end ignored. */
 export const sameName = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase()
@@ -55,14 +59,16 @@ export const PRIORITY_LABELS = ["None", "Urgent", "High", "Medium", "Low"] as co
 
 // Most urgent first, none last: the order a problem lists them in.
 const PRIORITY_NAMES = [...PRIORITY_LABELS.slice(1), PRIORITY_LABELS[0]].map((label) => label.toLowerCase())
-const PRIORITIES = Object.fromEntries(
-  PRIORITY_LABELS.flatMap((label, level) => [[label.toLowerCase(), level], [String(level), level]]),
-) as Record<string, PriorityLevel>
+const PRIORITY_LEVELS = [0, 1, 2, 3, 4] as const satisfies ReadonlyArray<PriorityLevel>
+const PRIORITIES: ReadonlyMap<string, PriorityLevel> = new Map(
+  PRIORITY_LEVELS.flatMap((level): Array<[string, PriorityLevel]> => [[PRIORITY_LABELS[level].toLowerCase(), level], [String(level), level]]),
+)
 
 /** A priority by name (any case) or number 0-4. */
 export const priorityOf = (value: string): { readonly found: PriorityLevel } | { readonly problem: NameProblem } => {
   const wanted = value.trim().toLowerCase()
-  return Object.hasOwn(PRIORITIES, wanted)
-    ? { found: PRIORITIES[wanted]! }
+  const found = PRIORITIES.get(wanted)
+  return found !== undefined
+    ? { found }
     : { problem: { kind: "priority", name: value, names: PRIORITY_NAMES, close: closeMatches(wanted, PRIORITY_NAMES) } }
 }

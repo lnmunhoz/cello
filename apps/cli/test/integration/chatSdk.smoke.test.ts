@@ -75,7 +75,7 @@ describe.skipIf(process.env.CELLO_CHAT_SMOKE !== "1")("Cello chat with the real 
             mcpServerStatus: () => query.mcpServerStatus(),
             setModel: (model) => query.setModel(model),
             applyFlagSettings: (settings) => query.applyFlagSettings(settings),
-            [Symbol.asyncIterator]: async function* () {
+            async *[Symbol.asyncIterator]() {
               for await (const m of query) {
                 if (m.type === "system" && m.subtype === "init") inits.push(m)
                 if (m.type === "result") results.push(m)
@@ -88,7 +88,9 @@ describe.skipIf(process.env.CELLO_CHAT_SMOKE !== "1")("Cello chat with the real 
 
       const events: ChatEvent[] = []
       let ended: () => void = () => {}
-      let turnEnded = new Promise<void>((resolve) => (ended = resolve))
+      let turnEnded = new Promise<void>((resolve) => {
+        ended = resolve
+      })
       const agent = Context.get(
         yield* Layer.build(ChatAgent.layer({
           chatDir,
@@ -141,7 +143,9 @@ describe.skipIf(process.env.CELLO_CHAT_SMOKE !== "1")("Cello chat with the real 
       }
 
       // A model and effort picked between replies: the same query runs the next one on them.
-      turnEnded = new Promise<void>((resolve) => (ended = resolve))
+      turnEnded = new Promise<void>((resolve) => {
+        ended = resolve
+      })
       yield* agent.setModel("haiku", "medium")
       yield* agent.send({ kind: "send", text: "Reply with the single word OK.", workspaceId, projectKey: "CEL", taskKey: null })
       yield* Effect.promise(() => turnEnded)

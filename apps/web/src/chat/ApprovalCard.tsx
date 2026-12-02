@@ -5,6 +5,7 @@ import type { ApprovalRequested, ChatCommand } from "@cello/domain/chat"
 import { sameName } from "@cello/domain/names"
 import { plural } from "@cello/domain/words"
 import { urlParts } from "@cello/text/linkify"
+import { Button, Checkbox } from "@cello/ui"
 import {
   ArchiveIcon,
   ArrowRightIcon,
@@ -17,9 +18,7 @@ import {
   PlusIcon,
 } from "lucide-react"
 import { Fragment, useEffect, useRef, useState } from "react"
-import { Button } from "../components/ui/Button.tsx"
-import { Checkbox } from "../components/ui/Checkbox.tsx"
-import { StatusIcon } from "../components/ui/StatusIcon.tsx"
+import { StatusIcon } from "../components/StatusIcon.tsx"
 import { useBoard, useWorkspaceId } from "../lib/hooks.ts"
 import { TaskLink } from "../task/TaskKey.tsx"
 import {
@@ -29,6 +28,7 @@ import {
   cardOutcomeLabel,
   singleLineText,
 } from "./approval.ts"
+import { isElement } from "../lib/dom.ts"
 
 function CardVerbIcon({ verb }: { readonly verb: string }) {
   const cls = "mt-0.5 size-3.5 shrink-0 text-accent"
@@ -69,7 +69,7 @@ export function ApprovalCard({
   const [checkedIndexes, setCheckedIndexes] = useState<ReadonlyArray<number>>(() => card.rows.map((r) => r.index))
   const [submitted, setSubmitted] = useState(false)
   const sectionRef = useRef<HTMLElement>(null)
-  const firstBoxRef = useRef<HTMLInputElement>(null)
+  const firstBoxRef = useRef<HTMLButtonElement>(null)
 
   // A card opening takes focus from the composer (or from nowhere), never from the board: its first checkbox,
   // where Enter does nothing, so a key meant for the composer can't approve. A card with no rows focuses
@@ -143,7 +143,7 @@ export function ApprovalCard({
               data-chat-approval-row={row.index}
               data-checked={checked ? "true" : "false"}
               onClick={(e) => {
-                if ((e.target as Element).closest("a, button, input, [data-chat-change-body], [data-chat-change-links]")) return
+                if (isElement(e.target) && e.target.closest("a, button, input, [data-chat-change-body], [data-chat-change-links]")) return
                 toggleRow(row.index)
               }}
               className="grid min-h-[52px] cursor-pointer grid-cols-[16px_1fr] items-start gap-x-2.5 px-3 py-2.5 transition-colors hover:bg-hover"
@@ -154,7 +154,7 @@ export function ApprovalCard({
                   checked={checked}
                   disabled={submitted}
                   aria-label={checkboxLabel}
-                  onChange={() => toggleRow(row.index)}
+                  onCheckedChange={() => toggleRow(row.index)}
                 />
               </span>
 
@@ -207,7 +207,7 @@ export function ApprovalCard({
       <footer className="flex items-center gap-2 border-t border-line bg-sunken px-3 py-2.5 dark:bg-surface">
         {sendFailed ? (
           <span role="alert" data-chat-approval-error="" className="mr-auto text-xs text-danger">
-            Couldn't send your answer. Try again.
+            Couldn&apos;t send your answer. Try again.
           </span>
         ) : card.rows.length > 1 ? (
           <span data-chat-approval-count="" className="mr-auto text-xs text-muted tabular-nums">
@@ -264,8 +264,8 @@ function ChangeLine({
     )
   }
 
-  if (change.field === "comment" || change.field === "description" || change.body != null) {
-    const fullBody = change.body != null && change.body !== "" ? change.body : null
+  if (change.field === "comment" || change.field === "description" || change.body !== undefined) {
+    const fullBody = change.body !== undefined && change.body !== "" ? change.body : null
     // `to` is already the first line (the whole text is `body`).
     const line = change.to ?? ""
     const links = change.links ?? []

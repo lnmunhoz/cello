@@ -68,7 +68,7 @@ export const linkedChain = <L>(first: L | undefined, certOf: (link: L) => string
 }
 
 /** A host as certificates name it: lowercase, no IPv6 brackets, no trailing dot (checkHost misses `localhost.`). */
-export const bareHost = (hostname: string): string => hostname.replace(/^\[|\]$/g, "").replace(/\.+$/, "").toLowerCase()
+export const bareHost = (hostname: string): string => hostname.replaceAll(/^\[|\]$/g, "").replace(/\.+$/, "").toLowerCase()
 
 /** TLS server authentication, the extended key usage a board's certificate must have. */
 const SERVER_AUTH = "1.3.6.1.5.5.7.3.1"

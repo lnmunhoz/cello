@@ -5,6 +5,7 @@ import { boardColumns, placementAtEnd, projectByKey, statusesOf, taskByKey } fro
 import type { Milestone, Project, Task } from "@cello/contract/entities"
 import { closeSuggested, mightHaveReopened, progressParts, reopenedAfterClose } from "@cello/domain/milestone"
 import { defaultStatus } from "@cello/domain/status"
+import { Button, Chip, Collapsible, CollapsiblePanel, Input } from "@cello/ui"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import * as AsyncResult from "effect/reactivity/AsyncResult"
 import { useNavigate, useParams } from "@tanstack/react-router"
@@ -14,10 +15,7 @@ import { useRef, useState, type KeyboardEvent } from "react"
 import { Centered } from "../app/Home.tsx"
 import { NotFound } from "../app/NotFound.tsx"
 import { isOptimisticStatus } from "../board/columns.ts"
-import { Button } from "../components/ui/Button.tsx"
-import { Chip } from "../components/ui/Chip.tsx"
-import { Input } from "../components/ui/Input.tsx"
-import { Markdown } from "../components/ui/Markdown.tsx"
+import { Markdown } from "../markdown/Markdown.tsx"
 import { commands, historyFamily } from "../lib/cello.ts"
 import { formatDue } from "../lib/format.ts"
 import { useBoard, useWorkspaceId } from "../lib/hooks.ts"
@@ -42,11 +40,13 @@ const NONE = "none"
  * Everything comes from the board's own tasks, so it follows cards as they move.
  */
 export function MilestonePage() {
-  const { projectKey, milestoneId, number } = useParams({ strict: false }) as { projectKey: string; milestoneId: string; number?: string }
+  const { projectKey } = useParams({ from: "/$projectKey" })
+  const { milestoneId, number } = useParams({ strict: false })
   const board = useBoard()
   const workspaceId = useWorkspaceId()
   const project = board ? projectByKey(board, projectKey) : undefined
-  if (!board || !workspaceId || !project) return <Centered>Loading…</Centered>
+  // milestoneId is always there: this page renders only on the milestone routes.
+  if (!board || !workspaceId || !project || milestoneId === undefined) return <Centered>Loading…</Centered>
   const milestone = milestoneId === NONE ? null : board.milestones[milestoneId]
   if (milestone === undefined || (milestone !== null && milestone.projectId !== project.id)) {
     return <NotFound title={`No milestone here in ${project.key}`} projectKey={project.key} />
@@ -81,7 +81,7 @@ function MilestoneView({ board, workspaceId, project, milestone, openNumber }: {
       void navigate({ to: "/$projectKey/milestones/$milestoneId", params: { projectKey: project.key, milestoneId: id } })
       return
     }
-    const current = (event.currentTarget as HTMLElement).dataset["rowId"] ?? null
+    const current = event.currentTarget.dataset["rowId"] ?? null
     const next = nextRow(rows, current, event.key)
     if (next === null) return
     event.preventDefault()
@@ -103,27 +103,29 @@ function MilestoneView({ board, workspaceId, project, milestone, openNumber }: {
             const isFolded = collapsed(group)
             return (
               <section key={status.id} data-group={status.name} aria-labelledby={`group-${status.id}`} className="pb-1">
-                <GroupHeading status={status} folded={isFolded} onToggle={() => setFolded({ ...folded, [status.id]: !isFolded })} count={tasks.length} />
-                {isFolded ? null : (
-                  <ul className="flex flex-col pt-0.5">
-                    {tasks.map((task) => (
-                      <li key={task.id}>
-                        <ListRow
-                          task={task}
-                          board={board}
-                          project={project}
-                          keyChars={width}
-                          current={task.id === open?.id}
-                          tabbable={task.id === tabbable}
-                          milestoneId={id}
-                          note={milestone ? <ReopenedNote task={task} board={board} milestone={milestone} /> : null}
-                          onFocus={() => setFocused(task.id)}
-                          onKeyDown={onRowKeyDown}
-                        />
-                      </li>
-                    ))}
-                  </ul>
-                )}
+                <Collapsible open={!isFolded} onOpenChange={(open) => setFolded({ ...folded, [status.id]: !open })}>
+                  <GroupHeading status={status} count={tasks.length} />
+                  <CollapsiblePanel>
+                    <ul className="flex flex-col pt-0.5">
+                      {tasks.map((task) => (
+                        <li key={task.id}>
+                          <ListRow
+                            task={task}
+                            board={board}
+                            project={project}
+                            keyChars={width}
+                            current={task.id === open?.id}
+                            tabbable={task.id === tabbable}
+                            milestoneId={id}
+                            note={milestone ? <ReopenedNote task={task} board={board} milestone={milestone} /> : null}
+                            onFocus={() => setFocused(task.id)}
+                            onKeyDown={onRowKeyDown}
+                          />
+                        </li>
+                      ))}
+                    </ul>
+                  </CollapsiblePanel>
+                </Collapsible>
               </section>
             )
           })}

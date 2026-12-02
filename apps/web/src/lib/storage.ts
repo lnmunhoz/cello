@@ -15,7 +15,9 @@ export const readStored = (key: string): string | null => {
 export const writeStored = (key: string, value: string): void => {
   try {
     localStorage.setItem(key, value)
-  } catch {}
+  } catch {
+    // Storage is missing or blocked: the setting lives only until the page reloads.
+  }
   for (const listener of listeners.get(key) ?? []) listener()
 }
 
@@ -23,7 +25,9 @@ export const writeStored = (key: string, value: string): void => {
 export const removeStored = (key: string): void => {
   try {
     localStorage.removeItem(key)
-  } catch {}
+  } catch {
+    // Storage is missing or blocked: there was nothing saved to remove.
+  }
   for (const listener of listeners.get(key) ?? []) listener()
 }
 

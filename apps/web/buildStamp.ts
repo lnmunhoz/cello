@@ -2,16 +2,19 @@
 // the same stamp, plus the commits merged since the build that was in the output folder before, goes
 // into build.json beside index.html. The server reads build.json and reports it; an open tab compares
 // it with its own `__CELLO_BUILD__` each time it connects (packages/release/src/build.ts).
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
 import * as fs from "node:fs"
 import * as path from "node:path"
 import type { Plugin } from "vite"
-import type { WebBuild } from "../../packages/contract/src/build.ts"
+import { WebBuild } from "../../packages/contract/src/build.ts"
 import { webBuildStamp } from "../server/src/build/git.ts"
+
+const decodeWebBuild = Schema.decodeUnknownOption(Schema.fromJsonString(WebBuild))
 
 const readPrevious = (file: string): WebBuild | null => {
   try {
-    const parsed = JSON.parse(fs.readFileSync(file, "utf8")) as Partial<WebBuild>
-    return typeof parsed.builtAt === "number" && Array.isArray(parsed.changes) ? (parsed as WebBuild) : null
+    return Option.getOrNull(decodeWebBuild(fs.readFileSync(file, "utf8")))
   } catch {
     return null
   }

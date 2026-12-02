@@ -1,7 +1,10 @@
 // The left sidebar: expanded (as wide as you dragged it), collapsed to a rail of icons, or hidden.
 // Remembered on this device. Pure, so the rules are tested once here; Sidebar.tsx renders them.
+import type { TooltipTrigger, WidthRule } from "@cello/ui"
+import * as Predicate from "effect/Predicate"
+import * as Schema from "effect/Schema"
+import type { ComponentProps } from "react"
 import { CHAT_WIDTH } from "../chat/panelState.ts"
-import type { WidthRule } from "../lib/resize.ts"
 
 export type SidebarMode = "expanded" | "rail" | "hidden"
 
@@ -21,18 +24,18 @@ export const SIDEBAR_SHORTCUT = "mod+b"
 /** In px. It starts as wide as it always was. */
 export const SIDEBAR_WIDTH: WidthRule = { initial: 240, min: 200, max: 400, minRest: 480, step: 16 }
 
-const MODES: ReadonlyArray<string> = ["expanded", "rail", "hidden"]
+const isMode = Schema.is(Schema.Literals(["expanded", "rail", "hidden"]))
 
 /** What localStorage holds, field by field, with the default for anything missing or broken. */
 export const readSidebar = (stored: string | null): SidebarState => {
-  let saved: Record<string, unknown> = {}
   try {
-    const parsed: unknown = stored === null ? null : JSON.parse(stored)
-    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) saved = parsed as Record<string, unknown>
-  } catch {}
-  const mode = typeof saved.mode === "string" && MODES.includes(saved.mode) ? (saved.mode as SidebarMode) : DEFAULT_SIDEBAR.mode
-  const collapsed = saved.collapsed === "rail" || saved.collapsed === "hidden" ? saved.collapsed : mode === "hidden" ? "hidden" : "rail"
-  return { mode, collapsed }
+    const saved: unknown = stored === null ? null : JSON.parse(stored)
+    const mode = Predicate.hasProperty(saved, "mode") && isMode(saved.mode) ? saved.mode : DEFAULT_SIDEBAR.mode
+    const kept = Predicate.hasProperty(saved, "collapsed") ? saved.collapsed : undefined
+    return { mode, collapsed: kept === "rail" || kept === "hidden" ? kept : mode === "hidden" ? "hidden" : "rail" }
+  } catch {
+    return DEFAULT_SIDEBAR
+  }
 }
 
 export const writeSidebar = (state: SidebarState): string => JSON.stringify(state)
@@ -83,3 +86,18 @@ export const setSidebarMode = (state: SidebarState, mode: SidebarMode): SidebarS
 /** ⌘B: the expanded sidebar collapses (to the rail, or hidden if that's how it was last collapsed); a collapsed one expands. */
 export const toggleSidebar = (state: SidebarState): SidebarState =>
   state.mode === "expanded" ? { ...state, mode: state.collapsed } : { ...state, mode: "expanded" }
+
+/** What a rail's one tooltip says for the item under the pointer (or focused): the sidebar's rail and the Issues tab's filter rail. */
+export interface RailHint {
+  readonly label: string
+  readonly shortcut?: string | undefined
+}
+
+/** The hint a rail item gave its shared tooltip, read back from the tooltip's untyped payload. */
+export const railHintOf = (payload: unknown): RailHint | undefined =>
+  Predicate.hasProperty(payload, "label") && typeof payload.label === "string"
+    ? { label: payload.label, shortcut: Predicate.hasProperty(payload, "shortcut") && typeof payload.shortcut === "string" ? payload.shortcut : undefined }
+    : undefined
+
+/** A rail item's element, which its tooltip trigger renders as. */
+export type RailItem = NonNullable<ComponentProps<typeof TooltipTrigger>["render"]>

@@ -42,13 +42,13 @@ Cello's own backlog is the **CEL** project on the human's board. Run `cello cont
 - **Keep docs/cli.md current, in the same commit,** for any change to what the CLI does.
   - The command reference is generated: describe each flag in `apps/cli/src/cli.ts`, then run `bun run docs:cli`. `apps/cli/src/reference.test.ts` enforces it.
   - The hand-written sections are your job.
-- **Write it once.** Look for a helper before writing one. Shared logic goes in the package for its job: `packages/domain` (the board's rules), `packages/text` (markdown and text), `packages/release` (builds and versions) or `packages/host` (Node and macOS only), or in `packages/contract`. `scripts/boundaries.test.ts` says who may import what. A rule only one service needs lives in that service. When a second copy appears, move it to a shared module and delete the first.
+- **Write it once.** Look for a helper before writing one. Shared logic goes in the package for its job: `packages/domain` (the board's rules), `packages/text` (markdown and text), `packages/release` (builds and versions), `packages/host` (Node and macOS only) or `packages/ui` (the design system), or in `packages/contract`. `scripts/boundaries.test.ts` says who may import what. A rule only one service needs lives in that service. When a second copy appears, move it to a shared module and delete the first.
 - **Errors:** storage failures are defects (`Effect.orDie` at the service edge). API errors are only the tagged errors in `packages/contract/src/errors.ts`.
 - **Effect style** follows T3 Code (`~/projects/t3code`): `Context.Service` classes, layers, and `Effect.fn("Service.method")`. Effect's source is in `~/projects/t3code/.repos/effect`.
 - **UI:**
-  - `apps/web/src/components/ui` primitives take a `variant` or `size`; never restyle them with `className`.
+  - **Before building or changing UI, read [packages/ui/AGENTS.md](packages/ui/AGENTS.md)**: components, tokens and motion, and when animations may run.
+  - Primitives come from `@cello/ui` ([packages/ui/COMPONENTS.md](packages/ui/COMPONENTS.md)) and take a `variant` or `size`; never restyle them with `className`.
   - No `useMemo`/`useCallback` (React Compiler).
-  - Animations run only when an event arrives, a change arrives from the CLI, or as a short transition answering the human's own action (a menu opening, a drop, a submit). They take their timing from `apps/web/src/lib/motion.ts`; an idle page runs none.
 - **Docs:** `docs/internals/` holds decisions only. Specs, plans and reports are published into Cello with `cello doc publish`.
 - **Backups:** agents run `cello restore` only when the human asks. How backups work: `apps/server/src/backup/README.md`.
 
@@ -58,13 +58,17 @@ Cello's own backlog is the **CEL** project on the human's board. Run `cello cont
 bun install
 bun run test                 # unit + integration (Vitest)
 bun run typecheck            # tsc over all packages
+bun run lint                 # oxlint over the repo, one folder at a time (scripts/lint.ts)
+bun run lint:fix             # the same, fixing what oxlint can
+bun run check:effect         # Effect's diagnostics (@effect/tsgo), with --strict: errors and warnings fail it, messages don't
 bun run dev                  # server on 4748 with data in ./.cello, Vite on 5199
 bun run test:e2e             # web e2e (Playwright) in Docker; -- e2e/board.spec.ts picks a spec
-bun run test:docker          # everything in Docker: unit + integration, typecheck, web and desktop e2e
+bun run test:docker          # everything in Docker: unit + integration, typecheck, lint, check:effect, web and desktop e2e
 bun run test:docker:desktop  # desktop (Electron) e2e in Docker under Xvfb; -- <spec>
 bun run test:docker:server   # builds the self-hosting image and smoke-tests it (token, banner, 401)
 bun run test:e2e:local       # web e2e here in headless Chromium, when Docker isn't an option
 bun run docs:cli             # regenerate docs/cli.md's reference and `cello guide`
+bun run docs:ui              # regenerate packages/ui/COMPONENTS.md from the components' JSDoc
 bun run release              # only when the human says: release and deploy (minor when a feature ships, else patch); -- patch | minor | major, -- --dry-run
 ```
 

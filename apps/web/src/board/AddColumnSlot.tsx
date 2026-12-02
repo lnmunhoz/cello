@@ -2,14 +2,14 @@
 // column-shaped slot with a focused name input and Active kind icon.
 import { describeError } from "@cello/client/commands/describeError"
 import type { Status } from "@cello/contract/entities"
+import { Button, Input } from "@cello/ui"
 import { useAtomSet } from "@effect/atom-react"
 import * as Cause from "effect/Cause"
 import * as Exit from "effect/Exit"
+import * as Option from "effect/Option"
 import { PlusIcon } from "lucide-react"
 import { useRef, useState } from "react"
-import { Button } from "../components/ui/Button.tsx"
-import { Input } from "../components/ui/Input.tsx"
-import { StatusIcon } from "../components/ui/StatusIcon.tsx"
+import { StatusIcon } from "../components/StatusIcon.tsx"
 import { commands } from "../lib/cello.ts"
 import { newColumnPlacement, nextColumnColor } from "./columns.ts"
 
@@ -54,9 +54,9 @@ export function AddColumnSlot({
       return
     }
     // Only a name error shows here; the command toasts every other one.
-    const err = Cause.squash(exit.cause) as { _tag?: string; field?: string }
-    if (err._tag === "Invalid" && err.field === "name") {
-      setError(describeError(err))
+    const error = Cause.findErrorOption(exit.cause)
+    if (Option.isSome(error) && error.value._tag === "Invalid" && error.value.field === "name") {
+      setError(describeError(error.value))
       requestAnimationFrame(() => inputRef.current?.focus())
     } else {
       close(false)

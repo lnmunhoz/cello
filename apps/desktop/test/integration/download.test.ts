@@ -8,7 +8,7 @@ import * as path from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
 import { downloadFile } from "../../src/update/download.ts"
 
-const cleanups: Array<() => unknown> = []
+const cleanups: Array<() => void | Promise<void>> = []
 afterEach(async () => {
   for (const run of cleanups.splice(0).reverse()) await run()
 })
@@ -19,8 +19,8 @@ const serve = async (body: string, withLength: boolean): Promise<string> => {
     response.writeHead(200, withLength ? { "content-length": String(Buffer.byteLength(body)) } : {})
     response.end(body)
   })
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
-  cleanups.push(() => new Promise<void>((resolve) => server.close(() => resolve())))
+  await new Promise<void>((resolve) => { server.listen(0, "127.0.0.1", resolve) })
+  cleanups.push(() => new Promise<void>((resolve) => { server.close(() => resolve()) }))
   return `http://127.0.0.1:${(server.address() as net.AddressInfo).port}/dmg`
 }
 
@@ -61,8 +61,8 @@ describe("downloadFile", () => {
       response.writeHead(404)
       response.end()
     })
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
-    cleanups.push(() => new Promise<void>((resolve) => server.close(() => resolve())))
+    await new Promise<void>((resolve) => { server.listen(0, "127.0.0.1", resolve) })
+    cleanups.push(() => new Promise<void>((resolve) => { server.close(() => resolve()) }))
     const url = `http://127.0.0.1:${(server.address() as net.AddressInfo).port}/dmg`
     await expect(downloadFile(url, path.join(dir, "x.dmg"), 5, () => {})).rejects.toThrow("the server answered 404")
     expect(fs.readdirSync(dir)).toEqual([])

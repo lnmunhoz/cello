@@ -16,12 +16,13 @@ export const parseSteps = (tsv: string): Step[] =>
     return { name, code: Number(code), seconds: Number(seconds) }
   })
 
+// oxlint-disable-next-line no-control-regex -- ESC is what an ANSI colour code starts with, and that's what this strips
 const ANSI = /\u001b\[[0-9;]*m/g
 const PLAYWRIGHT_TOTAL = /^\s+(\d+ (?:failed|flaky|interrupted|skipped|did not run|passed))\b/
 
 /** The totals a step's log ends with: Vitest's files and tests, or Playwright's counts. Empty when it has none. */
 export const countsFrom = (log: string): string => {
-  const lines = log.replace(ANSI, "").split("\n")
+  const lines = log.replaceAll(ANSI, "").split("\n")
   const files = lines.map((line) => line.match(/^\s*Test Files\s+.*\((\d+)\)\s*$/)).find(Boolean)
   const tests = lines.map((line) => line.match(/^\s*Tests\s+(.*?)\s*\(\d+\)\s*$/)).find(Boolean)
   if (files && tests) return `${files[1]} files, ${tests[1]!.split(" | ").join(", ")}`
@@ -40,7 +41,7 @@ const STOPPED: Record<Exclude<StopReason, null>, (exit: number | null) => string
 }
 
 /** The folders each suite fills in the run's folder, and the files counted in them. */
-const SUITE_FOLDERS: Readonly<Record<string, ReadonlyArray<{ label: string; dir: string; ext: string }>>> = {
+const SUITE_FOLDERS = new Map(Object.entries({
   "web-e2e": [
     { label: "web/videos", dir: "web/videos", ext: ".mp4" },
     // The web e2e saves its screenshots beside its videos (e2e/videos).
@@ -50,10 +51,10 @@ const SUITE_FOLDERS: Readonly<Record<string, ReadonlyArray<{ label: string; dir:
     { label: "desktop/videos", dir: "desktop/videos", ext: ".mp4" },
     { label: "desktop/screenshots", dir: "desktop/screenshots", ext: ".png" },
   ],
-}
+}))
 
 /** The folders the mode's own suites fill, for the summary's Files line. */
-export const resultFolders = (mode: Mode) => MODE_STEPS[mode].flatMap((step) => SUITE_FOLDERS[step] ?? [])
+export const resultFolders = (mode: Mode) => MODE_STEPS[mode].flatMap((step) => SUITE_FOLDERS.get(step) ?? [])
 
 export const duration = (seconds: number): string =>
   seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, "0")}s`

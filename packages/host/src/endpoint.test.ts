@@ -8,7 +8,7 @@ import { TEST_OTHER_ROOT, TEST_ROOT } from "./testing/tls.ts"
 
 const HOME = "/Users/lucas"
 const CONFIG = "/Users/lucas/.config/cello/config.json"
-const saved = (value: unknown, mode = 0o100600): Record<string, ConfigFile> => ({
+const saved = (value: unknown, mode = 0o100600) => ({
   [CONFIG]: { text: typeof value === "string" ? value : JSON.stringify(value), mode },
 })
 /** A reader over `files`; it never touches the disk, so no test reads the real ~/.config/cello. */
@@ -170,7 +170,7 @@ describe("tokens", () => {
   })
 
   it("refuse a character a token can't have, without printing the token", () => {
-    const messageOf = (run: () => unknown) => {
+    const messageOf = (run: () => void) => {
       try {
         run()
       } catch (error) {

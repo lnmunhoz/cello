@@ -7,6 +7,7 @@
 // Plain functions over the SqlClient rather than a service, so Commands and Migrations can call them without
 // a new layer. Deriving never throws on what a row holds: the flush runs inside every write, and a throw
 // there would stop the board from saving. (A SQL failure is still a defect, as everywhere.)
+import { messageOf } from "@cello/domain/error"
 import { parseTaskKey, taskKeysIn } from "@cello/domain/taskKey"
 import * as Effect from "effect/Effect"
 import type * as SqlClient from "effect/sql/SqlClient"
@@ -155,6 +156,7 @@ const derive = (sql: Sql, resolve: Resolve, type: SourceType, id: string): Effec
   })
 
 const SOURCE_TYPES: ReadonlySet<string> = new Set<SourceType>(["task", "comment", "packet", "ask", "document"])
+const isSourceType = (type: string): type is SourceType => SOURCE_TYPES.has(type)
 const SOURCE_TYPE_LIST = [...SOURCE_TYPES]
 
 /** Replaces one source's derived links with what it implies now. */
@@ -183,7 +185,7 @@ const flushOne = (sql: Sql, resolve: Resolve, now: number, type: SourceType, id:
 
 /** A failure on one source, as the defect it is, naming the source: the flush rolls back with its transaction. */
 const dieOn = (type: string, id: string, failure: unknown) =>
-  Effect.die(new Error(`links: flushing ${type}:${id} failed: ${failure instanceof Error ? failure.message : String(failure)}`, { cause: failure }))
+  Effect.die(new Error(`links: flushing ${type}:${id} failed: ${messageOf(failure)}`, { cause: failure }))
 
 /**
  * Derives the links of every source queued in `links_pending` and replaces its rows: links it no longer has
@@ -198,8 +200,8 @@ export const flushPending = (sql: Sql, now: number): Effect.Effect<void, SqlErro
     const resolve = resolver(sql)
     for (const { type, id } of queued) {
       // A queue row of a type this build doesn't derive (a newer build's) is left for it to read.
-      if (!SOURCE_TYPES.has(type)) continue
-      yield* flushOne(sql, resolve, now, type as SourceType, id).pipe(
+      if (!isSourceType(type)) continue
+      yield* flushOne(sql, resolve, now, type, id).pipe(
         Effect.catchTag("SqlError", (error) => dieOn(type, id, error)),
         Effect.catchDefect((defect) => dieOn(type, id, defect)),
       )

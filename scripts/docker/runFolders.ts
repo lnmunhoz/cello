@@ -18,7 +18,7 @@ const RUNNING = ".running"
 export const runName = (label: string, date = new Date(), pid = process.pid): string => {
   const pad = (value: number) => String(value).padStart(2, "0")
   const stamp = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}_${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`
-  const safe = label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "run"
+  const safe = label.toLowerCase().replaceAll(/[^a-z0-9]+/g, "-").replaceAll(/^-+|-+$/g, "").slice(0, 40) || "run"
   return `${stamp}-${safe}-${pid}`
 }
 

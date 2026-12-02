@@ -105,8 +105,8 @@ describe("cello doc", () => {
       expect((yield* agent("doc", "get", "billing-audit")).out).toContain(imageUrl!)
 
       expect((yield* agent("doc", "list")).out).toBe("billing-audit  page  v2  Billing audit  CEL-1  just now")
-      const listed = JSON.parse((yield* agent("doc", "list", "--json")).out)
-      expect(listed.documents.map((d: { slug: string; version: number }) => [d.slug, d.version])).toEqual([["billing-audit", 2]])
+      const listed = JSON.parse((yield* agent("doc", "list", "--json")).out) as { documents: Array<{ slug: string; version: number }> }
+      expect(listed.documents.map((d) => [d.slug, d.version])).toEqual([["billing-audit", 2]])
       const published = JSON.parse((yield* agent("doc", "publish", "reports/billing.md", "--json")).out)
       expect(published).toMatchObject({ url, link: `cello://open?url=${encodeURIComponent(url)}`, seq: null, result: { slug: "billing-audit", version: 2 } })
 

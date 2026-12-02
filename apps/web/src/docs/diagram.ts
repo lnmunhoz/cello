@@ -6,7 +6,7 @@ const MAX_LABEL = 60
 
 /** "Diagram: " and the diagram's first label on one line, cut short; just "Diagram" without one. */
 export const diagramTitle = (label: string | null | undefined): string => {
-  const line = (label ?? "").replace(/\s+/g, " ").trim()
+  const line = (label ?? "").replaceAll(/\s+/g, " ").trim()
   if (line === "") return "Diagram"
   return `Diagram: ${line.length > MAX_LABEL ? `${line.slice(0, MAX_LABEL - 1).trimEnd()}…` : line}`
 }
@@ -26,5 +26,5 @@ export const diagramSize = (svg: string): Size | null => {
   const width = attribute(svg, "width")
   const height = attribute(svg, "height")
   if (!width || !height || !/^[\d.]+(px)?$/.test(width) || !/^[\d.]+(px)?$/.test(height)) return null
-  return positive(parseFloat(width), parseFloat(height))
+  return positive(Number.parseFloat(width), Number.parseFloat(height))
 }

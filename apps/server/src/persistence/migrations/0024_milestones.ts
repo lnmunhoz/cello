@@ -62,7 +62,7 @@ export default Effect.gen(function* () {
 
   const now = yield* Clock.currentTimeMillis
   const [actor] = yield* sql<{ id: string }>`SELECT id FROM actors ORDER BY kind = 'human' DESC, created_at LIMIT 1`
-  const emit = (type: string, entity: { type: string; id: string }, where: { workspaceId: string; projectId: string }, payload: object) =>
+  const emit = (type: string, entity: { type: string; id: string }, where: { workspaceId: string; projectId: string }, payload: unknown) =>
     actor === undefined
       ? Effect.void
       : sql`INSERT INTO events (ts, type, entity_type, entity_id, workspace_id, project_id, command_id, actor_id, session_id,
@@ -76,7 +76,7 @@ export default Effect.gen(function* () {
   /** Each label's milestone. */
   const milestoneOf = new Map<string, string>()
 
-  for (const projectId of [...new Set(ordered.map((l) => l.project_id))]) {
+  for (const projectId of new Set(ordered.map((l) => l.project_id))) {
     const inProject = ordered.filter((l) => l.project_id === projectId)
     const byName = new Map<string, LabelRow[]>()
     for (const label of inProject) {
@@ -118,7 +118,7 @@ export default Effect.gen(function* () {
       AND l.project_id = t.project_id
     ORDER BY t.project_id, t.number`
   const name = new Map(labels.map((l) => [l.id, l.name]))
-  for (const taskId of [...new Set(links.map((l) => l.task_id))]) {
+  for (const taskId of new Set(links.map((l) => l.task_id))) {
     const carried = links.filter((l) => l.task_id === taskId).sort((a, b) => rank.get(b.label_id)! - rank.get(a.label_id)!)
     const chosen = carried[0]!
     const milestoneId = milestoneOf.get(chosen.label_id)!

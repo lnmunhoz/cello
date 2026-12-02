@@ -5,21 +5,19 @@ import { progressOf } from "@cello/client/sync/milestones"
 import type { Milestone, Project, Status, Task } from "@cello/contract/entities"
 import { plainText } from "@cello/text/document"
 import { milestoneLanes, type MilestoneLane } from "@cello/domain/milestone"
+import { Chip, createTooltipController, RowButton, toast, Tooltip, TooltipContent } from "@cello/ui"
+import { layoutTransition } from "@cello/ui/motion"
 import { useAtomSet } from "@effect/atom-react"
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router"
 import { ChevronRightIcon, MilestoneIcon } from "lucide-react"
 import { LayoutGroup, MotionConfig, motion } from "motion/react"
 import { useEffect, useState, type ReactNode } from "react"
 import { Centered } from "../app/Home.tsx"
-import { Chip } from "../components/ui/Chip.tsx"
-import { StatusIcon } from "../components/ui/StatusIcon.tsx"
-import { toast } from "../components/ui/Toast.tsx"
-import { createTooltipController, Tooltip, TooltipContent } from "../components/ui/Tooltip.tsx"
+import { StatusIcon } from "../components/StatusIcon.tsx"
 import { groupingOf } from "../issues/layout.ts"
 import { ProgressBar, ProgressNumbers } from "../milestones/parts.tsx"
 import { commands } from "../lib/cello.ts"
 import { useBoard, useWorkspaceId } from "../lib/hooks.ts"
-import { layoutTransition } from "../lib/motion.ts"
 import { readStored, writeStored } from "../lib/storage.ts"
 import { useOrdering } from "../issues/useOrdering.ts"
 import { type Filtered, useFiltered } from "../issues/useFilter.ts"
@@ -35,7 +33,7 @@ import { useAgentCursors } from "./cursors/useAgentCursors.ts"
 import { DeleteColumnDialog } from "./DeleteColumnDialog.tsx"
 import { InlineCreate } from "./InlineCreate.tsx"
 import { Kanban, KanbanCard, KanbanColumn } from "./kanban.tsx"
-import { dropOf, findMove, indexAmong } from "./moves.ts"
+import { dropOf, findMove, indexAmong, movedKeyOf } from "./moves.ts"
 import { readUnfolded, unfoldedKey } from "./unfolded.ts"
 
 /** A swimlane of the board under Grouping: Milestone (CEL-132), or the whole board as one lane (key ""). */
@@ -47,7 +45,7 @@ const WHOLE_BOARD: Lane = { key: "", milestone: null, has: () => true }
 const listKey = (lane: Lane, statusId: string) => (lane.key === "" ? statusId : `${lane.key}|${statusId}`)
 
 /** The lane and status a list key names. */
-const laneOfList = (lanes: ReadonlyArray<Lane>, key: string): { lane: Lane; statusId: string } => {
+const laneOfList = (lanes: ReadonlyArray<Lane>, key: string) => {
   const bar = key.indexOf("|")
   if (bar === -1) return { lane: WHOLE_BOARD, statusId: key }
   return { lane: lanes.find((l) => l.key === key.slice(0, bar)) ?? WHOLE_BOARD, statusId: key.slice(bar + 1) }
@@ -134,7 +132,7 @@ function Board({
   }
 
   const onListsChange = (next: Record<string, string[]>, details: unknown) => {
-    const found = findMove(lists, next, (details as { key?: string } | null)?.key)
+    const found = findMove(lists, next, movedKeyOf(details))
     if (!found) return
     const task = board.tasks[found.key]
     if (!task || task.number === 0) return
@@ -247,7 +245,7 @@ function Board({
     <MotionConfig reducedMotion="user">
       <LayoutGroup>
         <Tooltip controller={kindTips}>
-          <TooltipContent side="bottom">{(state) => state.payload as string | undefined}</TooltipContent>
+          <TooltipContent side="bottom">{(state) => (typeof state.payload === "string" ? state.payload : undefined)}</TooltipContent>
         </Tooltip>
         <div data-column-announce role="status" aria-live="polite" aria-atomic="true" className="sr-only">
           {announcement}
@@ -285,16 +283,11 @@ function Board({
                 Hidden columns
               </p>
               {folded.map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => setUnfolded([...unfolded, s.id])}
-                  className="flex h-9 items-center gap-2 rounded-lg bg-sunken px-3 text-left text-[13px] outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring"
-                >
+                <RowButton key={s.id} variant="folded" onClick={() => setUnfolded([...unfolded, s.id])}>
                   <StatusIcon category={s.category} color={s.color} />
                   <span className="flex-1 truncate">{s.name}</span>
                   <span className="tabular-nums text-muted">{keep(columns.tasks[s.id] ?? []).length}</span>
-                </button>
+                </RowButton>
               ))}
             </aside>
           ) : null}

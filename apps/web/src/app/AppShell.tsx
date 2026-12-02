@@ -1,15 +1,13 @@
+import { NoticeStack, Toaster, useShortcut } from "@cello/ui"
 import { Outlet, useLocation, useMatch, useNavigate, useParams, useRouter, useSearch } from "@tanstack/react-router"
-import { useShortcut } from "@ui-sdk/react/shortcuts"
 import { createContext, useEffect, useState } from "react"
 import { hasDesktopChat, useChatWaiting } from "../chat/chatAtom.ts"
 import { CHAT_SHORTCUT, setChatOpen, useChatOpen } from "../chat/panelState.ts"
-import { NoticeStack } from "../components/ui/NoticeBar.tsx"
-import { useStoredWidth } from "../components/ui/ResizeHandle.tsx"
-import { Toaster } from "../components/ui/Toast.tsx"
 import { isEmbed } from "../lib/embed.ts"
 import { useMediaQuery, useProjectKeys, useWorkspaceId } from "../lib/hooks.ts"
 import { readStored, writeStored } from "../lib/storage.ts"
 import { useElementWidth } from "../lib/useElementWidth.ts"
+import { useStoredWidth } from "../lib/useStoredWidth.ts"
 import { NewProjectDialog } from "../project/NewProjectDialog.tsx"
 import { CommandBar } from "../search/CommandBar.tsx"
 import { COMMAND_BAR_SHORTCUT } from "../search/layout.ts"
@@ -59,7 +57,7 @@ export function AppShell() {
   const workspaceId = useWorkspaceId()
   const navigate = useNavigate()
   const location = useLocation()
-  const params = useParams({ strict: false }) as { projectKey?: string; number?: string }
+  const params = useParams({ strict: false })
   const [newProject, setNewProject] = useState(false)
   const [saved, setSaved] = useState(() => readSidebar(readStored(SIDEBAR_KEY)))
   const [width, resize] = useStoredWidth(SIDEBAR_WIDTH_KEY, SIDEBAR_WIDTH)

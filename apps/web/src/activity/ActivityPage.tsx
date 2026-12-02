@@ -8,14 +8,13 @@ import type { BoardState } from "@cello/client/sync/applyEvents"
 import { projectByKey } from "@cello/client/sync/selectors"
 import type { Project } from "@cello/contract/entities"
 import { byDay } from "@cello/domain/day"
+import { Button, Select } from "@cello/ui"
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react"
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router"
 import * as AsyncResult from "effect/reactivity/AsyncResult"
 import { MotionConfig } from "motion/react"
 import { useEffect, useRef, useState } from "react"
 import { Centered } from "../app/Home.tsx"
-import { Button } from "../components/ui/Button.tsx"
-import { Select } from "../components/ui/Select.tsx"
 import { activityFamily, activityPageFamily } from "../lib/cello.ts"
 import { useBoard } from "../lib/hooks.ts"
 import { useNow } from "../lib/useNow.ts"
@@ -29,8 +28,9 @@ import { ALL, type ActivitySearch, sourceLabel, sourceOptions } from "./source.t
 const LOAD_AHEAD = 600
 
 export function ActivityPage() {
-  const { projectKey, number } = useParams({ strict: false }) as { projectKey: string; number?: string }
-  const { source } = useSearch({ strict: false }) as ActivitySearch
+  const { projectKey } = useParams({ from: "/$projectKey" })
+  const { number } = useParams({ strict: false })
+  const { source } = useSearch({ strict: false })
   const board = useBoard()
   const project = board ? projectByKey(board, projectKey) : undefined
   const placement = useTaskPlacement(number !== undefined)

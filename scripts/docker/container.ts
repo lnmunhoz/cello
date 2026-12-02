@@ -4,13 +4,14 @@
 import { createHash } from "node:crypto"
 import * as fs from "node:fs"
 import * as path from "node:path"
+import { readJsonObject, stringMap } from "../json.ts"
 import { IN_CONTAINER } from "./guard.ts"
 
 export type Mode = "all" | "e2e" | "desktop"
 
 /** The steps each mode runs, in order. `install` comes first and stops the run when it fails. */
 export const MODE_STEPS: Readonly<Record<Mode, ReadonlyArray<string>>> = {
-  all: ["install", "unit", "typecheck", "web-e2e", "desktop-e2e"],
+  all: ["install", "unit", "typecheck", "lint", "check-effect", "web-e2e", "desktop-e2e"],
   e2e: ["install", "web-e2e"],
   desktop: ["install", "desktop-e2e"],
 }
@@ -22,13 +23,15 @@ export const MODE_STEPS: Readonly<Record<Mode, ReadonlyArray<string>>> = {
 const SCREEN = "3200x2000x24"
 
 /** Each step's command, run from the copy of the repo in /work. Playwright arguments go on the end. */
-const COMMANDS: Readonly<Record<string, string>> = {
+const COMMANDS = new Map(Object.entries({
   install: "bun install --frozen-lockfile",
   unit: "bun run test:coverage",
   typecheck: "bun run typecheck",
+  lint: "bun run lint",
+  "check-effect": "bun run check:effect",
   "web-e2e": "bun run test:e2e:local",
   "desktop-e2e": `cd apps/desktop && xvfb-run -a -s ${shellQuote(`-screen 0 ${SCREEN}`)} bun run test:e2e:local`,
-}
+}))
 const PLAYWRIGHT_STEPS = new Set(["web-e2e", "desktop-e2e"])
 
 /**
@@ -54,11 +57,18 @@ function shellQuote(value: string): string {
   return `'${value.replaceAll("'", `'\\''`)}'`
 }
 
+export interface PinnedVersions {
+  readonly playwright: string
+  readonly bun: string
+}
+
 /** The pinned versions the image is built from: @playwright/test in package.json, Bun in .bun-version. */
-export const versions = (repo: string): { playwright: string; bun: string } => {
-  const pkg = JSON.parse(fs.readFileSync(path.join(repo, "package.json"), "utf8"))
+export const versions = (repo: string): PinnedVersions => {
+  const pkg = readJsonObject(path.join(repo, "package.json"))
+  const playwright = stringMap(pkg["devDependencies"])["@playwright/test"]
+  if (playwright === undefined) throw new Error("package.json has no @playwright/test in its devDependencies.")
   return {
-    playwright: pkg.devDependencies["@playwright/test"],
+    playwright,
     bun: fs.readFileSync(path.join(repo, ".bun-version"), "utf8").trim(),
   }
 }
@@ -98,7 +108,8 @@ export const parseCommand = (argv: ReadonlyArray<string>): { mode: Mode; args: s
 export const containerScript = (mode: Mode, args: ReadonlyArray<string>): string => {
   const extra = args.map(shellQuote).join(" ")
   const step = (name: string) => {
-    const command = PLAYWRIGHT_STEPS.has(name) && extra ? `${COMMANDS[name]} ${extra}` : COMMANDS[name]!
+    const base = COMMANDS.get(name)!
+    const command = PLAYWRIGHT_STEPS.has(name) && extra ? `${base} ${extra}` : base
     return `step ${name} ${shellQuote(command)}${name === "install" ? " || exit 1" : ""}`
   }
   return [

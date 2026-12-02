@@ -11,6 +11,7 @@ import { taskKeysIn } from "@cello/domain/taskKey"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
+import * as Schema from "effect/Schema"
 import * as SqlClient from "effect/sql/SqlClient"
 import * as Commands from "../commands/Commands.ts"
 import * as Seed from "../persistence/Seed.ts"
@@ -63,6 +64,9 @@ interface BuildRow {
   changes: string
 }
 
+/** A build's `changes` column: the JSON list of the commit subjects it carries. */
+const decodeChanges = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(Schema.String)))
+
 const fromRow = (row: BuildRow): BuildRecord => ({
   id: row.id,
   number: row.number,
@@ -72,7 +76,7 @@ const fromRow = (row: BuildRow): BuildRecord => ({
   startedAt: row.started_at,
   lastStartedAt: row.last_started_at,
   liveUntil: row.live_until,
-  changes: JSON.parse(row.changes) as ReadonlyArray<string>,
+  changes: decodeChanges(row.changes),
 })
 
 const isWhole = (n: number) => Number.isInteger(n)

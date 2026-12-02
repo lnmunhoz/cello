@@ -4,7 +4,7 @@
 // panel installs (panelBack.ts's `routerViewerDriver`), or, outside the app (unit tests), a plain
 // in-memory one.
 import { useSearch } from "@tanstack/react-router"
-import { viewerItemOf, type ViewerSearch } from "./search.ts"
+import { viewerItemOf } from "./search.ts"
 import type { ViewerItem } from "./viewer.ts"
 
 export interface ViewerDriver {
@@ -42,4 +42,4 @@ export const showInViewer = (item: ViewerItem, options?: { readonly replace?: bo
 export const closeViewer = (): void => driver.close()
 
 /** The item the viewer shows, or null when it's closed. */
-export const useViewerItem = (): ViewerItem | null => viewerItemOf(useSearch({ strict: false }) as ViewerSearch, location.origin)
+export const useViewerItem = (): ViewerItem | null => viewerItemOf(useSearch({ strict: false }), location.origin)

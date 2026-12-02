@@ -7,9 +7,11 @@ import type { ChatCommand, ChatEvent, ChatState } from "@cello/domain/chat"
 import type { DesktopBoardCommand, DesktopBoardState } from "@cello/domain/desktopBoard"
 import { parseTaskKey } from "@cello/domain/taskKey"
 import type { UpdateCommand, UpdateState } from "@cello/release/updates"
+import * as Atom from "effect/reactivity/Atom"
 import { openImageModal } from "../viewer/imageModal.ts"
 import { showInViewer } from "../viewer/store.ts"
 import { openTarget, taskRoute, type OpenTarget, type OpenTaskMessage, type ViewerItem } from "../viewer/viewer.ts"
+import { isHTMLElement } from "./dom.ts"
 
 /**
  * The desktop app asks for a restart (CEL-75): its own build on disk changed since it started
@@ -32,7 +34,7 @@ export interface CelloDesktop {
    */
   onAppNotice?(listener: (notice: DesktopAppNotice | null) => void): () => void
   /** Quits and starts the app again, from /Applications when it ran from another copy. */
-  restartApp?(): void
+  readonly restartApp?: () => void
   /** The app's update check (CEL-140); missing in desktop builds before it. */
   readonly updates?: DesktopUpdates
   /** Settings → Board: the data folder and port the app's server uses (CEL-149); missing in desktop builds before it. */
@@ -93,6 +95,24 @@ declare global {
 }
 
 /**
+ * A value the desktop app pushes through one of its bridge's `on…(listener)`, as an atom: null outside the app and
+ * until it sends one. Its readers share one listener, which ends when the last of them goes.
+ */
+export const bridgeAtom = <A>(listen: (listener: (value: A) => void) => (() => void) | undefined): Atom.Atom<A | null> =>
+  Atom.make<A | null>((get) => {
+    // The bridge may answer at once, while this builds; that answer is the first value.
+    let building = true
+    let first: A | null = null
+    const off = listen((value) => {
+      if (building) first = value
+      else get.setSelf(value)
+    })
+    building = false
+    if (off) get.addFinalizer(off)
+    return first
+  })
+
+/**
  * What asks the board's window to open something there: a Cello page framed in the side panel, and
  * the desktop app's preload for a `cello://open` link or a ⌘-click to a page on the board. The board
  * decides where it goes (`openRoute`).
@@ -104,8 +124,9 @@ export interface OpenMessage {
 
 /** The image modal, for an image link: just that image, the focus going back to what was clicked. */
 const showInModal = (item: ViewerItem) => {
-  const active = globalThis.document?.activeElement as HTMLElement | null | undefined
-  openImageModal([{ url: item.url, title: item.title }], 0, active?.focus ? active : null)
+  // No document outside a browser (the unit tests), so no HTMLElement either: it's checked first.
+  const active = globalThis.document?.activeElement
+  openImageModal([{ url: item.url, title: item.title }], 0, active !== undefined && isHTMLElement(active) ? active : null)
 }
 
 /**

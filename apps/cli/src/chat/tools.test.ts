@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect"
 import { describe, expect, it } from "vitest"
 import { VersionConflict } from "@cello/contract/errors"
 import { OutcomeUnknown } from "../actions/TaskActions.ts"
-import { cut, readTools } from "./tools.ts"
+import { cut, readTools, startSummary } from "./tools.ts"
 import { batchResult, failureText, keptInput, parseWriteInput, writeRowSummary } from "./writeTools.ts"
 
 describe("cut: long board text for the model", () => {
@@ -95,5 +95,13 @@ describe("write tools' pure parts", () => {
     // Stopped between items: the rest never ran, and nothing failed.
     const between = { used: ["b:0:update"], committed: ["b:0:update"], failed: null }
     expect(batchResult(["CEL-1", "CEL-2"], done, between, "b", link).items).toMatchObject({ failed: null, notRun: ["CEL-2"] })
+  })
+})
+
+describe("startSummary: the line a tool call shows as it starts", () => {
+  it("prints the field as the model sent it, whatever its type, as it did before the input was checked", () => {
+    expect(startSummary("task_get", { key: "CEL-1" })).toBe("Reading CEL-1")
+    expect(startSummary("task_get", { key: 12 })).toBe("Reading 12")
+    expect(startSummary("task_get", {})).toBe("Reading undefined")
   })
 })

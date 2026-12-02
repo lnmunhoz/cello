@@ -2,13 +2,14 @@ import type { BoardState } from "@cello/client/sync/applyEvents"
 import { documentsOf } from "@cello/client/sync/documents"
 import { projectByKey } from "@cello/client/sync/selectors"
 import type { DocumentKind, DocumentSummary, Project } from "@cello/contract/entities"
+import { SegmentedControl, SegmentedControlItem } from "@cello/ui"
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router"
 import { FileTextIcon } from "lucide-react"
 import { Centered } from "../app/Home.tsx"
-import { SegmentedControl, SegmentedControlItem } from "../components/ui/SegmentedControl.tsx"
 import { useBoard } from "../lib/hooks.ts"
 import { relativeTime } from "../lib/format.ts"
 import { KIND_LABELS, KindIcon } from "./kinds.tsx"
+import { isDocumentKind } from "./search.ts"
 
 const FILTERS: ReadonlyArray<{ value: DocumentKind | "all"; label: string }> = [
   { value: "all", label: "All" },
@@ -38,7 +39,7 @@ export function DocsPage() {
             aria-label="Kind"
             value={kind ?? "all"}
             onValueChange={(value) => {
-              if (value) void navigate({ search: (s) => ({ ...s, kind: value === "all" ? undefined : (value as DocumentKind) }) })
+              if (value) void navigate({ search: (s) => ({ ...s, kind: isDocumentKind(value) ? value : undefined }) })
             }}
           >
             {FILTERS.map((f) => (

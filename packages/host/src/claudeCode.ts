@@ -9,6 +9,8 @@
 import { execFile } from "node:child_process"
 import * as fs from "node:fs"
 import * as path from "node:path"
+import { isRecord } from "@cello/domain/record"
+import { field, isString } from "./field.ts"
 
 /** The first `claude` whose canUseTool names the MCP server a tool came from; chat keys its trust on that. */
 export const CLAUDE_FLOOR = "2.1.274"
@@ -78,7 +80,7 @@ const isExecutableFile = (file: string): boolean => {
 const runFile: Run = (command, args, env) =>
   new Promise((resolve) => {
     // shortcut: a fixed 10 s limit for a shell or `claude --version`; raise it if slow machines report cannot-start.
-    execFile(command, [...args], { env: env as NodeJS.ProcessEnv, timeout: 10_000, encoding: "utf8" }, (error, stdout, stderr) =>
+    execFile(command, [...args], { env, timeout: 10_000, encoding: "utf8" }, (error, stdout, stderr) =>
       resolve({ ok: error === null, stdout, stderr }))
   })
 
@@ -144,12 +146,11 @@ export const signInSettings = (env: Readonly<Record<string, string | undefined>>
   } catch {
     return {}
   }
-  const { env: vars, apiKeyHelper } = (typeof settings === "object" && settings !== null ? settings : {}) as Record<string, unknown>
-  const strings = typeof vars === "object" && vars !== null && !Array.isArray(vars)
-    ? Object.fromEntries(Object.entries(vars).filter((entry): entry is [string, string] => typeof entry[1] === "string"))
-    : null
+  const vars = field(settings, "env", isRecord)
+  const apiKeyHelper = field(settings, "apiKeyHelper", isString)
+  const strings = vars === undefined ? null : Object.fromEntries(Object.entries(vars).filter((entry): entry is [string, string] => isString(entry[1])))
   return {
     ...(strings === null ? {} : { env: strings }),
-    ...(typeof apiKeyHelper === "string" ? { apiKeyHelper } : {}),
+    ...(apiKeyHelper === undefined ? {} : { apiKeyHelper }),
   }
 }

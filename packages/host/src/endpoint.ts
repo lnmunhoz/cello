@@ -4,6 +4,7 @@
 import * as fs from "node:fs"
 import * as path from "node:path"
 import { parseCa } from "./boardCa.ts"
+import { errorCode, field, hasField, isString } from "./field.ts"
 import { homeOf, isLoopback, portOf, serverUrl } from "./serverLock.ts"
 import { isTokenText, TOKEN_CHARACTERS } from "./token.ts"
 
@@ -31,11 +32,8 @@ export class EndpointError extends Error {}
 export const REMOTE_ENV: ReadonlyArray<string> = ["CELLO_URL", "CELLO_TOKEN", "CELLO_CA"]
 
 /** `env` for a child process: without the variables `drop` names and without unset ones. */
-export const envWithout = (env: Readonly<Record<string, string | undefined>>, drop: (name: string) => boolean): Record<string, string> => {
-  const out: Record<string, string> = {}
-  for (const [name, value] of Object.entries(env)) if (value !== undefined && !drop(name)) out[name] = value
-  return out
-}
+export const envWithout = (env: Readonly<Record<string, string | undefined>>, drop: (name: string) => boolean) =>
+  Object.fromEntries(Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined && !drop(entry[0])))
 
 /** `env` without REMOTE_ENV and `also`: a child that must not follow this run's remote board. */
 export const withoutRemoteEnv = (env: Readonly<Record<string, string | undefined>>, also: ReadonlyArray<string> = []): Record<string, string> =>
@@ -88,7 +86,7 @@ export const readConfigFile = (file: string): ConfigFile | undefined => {
   try {
     return { mode: fs.statSync(file).mode, text: fs.readFileSync(file, "utf8") }
   } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code
+    const code = errorCode(error)
     if (code === "ENOENT" || code === "ENOTDIR") return undefined
     throw new EndpointError(`Can't read ${file} (${code}). Fix it, or run \`cello remote clear\`.`)
   }
@@ -100,19 +98,22 @@ const savedConfig = (file: string, readFile: (path: string) => ConfigFile | unde
   // The token is a password to the whole board.
   if ((found.mode & 0o077) !== 0) throw new EndpointError(`config.json must be mode 600: run \`chmod 600 ${file}\`.`)
   const invalid = (reason: string) => new EndpointError(`config.json is not valid: ${reason} (${file}). Run \`cello remote set\` again, or \`cello remote clear\`.`)
-  let value: { url?: unknown; token?: unknown; ca?: unknown }
+  let value: unknown
   try {
-    value = JSON.parse(found.text) ?? {}
+    value = JSON.parse(found.text)
   } catch {
     // Not the parser's message: it can quote the file, token included.
     throw invalid("not valid JSON")
   }
-  const url = typeof value.url === "string" ? parseBoardUrl(value.url) : null
+  const rawUrl = field(value, "url", isString)
+  const rawToken = field(value, "token", isString)
+  const rawCa = field(value, "ca", isString)
+  const url = rawUrl === undefined ? null : parseBoardUrl(rawUrl)
   if (url === null) throw invalid("url must be an https address (http only for this machine)")
-  const token = typeof value.token === "string" ? value.token.trim() : ""
+  const token = rawToken === undefined ? "" : rawToken.trim()
   if (token === "") throw invalid("token is missing")
   if (!isTokenText(token)) throw invalid(`the token has a character a token can't have: ${TOKEN_CHARACTERS}`)
-  const ca = typeof value.ca === "string" ? parseCa(value.ca) : undefined
+  const ca = rawCa === undefined ? undefined : parseCa(rawCa)
   if (ca === null) throw invalid("ca is not a PEM certificate")
   if (ca === undefined && url.startsWith("https:")) {
     throw new EndpointError(`config.json has no pinned certificate for ${url}: run \`cello remote set\` again to pin the board's certificate.`)
@@ -133,8 +134,9 @@ const mayPin = (file: string, url: string, readFile: (path: string) => ConfigFil
   }
   if (text === undefined) return false
   try {
-    const value = JSON.parse(text) as { url?: unknown; ca?: unknown } | null
-    return typeof value?.url === "string" && parseBoardUrl(value.url) === url && value.ca !== undefined
+    const value: unknown = JSON.parse(text)
+    const pinnedUrl = field(value, "url", isString)
+    return pinnedUrl !== undefined && parseBoardUrl(pinnedUrl) === url && hasField(value, "ca")
   } catch {
     return text.includes(url)
   }
