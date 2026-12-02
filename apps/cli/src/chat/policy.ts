@@ -2,7 +2,7 @@
 // claude's own permission check leaves undecided: a deny rule ends a call first, and an allow rule in settings chat
 // can't switch off (managed policy) could skip it. Chat sets no allowedTools and marks its MCP tools `always_ask`,
 // and loads no other tools (ChatAgent checks the init message), so in practice each cello call lands here. Reads
-// run; every write shows a card, which approval mode `auto` approves at once for all but an archive. Trust is keyed on the server's `source`, never on the name: only an in-process
+// run; every write shows a card, which approval mode `auto` approves at once for creates, changes and comments. Trust is keyed on the server's `source`, never on the name: only an in-process
 // server this process registered says "sdk". No `mcpServer` at all means a claude older than the floor.
 //
 // A write handler runs only what was approved: canUseTool records each approval by its tool call, and the handler
@@ -26,8 +26,11 @@ export const toolPolicy = (toolName: string, mcpServer: { readonly name: string;
   return write === undefined ? { behavior: "deny", message: "That tool isn't available." } : { behavior: "card", tool: write }
 }
 
-/** Whether a write's card approves itself: in `auto` mode, all but an archive, which can't be undone from chat. */
-export const appliesAtOnce = (mode: ApprovalMode, tool: WriteTool): boolean => mode === "auto" && tool !== "task_archive"
+/** The writes `auto` mode approves at once. Not an archive, which can't be undone from chat, nor any write added later. */
+const AUTO_TOOLS: ReadonlyArray<WriteTool> = ["task_create", "task_change", "task_comment"]
+
+/** Whether a write's card approves itself: in `auto` mode, only the tools listed in AUTO_TOOLS. */
+export const appliesAtOnce = (mode: ApprovalMode, tool: WriteTool): boolean => mode === "auto" && AUTO_TOOLS.includes(tool)
 
 /** A write's result when its card was cancelled, closed undecided, or never approved (the panel hides those rows). */
 export { CARD_CANCELLED as CANCELLED, CARD_CLOSED as CLOSED, NOT_APPROVED } from "@cello/domain/chat"
@@ -85,14 +88,16 @@ export type Prepare = () => Promise<{ readonly card: Card } | { readonly deny: s
  * Cards, one open at a time: calls that arrive together wait their turn, in the order they came, and each is
  * prepared (read from the board) only when it reaches the front. After an approval the next waits for `written`,
  * so a card shows what the write before it did. `emit` gets each card as it opens and each shown card's outcome;
- * a card closed or refused before it showed leaves no trace. An `auto` card takes the same path and is approved
- * with every row as soon as it shows.
+ * a card closed or refused before it showed leaves no trace. `auto` is asked when the card is about to show, so a
+ * mode switch reaches calls already waiting: an auto card takes the same path and is approved with every row as soon
+ * as it shows; an open card stays open whatever the mode does.
  */
 export const cardQueue = (emit: (event: ApprovalRequested | { readonly kind: "approvalResolved"; readonly requestId: string; readonly outcome: "approved" | "cancelled" | "closed"; readonly kept: number }) => void) => {
   interface Entry {
     readonly prepare: Prepare
     readonly answer: (a: CardAnswer) => void
-    readonly auto: boolean
+    /** Read when the card is about to show: the approval mode then, not when the call came. */
+    readonly auto: () => boolean
     event: ApprovalRequested | null
     preparing: boolean
   }
@@ -108,9 +113,10 @@ export const cardQueue = (emit: (event: ApprovalRequested | { readonly kind: "ap
     // Closed while it was being read.
     if (waiting[0] !== entry) return
     if ("deny" in prepared) return settle(entry, { outcome: "refused", message: prepared.deny })
-    entry.event = { kind: "approvalRequested", requestId: crypto.randomUUID(), ...prepared.card, ...(entry.auto ? { auto: true } : {}) }
+    const auto = entry.auto()
+    entry.event = { kind: "approvalRequested", requestId: crypto.randomUUID(), ...prepared.card, ...(auto ? { auto: true } : {}) }
     emit(entry.event)
-    if (entry.auto) settle(entry, { outcome: "approved", kept: entry.event.rows.map((r) => r.index) })
+    if (auto) settle(entry, { outcome: "approved", kept: entry.event.rows.map((r) => r.index) })
   }
   const settle = (entry: Entry, answer: CardAnswer) => {
     const at = waiting.indexOf(entry)
@@ -124,7 +130,7 @@ export const cardQueue = (emit: (event: ApprovalRequested | { readonly kind: "ap
     if (at === 0) void showFront()
   }
   return {
-    ask: (prepare: Prepare, signal: AbortSignal, auto = false): Promise<CardAnswer> =>
+    ask: (prepare: Prepare, signal: AbortSignal, auto: () => boolean = () => false): Promise<CardAnswer> =>
       new Promise((resolve) => {
         if (signal.aborted) return resolve({ outcome: "closed" })
         const entry: Entry = { prepare, answer: resolve, auto, event: null, preparing: false }

@@ -1202,6 +1202,34 @@ describe("Cello chat approval modes", () => {
       expect(events.filter((e) => e.kind === "approvalModeChanged").map((e) => e.mode)).toEqual(["auto", "ask"])
     }).pipe(Effect.scoped))
 
+  it.live("auto back to ask reaches a call already waiting: it shows a card to decide, and the open one stays open", () =>
+    Effect.gen(function* () {
+      const { agent, next, send, human, events } = yield* setup([
+        async function* ({ call }) {
+          // Both arrive in auto; the archive asks, so the comment waits behind its card.
+          const first = call("tu1", "task_archive", { keys: ["CEL-2"] })
+          const second = call("tu2", "task_comment", { key: "CEL-1", body: "after the switch" })
+          yield toolResult("tu1", await first)
+          yield toolResult("tu2", await second)
+          yield* reply("Done.")({} as Turn)
+        },
+      ])
+      yield* agent.setApprovalMode("auto")
+      yield* send("Archive it, then comment")
+      const open = yield* next("approvalRequested")
+      expect(open).toMatchObject({ toolUseId: "tu1" })
+      yield* agent.setApprovalMode("ask")
+      yield* agent.decide({ kind: "decide", requestId: open.requestId, allow: true })
+      const asks = yield* next("approvalRequested")
+      expect(asks).toMatchObject({ toolUseId: "tu2" })
+      expect(asks.auto).toBeUndefined()
+      expect((yield* human["task.get"]({ key: "CEL-1" })).comments).toEqual([])
+      yield* agent.decide({ kind: "decide", requestId: asks.requestId, allow: true })
+      yield* next("turnEnded")
+      expect((yield* human["task.get"]({ key: "CEL-1" })).comments.map((c) => c.body)).toEqual(["after the switch"])
+      expect(events.filter((e) => e.kind === "approvalRequested").some((e) => e.auto)).toBe(false)
+    }).pipe(Effect.scoped))
+
   it.live("setting the mode it already has says nothing", () =>
     Effect.gen(function* () {
       const { agent, events } = yield* setup([])

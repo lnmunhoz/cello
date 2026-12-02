@@ -316,21 +316,21 @@ export class ChatAgent extends Context.Service<ChatAgent, {
 
       /**
        * Asks for a write with a card. Approved, the input with only the checked rows is recorded for its handler under
-       * this call's command ids, with the turn's signal; a name problem refuses the call with no card. In `auto` mode
-       * the card approves itself with every row, on the same path, so the handler's checks and the queue's order hold.
+       * this call's command ids, with the turn's signal; a name problem refuses the call with no card. In `auto` mode (as
+       * it is when the card reaches the front) the card approves itself with every row, on the same path, so the
+       * handler's checks and the queue's order hold.
        */
       const approve = async (tool: WriteTool, raw: Record<string, unknown>, toolUseId: string, signal: AbortSignal) => {
         const parsed = parseWriteInput(tool, raw)
         if ("problem" in parsed) return { behavior: "deny" as const, message: parsed.problem }
         const turnSignal = turn?.aborts.signal
-        const auto = appliesAtOnce(approvalMode, tool)
         let preview: Preview | null = null
         const answer = await cards.ask(async () => {
           const read = await Effect.runPromiseWith(services)(Effect.exit(cardOf(tool, parsed.input, signal)))
           if (Exit.isFailure(read)) return { deny: toolErrorText(Cause.squash(read.cause)) }
           preview = read.value
           return { card: { toolUseId, title: read.value.title, verb: read.value.verb, rows: read.value.rows } }
-        }, signal, auto)
+        }, signal, () => appliesAtOnce(approvalMode, tool))
         if (answer.outcome === "refused") return { behavior: "deny" as const, message: answer.message }
         if (answer.outcome !== "approved" || preview === null) return { behavior: "deny" as const, message: answer.outcome === "cancelled" ? CANCELLED : CLOSED }
         const { rows, versions } = preview as Preview

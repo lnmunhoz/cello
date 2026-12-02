@@ -39,6 +39,10 @@ describe("appliesAtOnce: which writes skip the card", () => {
     expect(["task_create", "task_change", "task_comment"].every((tool) => appliesAtOnce("auto", tool as never))).toBe(true)
     expect(appliesAtOnce("auto", "task_archive")).toBe(false)
   })
+
+  it("in auto mode, a write tool it doesn't list still asks: the list is what skips the card", () => {
+    expect(appliesAtOnce("auto", "task_delete" as never)).toBe(false)
+  })
 })
 
 describe("approvalBook", () => {
@@ -211,7 +215,7 @@ describe("cardQueue", () => {
   it("an auto card shows marked auto and is approved with every row at once; the next still waits for its write", async () => {
     const { events, queue, reach } = setup()
     const runs: string[] = []
-    const first = queue.ask(shows("one", runs), signal(), true)
+    const first = queue.ask(shows("one", runs), signal(), () => true)
     void queue.ask(shows("two", runs), signal())
     expect(await first).toEqual({ outcome: "approved", kept: [0, 1, 2] })
     await reach(2)
@@ -229,14 +233,30 @@ describe("cardQueue", () => {
   it("an auto card waits its turn behind a card waiting for a decision, and a refused one shows nothing", async () => {
     const { events, queue, open, reach } = setup()
     void queue.ask(shows("asks"), signal())
-    const auto = queue.ask(shows("auto"), signal(), true)
+    const auto = queue.ask(shows("auto"), signal(), () => true)
     await reach(1)
     expect(events.map((e) => e.title)).toEqual(["asks"])
     queue.decide(open().requestId, false, undefined)
     expect(await auto).toEqual({ outcome: "approved", kept: [0, 1, 2] })
     queue.written()
-    expect(await queue.ask(async () => ({ deny: "Old board." }), signal(), true)).toEqual({ outcome: "refused", message: "Old board." })
+    expect(await queue.ask(async () => ({ deny: "Old board." }), signal(), () => true)).toEqual({ outcome: "refused", message: "Old board." })
     expect(events.map((e) => e.title ?? e.outcome)).toEqual(["asks", "cancelled", "auto", "approved"])
+  })
+
+  it("auto is read when the card reaches the front: a call queued in auto shows a card to decide once the mode is back to ask", async () => {
+    const { events, queue, open, reach } = setup()
+    let mode: "ask" | "auto" = "auto"
+    void queue.ask(shows("asks"), signal())
+    const queued = queue.ask(shows("queued"), signal(), () => mode === "auto")
+    await reach(1)
+    mode = "ask"
+    queue.decide(open().requestId, true, undefined)
+    queue.written()
+    await reach(3)
+    expect(events.at(-1)).toMatchObject({ kind: "approvalRequested", title: "queued" })
+    expect(events.at(-1)).not.toHaveProperty("auto")
+    queue.decide(open().requestId, false, undefined)
+    expect(await queued).toEqual({ outcome: "cancelled" })
   })
 
   it("closeAll closes the open card and every waiting one, showing none of the waiting", async () => {
