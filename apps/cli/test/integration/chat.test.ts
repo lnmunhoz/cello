@@ -6,6 +6,8 @@ import { applyChatEvent, initialChatState, type ChatEvent } from "@cello/domain/
 import { CHAT_SOURCE } from "@cello/domain/origin"
 import type { ClaudeProbe } from "@cello/host/claudeCode"
 import { SOURCE_HEADER } from "@cello/contract/rpcs"
+import { parseVersion } from "@cello/release/updates"
+import { APP_VERSION } from "@cello/release/version"
 import { startServer, tempDataDir } from "@cello/server/testing/servers"
 import { describe, expect, it } from "@effect/vitest"
 import * as Context from "effect/Context"
@@ -22,6 +24,12 @@ import { CANCELLED, CLOSED, NOT_APPROVED } from "../../src/chat/policy.ts"
 import { serveLines } from "../../src/chat/serve.ts"
 
 const CLAUDE = { kind: "found", path: "/fake/claude", version: "2.1.333", PATH: "/fake" } as const
+
+/** A CLI one patch newer than the test board, which runs this checkout's APP_VERSION. */
+const NEXT_PATCH = (() => {
+  const { major, minor, patch } = parseVersion(APP_VERSION)!
+  return `${major}.${minor}.${patch + 1}`
+})()
 
 /** What a script can do in one turn. */
 interface Turn {
@@ -198,7 +206,7 @@ const recorder = () => {
 }
 
 /** A board with CEL ("Cello": CEL-1 "Sidebar" labelled ui, CEL-2 "Toolbar") and chat's agent on it. */
-/** `version`: the CLI's, against the board's 0.9.0. */
+/** `version`: the CLI's, against the board's APP_VERSION (the default). */
 const setup = (scripts: Script[], options: FakeOptions & { readonly findClaude?: () => Promise<ClaudeProbe>; readonly version?: string } = {}) =>
   Effect.gen(function* () {
     const dataDir = yield* tempDataDir
@@ -219,7 +227,7 @@ const setup = (scripts: Script[], options: FakeOptions & { readonly findClaude?:
         chatDir: `${dataDir}/chat`,
         boardUrl: `http://127.0.0.1:${port}`,
         env: { HOME: dataDir, ANTHROPIC_API_KEY: "leak", PATH: "/usr/bin" },
-        version: options.version ?? "0.9.0",
+        version: options.version ?? APP_VERSION,
         flavor: "release",
         emit: recorded.emit,
         findClaude: options.findClaude ?? (async () => CLAUDE),
@@ -956,13 +964,13 @@ describe("Cello chat writes", () => {
     Effect.gen(function* () {
       const reads: ToolAnswer[] = []
       const writes: ToolAnswer[] = []
-      const { next, send, events } = yield* setup([useTool("task_list", {}, reads), useTool("task_archive", { keys: ["CEL-1"] }, writes)], { version: "0.9.1" })
+      const { next, send, events } = yield* setup([useTool("task_list", {}, reads), useTool("task_archive", { keys: ["CEL-1"] }, writes)], { version: NEXT_PATCH })
       yield* send("What's open?")
       yield* next("turnEnded")
       expect(reads[0]).toMatchObject({ isError: false })
       yield* send("Archive the sidebar")
       yield* next("turnEnded")
-      expect(writes[0]).toEqual({ text: "This board runs Cello 0.9.0; update it to 0.9.1 before chat can change tasks.", isError: true, denied: true })
+      expect(writes[0]).toEqual({ text: `This board runs Cello ${APP_VERSION}; update it to ${NEXT_PATCH} before chat can change tasks.`, isError: true, denied: true })
       expect(events.some((e) => e.kind === "approvalRequested")).toBe(false)
     }).pipe(Effect.scoped))
 
@@ -1151,11 +1159,11 @@ describe("Cello chat approval modes", () => {
   it.live("auto: a board older than this CLI still refuses the write, with no card", () =>
     Effect.gen(function* () {
       const seen: ToolAnswer[] = []
-      const { agent, next, send, events, human } = yield* setup([useTool("task_comment", { key: "CEL-1", body: "hi" }, seen)], { version: "0.10.0" })
+      const { agent, next, send, events, human } = yield* setup([useTool("task_comment", { key: "CEL-1", body: "hi" }, seen)], { version: NEXT_PATCH })
       yield* agent.setApprovalMode("auto")
       yield* send("Comment")
       yield* next("turnEnded")
-      expect(seen[0]).toMatchObject({ denied: true, text: expect.stringContaining("update it to 0.10.0") })
+      expect(seen[0]).toMatchObject({ denied: true, text: expect.stringContaining(`update it to ${NEXT_PATCH}`) })
       expect(events.some((e) => e.kind === "approvalRequested")).toBe(false)
       expect((yield* human["task.get"]({ key: "CEL-1" })).comments).toEqual([])
     }).pipe(Effect.scoped))
