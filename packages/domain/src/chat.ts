@@ -26,6 +26,17 @@ export const MAX_TITLE = 60
 export const ApprovalMode = Schema.Literals(["ask", "auto"])
 export type ApprovalMode = typeof ApprovalMode.Type
 
+/** Claude Code's model aliases: each follows Claude Code's current model of that kind. */
+export const ChatModel = Schema.Literals(["sonnet", "opus", "haiku"])
+export type ChatModel = typeof ChatModel.Type
+/** The Agent SDK's effort levels (0.3.333's EffortLevel). A model without a level runs the nearest one it has. */
+export const ChatEffort = Schema.Literals(["low", "medium", "high", "xhigh", "max"])
+export type ChatEffort = typeof ChatEffort.Type
+export const isChatModel = Schema.is(ChatModel)
+export const isChatEffort = Schema.is(ChatEffort)
+export const DEFAULT_MODEL: ChatModel = "sonnet"
+export const DEFAULT_EFFORT: ChatEffort = "low"
+
 export const ChatCommand = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("status") }),
   Schema.Struct({
@@ -55,6 +66,8 @@ export const ChatCommand = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("setEnabled"), on: Schema.Boolean }),
   /** From the next write call on; a card already open still waits for its decision. ChatHost saves it. */
   Schema.Struct({ kind: Schema.Literal("setApprovalMode"), mode: ApprovalMode }),
+  /** From the next message on; a reply already running keeps its model. ChatHost saves it. */
+  Schema.Struct({ kind: Schema.Literal("setModel"), model: ChatModel, effort: ChatEffort }),
 ])
 export type ChatCommand = typeof ChatCommand.Type
 
@@ -174,6 +187,8 @@ export const ChatState = Schema.Struct({
   running: Schema.Boolean,
   openCard: Schema.NullOr(ApprovalRequested),
   approvalMode: ApprovalMode,
+  model: ChatModel,
+  effort: ChatEffort,
   /** The last turn's failure, until the next message. */
   error: Schema.NullOr(Schema.Struct(ChatError)),
 })
@@ -207,6 +222,7 @@ export const ChatEvent = Schema.Union([
     kept: Schema.Number,
   }),
   Schema.Struct({ kind: Schema.Literal("approvalModeChanged"), mode: ApprovalMode }),
+  Schema.Struct({ kind: Schema.Literal("modelChanged"), model: ChatModel, effort: ChatEffort }),
   Schema.Struct({ kind: Schema.Literal("turnEnded"), reason: Schema.Literals(["done", "stopped", "max-turns", "error"]) }),
   Schema.Struct({ kind: Schema.Literal("error"), ...ChatError }),
 ])
@@ -230,6 +246,8 @@ export const initialChatState: ChatState = {
   running: false,
   openCard: null,
   approvalMode: "ask",
+  model: DEFAULT_MODEL,
+  effort: DEFAULT_EFFORT,
   error: null,
 }
 
@@ -283,6 +301,8 @@ export const applyChatEvent = (state: ChatState, event: ChatEvent): ChatState =>
         : { ...state, openCard: null, items: [...state.items, { kind: "card", title: state.openCard.title, outcome: event.outcome }] }
     case "approvalModeChanged":
       return { ...state, approvalMode: event.mode }
+    case "modelChanged":
+      return { ...state, model: event.model, effort: event.effort }
     case "turnEnded":
       return endReply(state)
     // Only turnEnded and the child's exit end a reply: an error alone (a refused second Send) leaves it running.

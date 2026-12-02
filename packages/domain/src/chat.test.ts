@@ -32,6 +32,8 @@ describe("parseChatCommand: what the panel and ChatHost may send the agent (CEL-
       { kind: "setEnabled", on: false },
       { kind: "setApprovalMode", mode: "auto" },
       { kind: "setApprovalMode", mode: "ask" },
+      { kind: "setModel", model: "opus", effort: "high" },
+      { kind: "setModel", model: "haiku", effort: "max" },
     ]) expect(parseChatCommand(ok), JSON.stringify(ok)).toEqual(ok)
   })
 
@@ -51,6 +53,9 @@ describe("parseChatCommand: what the panel and ChatHost may send the agent (CEL-
       { kind: "send", text: " \n\t ", workspaceId: "w1", projectKey: null, taskKey: null },
       { kind: "setApprovalMode", mode: "yolo" },
       { kind: "setApprovalMode" },
+      { kind: "setModel", model: "gpt", effort: "low" },
+      { kind: "setModel", model: "opus", effort: "ultra" },
+      { kind: "setModel", model: "opus" },
     ]) expect(parseChatCommand(bad), JSON.stringify(bad)).toBeNull()
   })
 
@@ -244,6 +249,15 @@ describe("applyChatEvent: the panel's state, shared by ChatHost and the web pane
     expect(auto.approvalMode).toBe("auto")
     expect(applyChatEvent(initialChatState, { kind: "snapshot", state: auto }).approvalMode).toBe("auto")
     expect(run([{ kind: "approvalModeChanged", mode: "ask" }], auto).approvalMode).toBe("ask")
+  })
+
+  it("model and effort: sonnet and low until changed, kept across a thread switch and a reload", () => {
+    expect(initialChatState).toMatchObject({ model: "sonnet", effort: "low" })
+    const opus = run([{ kind: "modelChanged", model: "opus", effort: "high" }, { kind: "threadOpened", sessionId: SESSION, mode: "live", items: [] }])
+    expect(opus).toMatchObject({ model: "opus", effort: "high" })
+    expect(applyChatEvent(initialChatState, { kind: "snapshot", state: opus })).toMatchObject({ model: "opus", effort: "high" })
+    expect(parseChatEvent({ kind: "modelChanged", model: "opus", effort: "max" })).toEqual({ kind: "modelChanged", model: "opus", effort: "max" })
+    expect(parseChatEvent({ kind: "modelChanged", model: "opus-4", effort: "max" })).toBeNull()
   })
 
   it("an auto-applied card lands as an approved line marked auto, never open; its resolution changes nothing", () => {
