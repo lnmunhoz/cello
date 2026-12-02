@@ -17,8 +17,8 @@
     "@cello/mcp": "workspace:*",
     "@cello/release": "workspace:*",
     "@cello/text": "workspace:*",
-    "@effect/platform-bun": "4.1.4",
-    "@effect/sql-sqlite-bun": "4.1.4",
-    "effect": "4.1.4"
+    "@effect/platform-bun": "4.1.7",
+    "@effect/sql-sqlite-bun": "4.1.7",
+    "effect": "4.1.7"
   }
 }
