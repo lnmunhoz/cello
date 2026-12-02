@@ -219,7 +219,7 @@ function Stage({ item, itemKey, zoom }: { item: ModalItem; itemKey: string; zoom
   const placed = view
     ? { width: zoom.state.image!.width, height: zoom.state.image!.height, transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }
     : undefined
-  const placement = `absolute top-0 left-0 max-w-none origin-top-left ${view && !zoom.broken ? "" : "invisible"} ${zoom.zoomed ? "" : "cursor-zoom-in"} ${zoom.state.smooth ? "transition-transform duration-150 ease-out motion-reduce:transition-none" : ""}`
+  const placement = `absolute top-0 left-0 max-w-none origin-top-left ${view && !zoom.broken ? "" : "invisible"} ${zoom.zoomed ? "" : "cursor-zoom-in"} ${zoom.state.smooth ? "transition-transform duration-(--motion-fast) ease-motion-out motion-reduce:transition-none" : ""}`
   const at = (e: { clientX: number; clientY: number }): Point => {
     const box = ref.current!.getBoundingClientRect()
     return { x: e.clientX - box.left, y: e.clientY - box.top }

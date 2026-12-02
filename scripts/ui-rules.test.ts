@@ -110,6 +110,15 @@ describe("the design system's rules, over the web app", () => {
     expect([...RAW_BUTTON_ALLOWED].filter((file) => !withButton.includes(file))).toEqual([])
   })
 
+  it("times no transition with a hard-coded duration class: use duration-(--motion-fast|base|slow)", () => {
+    const found = webFiles.flatMap((file) =>
+      read(file)
+        .split("\n")
+        .flatMap((line, i) => (/\bduration-(?:\d|\[)/.test(line) ? [`${file}:${i + 1}`] : [])),
+    )
+    expect(found).toEqual([])
+  })
+
   it("imports @ui-sdk only in packages/ui, outside the allow-list", () => {
     const importers = sourceFiles(repoRoot).filter((file) => importsOf(read(file), file).some((specifier) => specifier.startsWith("@ui-sdk/")))
     expect(importers.filter((file) => !file.startsWith("packages/ui/") && !UI_SDK_ALLOWED.has(file))).toEqual([])

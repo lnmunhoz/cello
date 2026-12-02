@@ -128,7 +128,7 @@ function UpdateNotice({ action, left, loaded, served, onOpen }: {
           setOpen(!open)
         }}
       >
-        <ChevronDownIcon aria-hidden className={`size-3.5 transition-transform duration-150 motion-reduce:transition-none ${open ? "rotate-180" : ""}`} />
+        <ChevronDownIcon aria-hidden className={`size-3.5 transition-transform duration-(--motion-fast) ease-motion-out motion-reduce:transition-none ${open ? "rotate-180" : ""}`} />
       </Button>
       <Button variant="primary" size="sm" onClick={() => reloadInto(served)}>
         Reload

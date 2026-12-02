@@ -42,11 +42,11 @@ This package imports React, `@ui-sdk/react` and `lucide-react`, nothing else. Wh
 2. Start every export with a JSDoc whose first sentence says when to use it. That sentence is its row in COMPONENTS.md.
 3. Add `export * from "./<Name>.tsx"` to `src/index.ts`.
 4. Run `bun run docs:ui`. `src/componentIndex.test.ts` fails while COMPONENTS.md is stale or an export has no JSDoc.
-5. Test behaviour you add beyond the library's in a unit test beside the file; looks are checked by the e2e suite in Docker.
+5. Test behaviour you add beyond the library's in a unit test beside the file; looks are checked by the e2e suite in Docker. A test that renders a component needs `react-dom`, which this package may not import, so it goes in `apps/web/src/components/ui.test.ts`.
 
 Tailwind finds the classes in this folder through the `@source` line in `src/tokens.css`, and React Compiler compiles it like the app's own files.
 
 ## What enforces this
 
-- `scripts/ui-rules.test.ts`: no `className` on a `@cello/ui` component in the app, no native `title` on a Button, no new raw `<button>`, no `@ui-sdk/*` import outside this package. Its allow-lists only shrink: convert a file, then delete its line.
+- `scripts/ui-rules.test.ts`: no `className` on a `@cello/ui` component in the app, no native `title` on a Button, no new raw `<button>`, no `@ui-sdk/*` import outside this package, no hard-coded `duration-<n>` class. Its allow-lists only shrink: convert a file, then delete its line.
 - `scripts/boundaries.test.ts`: what this package may import, and that only the web app imports it.

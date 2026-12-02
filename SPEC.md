@@ -535,7 +535,7 @@ Decided 2026-11-14: Effect 4, the same library line as T3 Code. Two differences 
 | Animation | **Motion** (motion.dev) | Layout animations for cards moving between columns, springs for the cursor. Only on events: an idle board runs no animation. |
 | Editor | Markdown textarea with preview at first | Simple, and easy to animate agent edits. Tiptap later (T3 Code uses it). |
 | Tests | **`@effect/vitest`** (`it.effect` with a test clock), Vitest browser mode, **Playwright** end to end with videos | No sleeps or timeouts in tests. |
-| Lint | **oxlint**, **knip**, Effect language service | Custom lint rules for the AGENTS.md taste rules, as T3 Code does. |
+| Lint | **oxlint**, **knip**, Effect's diagnostics (`bun run check:effect`, `@effect/tsgo`) | Custom lint rules for the AGENTS.md taste rules, as T3 Code does. The Effect language service doesn't load under TypeScript 7 (docs/internals/effect-and-react.md). |
 | Repo | **Bun workspaces** monorepo | |
 
 ### Repo layout
@@ -821,7 +821,7 @@ Proposed; Lucas to confirm. Updated 2026-11-30.
 
 ## Analysis: risks and trade-offs
 
-- **UI SDK is beta** (`0.1.0-beta.2`). Its API may change under us. Fix: pin the version, and wrap it in our own components (`packages/ui/src/*`) so a change touches one folder. Fallback for drag and drop: dnd-kit.
+- **UI SDK is beta** (`0.1.0-beta.23`, pinned in `packages/ui`). Its API may change under us. Fix: pin the version, and wrap it in our own components (`packages/ui/src/*`) so a change touches one folder. Fallback for drag and drop: dnd-kit.
 - **Effect has a learning curve.** Generators, services and layers take time for Lucas and for reviewing agent code. Fix: copy T3 Code's patterns and its AGENTS.md service rules, and keep Effect's LLM docs in the repo for agents (T3 Code keeps them in `.repos/effect/`).
 - **Effect 4 is new.** Most examples online are for v3. T3 Code runs the 4.1 line, and Cello pins the same line.
 - **Optimistic writes are hand-built.** The command atoms apply a patch, wait for the matching event and roll back on failure. T3 Code's command atoms are the model; M1 covers this with tests.
