@@ -481,7 +481,7 @@ describe("command atoms", () => {
     // Counts who listens to the synced state, besides the mount above.
     let listening = 0
     const subscribe = registry.subscribe.bind(registry)
-    registry.subscribe = (atom, f, options) => {
+    const counted: AtomRegistry.AtomRegistry["subscribe"] = (atom, f, options) => {
       if (atom !== atoms.syncedAtom) return subscribe(atom, f, options)
       listening++
       const cancel = subscribe(atom, f, options)
@@ -490,6 +490,7 @@ describe("command atoms", () => {
         cancel()
       }
     }
+    Object.assign(registry, { subscribe: counted })
 
     registry.mount(atoms.commentsFamily("gone"))
     const exit = await Effect.runPromise(Effect.exit(AtomRegistry.getResult(registry, atoms.commentsFamily("gone"))))
