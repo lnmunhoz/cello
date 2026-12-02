@@ -17,7 +17,7 @@ import * as fs from "node:fs"
 import * as path from "node:path"
 import { boardSocket, endpointOf, postUpload } from "./connect.ts"
 import { CliEnv, flavorOf, stderrLogger } from "./env.ts"
-import { explain } from "./errors.ts"
+import { explain, isCliFailure } from "./errors.ts"
 import { identityHeaders } from "./identity.ts"
 import { repoRootFor } from "./repo.ts"
 
@@ -60,7 +60,7 @@ export const readLocalFile = (cwd: string) => (file: string) =>
         fs.closeSync(fd)
       }
     },
-    catch: (error) => error instanceof CliFailure ? error : new CliFailure({ message: `Can't read ${file}.` }),
+    catch: (error) => isCliFailure(error) ? error : new CliFailure({ message: `Can't read ${file}.` }),
   })
 
 /** Everything the tools need, for this caller on `endpoint`: the client as `cello` would connect, and the folder's project. */
@@ -86,7 +86,7 @@ export const mcpBoardLayer = (endpoint: Endpoint, cli: Pick<CliEnv["Service"], "
 export const serve = Effect.gen(function* () {
   const cli = yield* CliEnv
   const endpoint = yield* endpointOf
-  yield* Layer.launch(
+  return yield* Layer.launch(
     McpServer.layerStdio({
       name: SERVER_NAME,
       version: cli.build?.version ?? APP_VERSION,

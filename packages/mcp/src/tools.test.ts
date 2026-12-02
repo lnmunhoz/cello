@@ -1,12 +1,12 @@
 import { CelloClient } from "@cello/client/client"
-import { CliFailure } from "@cello/client/output/errors"
+import type { CliFailure } from "@cello/client/output/errors"
 import { TaskActions } from "@cello/client/TaskActions"
 import { MAX_ATTACHMENT_BYTES } from "@cello/text/attachment"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { LocalFiles, McpBoard } from "./McpBoard.ts"
-import { type Reply, TOOLS, upload } from "./tools.ts"
+import { TOOLS, upload } from "./tools.ts"
 
 /** A board that records what goes up and names each upload after its file. */
 const board = (sent: Array<[string, number]>) =>
@@ -83,17 +83,24 @@ const task = (n: number, title = `Task ${n}`) =>
 const names = { project: { id: "p", key: "CEL" }, statuses: [{ id: "s1", name: "Backlog", category: "backlog", deletedAt: null, hidden: false }], labels: [], milestones: [] }
 
 /** Runs tool `name` on a fake board: `rpcs` answers each RPC, TaskActions is the real one over it. */
-const runTool = (name: string, input: unknown, rpcs: Record<string, (payload: any) => Effect.Effect<unknown, unknown>>) => {
+/** The fields of an RPC's payload the fake board reads. */
+interface Payload {
+  readonly id: string
+  readonly key: string
+  readonly title: string
+}
+
+const runTool = (name: string, input: unknown, rpcs: Record<string, (payload: Payload) => Effect.Effect<unknown, unknown>>) => {
   const client = Layer.succeed(CelloClient)({ context: () => Effect.succeed(names), ...rpcs } as never)
-  return TOOLS.find((t) => t.name === name)!.run(input).pipe(
+  return Effect.flatten(TOOLS.find((t) => t.name === name)!.decode(input)).pipe(
     Effect.provide(Layer.mergeAll(TaskActions.layer, Layer.succeed(McpBoard)(board([]))).pipe(Layer.provideMerge(client))),
-  ) as Effect.Effect<Reply, unknown>
+  )
 }
 
 /** An RPC that answers the first `n` calls, then loses the connection. */
-const answersThenDrops = (n: number, answer: (payload: any, call: number) => unknown) => {
+const answersThenDrops = (n: number, answer: (payload: Payload, call: number) => object) => {
   let calls = 0
-  return (payload: any) => Effect.suspend(() => (++calls > n ? Effect.fail(lost) : Effect.succeed(answer(payload, calls))))
+  return (payload: Payload) => Effect.suspend(() => (++calls > n ? Effect.fail(lost) : Effect.succeed(answer(payload, calls))))
 }
 
 describe("a batch whose connection drops part-way", () => {
@@ -112,7 +119,7 @@ describe("a batch whose connection drops part-way", () => {
 
   it.effect("task_update and task_archive report what changed before the connection went", () =>
     Effect.gen(function* () {
-      const get = ({ key }: { key: string }) => Effect.succeed({ ...names, task: task(Number(key.split("-")[1])) })
+      const get = ({ key }: Payload) => Effect.succeed({ ...names, task: task(Number(key.split("-")[1])) })
       const updated = yield* runTool("task_update", { items: [1, 2, 3].map((n) => ({ key: `CEL-${n}`, title: "x" })) }, {
         "task.get": get,
         "task.update": answersThenDrops(1, (p) => ({ result: { ...task(Number(p.id.slice(1))), title: "x", version: 2 }, seq: 1 })),
@@ -157,6 +164,6 @@ describe("doc_publish", () => {
       })
       expect(reply.isError).toBeUndefined()
       expect(reply.text).toContain("http://127.0.0.1:4747/CEL/pages/audit")
-      expect(reply.data.link).toMatch(/^cello:\/\//)
+      expect(reply.data).toMatchObject({ link: expect.stringMatching(/^cello:\/\//) })
     }))
 })

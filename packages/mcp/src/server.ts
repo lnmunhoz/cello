@@ -49,7 +49,7 @@ const inputProblems = (issue: SchemaIssue.Issue, fields: ReadonlyArray<string>) 
     const where = path.slice(0, -1).map((p) => (typeof p === "number" ? `[${p}]` : `.${String(p)}`)).join("").replace(/^\./, "")
     if (message !== UNKNOWN_FIELD) return `${where === "" ? "" : `${where}.`}${String(path.at(-1) ?? "input")}: ${message}.`
     const name = String(path.at(-1))
-    const renamed = RENAMED_FLAGS[name]
+    const renamed = RENAMED_FLAGS.get(name)
     const hint = renamed !== undefined && fields.includes(renamed.field) ? `; use ${renamed.field}, this tool's name for --${name}` : ""
     return `${where === "" ? "there's no" : `${where} has no`} field "${name}"${hint}.`
   }).join(" ")
@@ -77,7 +77,6 @@ const register = Effect.fnUntraced(function* (tool: CelloTool, guard: Guard) {
   const server = yield* McpServer.McpServer
   // The board the door provides, kept for each call (a call's own context has only the request).
   const services = yield* Effect.context<ToolNeeds>()
-  const decode = Schema.decodeUnknownEffect(tool.params)
   const jsonSchema = Tool.getJsonSchemaFromSchema(tool.params)
   const fields = fieldsIn(jsonSchema)
   const inputSchema = yield* Schema.decodeUnknownEffect(McpSchema.ToolJson)(jsonSchema).pipe(Effect.orDie)
@@ -94,15 +93,15 @@ const register = Effect.fnUntraced(function* (tool: CelloTool, guard: Guard) {
       },
     }),
     annotations: Context.empty(),
-    services: services as Context.Context<never>,
+    services,
     handle: (payload) =>
-      decode(payload ?? {}, { onExcessProperty: "error", errors: "all" }).pipe(
+      tool.decode(payload ?? {}).pipe(
         Effect.matchEffect({
           onFailure: (error) => Effect.succeed(failed(`${tool.name}'s input doesn't fit: ${inputProblems(error.issue, fields)}`)),
-          onSuccess: (input) =>
+          onSuccess: (run) =>
             Effect.gen(function* () {
               const older = tool.kind === "read" ? null : yield* guard
-              return older === null ? callResult(yield* tool.run(input)) : failed(older)
+              return older === null ? callResult(yield* run) : failed(older)
             }).pipe(
               // A defect too: McpServer would answer it as a JSON-RPC internal error, which tells the model nothing.
               Effect.catchCause((cause) =>

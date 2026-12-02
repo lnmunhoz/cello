@@ -8,6 +8,7 @@ import type { BackupDamaged, BackupFailed, BackupNotFound, BackupTooNew, Nothing
 import type { ServerAlreadyRunning } from "@cello/server/server/ServerLock"
 import * as Predicate from "effect/Predicate"
 import { CliFailure } from "@cello/client/output/errors"
+import type { BoardTimeout } from "@cello/client/TaskActions"
 
 export { CliFailure }
 
@@ -26,6 +27,7 @@ type Explained =
   | KeyTaken
   | VersionConflict
   | HumanOnly
+  | BoardTimeout
   | ConnectionLost
   | RestoreBlocked
   | RestoreFailed
@@ -43,6 +45,7 @@ const EXPLAINED: ReadonlySet<string> = new Set<Explained["_tag"]>([
   "KeyTaken",
   "VersionConflict",
   "HumanOnly",
+  "BoardTimeout",
   "RpcClientError",
   "RestoreBlocked",
   "RestoreFailed",

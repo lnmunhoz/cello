@@ -34,6 +34,7 @@ import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as Base64 from "effect/encoding/Base64"
 import * as Option from "effect/Option"
+import * as Predicate from "effect/Predicate"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { LocalFiles, McpBoard } from "./McpBoard.ts"
@@ -41,7 +42,7 @@ import { LocalFiles, McpBoard } from "./McpBoard.ts"
 /** What a tool answers: the CLI's text, the --json shape (with `links`), and whether it's an error. */
 export interface Reply {
   readonly text: string
-  readonly data: Record<string, unknown>
+  readonly data: object
   readonly isError?: boolean
 }
 
@@ -49,21 +50,22 @@ export interface Reply {
  * CLI flags a tool takes under another name, and why. The parity test checks every flag against them, and a call that
  * passes the flag's name is told the tool's.
  */
-export const RENAMED_FLAGS: Readonly<Record<string, { readonly field: string; readonly why: string }>> = {
-  status: { field: "column", why: "the board calls them columns; the CLI's --status is the older word" },
-  label: { field: "labels", why: "a list of names in one field, where the CLI repeats --label" },
-  task: { field: "tasks", why: "a list of keys in one field, where the CLI repeats --task" },
-  kind: { field: "kinds", why: "cello_search takes a list of kinds, where the CLI takes them comma-separated" },
-  attach: { field: "files", why: "files go as data or a path, one field for both" },
-  asset: { field: "files", why: "files go as data or a path, one field for both" },
-}
+export const RENAMED_FLAGS = new Map<string, { readonly field: string; readonly why: string }>([
+  ["status", { field: "column", why: "the board calls them columns; the CLI's --status is the older word" }],
+  ["label", { field: "labels", why: "a list of names in one field, where the CLI repeats --label" }],
+  ["task", { field: "tasks", why: "a list of keys in one field, where the CLI repeats --task" }],
+  ["kind", { field: "kinds", why: "cello_search takes a list of kinds, where the CLI takes them comma-separated" }],
+  ["attach", { field: "files", why: "files go as data or a path, one field for both" }],
+  ["asset", { field: "files", why: "files go as data or a path, one field for both" }],
+])
 
 /** Every field name in a JSON schema (a tool's input), at any depth. */
-export const fieldsIn = (schema: unknown): ReadonlyArray<string> => {
-  if (typeof schema !== "object" || schema === null) return []
-  const { properties, ...rest } = schema as { properties?: Record<string, unknown> }
-  return [...Object.keys(properties ?? {}), ...Object.values(properties ?? {}).flatMap(fieldsIn), ...Object.values(rest).flatMap(fieldsIn)]
-}
+export const fieldsIn = (schema: unknown): ReadonlyArray<string> =>
+  Predicate.isObjectOrArray(schema)
+    ? Object.entries(schema).flatMap(([key, value]) =>
+      key === "properties" && Predicate.isObject(value) ? [...Object.keys(value), ...Object.values(value).flatMap(fieldsIn)] : fieldsIn(value)
+    )
+    : []
 
 /** read: changes nothing. write: changes the board. destructive: archives (hides) something. */
 export type ToolKind = "read" | "write" | "destructive"
@@ -74,8 +76,10 @@ export interface CelloTool {
   readonly name: string
   readonly kind: ToolKind
   readonly description: string
-  readonly params: Schema.Codec<any, any>
-  readonly run: (input: any) => Effect.Effect<Reply, unknown, ToolNeeds>
+  /** The input's schema, for the JSON schema a client sees. */
+  readonly params: Schema.Top
+  /** Decodes a call's input (an unknown field is refused, every problem reported), then answers the run on it. */
+  readonly decode: (payload: unknown) => Effect.Effect<Effect.Effect<Reply, unknown, ToolNeeds>, Schema.SchemaError>
 }
 
 const tool = <F extends { readonly [k: string]: Schema.Top & { readonly DecodingServices: never; readonly EncodingServices: never } }>(
@@ -84,7 +88,11 @@ const tool = <F extends { readonly [k: string]: Schema.Top & { readonly Decoding
   description: string,
   fields: F,
   run: (input: Schema.Struct<F>["Type"]) => Effect.Effect<Reply, unknown, ToolNeeds>,
-): CelloTool => ({ name, kind, description, params: Schema.Struct(fields), run })
+): CelloTool => {
+  const params = Schema.Struct(fields)
+  const decode = Schema.decodeUnknownEffect(params)
+  return { name, kind, description, params, decode: (payload) => Effect.map(decode(payload, { onExcessProperty: "error", errors: "all" }), run) }
+}
 
 // ── inputs ─────────────────────────────────────────────────────────────────────────────────────
 
@@ -190,7 +198,7 @@ const batchReply = (result: { readonly ok: boolean; readonly items: ItemResult }
 })
 
 /** A single write's reply: the CLI's line, then the link for replies. */
-const linked = (text: string, data: object, links: Record<string, string>, link: string): Reply => ({
+const linked = (text: string, data: Reply["data"], links: Record<string, string>, link: string): Reply => ({
   text: `${text}\n${replyLine(link)}`,
   data: { ...data, links },
 })
@@ -285,7 +293,7 @@ export const TOOLS: ReadonlyArray<CelloTool> = [
       const { detail } = yield* (yield* TaskActions).get(input.key)
       const board = yield* McpBoard
       const files = new Map(detail.comments.flatMap((c) => (c.attachments ?? []).map((a) => [a.id, `${board.httpUrl}/attachments/${a.id}`] as const)))
-      const links: Record<string, string> = { [detail.task.key]: yield* taskLink(detail.task.key) }
+      const links = yield* taskLinks([detail.task.key])
       for (const d of detail.documents) if (d.projectId === detail.project.id) links[d.slug] = (yield* pageLinks(detail.project.key, d.slug)).link
       return linked(taskDetailText(detail, yield* now, { httpUrl: board.httpUrl, files }), detail, links, links[detail.task.key]!)
     }),

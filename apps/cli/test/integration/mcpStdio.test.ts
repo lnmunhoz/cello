@@ -11,6 +11,12 @@ import { UNDER_LOAD } from "./underLoad.ts"
 
 const BIN = path.resolve(import.meta.dirname, "../../src/bin.ts")
 
+/** The parts of a JSON-RPC answer the test reads. */
+interface Answer {
+  readonly id?: number
+  readonly result: { readonly serverInfo?: { readonly name: string }; readonly isError?: boolean; readonly content?: ReadonlyArray<{ readonly text: string }> }
+}
+
 describe("cello mcp over stdio", () => {
   // UNDER_LOAD: the process is the point; it starts, answers three messages and exits when stdin closes. About 0.6 s idle.
   it.live("answers initialize and a tool call as the folder's project, and exits when stdin closes", () =>
@@ -41,7 +47,7 @@ describe("cello mcp over stdio", () => {
         { jsonrpc: "2.0", method: "notifications/initialized" },
         { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "task_create", arguments: { items: [{ title: "From MCP" }] } } },
       ]
-      proc.stdin.write(messages.map((m) => `${JSON.stringify(m)}\n`).join(""))
+      void proc.stdin.write(messages.map((m) => `${JSON.stringify(m)}\n`).join(""))
       // Reads stdout until the call's answer arrives, then closes stdin, as a client that's done does.
       const reader = proc.stdout.getReader()
       const decoder = new TextDecoder()
@@ -52,7 +58,7 @@ describe("cello mcp over stdio", () => {
           if (done) break
           stdout += decoder.decode(value)
         }
-        proc.stdin.end()
+        void proc.stdin.end()
         for (;;) {
           const { value, done } = await reader.read()
           if (done) break
@@ -60,11 +66,11 @@ describe("cello mcp over stdio", () => {
         }
       })
       const code = yield* Effect.promise(() => proc.exited)
-      const out = stdout.split("\n").filter(Boolean).map((l) => JSON.parse(l))
-      expect(out.find((m) => m.id === 1).result.serverInfo.name).toBe("cello")
-      const call = out.find((m) => m.id === 2).result
-      expect(call.isError).toBe(false)
-      expect(call.content[0].text).toContain("Created CEL-1")
+      const out = stdout.split("\n").filter(Boolean).map((l) => JSON.parse(l) as Answer)
+      expect(out.find((m) => m.id === 1)?.result.serverInfo?.name).toBe("cello")
+      const call = out.find((m) => m.id === 2)?.result
+      expect(call?.isError).toBe(false)
+      expect(call?.content?.[0]?.text).toContain("Created CEL-1")
       const { task, history } = yield* human["task.get"]({ key: "CEL-1" })
       expect(task.title).toBe("From MCP")
       expect(JSON.stringify(history)).toContain("Codex")
