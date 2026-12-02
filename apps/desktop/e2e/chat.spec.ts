@@ -82,11 +82,11 @@ test("CEL-153: Settings → Chat starts cello chat serve for the board, shows Cl
   await expect(section.locator("[data-chat-status]")).toHaveText("Ready")
   await screenshotWindow(app, path.join(SCREENSHOTS_DIR, "chat-settings-ready.png"))
 
-  await recording.caption("Turned off: the app saves it in chat.json and stops the child")
+  await recording.caption("Turned off: the app saves it in chat.json, beside the approval mode, model and effort, and stops the child")
   await section.getByRole("switch").click()
   await expect(section.getByRole("switch")).not.toBeChecked()
   await expect(section.locator("[data-chat-status]")).toHaveCount(0)
-  expect(JSON.parse(fs.readFileSync(path.join(userData, "chat.json"), "utf8"))).toEqual({ enabled: false })
+  expect(JSON.parse(fs.readFileSync(path.join(userData, "chat.json"), "utf8"))).toEqual({ enabled: false, approvalMode: "ask", model: "sonnet", effort: "low" })
 
   await recording.caption("A reloaded page gets the state from the app: still off")
   await board.reload()
@@ -96,15 +96,16 @@ test("CEL-153: Settings → Chat starts cello chat serve for the board, shows Cl
   await chatSection(board).getByRole("switch").click()
   await expect(chatSection(board).locator("[data-chat-status]")).toHaveText("Claude Code is signed out")
   expect(fs.readFileSync(envFile, "utf8").trim().split("\n")).toHaveLength(2)
-  expect(JSON.parse(fs.readFileSync(path.join(userData, "chat.json"), "utf8"))).toEqual({ enabled: true })
+  expect(JSON.parse(fs.readFileSync(path.join(userData, "chat.json"), "utf8"))).toEqual({ enabled: true, approvalMode: "ask", model: "sonnet", effort: "low" })
 
   await recording.caption("⌘E / Ctrl+E reaches the board in Electron and toggles the chat panel while ⌘L stays Open Location…")
+  // Not CHAT: that key is reserved for the Chat page's address (/chat).
   await board.getByRole("button", { name: "New project" }).first().click()
   const dialog = board.getByRole("dialog")
-  await dialog.getByLabel("Name").fill("Chat")
-  await dialog.getByLabel("Key").fill("CHAT")
+  await dialog.getByLabel("Name").fill("Talk")
+  await dialog.getByLabel("Key").fill("TALK")
   await dialog.getByRole("button", { name: "Create project" }).click()
-  await board.waitForURL(`${server.url}/CHAT/issues`)
+  await board.waitForURL(`${server.url}/TALK/issues`)
 
   const menuItems = await app.evaluate(({ Menu }) => {
     const all: Array<{ label: string; accelerator: string }> = []
