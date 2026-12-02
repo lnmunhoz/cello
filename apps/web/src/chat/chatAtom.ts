@@ -5,6 +5,7 @@
 // desktop app may not have this bundle's approval modes, models or efforts. Adds a quiet `checking` flag while the first status
 // probe (or an explicit Retry/Restart/turn-on) is in flight so the UI never flashes "Not running".
 import { applyChatEvent, initialChatState, withChatDefaults, type ChatCommand, type ChatEvent, type ChatState } from "@cello/domain/chat"
+import { CHAT_FEATURES } from "@cello/domain/chatFeatures"
 import { useAtomValue } from "@effect/atom-react"
 import * as Atom from "effect/reactivity/Atom"
 import type { DesktopChat, DesktopChatEvent } from "../lib/desktop.ts"
@@ -105,7 +106,7 @@ export const createChatStore = (getBridge: () => DesktopChat | undefined, now: (
       if (current === null || entry.seq <= lastSeq) return
       lastSeq = entry.seq
       set(fold(current, entry.event))
-    })
+    }, CHAT_FEATURES)
 
     const settleFailure = () => {
       if (!alive) return

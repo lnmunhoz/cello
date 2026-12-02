@@ -44,6 +44,8 @@ export function ChatSettings({ state }: { state: ChatStoreState }) {
   const { status, detail, claude } = state.chat.status
   const on = status !== "off"
   const line = state.checking ? "Checking…" : STATUS_LINES[status]
+  // An app from before CEL-241 says nothing of what its chat knows, and has neither.
+  const knowsMcp = window.celloDesktop?.chat?.features?.includes("mcp") === true
   return (
     <ul className="divide-y divide-line rounded-lg border border-line" data-chat-settings>
       <li className="px-3 py-2.5">
@@ -78,8 +80,13 @@ export function ChatSettings({ state }: { state: ChatStoreState }) {
           <ChatSidePicker />
         </li>
       ) : null}
-      {on ? <McpServers chat={state.chat} /> : null}
-      {on ? <Instructions saved={state.chat.instructions} /> : null}
+      {on && !knowsMcp ? (
+        <li className="px-3 py-2.5 text-[13px] text-muted" data-chat-app-outdated="">
+          Update the Cello app to use MCP servers and custom instructions.
+        </li>
+      ) : null}
+      {on && knowsMcp ? <McpServers chat={state.chat} /> : null}
+      {on && knowsMcp ? <Instructions saved={state.chat.instructions} /> : null}
     </ul>
   )
 }

@@ -61,8 +61,13 @@ export interface DesktopChatSnapshot {
  * only events with `seq > snapshot.seq`. Sending `status` starts the chat if it's on.
  */
 export interface DesktopChat {
-  /** Calls `listener` with each sequenced event from now on, until the returned function is called. */
-  onEvent(listener: (entry: DesktopChatEvent) => void): () => void
+  /** What the app's chat knows (`CHAT_FEATURES`); missing in apps before CEL-241, which have no MCP servers. */
+  readonly features?: ReadonlyArray<string>
+  /**
+   * Calls `listener` with each sequenced event from now on, until the returned function is called. A page passes
+   * what it knows, and gets only events it does (`reaches`).
+   */
+  onEvent(listener: (entry: DesktopChatEvent) => void, features?: ReadonlyArray<string>): () => void
   /** The state as main has it now and its sequence number; null only for a page that isn't the board. */
   snapshot(): Promise<DesktopChatSnapshot | null>
   command(command: ChatCommand): void

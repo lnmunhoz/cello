@@ -1,6 +1,7 @@
 // The board's preload (sandboxed, context-isolated): exposes `window.celloDesktop` so the web app
 // can open pages in the side panel. The main process accepts only http(s) URLs from it.
 import { contextBridge, ipcRenderer } from "electron"
+import { CHAT_FEATURES, reaches } from "@cello/domain/chatFeatures"
 import type { DesktopBoardState } from "@cello/domain/desktopBoard"
 import type { UpdateState } from "@cello/release/updates"
 import type { CelloDesktop, DesktopAppNotice, DesktopChatEvent, OpenMessage } from "../../web/src/lib/desktop.ts"
@@ -47,10 +48,11 @@ ipcRenderer.on(BOARD_STATE, (_event, next: DesktopBoardState) => {
   for (const listener of boardListeners) listener(next)
 })
 
-// Cello chat (CEL-153): events go to the listeners there are now; a page catches up with `snapshot`.
-const chatListeners: Array<(entry: DesktopChatEvent) => void> = []
+// Cello chat (CEL-153): events go to the listeners there are now, each only those it knows (CEL-241); a page catches
+// up with `snapshot`.
+const chatListeners: Array<{ readonly listener: (entry: DesktopChatEvent) => void; readonly features: unknown }> = []
 ipcRenderer.on(CHAT_EVENT, (_event, next: DesktopChatEvent) => {
-  for (const listener of chatListeners) listener(next)
+  for (const { listener, features } of chatListeners) if (reaches(next.event.kind, features)) listener(next)
 })
 
 /** Sends a command to main as plain data. */
@@ -102,11 +104,13 @@ const bridge: CelloDesktop = {
     command: (command) => sendPlain(BOARD_COMMAND, command),
   },
   chat: {
-    onEvent: (listener) => {
+    features: CHAT_FEATURES,
+    onEvent: (listener, features) => {
       if (typeof listener !== "function") return () => {}
-      chatListeners.push(listener)
+      const entry = { listener, features }
+      chatListeners.push(entry)
       return () => {
-        const index = chatListeners.indexOf(listener)
+        const index = chatListeners.indexOf(entry)
         if (index >= 0) chatListeners.splice(index, 1)
       }
     },

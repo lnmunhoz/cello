@@ -14,9 +14,12 @@ declare global {
   }
 }
 
-/** Injects a scripted `window.celloDesktop.chat` bridge before the page boots. */
-export const installFakeChat = async (page: Page, initial: ChatState = initialChatState) => {
-  await page.addInitScript((snap: ChatState) => {
+/**
+ * Injects a scripted `window.celloDesktop.chat` bridge before the page boots. `features: null` plays an app from
+ * before CEL-241, which says nothing of what its chat knows.
+ */
+export const installFakeChat = async (page: Page, initial: ChatState = initialChatState, { features = ["mcp"] }: { features?: string[] | null } = {}) => {
+  await page.addInitScript(({ snap, features }: { snap: ChatState; features: string[] | null }) => {
     const STORAGE_KEY = "__fakeChatSnapshot"
     let currentSnap = snap
     try {
@@ -48,6 +51,7 @@ export const installFakeChat = async (page: Page, initial: ChatState = initialCh
       openPanel() {},
       closePanel() {},
       chat: {
+        ...(features === null ? {} : { features }),
         onEvent(listener) {
           listeners.add(listener)
           return () => listeners.delete(listener)
@@ -60,7 +64,7 @@ export const installFakeChat = async (page: Page, initial: ChatState = initialCh
         },
       },
     }
-  }, initial)
+  }, { snap: initial, features })
 }
 
 export const emit = (page: Page, event: ChatEvent) => page.evaluate((ev) => window.__fakeChat?.emit(ev), event)

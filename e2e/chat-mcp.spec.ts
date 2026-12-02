@@ -91,6 +91,16 @@ test("Settings → Chat: the servers from Claude Code's config with a switch eac
   await expect(instructions).toContainText("7,500 of 8,000 characters")
 })
 
+test("Settings → Chat in an app from before MCP servers: one line asks for an update, and nothing is sent for them", async ({ page }) => {
+  await installFakeChat(page, READY, { features: null })
+  await page.goto("/settings")
+  const settings = page.locator("[data-chat-settings]")
+  await expect(settings.locator("[data-chat-app-outdated]")).toHaveText("Update the Cello app to use MCP servers and custom instructions.")
+  await expect(settings.locator("[data-chat-mcp-servers]")).toHaveCount(0)
+  await expect(settings.locator("[data-chat-instructions]")).toHaveCount(0)
+  expect((await sentCommands(page)).filter((c) => c.kind === "refreshMcpServers")).toEqual([])
+})
+
 test("thread: a read runs in its own row, a write waits on a card with its input as text; Deny and Run answer it", async ({ page, cello }) => {
   const key = uniqueKey("MCPX")
   await seedProject(cello, "Dictionary", key)
