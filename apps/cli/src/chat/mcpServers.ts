@@ -78,13 +78,13 @@ const serverOf = (name: string, raw: unknown): FoundServer => {
   return { name, transport: remote.type, summary: host, config, problem: null }
 }
 
-/** The servers in a `.claude.json`'s text, in its order; none when it isn't JSON. */
-const parseServers = (text: string): ReadonlyArray<FoundServer> => {
+/** The servers in a `.claude.json`'s text, in its order; null when it isn't JSON (one read mid-write, say). */
+const parseServers = (text: string): ReadonlyArray<FoundServer> | null => {
   let parsed: unknown
   try {
     parsed = JSON.parse(text)
   } catch {
-    return []
+    return null
   }
   const servers = isRecord(parsed) ? parsed.mcpServers : undefined
   if (!isRecord(servers) || Array.isArray(servers)) return []
@@ -96,7 +96,7 @@ export const readServers = (env: Env, readFile: (file: string) => string = (file
   const file = claudeConfigFile(env)
   if (file === null) return []
   try {
-    return parseServers(readFile(file))
+    return parseServers(readFile(file)) ?? []
   } catch {
     return []
   }
@@ -104,23 +104,26 @@ export const readServers = (env: Env, readFile: (file: string) => string = (file
 
 /**
  * readServers for each message: `.claude.json` is often several MB, so it is read and parsed again only when its
- * mtime or size changed, and never on the event loop.
+ * mtime, size or inode changed, and never on the event loop. A text that isn't JSON (read mid-write) isn't kept.
  */
 export const serverReader = (
   env: Env,
-  files: { stat(file: string): Promise<{ readonly mtimeMs: number; readonly size: number }>; read(file: string): Promise<string> } = {
+  files: { stat(file: string): Promise<{ readonly mtimeMs: number; readonly size: number; readonly ino: number }>; read(file: string): Promise<string> } = {
     stat: (file) => fsp.stat(file),
     read: (file) => fsp.readFile(file, "utf8"),
   },
 ): () => Promise<ReadonlyArray<FoundServer>> => {
-  let last: { readonly mtimeMs: number; readonly size: number; readonly servers: ReadonlyArray<FoundServer> } | null = null
+  let last: { readonly key: string; readonly servers: ReadonlyArray<FoundServer> } | null = null
   return async () => {
     const file = claudeConfigFile(env)
     if (file === null) return []
     try {
-      const { mtimeMs, size } = await files.stat(file)
-      if (last?.mtimeMs !== mtimeMs || last.size !== size) last = { mtimeMs, size, servers: parseServers(await files.read(file)) }
-      return last.servers
+      const { mtimeMs, size, ino } = await files.stat(file)
+      const key = `${ino}:${mtimeMs}:${size}`
+      if (last?.key === key) return last.servers
+      const servers = parseServers(await files.read(file))
+      last = servers === null ? null : { key, servers }
+      return servers ?? []
     } catch {
       last = null
       return []

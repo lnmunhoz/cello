@@ -75,7 +75,7 @@ describe("readServers: the user-scope MCP servers in Claude Code's config (CEL-2
 
 describe("serverReader: the config read again only when it changed (CEL-241)", () => {
   it("parses once per mtime and size, again after a change, and a file that's gone has none", async () => {
-    let stat: { mtimeMs: number; size: number } | null = { mtimeMs: 1, size: 10 }
+    let stat: { mtimeMs: number; size: number; ino: number } | null = { mtimeMs: 1, size: 10, ino: 7 }
     let reads = 0
     const read = serverReader({ HOME: "/home/me" }, {
       stat: async () => {
@@ -91,12 +91,32 @@ describe("serverReader: the config read again only when it changed (CEL-241)", (
     expect((await read()).map((s) => s.summary)).toEqual(["server-1"])
     expect((await read()).map((s) => s.summary)).toEqual(["server-1"])
     expect(reads).toBe(1)
-    stat = { mtimeMs: 2, size: 10 }
+    stat = { mtimeMs: 2, size: 10, ino: 7 }
     expect((await read()).map((s) => s.summary)).toEqual(["server-2"])
-    stat = { mtimeMs: 2, size: 11 }
+    stat = { mtimeMs: 2, size: 11, ino: 7 }
     expect((await read()).map((s) => s.summary)).toEqual(["server-3"])
+    // Replaced by a rename (another file, same time and size): read again.
+    stat = { mtimeMs: 2, size: 11, ino: 8 }
+    expect((await read()).map((s) => s.summary)).toEqual(["server-4"])
     stat = null
     expect(await read()).toEqual([])
+  })
+
+  it("a file read half-written isn't kept: the next read parses it again, though its time and size match", async () => {
+    let text = '{"mcpServers": {"local": {"comm'
+    let reads = 0
+    const read = serverReader({ HOME: "/home/me" }, {
+      stat: async () => ({ mtimeMs: 1, size: 40, ino: 7 }),
+      read: async () => {
+        reads++
+        return text
+      },
+    })
+    expect(await read()).toEqual([])
+    text = JSON.stringify({ mcpServers: { local: { command: "whole" } } })
+    expect((await read()).map((s) => s.summary)).toEqual(["whole"])
+    expect(await read()).toHaveLength(1)
+    expect(reads).toBe(2)
   })
 })
 
