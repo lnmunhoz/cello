@@ -53,7 +53,7 @@ describe("connectServer", () => {
       const error = yield* Effect.promise(() =>
         connectServer({ port, dataDir: fresh, command, env, defaultBoard: false }).then(
           () => null,
-          (error_: Error) => error_,
+          (error_: unknown) => (error_ instanceof Error ? error_ : new Error(String(error_))),
         ))
       expect(error?.message).toBe(`Port ${port} is already used by another Cello board or another program; pick another port for this board.`)
       expect(fs.readdirSync(fresh)).toEqual([])
@@ -72,7 +72,7 @@ describe("connectServer", () => {
   it.live("says why when there's no cello binary to start", () =>
     Effect.gen(function* () {
       const dataDir = yield* tempDataDir
-      const error = yield* Effect.promise(() => connectServer({ port: 0, dataDir, command: null, env, defaultBoard: false }).catch((error_: Error) => error_))
+      const error = yield* Effect.promise(() => connectServer({ port: 0, dataDir, command: null, env, defaultBoard: false }).catch((error_: unknown) => error_))
       expect(String(error)).toContain("No Cello server is running")
     }).pipe(Effect.scoped))
 })

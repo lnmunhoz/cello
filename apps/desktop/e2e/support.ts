@@ -96,7 +96,7 @@ export const freePort = async (): Promise<number> => {
 }
 
 /** PATH and HOME, plus Xvfb's display in the Docker run (unset on macOS). */
-const baseEnv = (): Record<string, string> => ({
+const baseEnv = () => ({
   PATH: process.env.PATH ?? "",
   HOME: process.env.HOME ?? os.homedir(),
   ...Object.fromEntries((["DISPLAY", "XAUTHORITY"] as const).flatMap((name) => (process.env[name] ? [[name, process.env[name]]] : []))),
@@ -105,7 +105,10 @@ const baseEnv = (): Record<string, string> => ({
 /** Stops a process this test started, by its pid, and waits for it to exit. */
 const stopChild = (child: ChildProcess, signal: NodeJS.Signals = "SIGTERM") =>
   new Promise<void>((resolve) => {
-    if (child.exitCode !== null || child.signalCode !== null) return resolve()
+    if (child.exitCode !== null || child.signalCode !== null) {
+      resolve()
+      return
+    }
     child.once("exit", () => resolve())
     process.kill(child.pid!, signal)
   })
@@ -177,19 +180,19 @@ export const celloAsAgent = (port: number, ...args: string[]): string => {
 
 /** A local site for the panel: a page with a link that opens a new window, and the page it links to. */
 export const testSite = async (): Promise<{ url: string }> => {
-  const pages: Record<string, string> = {
-    "/": `<!doctype html><title>Panel test page</title><body style="font:16px system-ui;padding:24px">
+  const pages = new Map([
+    ["/", `<!doctype html><title>Panel test page</title><body style="font:16px system-ui;padding:24px">
       <h1>Cello panel test page</h1><p>Served by the e2e test on 127.0.0.1.</p>
-      <p><a href="/second" target="_blank">Open the second page</a></p></body>`,
-    "/second": `<!doctype html><title>Second page</title><body style="font:16px system-ui;padding:24px"><h1>Second test page</h1></body>`,
-  }
+      <p><a href="/second" target="_blank">Open the second page</a></p></body>`],
+    ["/second", `<!doctype html><title>Second page</title><body style="font:16px system-ui;padding:24px"><h1>Second test page</h1></body>`],
+  ])
   const server = http.createServer((request, response) => {
-    const page = pages[new URL(request.url ?? "/", "http://x").pathname]
+    const page = pages.get(new URL(request.url ?? "/", "http://x").pathname)
     response.writeHead(page ? 200 : 404, { "content-type": "text/html; charset=utf-8" })
     response.end(page ?? "Not found")
   })
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
-  onCleanup(() => new Promise<void>((resolve) => server.close(() => resolve())))
+  await new Promise<void>((resolve) => { server.listen(0, "127.0.0.1", resolve) })
+  onCleanup(() => new Promise<void>((resolve) => { server.close(() => resolve()) }))
   return { url: `http://127.0.0.1:${(server.address() as net.AddressInfo).port}/` }
 }
 
@@ -233,7 +236,7 @@ export const killOnCleanup = (pid: number) =>
 export const quitApp = async (app: ElectronApplication) => {
   const proc = app.process()
   if (proc.exitCode !== null || proc.signalCode !== null) return
-  const exited = new Promise<void>((resolve) => proc.once("exit", () => resolve()))
+  const exited = new Promise<void>((resolve) => { proc.once("exit", () => resolve()) })
   await app.evaluate(({ app: electronApp }) => {
     setImmediate(() => electronApp.quit())
   })
@@ -269,7 +272,7 @@ export const answerQuitThenShowNext = (app: ElectronApplication, response: numbe
     const controller = new AbortController()
     let shown: () => void = () => {}
     const scope = globalThis as { nextDialogShown?: Promise<void>; closeNextDialog?: () => void }
-    scope.nextDialogShown = new Promise<void>((resolve) => (shown = resolve))
+    scope.nextDialogShown = new Promise<void>((resolve) => { shown = resolve })
     scope.closeNextDialog = () => controller.abort()
     let calls = 0
     dialog.showMessageBox = (async (...args: unknown[]) => {
@@ -294,7 +297,7 @@ export const showNextDialogAnswering = (app: ElectronApplication, response: numb
     const controller = new AbortController()
     let shown: () => void = () => {}
     const scope = globalThis as { nextDialogShown?: Promise<void>; closeNextDialog?: () => void }
-    scope.nextDialogShown = new Promise<void>((resolve) => (shown = resolve))
+    scope.nextDialogShown = new Promise<void>((resolve) => { shown = resolve })
     scope.closeNextDialog = () => controller.abort()
     dialog.showMessageBox = (async (...args: unknown[]) => {
       const options = args.at(-1) as Electron.MessageBoxOptions
@@ -346,7 +349,7 @@ export const serviceProblem = (app: ElectronApplication) =>
 
 /** The questions `answerQuitQuestion` recorded. */
 export const quitQuestions = (record: string): Array<{ message: string; buttons: string[] }> =>
-  fs.existsSync(record) ? fs.readFileSync(record, "utf8").trim().split("\n").map((line) => JSON.parse(line)) : []
+  fs.existsSync(record) ? fs.readFileSync(record, "utf8").trim().split("\n").map((line) => JSON.parse(line) as { message: string; buttons: string[] }) : []
 
 /**
  * Starts quitting and lets the real quit question show (for a screenshot of it); resolves once the app
@@ -403,7 +406,7 @@ export const screenshotScreen = async (app: ElectronApplication, file: string, s
 }
 
 /** The environment a launch gets: only what the test sets, plus PATH and HOME. */
-export const appEnv = (env: AppEnv): Record<string, string> => ({ ...baseEnv(), ...env })
+export const appEnv = (env: AppEnv) => ({ ...baseEnv(), ...env })
 
 export const launchApp = async (env: AppEnv): Promise<ElectronApplication> => {
   const app = await _electron.launch({ executablePath: ELECTRON, args: [...ELECTRON_FLAGS, DESKTOP_DIR], env: appEnv(env) })
@@ -503,7 +506,7 @@ export const relaunchedApp = async (port: number, boardUrl: string): Promise<{ p
   const pid = processInfo.find((info) => info.type === "browser")?.id
   if (!pid) throw new Error(`No browser process in ${JSON.stringify(processInfo)}`)
   onCleanup(async () => {
-    const gone = new Promise((resolve) => browser.once("disconnected", resolve))
+    const gone = new Promise((resolve) => { browser.once("disconnected", resolve) })
     process.kill(pid, "SIGTERM")
     await gone
   })

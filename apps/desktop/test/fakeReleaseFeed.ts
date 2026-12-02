@@ -71,13 +71,13 @@ export const startFakeReleaseFeed = async (initial: ReadonlyArray<FakeRelease>):
     response.writeHead(404)
     response.end("Not found")
   })
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+  await new Promise<void>((resolve) => { server.listen(0, "127.0.0.1", resolve) })
   return {
     url: `http://127.0.0.1:${(server.address() as net.AddressInfo).port}/releases`,
     downloads,
     reads: () => reads,
-    nextRead: () => new Promise<void>((resolve) => readWaiters.push(resolve)),
+    nextRead: () => new Promise<void>((resolve) => { readWaiters.push(resolve) }),
     set: (next) => (releases = [...next]),
-    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+    close: () => new Promise<void>((resolve) => { server.close(() => resolve()) }),
   }
 }

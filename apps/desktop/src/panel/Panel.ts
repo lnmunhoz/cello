@@ -1,6 +1,7 @@
 // The browser panel: two WebContentsViews on the right of the main window. The chrome view (left
 // edge + toolbar) covers the panel area; the page view sits on it below the toolbar and loads pages
 // top-level, so sites that refuse to be framed (claude.ai: `frame-ancestors 'self'`) still show.
+import { isRecord } from "@cello/domain/record"
 import { shell, WebContentsView, type BrowserWindowConstructorOptions, type WebContents } from "electron"
 import {
   CHROME_COMMAND,
@@ -49,8 +50,7 @@ const isCommand = (value: unknown): value is ChromeCommand => {
 }
 
 const isResize = (value: unknown): value is ResizeMessage =>
-  typeof value === "object" && value !== null &&
-  ["start", "move", "end"].includes((value as ResizeMessage).phase) && Number.isFinite((value as ResizeMessage).screenX)
+  isRecord(value) && typeof value.phase === "string" && ["start", "move", "end"].includes(value.phase) && Number.isFinite(value.screenX)
 
 export class Panel {
   readonly chrome: WebContentsView
@@ -166,8 +166,10 @@ export class Panel {
       const history = page.navigationHistory
       if (history.length() > 1 && history.getEntryAtIndex(0)?.url === "about:blank") history.removeEntryAtIndex(0)
     })
-    for (const event of ["did-start-loading", "did-stop-loading", "did-navigate", "did-navigate-in-page", "page-title-updated"] as const) {
-      page.on(event as "did-start-loading", () => this.#sendState())
+    // Typed Electron `on` overloads take one event name each; the events here share a no-argument listener.
+    const events: NodeJS.EventEmitter = page
+    for (const event of ["did-start-loading", "did-stop-loading", "did-navigate", "did-navigate-in-page", "page-title-updated"]) {
+      events.on(event, () => this.#sendState())
     }
     page.on("did-start-navigation", (details) => {
       if (details.isMainFrame && !details.isSameDocument) this.#failure = null

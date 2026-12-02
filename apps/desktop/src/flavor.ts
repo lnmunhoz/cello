@@ -37,7 +37,7 @@ export const appIdentity = (flavor: Flavor): AppIdentity => {
 }
 
 /** Every flavor's app bundle name, `Cello.app` and `Cello Dev.app`: what a build folder may hold. */
-export const APP_BUNDLES: ReadonlyArray<string> = (Object.keys(NAMES) as Flavor[]).map((flavor) => `${NAMES[flavor].name}.app`)
+export const APP_BUNDLES: ReadonlyArray<string> = Object.values(NAMES).map((names) => `${names.name}.app`)
 
 /** An app bundle's main executable: electron-builder names it after the app. */
 export const executableOf = (bundle: string, identity: AppIdentity): string => path.join(bundle, "Contents/MacOS", identity.name)

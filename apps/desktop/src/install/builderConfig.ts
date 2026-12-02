@@ -14,11 +14,17 @@
 //   - `--flavor release|dev` (CEL-149): which app it is. electron-builder.json is the release, Cello; dev is Cello Dev,
 //     with its own name, bundle id, `cello-dev://` scheme and DEV icon (src/flavor.ts). A package made on the Mac
 //     is dev unless it says otherwise; `--artifacts` (the downloads) is the release.
+import { isRecord } from "@cello/domain/record"
 import { flavorArg, type Flavor } from "@cello/release/flavor"
 import { appIdentity } from "../flavor.ts"
 
 type Resource = { readonly from: string; readonly to: string }
-type BuilderConfig = { readonly extraResources?: ReadonlyArray<Resource>; readonly mac?: Record<string, unknown> } & Record<string, unknown>
+/** The parts of electron-builder.json this file changes; every other key passes through. `identity` is the mac signing identity. */
+export type BuilderConfig = { readonly extraResources?: ReadonlyArray<Resource>; readonly mac?: { readonly identity?: string } }
+
+/** Whether parsed JSON is shaped as far as this file reads it: an object whose `extraResources` is a list and `mac` an object. */
+export const isBuilderConfig = (value: unknown): value is BuilderConfig =>
+  isRecord(value) && (value.extraResources === undefined || Array.isArray(value.extraResources)) && (value.mac === undefined || isRecord(value.mac))
 
 export type Arch = "arm64" | "x64"
 export type Packaging = { readonly arch: Arch; readonly artifacts: boolean; readonly sign: boolean; readonly flavor: Flavor; readonly install: boolean }

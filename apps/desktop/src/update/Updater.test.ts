@@ -100,7 +100,7 @@ const make = (options: { current?: string; list?: unknown[]; settings?: string |
 }
 
 /** Lets the promise callbacks that are already due run. */
-const settled = () => new Promise<void>((resolve) => setImmediate(resolve))
+const settled = () => new Promise<void>((resolve) => { setImmediate(resolve) })
 
 describe("openDmg", () => {
   it("opens the DMG, and fails with what the opener said", async () => {

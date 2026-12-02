@@ -12,7 +12,7 @@
 import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
-import { bundlingCli, packagedApp, packagingConfig, parsePackaging } from "../src/install/builderConfig.ts"
+import { bundlingCli, isBuilderConfig, packagedApp, packagingConfig, parsePackaging } from "../src/install/builderConfig.ts"
 import { appIdentity } from "../src/flavor.ts"
 import { desktopDir } from "./electron.ts"
 import { afterInstall } from "./install.ts"
@@ -34,7 +34,8 @@ const bundled = cliBinary ?? path.join(cliDir, "dist/cello")
 if (!fs.existsSync(bundled)) {
   throw new Error(cliBinary ? `No cello binary at ${cliBinary}.` : "No apps/cli/dist/cello: run bun run build in apps/cli.")
 }
-const source = JSON.parse(fs.readFileSync(path.join(desktopDir, "electron-builder.json"), "utf8"))
+const source: unknown = JSON.parse(fs.readFileSync(path.join(desktopDir, "electron-builder.json"), "utf8"))
+if (!isBuilderConfig(source)) throw new Error("electron-builder.json isn't a config object.")
 const config = packagingConfig(cliBinary ? bundlingCli(source, cliBinary) : source, packaging)
 // Relative paths in it (dist, resources, the afterPack hook) resolve against apps/desktop, electron-builder's cwd.
 const builderConfig = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "cello-package-")), "electron-builder.json")

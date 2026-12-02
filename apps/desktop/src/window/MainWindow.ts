@@ -171,8 +171,10 @@ export class MainWindow {
       if (direction) this.go(direction, webContents.getFocusedWebContents())
     })
 
+    // Typed Electron `on` overloads take one event name each; the events here share a no-argument listener.
+    const windowEvents: NodeJS.EventEmitter = this.window
     for (const event of RELAYOUT_EVENTS) {
-      this.window.on(event as "resize", () => {
+      windowEvents.on(event, () => {
         this.relayout()
         this.#scheduleSave()
       })
@@ -366,6 +368,8 @@ export class MainWindow {
     this.#state = { ...this.#state, bounds, maximized }
     try {
       fs.writeFileSync(this.options.statePath, JSON.stringify(this.#state))
-    } catch {}
+    } catch {
+      // The window state is a convenience; a failed write only loses it.
+    }
   }
 }

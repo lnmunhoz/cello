@@ -10,15 +10,25 @@ const board = { kind: "remote" as const, httpUrl: "https://cello.box:8443", wsUr
 type Request = { url: string; resourceType: string; initiatorOrigin?: string }
 type Listener = ((details: Request & { requestHeaders: Record<string, string> }, callback: (response: { requestHeaders: Record<string, string> }) => void) => void) | null
 
+type Cookie = { name: string; domain: string; path: string; secure: boolean }
+type Filter = { urls: string[] }
+interface FakeState {
+  verify: unknown
+  filter: Filter | null
+  listener: Listener
+  cookies: Cookie[]
+  removed: Array<[string, string]>
+}
+
 /** A session that keeps its verify proc, its header listener and its cookies, as Electron's would. */
-const fakeSession = (cookies: Array<{ name: string; domain: string; path: string; secure: boolean }> = []) => {
-  const state = { verify: null as unknown, filter: null as unknown, listener: null as Listener, cookies, removed: [] as Array<[string, string]> }
+const fakeSession = (cookies: Cookie[] = []) => {
+  const state: FakeState = { verify: null, filter: null, listener: null, cookies, removed: [] }
   const session = {
     setCertificateVerifyProc: (proc: unknown) => void (state.verify = proc),
     webRequest: {
-      onBeforeSendHeaders: (filterOrListener: unknown, listener?: Listener) => {
-        state.filter = listener === undefined ? null : filterOrListener
-        state.listener = listener === undefined ? (filterOrListener as Listener) : listener
+      onBeforeSendHeaders: (filterOrListener: Filter | NonNullable<Listener> | null, listener?: Listener) => {
+        state.filter = listener === undefined || typeof filterOrListener === "function" ? null : filterOrListener
+        state.listener = listener === undefined ? (typeof filterOrListener === "function" ? filterOrListener : null) : listener
       },
     },
     cookies: {
@@ -31,9 +41,9 @@ const fakeSession = (cookies: Array<{ name: string; domain: string; path: string
   }
   /** The headers the listener sends for a request to `url`, by default one the board's page made. */
   const send = (url: string, request: Partial<Request> = { resourceType: "xhr", initiatorOrigin: board.httpUrl }) => {
-    let sent: Record<string, string> = { Accept: "*/*" }
-    state.listener?.({ url, resourceType: "xhr", ...request, requestHeaders: { Accept: "*/*" } }, (response) => (sent = response.requestHeaders))
-    return sent
+    const sent: Array<Record<string, string>> = []
+    state.listener?.({ url, resourceType: "xhr", ...request, requestHeaders: { Accept: "*/*" } }, (response) => sent.push(response.requestHeaders))
+    return sent.at(-1) ?? { Accept: "*/*" }
   }
   return { session: session as never, state, send }
 }

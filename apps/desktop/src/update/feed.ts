@@ -7,8 +7,8 @@ import { RELEASE_URL_PREFIX } from "@cello/release/updates"
 
 /** What the updater reads releases from; the e2e tests serve a fake one (CELLO_UPDATE_FEED). */
 export interface ReleaseFeed {
-  /** GitHub's release list as JSON (parsed by `parseReleases`); throws an Error that says why it couldn't. */
-  read(): Promise<unknown>
+  /** GitHub's release list as JSON, each release still raw (`parseReleases` checks them); throws an Error that says why it couldn't. */
+  read(): Promise<ReadonlyArray<unknown>>
 }
 
 export const RELEASES_URL = "https://api.github.com/repos/lnmunhoz/cello/releases"
@@ -53,7 +53,7 @@ export const githubFeed = (
   const fetch = options.fetch ?? globalThis.fetch
   const now = options.now ?? Date.now
   let etag: string | null = null
-  let last: unknown = null
+  let last: ReadonlyArray<unknown> | null = null
   let blockedUntil = 0
   return {
     async read() {
@@ -80,7 +80,9 @@ export const githubFeed = (
         throw new Error(`GitHub's rate limit: next check after ${clock(retry)}`)
       }
       if (!response.ok) throw new Error(`GitHub answered ${response.status}`)
-      last = await response.json()
+      // Anything but a list is no release list at all: `parseReleases` reads it as empty too.
+      const body: unknown = await response.json()
+      last = Array.isArray(body) ? body : []
       etag = response.headers.get("etag")
       return last
     },

@@ -13,6 +13,7 @@ import { parsePrint, plistPath, serviceLogPath, serviceTarget } from "@cello/hos
 import { parseUpdateCommand } from "@cello/release/updates"
 import { app, BaseWindow, dialog, Menu, session, shell, webContents } from "electron"
 import { ChatHost, spawnServe } from "./chat/ChatHost.ts"
+import { errnoCode } from "./errnoCode.ts"
 import { fileSettings } from "./fileSettings.ts"
 import { appIdentity, executableOf, userDataName } from "./flavor.ts"
 import { findCelloLink, parseCelloLink, routeCelloLink, type CelloLink } from "./links/celloLink.ts"
@@ -171,7 +172,7 @@ function run() {
     try {
       entries = fs.readdirSync(dir)
     } catch (error) {
-      return (error as NodeJS.ErrnoException).code === "ENOENT" ? "missing" : "other"
+      return errnoCode(error) === "ENOENT" ? "missing" : "other"
     }
     if (entries.includes(DB_FILE)) return "board"
     return entries.every((name) => name === ".DS_Store") ? "empty" : "other"
@@ -213,8 +214,9 @@ function run() {
   }
   /** Asks launchd to start the installed service (a no-op when it already runs). */
   const startService = () =>
-    new Promise<void>((resolve, reject) =>
-      execFile("launchctl", ["kickstart", serviceTarget(process.getuid?.() ?? 0)], (error) => (error ? reject(error) : resolve())))
+    new Promise<void>((resolve, reject) => {
+      execFile("launchctl", ["kickstart", serviceTarget(process.getuid?.() ?? 0)], (error) => (error ? reject(error) : resolve()))
+    })
 
   /** Keep or Stop, as answered to the quit question; null until it was answered. */
   const choiceFile = path.join(app.getPath("userData"), QUIT_CHOICE_FILE)
@@ -228,13 +230,16 @@ function run() {
   const remember = (choice: QuitChoice) => {
     try {
       fs.writeFileSync(choiceFile, JSON.stringify({ onQuit: choice }))
-    } catch {}
+    } catch {
+      // Not saved, the choice still holds until the app quits.
+    }
   }
 
   /** The pid of the service's job as launchd reports it; null when it isn't loaded or running. */
   const serviceJobPid = () =>
-    new Promise<number | null>((resolve) =>
-      execFile("launchctl", ["print", serviceTarget(process.getuid?.() ?? 0)], (error, stdout) => resolve(error ? null : parsePrint(stdout).pid)))
+    new Promise<number | null>((resolve) => {
+      execFile("launchctl", ["print", serviceTarget(process.getuid?.() ?? 0)], (error, stdout) => resolve(error ? null : parsePrint(stdout).pid))
+    })
 
   let menuActions: MenuActions | null = null
   let menuKey: string | null = null
@@ -546,7 +551,7 @@ function run() {
     })
   }
 
-  app.whenReady().then(async () => {
+  void app.whenReady().then(async () => {
     for (const [target, allowed] of [
       [session.defaultSession, BOARD_PERMISSIONS],
       [session.fromPartition(PANEL_PARTITION), PANEL_PERMISSIONS],

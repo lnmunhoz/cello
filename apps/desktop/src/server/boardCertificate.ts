@@ -4,6 +4,7 @@
 // per host, so main.ts hands this check to `session.setCertificateVerifyProc`: the board's host is decided here,
 // every other host by Chromium as before. Pure, so it's tested without Electron.
 import { X509Certificate } from "node:crypto"
+import { isRecord } from "@cello/domain/record"
 import { bareHost, chainsTo, linkedChain } from "@cello/host/boardCa"
 
 /** The verify proc's answers (Electron's `setCertificateVerifyProc`): net::OK, net::ERR_FAILED, Chromium's own result. */
@@ -17,6 +18,8 @@ interface ChainLink {
   readonly issuerCert?: unknown
 }
 
+const isChainLink = (value: unknown): value is ChainLink => isRecord(value) && typeof value.data === "string"
+
 /**
  * The verify proc for the board at `httpUrl`: a certificate for its host is accepted only when it chains to the
  * pinned root (chainsTo). Any other host, an http board, or one with no pinned root (CELLO_URL never reaches the
@@ -29,7 +32,7 @@ export const boardCertificateCheck = (board: { readonly httpUrl: string; readonl
   return (request: { readonly hostname: string; readonly certificate: ChainLink }): number => {
     if (root === undefined || bareHost(request.hostname) !== host) return USE_CHROMIUM
     try {
-      const chain = linkedChain(request.certificate, (link) => link.data, (link) => link.issuerCert as ChainLink | undefined)
+      const chain = linkedChain(request.certificate, (link) => link.data, (link) => (isChainLink(link.issuerCert) ? link.issuerCert : undefined))
       return chainsTo(chain, [root], now(), host) ? ACCEPT : REJECT
     } catch {
       return REJECT

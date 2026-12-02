@@ -52,7 +52,7 @@ const hostOn = (bin: string) => {
       if (index >= 0) waiting.splice(index, 1)[0]!.resolve(event)
     },
   })
-  const next = (kind: ChatEvent["kind"]) => new Promise<ChatEvent>((resolve) => waiting.push({ kind, resolve }))
+  const next = (kind: ChatEvent["kind"]) => new Promise<ChatEvent>((resolve) => { waiting.push({ kind, resolve }) })
   return { host, next }
 }
 
@@ -60,7 +60,7 @@ const hostOn = (bin: string) => {
 const exitHandlers = () => {
   const lines: string[] = []
   let done!: (exit: { code: number | null; problem: string | null }) => void
-  const exited = new Promise<{ code: number | null; problem: string | null }>((resolve) => (done = resolve))
+  const exited = new Promise<{ code: number | null; problem: string | null }>((resolve) => { done = resolve })
   const handlers: ChildHandlers = { line: (text) => lines.push(text), exit: (code, problem) => done({ code, problem }) }
   return { handlers, lines, exited }
 }
@@ -131,7 +131,7 @@ done
     child.write(`${JSON.stringify({ kind: "status" })}\n`)
     child.end()
     expect(await exited).toEqual({ code: 0, problem: null })
-    expect(lines.map((line) => JSON.parse(line).status)).toEqual(["ready"])
+    expect(lines.map((line) => (JSON.parse(line) as { status?: string }).status)).toEqual(["ready"])
   }, UNDER_LOAD.timeout)
 
   it("a crash says why from the child's stderr", async () => {

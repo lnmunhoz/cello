@@ -81,6 +81,7 @@ const bridge: CelloDesktop = {
       }
     },
     // Main checks every field (parseUpdateCommand); only plain data crosses.
+    // oxlint-disable-next-line unicorn/prefer-structured-clone -- the JSON round trip is the filter: it drops functions, undefined and prototypes, where structuredClone throws on a function
     command: (command) => ipcRenderer.send(UPDATE_COMMAND, JSON.parse(JSON.stringify(command ?? null))),
   },
   board: {
@@ -94,6 +95,7 @@ const bridge: CelloDesktop = {
       }
     },
     // Main checks every field (parseDesktopBoardCommand, then the folder and port); only plain data crosses.
+    // oxlint-disable-next-line unicorn/prefer-structured-clone -- the JSON round trip is the filter: it drops functions, undefined and prototypes, where structuredClone throws on a function
     command: (command) => ipcRenderer.send(BOARD_COMMAND, JSON.parse(JSON.stringify(command ?? null))),
   },
   chat: {
@@ -107,6 +109,7 @@ const bridge: CelloDesktop = {
     },
     snapshot: () => ipcRenderer.invoke(CHAT_SNAPSHOT),
     // Main checks every field (parseChatCommand); only plain data crosses.
+    // oxlint-disable-next-line unicorn/prefer-structured-clone -- the JSON round trip is the filter: it drops functions, undefined and prototypes, where structuredClone throws on a function
     command: (command) => ipcRenderer.send(CHAT_COMMAND, JSON.parse(JSON.stringify(command ?? null))),
   },
 }

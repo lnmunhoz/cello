@@ -218,6 +218,8 @@ export class Updater {
     try {
       this.#options.settings.write(text)
       this.#saved = text
-    } catch {}
+    } catch {
+      // A failed write is tried again at the next change.
+    }
   }
 }
