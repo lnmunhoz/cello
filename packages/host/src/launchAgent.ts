@@ -129,6 +129,6 @@ const USUAL_FOLDERS = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"
  */
 export const servicePathVariable = (program: string, installerPath: string): string => {
   const folder = program.slice(0, Math.max(program.lastIndexOf("/"), 1))
-  const usable = (dir: string) => dir.length > 0 && !/[\u0000-\u001f]/.test(dir)
+  const usable = (dir: string) => dir.length > 0 && !Array.from(dir).some((char) => char.charCodeAt(0) < 0x20)
   return [...new Set([folder, ...installerPath.split(":"), ...USUAL_FOLDERS].filter(usable))].join(":")
 }

@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest"
 import { findBoardRoot } from "../../src/boardCa.ts"
 import { TEST_INTERMEDIATE, TEST_LEAF, TEST_LEAF_KEY, TEST_OTHER_ROOT, TEST_ROOT } from "../../src/testing/tls.ts"
 
-const withBoard = async (use: (url: string) => Promise<void>) => {
+const withBoard = async (run: (url: string) => Promise<void>) => {
   const server = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
@@ -13,7 +13,7 @@ const withBoard = async (use: (url: string) => Promise<void>) => {
     fetch: () => new Response("ok"),
   })
   try {
-    await use(`https://127.0.0.1:${server.port}`)
+    await run(`https://127.0.0.1:${server.port}`)
   } finally {
     await server.stop(true)
   }
@@ -43,14 +43,18 @@ describe("findBoardRoot", () => {
   it("gives up on a server that accepts but never answers the handshake", async () => {
     const accepted: Array<net.Socket> = []
     const server = net.createServer((socket) => void accepted.push(socket))
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+    await new Promise<void>((resolve) => {
+      server.listen(0, "127.0.0.1", resolve)
+    })
     const url = `https://127.0.0.1:${(server.address() as net.AddressInfo).port}`
     try {
       await expect(findBoardRoot(url, { system: [TEST_ROOT], bundled: [] }, 50)).rejects.toThrow(`Can't reach ${url} (timed out), so nothing was saved.`)
       expect(accepted).toHaveLength(1)
     } finally {
       for (const socket of accepted) socket.destroy()
-      await new Promise((resolve) => server.close(resolve))
+      await new Promise((resolve) => {
+        server.close(resolve)
+      })
     }
   })
 })
