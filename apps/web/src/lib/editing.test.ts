@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { holdsDraft, isTextEntry } from "./editing.ts"
+import { holdsDraft, isEditing, isTextEntry } from "./editing.ts"
 
 describe("a field that takes typing", () => {
   it("is a text input, a textarea or an editable element", () => {
@@ -37,5 +37,38 @@ describe("a draft a reload would lose", () => {
 
   it("isn't a field that takes no typing, like a checkbox", () => {
     expect(holdsDraft([{ tagName: "INPUT", type: "checkbox", value: "on", savesOnBlur: false }])).toBe(false)
+  })
+
+  it("isn't the hidden field a Select, Checkbox or Switch keeps its value in for forms", () => {
+    // The library's form inputs are aria-hidden: a Select's textarea holds the chosen value, never typing.
+    expect(holdsDraft([{ tagName: "TEXTAREA", value: "s1", savesOnBlur: false, ariaHidden: true }])).toBe(false)
+    expect(holdsDraft([{ tagName: "INPUT", type: "text", value: "s1", savesOnBlur: false, ariaHidden: true }])).toBe(false)
+  })
+})
+
+describe("whether a page is being edited", () => {
+  // As much of a document as isEditing reads: nothing focused, no dialog, and these fields.
+  const page = (...fields: Array<{ tagName: string; value: string; attributes?: Record<string, string> }>) =>
+    ({
+      activeElement: null,
+      querySelector: () => null,
+      querySelectorAll: () =>
+        fields.map((f) => ({
+          tagName: f.tagName,
+          type: f.tagName === "TEXTAREA" ? "textarea" : "text",
+          readOnly: false,
+          disabled: false,
+          value: f.value,
+          hasAttribute: (name: string) => name in (f.attributes ?? {}),
+          getAttribute: (name: string) => f.attributes?.[name] ?? null,
+        })),
+    }) as unknown as Document
+
+  it("is idle with a Select showing a value: its hidden form textarea isn't a draft", () => {
+    expect(isEditing(page({ tagName: "TEXTAREA", value: "s1", attributes: { "aria-hidden": "true", "data-slot": "select-form-input" } }))).toBe(false)
+  })
+
+  it("is editing with a comment typed and left", () => {
+    expect(isEditing(page({ tagName: "TEXTAREA", value: "Looks good, but" }))).toBe(true)
   })
 })
