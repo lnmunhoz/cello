@@ -16,6 +16,7 @@ const callerFor = (headers: Record<string, string>) =>
       client: {} as any,
       requestId: 0n as any,
       rpc: {} as any,
+      remoteParentSpan: undefined,
       payload: {},
       headers: Headers.fromInput(headers),
     })
