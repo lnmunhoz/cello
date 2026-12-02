@@ -122,11 +122,15 @@ export const readerContent = (markdown: string, title: string): string => {
   return lines.slice(next).join("\n")
 }
 
+/** plainText parks each code span between two NULs while it strips the rest, so no other pattern touches it. Built from a string: a NUL escape in a regex literal trips no-control-regex. */
+const NUL = String.fromCharCode(0)
+const PARKED = new RegExp(`${NUL}(\\d+)${NUL}`, "g")
+
 /** Inline markdown as plain text: `**Bold** [link](x)` → "Bold link". Display text, never HTML: not a sanitizer. Its callers render it as text. */
 export const plainText = (inline: string): string => {
   const codes: string[] = []
   return inline
-    .replaceAll(/(`+)([\s\S]*?[^`])\1(?!`)/g, (_, _ticks, code: string) => `\u0000${codes.push(code.trim()) - 1}\u0000`)
+    .replaceAll(/(`+)([\s\S]*?[^`])\1(?!`)/g, (_, _ticks, code: string) => `${NUL}${codes.push(code.trim()) - 1}${NUL}`)
     .replaceAll(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replaceAll(/\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replaceAll(/\[([^\]]*)\]\[[^\]]*\]/g, "$1")
@@ -136,7 +140,7 @@ export const plainText = (inline: string): string => {
     .replaceAll(/(^|[^\w\\])_(?!\s)(.+?)_(?!\w)/g, "$1$2")
     .replaceAll(/~~(.+?)~~/g, "$1")
     .replaceAll(/\\([\\`*_{}[\]()#+\-.!|~>])/g, "$1")
-    .replaceAll(/\u0000(\d+)\u0000/g, (_, i: string) => codes[Number(i)]!)
+    .replaceAll(PARKED, (_, i: string) => codes[Number(i)]!)
     .replaceAll(/\s+/g, " ")
     .trim()
 }
@@ -248,7 +252,7 @@ export const splitSections = (content: string): SectionBlock[] => {
     if (inCode) return
     const atx = ATX.exec(line)
     if (atx) {
-      starts.push({ index: i, level: atx[1]!.length as 2 | 3, title: atx[2]! })
+      starts.push({ index: i, level: atx[1]!.length === 3 ? 3 : 2, title: atx[2]! })
       return
     }
     const next = lines[i + 1]

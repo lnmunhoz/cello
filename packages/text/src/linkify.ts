@@ -27,7 +27,7 @@ export interface LinkifyOptions {
 
 const ADDRESS = /\bhttps?:\/\/[^\s<>"'`]+/gi
 const TRAILING = new Set([".", ",", ":", ";", "!", "?", "*", "_", "~"])
-const OPENER: Record<string, string> = { ")": "(", "]": "[", "}": "{" }
+const OPENER: ReadonlyMap<string, string> = new Map([[")", "("], ["]", "["], ["}", "{"]])
 
 /** Not after a letter, digit, `_` or `-`; not before one, nor before `-`/`.` and one (`CEL-3-fix`, `CEL-3.md`). */
 const TASK_KEY = /(?<![\w-])[A-Z][A-Z0-9]{1,9}-[1-9][0-9]*(?!\w|[-.]\w)/g
@@ -40,7 +40,7 @@ const trim = (raw: string): string => {
   let url = raw
   for (;;) {
     const last = url.at(-1) ?? ""
-    const opener = OPENER[last]
+    const opener = OPENER.get(last)
     if (TRAILING.has(last) || (opener !== undefined && count(url, last) > count(url, opener))) url = url.slice(0, -1)
     else return url
   }
@@ -116,11 +116,16 @@ export const linksIn = (text: string): string[] => {
 /** "https://github.com/lnmunhoz/cello/pull/12/" → "github.com/lnmunhoz/cello/pull/12" */
 export const shortUrl = (url: string): string => url.replace(/^https?:\/\//, "").replace(/\/$/, "")
 
+export interface UrlParts {
+  readonly host: string
+  readonly rest: string
+}
+
 /**
  * A web address as the host it goes to and the rest ("evil.example", "/?d=x"), for showing the host plainly: the
  * parsed host, so a look-alike name reads as its punycode. Anything but http(s) comes back whole as `host`.
  */
-export const urlParts = (url: string): { readonly host: string; readonly rest: string } => {
+export const urlParts = (url: string): UrlParts => {
   const parsed = URL.parse(url)
   if (parsed === null || (parsed.protocol !== "http:" && parsed.protocol !== "https:") || parsed.host === "") return { host: url, rest: "" }
   const path = parsed.pathname === "/" && !parsed.search && !parsed.hash ? "" : parsed.pathname

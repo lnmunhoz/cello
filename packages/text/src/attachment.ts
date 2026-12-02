@@ -17,37 +17,42 @@ export type FileKind = "image" | "video" | "file"
 
 const TEXT = "text/plain; charset=utf-8"
 
-const TYPES: Record<string, { readonly kind: FileKind; readonly mime: string }> = {
-  png: { kind: "image", mime: "image/png" },
-  jpg: { kind: "image", mime: "image/jpeg" },
-  jpeg: { kind: "image", mime: "image/jpeg" },
-  gif: { kind: "image", mime: "image/gif" },
-  webp: { kind: "image", mime: "image/webp" },
-  avif: { kind: "image", mime: "image/avif" },
-  mp4: { kind: "video", mime: "video/mp4" },
-  m4v: { kind: "video", mime: "video/mp4" },
-  webm: { kind: "video", mime: "video/webm" },
-  mov: { kind: "video", mime: "video/quicktime" },
-  txt: { kind: "file", mime: TEXT },
-  log: { kind: "file", mime: TEXT },
-  out: { kind: "file", mime: TEXT },
-  md: { kind: "file", mime: "text/markdown; charset=utf-8" },
-  csv: { kind: "file", mime: "text/csv; charset=utf-8" },
-  json: { kind: "file", mime: "application/json" },
-  cast: { kind: "file", mime: "application/x-asciicast" },
-  // Plain text, so "Open in new tab" shows the file; the side panel opens a unified diff as a diff view (CEL-173).
-  diff: { kind: "file", mime: TEXT },
-  patch: { kind: "file", mime: TEXT },
+interface FileType {
+  readonly kind: FileKind
+  readonly mime: string
 }
 
+/** What each extension is, by lower-case extension. */
+const TYPES: ReadonlyMap<string, FileType> = new Map([
+  ["png", { kind: "image", mime: "image/png" }],
+  ["jpg", { kind: "image", mime: "image/jpeg" }],
+  ["jpeg", { kind: "image", mime: "image/jpeg" }],
+  ["gif", { kind: "image", mime: "image/gif" }],
+  ["webp", { kind: "image", mime: "image/webp" }],
+  ["avif", { kind: "image", mime: "image/avif" }],
+  ["mp4", { kind: "video", mime: "video/mp4" }],
+  ["m4v", { kind: "video", mime: "video/mp4" }],
+  ["webm", { kind: "video", mime: "video/webm" }],
+  ["mov", { kind: "video", mime: "video/quicktime" }],
+  ["txt", { kind: "file", mime: TEXT }],
+  ["log", { kind: "file", mime: TEXT }],
+  ["out", { kind: "file", mime: TEXT }],
+  ["md", { kind: "file", mime: "text/markdown; charset=utf-8" }],
+  ["csv", { kind: "file", mime: "text/csv; charset=utf-8" }],
+  ["json", { kind: "file", mime: "application/json" }],
+  ["cast", { kind: "file", mime: "application/x-asciicast" }],
+  // Plain text, so "Open in new tab" shows the file; the side panel opens a unified diff as a diff view (CEL-173).
+  ["diff", { kind: "file", mime: TEXT }],
+  ["patch", { kind: "file", mime: TEXT }],
+])
+
 /** The kind and mime type for a file name, or null when the server can't store it. */
-export const classify = (fileName: string): { readonly kind: FileKind; readonly mime: string } | null => {
+export const classify = (fileName: string): FileType | null => {
   const dot = fileName.lastIndexOf(".")
   if (dot <= 0) return null
   const ext = fileName.slice(dot + 1).toLowerCase()
-  // Own keys only: "a.constructor" mustn't find Object.prototype's.
-  return Object.hasOwn(TYPES, ext) ? TYPES[ext]! : null
+  return TYPES.get(ext) ?? null
 }
 
 /** The extensions `classify` accepts, for error messages. */
-export const ACCEPTED = Object.keys(TYPES).join(", ")
+export const ACCEPTED = [...TYPES.keys()].join(", ")
