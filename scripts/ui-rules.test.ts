@@ -58,15 +58,17 @@ const uiComponents = (source: string): ReadonlySet<string> => {
 }
 
 /**
- * The @cello/ui components given a `className` in `source`, as "Button:12". Only the tag's own attributes count:
- * a `className` inside one of its expressions (`render={<a className="…" />}`) belongs to another element.
+ * The @cello/ui components (or only those in `only`) given `attribute` in `source`, as "Button:12". Only the tag's
+ * own attributes count: a `className` inside one of its expressions (`render={<a className="…" />}`) belongs to
+ * another element.
  */
-export const classNamesOnPrimitives = (source: string): ReadonlyArray<string> => {
+export const attributeOnPrimitives = (source: string, attribute: string, only?: ReadonlySet<string>): ReadonlyArray<string> => {
   const found: string[] = []
   const names = uiComponents(source)
   if (names.size === 0) return found
+  const attr = new RegExp(String.raw`^\s+${attribute}\s*=`)
   for (const m of source.matchAll(/<([A-Z]\w*)(?=[\s/>])/g)) {
-    if (!names.has(m[1]!)) continue
+    if (!names.has(m[1]!) || (only && !only.has(m[1]!))) continue
     let depth = 0
     let quote: string | null = null
     for (let i = m.index + m[0].length; i < source.length; i++) {
@@ -78,7 +80,7 @@ export const classNamesOnPrimitives = (source: string): ReadonlyArray<string> =>
       else if (depth > 0) continue
       else if (c === '"' || c === "'") quote = c
       else if (c === ">") break
-      else if (/\s/.test(c) && /^\s+className\s*=/.test(source.slice(i))) {
+      else if (/\s/.test(c) && attr.test(source.slice(i))) {
         found.push(`${m[1]}:${source.slice(0, m.index).split("\n").length}`)
         break
       }
@@ -86,6 +88,9 @@ export const classNamesOnPrimitives = (source: string): ReadonlyArray<string> =>
   }
   return found
 }
+
+/** The @cello/ui components given a `className` in `source`, as "Button:12". */
+export const classNamesOnPrimitives = (source: string): ReadonlyArray<string> => attributeOnPrimitives(source, "className")
 
 describe("classNamesOnPrimitives", () => {
   it("finds a className on a @cello/ui component's own tag, and not on an element inside its props", () => {
@@ -98,11 +103,22 @@ describe("classNamesOnPrimitives", () => {
     ].join("\n")
     expect(classNamesOnPrimitives(source)).toEqual(["Button:2"])
   })
+
+  it("finds another attribute on only the components named", () => {
+    const source = ['import { Button, Chip } from "@cello/ui"', '<Button title="Go" />', '<Chip title="x" />', '<Button tooltip="Go" />'].join("\n")
+    expect(attributeOnPrimitives(source, "title", new Set(["Button"]))).toEqual(["Button:2"])
+  })
 })
 
 describe("the design system's rules, over the web app", () => {
   it("restyles no @cello/ui component with className: pick a variant or size, or add one", () => {
     const found = webFiles.flatMap((file) => classNamesOnPrimitives(read(file)).map((at) => `${file} ${at}`))
+    expect(found).toEqual([])
+  })
+
+  it("gives no Button a native title: use its tooltip", () => {
+    const buttons = new Set(["Button", "ButtonLink"])
+    const found = webFiles.flatMap((file) => attributeOnPrimitives(read(file), "title", buttons).map((at) => `${file} ${at}`))
     expect(found).toEqual([])
   })
 

@@ -4,7 +4,7 @@ import { embedUrl } from "@cello/text/embed"
 import { formatTaskKey } from "@cello/domain/taskKey"
 import { Button, ButtonLink, readWidth, ResizeHandle, widthLimits, withSibling } from "@cello/ui"
 import { useNavigate, useRouter } from "@tanstack/react-router"
-import { useShortcut, useShortcutHint } from "@ui-sdk/react/shortcuts"
+import { useShortcut } from "@ui-sdk/react/shortcuts"
 import {
   ArrowLeftIcon,
   CopyIcon,
@@ -144,11 +144,10 @@ export function PanelBack() {
   const router = useRouter()
   const target = useBackTarget()
   const label = useSideLabel(target)
-  const hint = useShortcutHint(PANEL_BACK_SHORTCUT)
   if (!target) return null
   const name = label ? `Back to ${label}` : "Back"
   return (
-    <Button variant="ghost" size="iconMd" aria-label={name} aria-keyshortcuts={hint.ariaKeyshortcuts} title={`${name} (${hint.text})`} onClick={() => router.history.back()}>
+    <Button variant="ghost" size="iconMd" aria-label={name} tooltip={name} shortcut={PANEL_BACK_SHORTCUT} onClick={() => router.history.back()}>
       <ArrowLeftIcon className="size-4" />
     </Button>
   )
@@ -220,16 +219,16 @@ function Viewer({ item }: { item: ViewerItem }) {
         )}
         {task ? (
           // The task on its own project's board, docked there; ⌘-click on its key does the same in a new tab.
-          <Button variant="ghost" size="iconMd" aria-label="Open in board" title="Open in board" onClick={() => router.history.push(fullPageHref(item.url))}>
+          <Button variant="ghost" size="iconMd" aria-label="Open in board" tooltip="Open in board" onClick={() => router.history.push(fullPageHref(item.url))}>
             <SquareArrowOutUpRightIcon className="size-4" />
           </Button>
         ) : item.kind === "page" ? (
           // The page in the main area, in the board's place; its address has no `?viewer`, so the viewer closes.
-          <Button variant="ghost" size="iconMd" aria-label="Expand to full page" title="Expand to full page" onClick={() => router.history.push(fullPageHref(item.url))}>
+          <Button variant="ghost" size="iconMd" aria-label="Expand to full page" tooltip="Expand to full page" onClick={() => router.history.push(fullPageHref(item.url))}>
             <Maximize2Icon className="size-4" />
           </Button>
         ) : (
-          <ButtonLink href={item.url} variant="ghost" size="iconMd" aria-label="Open in new tab" title="Open in new tab">
+          <ButtonLink href={item.url} variant="ghost" size="iconMd" aria-label="Open in new tab" tooltip="Open in new tab">
             <ExternalLinkIcon className="size-4" />
           </ButtonLink>
         )}
@@ -430,7 +429,7 @@ function TextView({ item }: { item: ViewerItem }) {
           variant="secondary"
           size="sm"
           disabled={file.state !== "shown"}
-          title={clipped ? `Copies the first ${MAX_SHOWN_LABEL}, as shown` : undefined}
+          tooltip={clipped ? `Copies the first ${MAX_SHOWN_LABEL}, as shown` : undefined}
           onClick={() => copyText(shown, clipped ? `Copied the first ${MAX_SHOWN_LABEL}` : "Copied")}
         >
           <CopyIcon aria-hidden className="size-3.5" />

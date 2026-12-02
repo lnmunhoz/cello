@@ -666,7 +666,7 @@ function DesktopChatHome() {
                 variant="ghost"
                 size="icon"
                 aria-label="Show board"
-                title="Show board"
+                tooltip="Show board"
                 onClick={() => setBoardVisible(true)}
               >
                 {chatSide === "left" ? (

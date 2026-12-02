@@ -38,7 +38,7 @@ export function DiffText(props: DiffTextProps) {
           </SegmentedControl>
         ) : null}
         {props.variant === "inline" ? (
-          <Button variant="ghost" size="icon" aria-label="Copy" title="Copy the diff" onClick={() => copyText(props.source, "Copied")}>
+          <Button variant="ghost" size="icon" aria-label="Copy" tooltip="Copy the diff" onClick={() => copyText(props.source, "Copied")}>
             <CopyIcon aria-hidden className="size-3.5" />
           </Button>
         ) : null}

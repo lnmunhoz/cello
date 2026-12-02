@@ -218,17 +218,17 @@ export function ChatPanel({
               onDeleteThread={(sessionId) => chatCommand({ kind: "deleteThread", sessionId })}
               onAllThreads={() => void navigate({ to: "/chat", search: { project: fullProjectKey } })}
             />
-            <Button variant="ghost" size="icon" aria-label="New chat" title="New chat" onClick={() => handleNewChat()}>
+            <Button variant="ghost" size="icon" aria-label="New chat" tooltip="New chat" onClick={() => handleNewChat()}>
               <SquarePenIcon className="size-3.5" />
             </Button>
-            <Button variant="ghost" size="icon" aria-label="Open full" title="Open full" onClick={handleOpenFull}>
+            <Button variant="ghost" size="icon" aria-label="Open full" tooltip="Open full" onClick={handleOpenFull}>
               <Maximize2Icon className="size-3.5" />
             </Button>
             <Button
               variant="ghost"
               size="icon"
               aria-label={`Move chat to the ${otherSide(side)}`}
-              title={`Move chat to the ${otherSide(side)}`}
+              tooltip={`Move chat to the ${otherSide(side)}`}
               data-chat-move-side={otherSide(side)}
               onClick={() => setChatSide(otherSide(side))}
             >
@@ -238,7 +238,7 @@ export function ChatPanel({
         ) : (
           <span className="flex-1" />
         )}
-        <Button variant="ghost" size="icon" aria-label="Close chat" title="Close" onClick={onClose}>
+        <Button variant="ghost" size="icon" aria-label="Close chat" tooltip="Close" onClick={onClose}>
           <XIcon className="size-3.5" />
         </Button>
       </header>

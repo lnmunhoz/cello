@@ -177,7 +177,7 @@ export function ChatComposer({
             size="sm"
             disabled={disabled}
             aria-label={`Approval mode: ${mode.label}. Switch to ${APPROVAL_MODES[mode.next].label}`}
-            title={`${mode.hint} · Shift+Tab to switch`}
+            tooltip={`${mode.hint} · Shift+Tab to switch`}
             data-chat-approval-mode={approvalMode}
             onClick={() => onApprovalModeChange(mode.next)}
           >
@@ -255,11 +255,11 @@ export function ChatComposer({
           <div className="ml-auto flex shrink-0 items-center">
             {running ? (
               // Send's size, in Send's place: the swap doesn't move the toolbar, and a narrow panel keeps it in view.
-              <Button variant="secondary" size="iconMd" aria-label="Stop" title="Stop" onClick={onStop}>
+              <Button variant="secondary" size="iconMd" aria-label="Stop" tooltip="Stop" onClick={onStop}>
                 <span aria-hidden className="size-2.5 rounded-[2px] bg-current" />
               </Button>
             ) : (
-              <Button variant="primary" size="iconMd" aria-label="Send" title="Send" disabled={!canSend} onClick={onSend}>
+              <Button variant="primary" size="iconMd" aria-label="Send" tooltip="Send" disabled={!canSend} onClick={onSend}>
                 <ArrowUpIcon className="size-4" />
               </Button>
             )}

@@ -201,7 +201,7 @@ export function ThreadsMenu({
                             variant="ghost"
                             size="icon"
                             aria-label={`Rename ${thread.title}`}
-                            title="Rename"
+                            tooltip="Rename"
                             onClick={(e) => {
                               e.stopPropagation()
                               startRename(thread.sessionId, thread.title)
@@ -213,7 +213,7 @@ export function ThreadsMenu({
                             variant="ghost"
                             size="icon"
                             aria-label={`Delete ${thread.title}`}
-                            title="Delete"
+                            tooltip="Delete"
                             onClick={(e) => {
                               e.stopPropagation()
                               handleDelete(thread.sessionId)

@@ -65,14 +65,14 @@ function Content({ state }: { state: ImageModalState }) {
           </DialogDescription>
         ) : null}
         <div role="toolbar" aria-label="Zoom" className="ml-2 flex items-center gap-0.5">
-          <Button variant="overlay" size="iconMd" aria-label="Zoom out" title="Zoom out (−)" disabled={zoom.broken || !zoom.zoomed} onClick={() => zoom.button("out")}>
+          <Button variant="overlay" size="iconMd" aria-label="Zoom out" tooltip="Zoom out (−)" disabled={zoom.broken || !zoom.zoomed} onClick={() => zoom.button("out")}>
             <MinusIcon aria-hidden className="size-4" />
           </Button>
           <Button
             variant="overlay"
             size="md"
             aria-label={zoom.zoomed ? "Fit to screen" : "Zoom to 100%"}
-            title={zoom.zoomed ? "Fit to screen (0)" : "Zoom to 100% (double-click)"}
+            tooltip={zoom.zoomed ? "Fit to screen (0)" : "Zoom to 100% (double-click)"}
             aria-pressed={zoom.zoomed}
             disabled={zoom.broken}
             onClick={() => zoom.button("toggle")}
@@ -81,7 +81,7 @@ function Content({ state }: { state: ImageModalState }) {
               {zoom.percent}%
             </span>
           </Button>
-          <Button variant="overlay" size="iconMd" aria-label="Zoom in" title="Zoom in (+)" disabled={zoom.broken} onClick={() => zoom.button("in")}>
+          <Button variant="overlay" size="iconMd" aria-label="Zoom in" tooltip="Zoom in (+)" disabled={zoom.broken} onClick={() => zoom.button("in")}>
             <PlusIcon aria-hidden className="size-4" />
           </Button>
         </div>
@@ -97,7 +97,7 @@ function Content({ state }: { state: ImageModalState }) {
             Open in viewer
           </Button>
         ) : null}
-        <Button variant="overlay" size="iconMd" aria-label="Close" title="Close (Esc)" onClick={() => closeImageModal()}>
+        <Button variant="overlay" size="iconMd" aria-label="Close" tooltip="Close (Esc)" onClick={() => closeImageModal()}>
           <XIcon aria-hidden className="size-4" />
         </Button>
       </header>
@@ -129,7 +129,7 @@ function Step({ side, disabled }: { side: "previous" | "next"; disabled: boolean
         variant="floating"
         size="iconLg"
         aria-label={side === "previous" ? "Previous image" : "Next image"}
-        title={side === "previous" ? "Previous (←)" : "Next (→)"}
+        tooltip={side === "previous" ? "Previous (←)" : "Next (→)"}
         disabled={disabled}
         onClick={() => stepImage(side === "previous" ? -1 : 1)}
       >

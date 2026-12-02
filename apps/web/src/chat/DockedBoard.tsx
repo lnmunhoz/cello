@@ -178,7 +178,7 @@ export function DockedBoard({
             >
               <ArrowUpRightIcon className="size-3.5" />
             </LinkButton>
-            <Button variant="ghost" size="icon" aria-label="Hide board" title="Hide board" onClick={onHide}>
+            <Button variant="ghost" size="icon" aria-label="Hide board" tooltip="Hide board" onClick={onHide}>
               {/* Folds toward the board's own edge: the right one when the chat is on the left. */}
               {chatSide === "left" ? <PanelRightCloseIcon className="size-3.5" /> : <PanelLeftCloseIcon className="size-3.5" />}
             </Button>
@@ -234,7 +234,7 @@ function DockedTaskPane({
           variant="ghost"
           size="iconMd"
           aria-label={`Back to ${projectName}`}
-          title={`Back to ${projectName}`}
+          tooltip={`Back to ${projectName}`}
           onClick={onClose}
         >
           <ArrowLeftIcon className="size-4" />
@@ -256,7 +256,7 @@ function DockedTaskPane({
         >
           <SquareArrowOutUpRightIcon className="size-4" />
         </LinkButton>
-        <Button variant="ghost" size="iconMd" aria-label="Close task" title="Close" onClick={onClose}>
+        <Button variant="ghost" size="iconMd" aria-label="Close task" tooltip="Close" onClick={onClose}>
           <XIcon className="size-4" />
         </Button>
       </header>
@@ -442,7 +442,7 @@ function DockedColumnsBoard({
                       variant="ghost"
                       size="icon"
                       aria-label={`Hide ${status.name}`}
-                      title={`Hide ${status.name}`}
+                      tooltip={`Hide ${status.name}`}
                       onClick={() => onFoldHidden(status.id)}
                     >
                       <XIcon className="size-3" />

@@ -125,7 +125,6 @@ export function TaskPanel({
     const next = viewToggle(full ? "page" : "side")
     void navigate({ to: ".", search: (prev) => ({ ...(next.closeViewer ? withoutViewer(prev) : prev), ...searchForView(next.view) }) })
   }
-  const toggleHint = useShortcutHint(TASK_VIEW_SHORTCUT)
   useShortcut(task ? TASK_VIEW_SHORTCUT : null, toggle, { description: "Expand the task to a full page, or back to the panel" })
   useShortcut(full ? "escape" : null, toggle, { when: () => !viewerOpen, description: "Back to the board with the side panel" })
   const copyHint = useShortcutHint(COPY_KEY_SHORTCUT)
@@ -185,8 +184,8 @@ export function TaskPanel({
               variant="ghost"
               size="iconMd"
               aria-label={full ? "Collapse to side panel" : "Expand to full page"}
-              aria-keyshortcuts={toggleHint.ariaKeyshortcuts}
-              title={`${full ? "Collapse to side panel" : "Expand to full page"} (${toggleHint.text})`}
+              tooltip={full ? "Collapse to side panel" : "Expand to full page"}
+              shortcut={TASK_VIEW_SHORTCUT}
               onClick={toggle}
             >
               {full ? <Minimize2Icon className="size-4" /> : <Maximize2Icon className="size-4" />}

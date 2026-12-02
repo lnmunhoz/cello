@@ -1,5 +1,6 @@
 import { Button as BaseButton } from "@ui-sdk/react/button"
-import type { ComponentProps } from "react"
+import type { ComponentProps, ReactElement, ReactNode } from "react"
+import { Tooltip, TooltipContent, TooltipShortcut, TooltipTrigger } from "./Tooltip.tsx"
 import { variants, type VariantProps } from "./variants.ts"
 
 /** The button look, for an app wrapper that renders some other element as a button (a router link). */
@@ -50,16 +51,40 @@ export const buttonLook = variants(
   { variant: "secondary", size: "md" },
 )
 
-export type ButtonProps = Omit<ComponentProps<typeof BaseButton>, "className" | "style"> & VariantProps<typeof buttonLook>
-
-/** Any clickable action that isn't a link: toolbar icons, form submits, menu-like rows, prompts. */
-export function Button({ variant, size, type = "button", ...props }: ButtonProps) {
-  return <BaseButton type={type} {...props} className={buttonLook({ variant, size })} />
+interface TooltipProps {
+  /** Names or explains it on hover and keyboard focus; a native `title` is the old way. */
+  readonly tooltip?: ReactNode
+  /** The keys of its action, like "mod+shift+c": shown in the tooltip and announced (`aria-keyshortcuts`). It binds nothing. */
+  readonly shortcut?: string
 }
 
-export type ButtonLinkProps = Omit<ComponentProps<"a">, "className" | "style"> & VariantProps<typeof buttonLook>
+// The aria-label stays the name; the tooltip describes the button (Chromium drops a description equal to the name).
+const withTooltip = (control: ReactElement, { tooltip, shortcut }: TooltipProps) =>
+  tooltip ? (
+    <Tooltip shortcut={shortcut}>
+      <TooltipTrigger render={control} />
+      <TooltipContent side="bottom">
+        {tooltip}
+        {shortcut ? <TooltipShortcut /> : null}
+      </TooltipContent>
+    </Tooltip>
+  ) : (
+    control
+  )
+
+export type ButtonProps = Omit<ComponentProps<typeof BaseButton>, "className" | "style" | "title"> & VariantProps<typeof buttonLook> & TooltipProps
+
+/**
+ * Any clickable action that isn't a link: toolbar icons, form submits, menu-like rows, prompts. `tooltip` names it
+ * on hover; as another part's `render` (a MenuTrigger's), wrap that part in a Tooltip instead.
+ */
+export function Button({ variant, size, type = "button", tooltip, shortcut, ...props }: ButtonProps) {
+  return withTooltip(<BaseButton type={type} {...props} className={buttonLook({ variant, size })} />, { tooltip, shortcut })
+}
+
+export type ButtonLinkProps = Omit<ComponentProps<"a">, "className" | "style" | "title"> & VariantProps<typeof buttonLook> & TooltipProps
 
 /** A link that looks like a button: for evidence and other things that open in a new tab. */
-export function ButtonLink({ variant, size, ...props }: ButtonLinkProps) {
-  return <a target="_blank" rel="noreferrer" {...props} className={buttonLook({ variant, size })} />
+export function ButtonLink({ variant, size, tooltip, shortcut, ...props }: ButtonLinkProps) {
+  return withTooltip(<a target="_blank" rel="noreferrer" {...props} className={buttonLook({ variant, size })} />, { tooltip, shortcut })
 }
