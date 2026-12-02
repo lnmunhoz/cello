@@ -1,4 +1,3 @@
-import { projectByKey } from "@cello/client/sync/selectors"
 import { Outlet, useLocation, useMatch, useNavigate, useParams, useRouter, useSearch } from "@tanstack/react-router"
 import { useShortcut } from "@ui-sdk/react/shortcuts"
 import { createContext, useEffect, useState } from "react"
@@ -8,7 +7,7 @@ import { NoticeStack } from "../components/ui/NoticeBar.tsx"
 import { useStoredWidth } from "../components/ui/ResizeHandle.tsx"
 import { Toaster } from "../components/ui/Toast.tsx"
 import { isEmbed } from "../lib/embed.ts"
-import { useBoard, useMediaQuery, useWorkspaceId } from "../lib/hooks.ts"
+import { useMediaQuery, useProjectKeys, useWorkspaceId } from "../lib/hooks.ts"
 import { readStored, writeStored } from "../lib/storage.ts"
 import { useElementWidth } from "../lib/useElementWidth.ts"
 import { NewProjectDialog } from "../project/NewProjectDialog.tsx"
@@ -82,9 +81,10 @@ export function AppShell() {
     setChatOpen(next)
   }
   // Only on a project that's there: while the board loads, or for a key with no project, ProjectLayout shows no panel.
-  const board = useBoard()
-  const routeProject = board && routeProjectKey !== null ? projectByKey(board, routeProjectKey) : undefined
-  const showChat = hasChat && chatOpen && routeProject !== undefined
+  // The keys, not the board: the shell re-renders when a project comes or goes, not on every change to a task.
+  const projectKeys = useProjectKeys()
+  const routeProjectThere = routeProjectKey !== null && (projectKeys?.split(" ").includes(routeProjectKey.toUpperCase()) ?? false)
+  const showChat = hasChat && chatOpen && routeProjectThere
   // Collapse an expanded sidebar to its icon rail when narrow, in a centered chat thread beside the board, or when
   // both the chat panel and another right panel (viewer or docked task) would squeeze the board under 360px.
   const narrow = useMediaQuery(`(max-width: ${NARROW_WIDTH - 1}px)`)
