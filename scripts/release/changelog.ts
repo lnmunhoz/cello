@@ -115,7 +115,9 @@ export const CHANGELOG_HEADER = [
 ].join("\n")
 
 // A release's heading in CHANGELOG.md: `## [0.3.1](…compare…) (date)` or, for the first, `## 0.3.0 (date)`.
-const sectionHeading = (version: string) => new RegExp(`^## \\[?${version.replaceAll(".", String.raw`\.`)}[\\] ].*$`, "m")
+/** The version as literal text in a pattern: it comes from the command line. */
+const literal = (text: string) => text.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`)
+const sectionHeading = (version: string) => new RegExp(`^## \\[?${literal(version)}[\\] ].*$`, "m")
 
 /** CHANGELOG.md with `section` added above the earlier releases; refuses a version it already has. */
 export const prependSection = (existing: string | null, section: string, version: string): string => {
