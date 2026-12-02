@@ -2,7 +2,7 @@
 // name resolved. Nothing is written. A name that matches nothing, a key that isn't there, or a change the board
 // would refuse fails here, and the call is refused with that sentence instead of a card. The preview also gives the
 // input the card stands for: a label the task already has is dropped, and a create names the project it showed.
-import type { ApprovalRequested } from "@cello/domain/chat"
+import type { BoardApproval } from "@cello/domain/chat"
 import { closedMilestoneReason } from "@cello/domain/milestone"
 import { nameOf, PRIORITY_LABELS } from "@cello/domain/names"
 import { defaultStatus } from "@cello/domain/status"
@@ -18,7 +18,7 @@ import type { WriteTool } from "./policy.ts"
 import { cut, projectRef, ToolProblem } from "./tools.ts"
 import type { WriteInput } from "./writeTools.ts"
 
-type Row = ApprovalRequested["rows"][number]
+type Row = BoardApproval["rows"][number]
 type Change = Row["changes"][number]
 
 export interface Preview<T extends WriteTool = WriteTool> {

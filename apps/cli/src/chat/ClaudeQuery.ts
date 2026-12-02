@@ -5,12 +5,19 @@ import type { Options, Query, SDKMessage, SDKSessionInfo, SDKUserMessage, Sessio
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
+import type { ServerConfig } from "./mcpServers.ts"
 import type { ChatTool } from "./tools.ts"
 
 export type { CanUseTool, Options, SDKMessage, SDKSessionInfo, SDKUserMessage, SessionMessage } from "@anthropic-ai/claude-agent-sdk"
 
-/** `query()`'s options, with the in-process tools in place of `mcpServers`: the live layer serves them as `cello`. */
-export type QueryOptions = Omit<Options, "mcpServers"> & { readonly celloTools: ReadonlyArray<ChatTool> }
+/**
+ * `query()`'s options, with the in-process tools and the user's servers in place of `mcpServers`: the live layer
+ * serves the tools as `cello`, after the user's servers, so none of theirs can take that name.
+ */
+export type QueryOptions = Omit<Options, "mcpServers"> & {
+  readonly celloTools: ReadonlyArray<ChatTool>
+  readonly userServers: Readonly<Record<string, ServerConfig>>
+}
 
 /**
  * A running query: its messages, and the controls chat uses. `setModel` and `applyFlagSettings` (its `effortLevel`)
@@ -31,12 +38,14 @@ export class ClaudeQuery extends Context.Service<ClaudeQuery, {
     ClaudeQuery,
     Effect.map(Effect.promise(() => import("@anthropic-ai/claude-agent-sdk")), (sdk) =>
       ClaudeQuery.of({
-        query: (prompt, { celloTools, ...options }) =>
+        query: (prompt, { celloTools, userServers, ...options }) =>
           sdk.query({
             prompt,
             options: {
               ...options,
+              // mcpServersDelivery stays at its default, `initialize`: their env and headers go over stdin, not argv.
               mcpServers: {
+                ...userServers,
                 cello: {
                   ...sdk.createSdkMcpServer({
                     name: "cello",

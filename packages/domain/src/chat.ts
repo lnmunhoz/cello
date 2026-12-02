@@ -38,6 +38,30 @@ export const isChatEffort = Schema.is(ChatEffort)
 export const DEFAULT_MODEL: ChatModel = "sonnet"
 export const DEFAULT_EFFORT: ChatEffort = "low"
 
+/** Custom instructions' longest text (CEL-241): they go into every query's system prompt. */
+export const MAX_INSTRUCTIONS = 8_000
+/** How many MCP servers chat may load (CEL-241). */
+export const MAX_MCP_SERVERS = 50
+
+/** An MCP server's name as Claude Code's config may hold it: a name from the panel never names anything else. */
+const ServerName = Schema.String.check(Schema.isBetweenLength(1, 100))
+
+/**
+ * An MCP server from the user's Claude Code config (CEL-241), as the panel may see it: its name, how it connects,
+ * and only the command's name or the URL's host. Never its arguments, env or headers, which can hold secrets.
+ * `transport` null: a type chat can't load. `status`: `off` not switched on; `waiting` switched on, no chat has
+ * started since; `connected`, `failed`, `needs-auth`, `pending` as Claude Code reports it; `unsupported` a type
+ * or a name chat can't load; `reserved` named `cello`, which is Cello's own; `missing` switched on but gone from
+ * the config; `outdated` switched on, but the Claude Code found is too old to load it.
+ */
+export const McpServerInfo = Schema.Struct({
+  name: Schema.String,
+  transport: Schema.NullOr(Schema.Literals(["stdio", "http", "sse"])),
+  summary: Schema.String,
+  status: Schema.Literals(["off", "waiting", "connected", "failed", "needs-auth", "pending", "unsupported", "reserved", "missing", "outdated"]),
+})
+export type McpServerInfo = typeof McpServerInfo.Type
+
 export const ChatCommand = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("status") }),
   Schema.Struct({
@@ -69,6 +93,15 @@ export const ChatCommand = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("setApprovalMode"), mode: ApprovalMode }),
   /** From the next message on; a reply already running keeps its model. ChatHost saves it. */
   Schema.Struct({ kind: Schema.Literal("setModel"), model: ChatModel, effort: ChatEffort }),
+  /** Added after Cello's own prompt, from the next message on (CEL-241). ChatHost saves it. Empty: none. */
+  Schema.Struct({ kind: Schema.Literal("setInstructions"), text: Schema.String.check(Schema.isMaxLength(MAX_INSTRUCTIONS)) }),
+  /**
+   * The MCP servers switched on, by name, from the next message on (CEL-241). ChatHost saves it. Only names: the
+   * child loads each from the user's Claude Code config, so no command can hand it a command line, URL or header.
+   */
+  Schema.Struct({ kind: Schema.Literal("setMcpServers"), names: Schema.Array(ServerName).check(Schema.isMaxLength(MAX_MCP_SERVERS)) }),
+  /** Reads the Claude Code config again and says what it found (an `mcpServers` event). */
+  Schema.Struct({ kind: Schema.Literal("refreshMcpServers") }),
 ])
 export type ChatCommand = typeof ChatCommand.Type
 
@@ -86,11 +119,13 @@ export const CARD_CANCELLED = "Cancelled by Lucas; ask how to narrow it."
 export const CARD_CLOSED = "The card closed before Lucas decided (chat stopped or moved on). Ask again if it's still wanted."
 /** A write's result when its handler ran with no approval recorded for it. */
 export const NOT_APPROVED = "This change wasn't approved."
+/** A call to one of the user's MCP servers that Lucas denied on its card (CEL-241). */
+export const EXTERNAL_DENIED = "Denied by Lucas. Don't call it again; ask what he wants instead."
 
 /** Whether a failed write's text is one of the denials above: not an error to show, since its card already says how it ended. */
 export const isWriteDenial = (text: string): boolean => {
   const trimmed = text.trim()
-  return trimmed === CARD_CANCELLED || trimmed === CARD_CLOSED || trimmed === NOT_APPROVED
+  return trimmed === CARD_CANCELLED || trimmed === CARD_CLOSED || trimmed === NOT_APPROVED || trimmed === EXTERNAL_DENIED
 }
 
 /**
@@ -115,7 +150,10 @@ export const ChatItem = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("user"), text: Schema.String }),
   /** `id`: the model's message, so streamed text lands in its own row. */
   Schema.Struct({ kind: Schema.Literal("assistant"), id: Schema.String, text: Schema.String }),
-  /** `ok`: null while it runs; false when it failed or its reply ended first. */
+  /**
+   * `ok`: null while it runs; false when it failed or its reply ended first. `server`: a call to one of the user's
+   * MCP servers (CEL-241), `tool` its tool's name there; its summary is untrusted text, shown as plain text.
+   */
   Schema.Struct({
     kind: Schema.Literal("tool"),
     toolUseId: Schema.String,
@@ -123,9 +161,16 @@ export const ChatItem = Schema.Union([
     summary: Schema.String,
     ok: Schema.NullOr(Schema.Boolean),
     items: Schema.NullOr(ItemResult),
+    server: Schema.optionalKey(Schema.String),
   }),
-  /** `auto`: applied without asking (approval mode `auto`). */
-  Schema.Struct({ kind: Schema.Literal("card"), title: Schema.String, outcome: Schema.Literals(["approved", "cancelled", "closed"]), auto: Schema.optionalKey(Schema.Boolean) }),
+  /** `auto`: applied without asking (approval mode `auto`). `external`: a call to one of the user's MCP servers. */
+  Schema.Struct({
+    kind: Schema.Literal("card"),
+    title: Schema.String,
+    outcome: Schema.Literals(["approved", "cancelled", "closed"]),
+    auto: Schema.optionalKey(Schema.Boolean),
+    external: Schema.optionalKey(Schema.Boolean),
+  }),
 ])
 export type ChatItem = typeof ChatItem.Type
 
@@ -140,7 +185,7 @@ export type ChatItem = typeof ChatItem.Type
  * `decide` answers with the `index`es left checked. `auto`: approval mode `auto` applied it with every row, no
  * decision asked; its `approvalResolved` follows at once, and the tool row shows how it went.
  */
-export const ApprovalRequested = Schema.Struct({
+export const BoardApproval = Schema.Struct({
   kind: Schema.Literal("approvalRequested"),
   requestId: Schema.String,
   toolUseId: Schema.String,
@@ -160,7 +205,35 @@ export const ApprovalRequested = Schema.Struct({
     })),
   })),
 })
+export type BoardApproval = typeof BoardApproval.Type
+
+/** How much of an external call's input a card shows. */
+export const MAX_CARD_INPUT = 4_000
+
+/**
+ * A call to one of the user's MCP servers waiting for approval (CEL-241): its server, its tool, the SDK's label for
+ * it when there is one, and its input as formatted JSON, cut to MAX_CARD_INPUT (`truncated`). All of it is
+ * untrusted text: the card shows it as text. It has no rows and is never approved by approval mode `auto`.
+ */
+export const ExternalApproval = Schema.Struct({
+  kind: Schema.Literal("approvalRequested"),
+  requestId: Schema.String,
+  toolUseId: Schema.String,
+  /** "mcpproxy · call_tool_write". */
+  title: Schema.String,
+  server: Schema.String,
+  tool: Schema.String,
+  label: Schema.NullOr(Schema.String),
+  input: Schema.String,
+  truncated: Schema.Boolean,
+})
+export type ExternalApproval = typeof ExternalApproval.Type
+
+export const ApprovalRequested = Schema.Union([BoardApproval, ExternalApproval])
 export type ApprovalRequested = typeof ApprovalRequested.Type
+
+/** Whether a card is for a call to one of the user's MCP servers. */
+export const isExternalApproval = (card: ApprovalRequested): card is ExternalApproval => "server" in card
 
 /** `claude`: the one found, when one was. */
 const StatusInfo = {
@@ -190,6 +263,12 @@ export const ChatState = Schema.Struct({
   approvalMode: ApprovalMode,
   model: ChatModel,
   effort: ChatEffort,
+  /** Custom instructions, empty for none (CEL-241). */
+  instructions: Schema.String,
+  /** The MCP servers switched on, by name (CEL-241). */
+  mcpServers: Schema.Array(Schema.String),
+  /** The servers in the user's Claude Code config with each one's status; null until the child has read it. */
+  servers: Schema.NullOr(Schema.Array(McpServerInfo)),
   /** The last turn's failure, until the next message. */
   error: Schema.NullOr(Schema.Struct(ChatError)),
 })
@@ -205,7 +284,8 @@ export const ChatEvent = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("threadOpened"), sessionId: Schema.String, mode: ThreadMode, items: Schema.Array(ChatItem) }),
   Schema.Struct({ kind: Schema.Literal("userMessage"), id: Schema.String, text: Schema.String }),
   Schema.Struct({ kind: Schema.Literal("delta"), messageId: Schema.String, text: Schema.String }),
-  Schema.Struct({ kind: Schema.Literal("toolStarted"), toolUseId: Schema.String, tool: Schema.String, summary: Schema.String }),
+  /** `server`: a call to one of the user's MCP servers. */
+  Schema.Struct({ kind: Schema.Literal("toolStarted"), toolUseId: Schema.String, tool: Schema.String, summary: Schema.String, server: Schema.optionalKey(Schema.String) }),
   Schema.Struct({
     kind: Schema.Literal("toolFinished"),
     toolUseId: Schema.String,
@@ -215,7 +295,8 @@ export const ChatEvent = Schema.Union([
     committed: Schema.Array(Schema.String),
     items: Schema.NullOr(ItemResult),
   }),
-  ApprovalRequested,
+  BoardApproval,
+  ExternalApproval,
   Schema.Struct({
     kind: Schema.Literal("approvalResolved"),
     requestId: Schema.String,
@@ -224,6 +305,11 @@ export const ChatEvent = Schema.Union([
   }),
   Schema.Struct({ kind: Schema.Literal("approvalModeChanged"), mode: ApprovalMode }),
   Schema.Struct({ kind: Schema.Literal("modelChanged"), model: ChatModel, effort: ChatEffort }),
+  /** ChatHost's own, like the two above (CEL-241). */
+  Schema.Struct({ kind: Schema.Literal("instructionsChanged"), text: Schema.String }),
+  Schema.Struct({ kind: Schema.Literal("mcpServersChanged"), names: Schema.Array(Schema.String) }),
+  /** The child's: the servers in the user's Claude Code config, at its start, after a refresh and once a chat connects. */
+  Schema.Struct({ kind: Schema.Literal("mcpServers"), servers: Schema.Array(McpServerInfo) }),
   Schema.Struct({ kind: Schema.Literal("turnEnded"), reason: Schema.Literals(["done", "stopped", "max-turns", "error"]) }),
   Schema.Struct({ kind: Schema.Literal("error"), ...ChatError }),
 ])
@@ -249,6 +335,9 @@ export const initialChatState: ChatState = {
   approvalMode: "ask",
   model: DEFAULT_MODEL,
   effort: DEFAULT_EFFORT,
+  instructions: "",
+  mcpServers: [],
+  servers: null,
   error: null,
 }
 
@@ -262,11 +351,19 @@ export const withChatDefaults = (state: ChatState): ChatState => ({
   approvalMode: isApprovalMode(state.approvalMode) ? state.approvalMode : initialChatState.approvalMode,
   model: isChatModel(state.model) ? state.model : DEFAULT_MODEL,
   effort: isChatEffort(state.effort) ? state.effort : DEFAULT_EFFORT,
+  // An app older than CEL-241 sends none of these.
+  instructions: typeof state.instructions === "string" ? state.instructions : "",
+  mcpServers: Array.isArray(state.mcpServers) ? state.mcpServers : [],
+  servers: Array.isArray(state.servers) ? state.servers : null,
 })
 
 /** An open card resolves as "closed": a thread switch, the child's exit, the end of a turn. */
 const closeCard = (state: ChatState): ChatState =>
-  state.openCard === null ? state : { ...state, openCard: null, items: [...state.items, { kind: "card", title: state.openCard.title, outcome: "closed" }] }
+  state.openCard === null ? state : { ...state, openCard: null, items: [...state.items, cardItem(state.openCard, "closed")] }
+
+/** A decided card's line. */
+const cardItem = (card: ApprovalRequested, outcome: Extract<ChatItem, { kind: "card" }>["outcome"]): ChatItem =>
+  ({ kind: "card", title: card.title, outcome, ...(isExternalApproval(card) ? { external: true } : {}) })
 
 /** The reply is over, however it ended: its card closes and a tool that never finished reads as not done. */
 const endReply = (state: ChatState): ChatState => {
@@ -294,9 +391,11 @@ export const applyChatEvent = (state: ChatState, event: ChatEvent): ChatState =>
         ? { ...state, items: [...state.items.slice(0, -1), { ...last, text: last.text + event.text }] }
         : { ...state, items: [...state.items, { kind: "assistant", id: event.messageId, text: event.text }] }
     }
-    case "toolStarted":
+    case "toolStarted": {
       if (state.items.some((item) => item.kind === "tool" && item.toolUseId === event.toolUseId)) return state
-      return { ...state, items: [...state.items, { kind: "tool", toolUseId: event.toolUseId, tool: event.tool, summary: event.summary, ok: null, items: null }] }
+      const server = event.server === undefined ? {} : { server: event.server }
+      return { ...state, items: [...state.items, { kind: "tool", toolUseId: event.toolUseId, tool: event.tool, summary: event.summary, ok: null, items: null, ...server }] }
+    }
     case "toolFinished":
       return {
         ...state,
@@ -306,16 +405,22 @@ export const applyChatEvent = (state: ChatState, event: ChatEvent): ChatState =>
       }
     case "approvalRequested":
       // An auto card was approved already: only its line shows, and a card waiting for a decision stays open.
-      if (event.auto) return { ...state, items: [...state.items, { kind: "card", title: event.title, outcome: "approved", auto: true }] }
+      if (!isExternalApproval(event) && event.auto) return { ...state, items: [...state.items, { kind: "card", title: event.title, outcome: "approved", auto: true }] }
       return { ...closeCard(state), openCard: event }
     case "approvalResolved":
       return state.openCard?.requestId !== event.requestId
         ? state
-        : { ...state, openCard: null, items: [...state.items, { kind: "card", title: state.openCard.title, outcome: event.outcome }] }
+        : { ...state, openCard: null, items: [...state.items, cardItem(state.openCard, event.outcome)] }
     case "approvalModeChanged":
       return { ...state, approvalMode: event.mode }
     case "modelChanged":
       return { ...state, model: event.model, effort: event.effort }
+    case "instructionsChanged":
+      return { ...state, instructions: event.text }
+    case "mcpServersChanged":
+      return { ...state, mcpServers: event.names }
+    case "mcpServers":
+      return { ...state, servers: event.servers }
     case "turnEnded":
       return endReply(state)
     // Only turnEnded and the child's exit end a reply: an error alone (a refused second Send) leaves it running.

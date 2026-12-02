@@ -165,6 +165,18 @@ export const startSummary = (tool: string, raw: unknown): string => {
   return tool
 }
 
+/**
+ * A tool call's name as claude sends it, `mcp__<server>__<tool>`: `server` null for Cello's own. Names chat loads
+ * hold no `__` (mcpServers.ts), so the first one ends the server's.
+ */
+export const splitToolName = (name: string): { readonly server: string | null; readonly tool: string } => {
+  const match = /^mcp__(.+?)__(.+)$/.exec(name)
+  return match === null || match[1] === "cello" ? { server: null, tool: name.replace(/^mcp__cello__/, "") } : { server: match[1]!, tool: match[2]! }
+}
+
+/** A call to one of the user's servers, on one line: its input as JSON, cut. Untrusted text, shown as text. */
+export const externalSummary = (input: unknown): string => cut((JSON.stringify(input) ?? "").replaceAll(/\s+/g, " "), 120)
+
 /** `input[name]` of a value not yet checked, when it's a string. */
 export const stringField = (input: unknown, name: string): string | undefined => {
   const value = Predicate.hasProperty(input, name) ? input[name] : undefined

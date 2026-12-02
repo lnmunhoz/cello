@@ -1,0 +1,92 @@
+import { describe, expect, it } from "vitest"
+import { chosenServers, claudeConfigFile, readServers, serverList } from "./mcpServers.ts"
+
+const SECRET = "sk-fake-secret-1234"
+
+const file = (mcpServers: unknown) => () => JSON.stringify({ numStartups: 3, projects: {}, mcpServers })
+
+const CONFIG = {
+  proxy: { type: "http", url: `https://mcp.example.com:8443/mcp?key=${SECRET}`, headers: { Authorization: `Bearer ${SECRET}` }, oauth: { clientId: "x" } },
+  local: { command: "/usr/local/bin/my-server", args: ["--token", SECRET], env: { API_KEY: SECRET } },
+  events: { type: "sse", url: "https://events.example.org/sse" },
+  typed: { type: "stdio", command: "npx", args: ["-y", "pkg"] },
+  future: { type: "websocket", url: "wss://x.example" },
+  broken: { type: "http" },
+  "bad name": { command: "x" },
+  "a__b": { command: "x" },
+  Cello: { command: "x" },
+}
+
+describe("readServers: the user-scope MCP servers in Claude Code's config (CEL-241)", () => {
+  it("reads stdio, http and sse servers, in the config's order, with only the command's name or the URL's host", () => {
+    const found = readServers({ HOME: "/home/me" }, file(CONFIG))
+    expect(found.map(({ name, transport, summary, problem }) => ({ name, transport, summary, problem }))).toEqual([
+      { name: "proxy", transport: "http", summary: "mcp.example.com:8443", problem: null },
+      { name: "local", transport: "stdio", summary: "my-server", problem: null },
+      { name: "events", transport: "sse", summary: "events.example.org", problem: null },
+      { name: "typed", transport: "stdio", summary: "npx", problem: null },
+      { name: "future", transport: null, summary: "", problem: "unsupported" },
+      { name: "broken", transport: null, summary: "", problem: "unsupported" },
+      { name: "bad name", transport: null, summary: "", problem: "unsupported" },
+      { name: "a__b", transport: null, summary: "", problem: "unsupported" },
+      { name: "Cello", transport: null, summary: "", problem: "reserved" },
+    ])
+  })
+
+  it("keeps the fields chat loads and drops the rest", () => {
+    const found = readServers({ HOME: "/home/me" }, file(CONFIG))
+    expect(found.find((s) => s.name === "proxy")!.config).toEqual({ type: "http", url: CONFIG.proxy.url, headers: CONFIG.proxy.headers, alwaysLoad: true })
+    expect(found.find((s) => s.name === "local")!.config).toEqual({ type: "stdio", command: CONFIG.local.command, args: CONFIG.local.args, env: CONFIG.local.env, alwaysLoad: true })
+    expect(found.find((s) => s.name === "future")!.config).toBeNull()
+  })
+
+  it("puts no secret in what the panel sees", () => {
+    const found = readServers({ HOME: "/home/me" }, file(CONFIG))
+    const list = serverList(found, found.map((s) => s.name), new Map())
+    expect(JSON.stringify(list)).not.toContain(SECRET)
+    expect(JSON.stringify(list)).not.toContain("--token")
+  })
+
+  it("a missing file, malformed JSON, or a config with no servers has none", () => {
+    expect(readServers({ HOME: "/home/me" }, () => {
+      throw Object.assign(new Error("no file"), { code: "ENOENT" })
+    })).toEqual([])
+    expect(readServers({ HOME: "/home/me" }, () => "{not json")).toEqual([])
+    expect(readServers({ HOME: "/home/me" }, () => JSON.stringify({ projects: {} }))).toEqual([])
+    expect(readServers({ HOME: "/home/me" }, () => JSON.stringify({ mcpServers: [1, 2] }))).toEqual([])
+    expect(readServers({}, file(CONFIG))).toEqual([])
+  })
+
+  it("lives in $CLAUDE_CONFIG_DIR when it is set, else in the home folder", () => {
+    expect(claudeConfigFile({ HOME: "/home/me" })).toBe("/home/me/.claude.json")
+    expect(claudeConfigFile({ HOME: "/home/me", CLAUDE_CONFIG_DIR: "/cfg" })).toBe("/cfg/.claude.json")
+    expect(claudeConfigFile({})).toBeNull()
+  })
+})
+
+describe("chosenServers: what a query loads", () => {
+  const found = readServers({ HOME: "/home/me" }, file(CONFIG))
+
+  it("only the names switched on that the config has and chat can load; never one named cello", () => {
+    expect(Object.keys(chosenServers(found, ["local", "events", "nope", "future", "Cello", "cello"]))).toEqual(["local", "events"])
+    expect(chosenServers(found, [])).toEqual({})
+  })
+})
+
+describe("serverList: what Settings shows", () => {
+  const found = readServers({ HOME: "/home/me" }, file({ proxy: CONFIG.proxy, local: CONFIG.local, future: CONFIG.future }))
+
+  it("off, waiting until a chat starts, then as Claude Code reported it; a saved name the config lost is missing", () => {
+    expect(serverList(found, ["local", "gone"], new Map([["local", "failed"]]))).toEqual([
+      { name: "proxy", transport: "http", summary: "mcp.example.com:8443", status: "off" },
+      { name: "local", transport: "stdio", summary: "my-server", status: "failed" },
+      { name: "future", transport: null, summary: "", status: "unsupported" },
+      { name: "gone", transport: null, summary: "", status: "missing" },
+    ])
+    expect(serverList(found, ["proxy"], new Map())[0]!.status).toBe("waiting")
+  })
+
+  it("with a Claude Code too old to load them, the ones switched on say so", () => {
+    expect(serverList(found, ["proxy"], new Map(), true)[0]!.status).toBe("outdated")
+  })
+})

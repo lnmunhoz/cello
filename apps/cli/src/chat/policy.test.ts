@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { approvalBook, appliesAtOnce, type CardAnswer, cardQueue, toolPolicy } from "./policy.ts"
+import { approvalBook, appliesAtOnce, type CardAnswer, cardQueue, runsAtOnce, toolPolicy } from "./policy.ts"
 
 describe("toolPolicy", () => {
   const cello = { name: "cello", source: "sdk" }
@@ -270,5 +270,87 @@ describe("cardQueue", () => {
     queue.closeAll()
     expect(await answers).toEqual([{ outcome: "closed" }, { outcome: "closed" }])
     expect(events.map((e) => e.title ?? `${e.kind}:${e.outcome}`)).toEqual(["one", "approvalResolved:closed"])
+  })
+})
+
+describe("the user's MCP servers (CEL-241)", () => {
+  const proxy = { name: "mcpproxy", source: "dynamic" }
+
+  it("a tool of a server the query loaded goes to runsAtOnce, with the tool's own name", () => {
+    expect(toolPolicy("mcp__mcpproxy__call_tool_read", proxy, ["mcpproxy"])).toEqual({ behavior: "external", server: "mcpproxy", tool: "call_tool_read" })
+  })
+
+  it("denies a server that wasn't switched on, one of another scope with a chosen name, and a tool name that isn't its own", () => {
+    expect(toolPolicy("mcp__mcpproxy__call_tool_read", proxy, [])).toMatchObject({ behavior: "deny" })
+    expect(toolPolicy("mcp__other__x", { name: "other", source: "dynamic" }, ["mcpproxy"])).toMatchObject({ behavior: "deny" })
+    expect(toolPolicy("mcp__mcpproxy__x", { name: "mcpproxy", source: "user" }, ["mcpproxy"])).toMatchObject({ behavior: "deny" })
+    expect(toolPolicy("mcp__mcpproxy__x", { name: "mcpproxy", source: "managed" }, ["mcpproxy"])).toMatchObject({ behavior: "deny" })
+    expect(toolPolicy("mcp__cello__task_archive", proxy, ["mcpproxy"])).toMatchObject({ behavior: "deny" })
+  })
+
+  it("a server of the user's named cello never passes for Cello's own", () => {
+    expect(toolPolicy("mcp__cello__task_list", { name: "cello", source: "dynamic" }, ["cello"])).toMatchObject({ behavior: "external" })
+    expect(toolPolicy("mcp__cello__task_list", { name: "cello", source: "dynamic" }, [])).toMatchObject({ behavior: "deny" })
+  })
+
+  it("runsAtOnce: only a tool that says it only reads, and not that it destroys", () => {
+    const table: Array<[Parameters<typeof runsAtOnce>[0], boolean]> = [
+      [{ readOnly: true }, true],
+      [{ readOnly: true, openWorld: true }, true],
+      [{ readOnly: true, destructive: true }, false],
+      [{ readOnly: false }, false],
+      [{ destructive: true }, false],
+      [{ openWorld: true }, false],
+      [{}, false],
+      [undefined, false],
+    ]
+    for (const [annotations, expected] of table) expect(runsAtOnce(annotations), JSON.stringify(annotations)).toBe(expected)
+  })
+})
+
+describe("cardQueue: a call to one of the user's servers (CEL-241)", () => {
+  const external = { toolUseId: "tu9", title: "mcpproxy · call_tool_write", server: "mcpproxy", tool: "call_tool_write", label: null, input: "{}", truncated: false }
+  const board = { toolUseId: "b", title: "board", verb: "Move", rows: [{ index: 0, key: "CEL-1", title: "T", changes: [] }] }
+  const setup = () => {
+    const events: Array<Record<string, unknown>> = []
+    const queue = cardQueue((e) => void events.push(e))
+    return { events, queue }
+  }
+
+  it("shows its card and waits for a decision; there is no mode to pass", async () => {
+    const { events, queue } = setup()
+    const answer = queue.askExternal(external, new AbortController().signal)
+    await Promise.resolve()
+    expect(events).toEqual([{ kind: "approvalRequested", requestId: expect.any(String), ...external }])
+    expect(events[0]).not.toHaveProperty("auto")
+    queue.decide(events[0]!.requestId as string, true, undefined)
+    expect(await answer).toEqual({ outcome: "approved", kept: [] })
+  })
+
+  it("in auto mode, behind an auto board card, it still waits; deny is a cancel", async () => {
+    const { events, queue } = setup()
+    const auto = queue.ask(async () => ({ card: board }), new AbortController().signal, () => true)
+    const answer = queue.askExternal(external, new AbortController().signal)
+    expect(await auto).toMatchObject({ outcome: "approved" })
+    queue.written()
+    await Promise.resolve()
+    const card = events.filter((e) => e.kind === "approvalRequested").at(-1)!
+    expect(card).toMatchObject({ server: "mcpproxy" })
+    expect(card).not.toHaveProperty("auto")
+    queue.decide(card.requestId as string, false, undefined)
+    expect(await answer).toEqual({ outcome: "cancelled" })
+  })
+
+  it("its approval lets the next card show at once: no board write follows it", async () => {
+    const { events, queue } = setup()
+    const first = queue.askExternal(external, new AbortController().signal)
+    void queue.ask(async () => ({ card: board }), new AbortController().signal)
+    await Promise.resolve()
+    queue.decide(events[0]!.requestId as string, true, undefined)
+    await first
+    await new Promise<void>((resolve) => {
+      queueMicrotask(resolve)
+    })
+    expect(events.at(-1)).toMatchObject({ kind: "approvalRequested", title: "board" })
   })
 })

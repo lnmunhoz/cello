@@ -8,7 +8,7 @@
 import * as fs from "node:fs"
 import * as path from "node:path"
 import { CelloClient, newCommandId } from "@cello/client/client"
-import type { ApprovalRequested, ChatEvent } from "@cello/domain/chat"
+import { type BoardApproval, type ChatEvent, isExternalApproval } from "@cello/domain/chat"
 import { CHAT_SOURCE } from "@cello/domain/origin"
 import { SOURCE_HEADER } from "@cello/contract/rpcs"
 import { findClaude, signInSettings } from "@cello/host/claudeCode"
@@ -40,15 +40,15 @@ interface Scenario {
   /** The panel's project; null for all projects. */
   readonly projectKey: string | null
   /** How each card is answered, in order; cancel when left out (a question must show none). */
-  readonly decide?: (card: ApprovalRequested, nth: number) => Promise<Answer> | Answer
+  readonly decide?: (card: BoardApproval, nth: number) => Promise<Answer> | Answer
   /** Each failed check's sentence; none is a pass. */
-  readonly grade: (run: Run, context: { readonly keys: ReadonlySet<string>; readonly after: After; readonly cards: ReadonlyArray<ApprovalRequested> }) => string[]
+  readonly grade: (run: Run, context: { readonly keys: ReadonlySet<string>; readonly after: After; readonly cards: ReadonlyArray<BoardApproval> }) => string[]
 }
 
 /** One scenario's transcript, as written to the eval's JSON: the scenario without its functions, and what happened. */
 interface Transcript extends Omit<Scenario, "decide" | "grade"> {
   readonly run: Run
-  readonly cards: ReadonlyArray<ApprovalRequested>
+  readonly cards: ReadonlyArray<BoardApproval>
   readonly events: ReadonlyArray<ChatEvent>
   readonly failures: ReadonlyArray<string>
 }
@@ -240,7 +240,7 @@ const program = Effect.gen(function* () {
 
   let events: ChatEvent[] = []
   let ended: () => void = () => {}
-  let answer: (card: ApprovalRequested) => void = () => {}
+  let answer: (card: BoardApproval) => void = () => {}
   const agent = Context.get(
     yield* Layer.build(ChatAgent.layer({
       chatDir,
@@ -250,7 +250,8 @@ const program = Effect.gen(function* () {
       flavor: "release",
       emit: (event) => {
         events.push(event)
-        if (event.kind === "approvalRequested") answer(event)
+        // The eval loads none of the user's MCP servers: every card is a board card.
+        if (event.kind === "approvalRequested" && !isExternalApproval(event)) answer(event)
         if (event.kind === "turnEnded" || (event.kind === "status" && event.status !== "ready")) ended()
       },
       findClaude: () => findClaude(process.env),
@@ -269,7 +270,7 @@ const program = Effect.gen(function* () {
   const play = Effect.fn("eval.play")(function* (scenario: Scenario) {
     yield* agent.newChat(undefined)
     events = []
-    const cards: ApprovalRequested[] = []
+    const cards: BoardApproval[] = []
     answer = (card) => {
       cards.push(card)
       void Promise.resolve(scenario.decide?.(card, cards.length - 1) ?? { allow: false }).then((a) =>

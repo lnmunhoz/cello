@@ -1,7 +1,7 @@
 import type { BoardState } from "@cello/client/sync/applyEvents"
 import * as Effect from "effect/Effect"
 import { describe, expect, it } from "vitest"
-import { cut, readTools, startSummary } from "./tools.ts"
+import { cut, externalSummary, readTools, splitToolName, startSummary } from "./tools.ts"
 import { keptInput, parseWriteInput, writeRowSummary } from "./writeTools.ts"
 
 describe("cut: long board text for the model", () => {
@@ -76,5 +76,20 @@ describe("startSummary: the line a tool call shows as it starts", () => {
     expect(startSummary("task_get", { key: "CEL-1" })).toBe("Reading CEL-1")
     expect(startSummary("task_get", { key: 12 })).toBe("Reading 12")
     expect(startSummary("task_get", {})).toBe("Reading undefined")
+  })
+})
+
+describe("a call to one of the user's servers (CEL-241)", () => {
+  it("splitToolName: Cello's own have no server; another's name is its server and its tool", () => {
+    expect(splitToolName("mcp__cello__task_list")).toEqual({ server: null, tool: "task_list" })
+    expect(splitToolName("mcp__mcpproxy__call_tool_read")).toEqual({ server: "mcpproxy", tool: "call_tool_read" })
+    expect(splitToolName("mcp__my-server__a__b")).toEqual({ server: "my-server", tool: "a__b" })
+    expect(splitToolName("Bash")).toEqual({ server: null, tool: "Bash" })
+  })
+
+  it("externalSummary: its input on one line, cut", () => {
+    expect(externalSummary({ name: "github:list_issues", args: { repo: "x\ny" } })).toBe(String.raw`{"name":"github:list_issues","args":{"repo":"x\ny"}}`)
+    expect(externalSummary({ text: "a".repeat(200) })).toHaveLength(121)
+    expect(externalSummary(undefined)).toBe("")
   })
 })
