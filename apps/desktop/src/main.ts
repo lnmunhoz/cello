@@ -1,6 +1,7 @@
 // Cello for macOS. Finds or starts the Cello server (sidecar.ts), shows the board in the main window
 // with a browser panel on its right, and handles `cello://` links. One instance at a time: a second
 // launch hands its link to the running app and quits.
+import { messageOf } from "@cello/domain/error"
 import { execFile } from "node:child_process"
 import * as fs from "node:fs"
 import * as os from "node:os"
@@ -377,7 +378,7 @@ function run() {
     try {
       boardSettings.write(boardFileText(next))
     } catch (error) {
-      boardError = `Couldn't save the board in ${boardFile}: ${error instanceof Error ? error.message : String(error)}`
+      boardError = `Couldn't save the board in ${boardFile}: ${messageOf(error)}`
       showBoard()
       return false
     }
@@ -447,7 +448,7 @@ function run() {
             defaultBoard: isDefaultBoard(config, home),
           })
         } catch (error) {
-          message = error instanceof Error ? error.message : String(error)
+          message = messageOf(error)
         }
       }
       window.showMessage(message)

@@ -3,6 +3,7 @@
 // rest of the config is in mermaidConfig.ts. A diagram renders again only when its source or the
 // theme changes. A rendered diagram is a button that opens it in the image modal (`useDiagram` draws
 // the modal's copy), with the other images and diagrams of its page or packet.
+import { messageOf } from "@cello/domain/error"
 import { ImageButton } from "@cello/ui"
 import type * as MermaidModule from "mermaid"
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react"
@@ -86,7 +87,7 @@ export function useDiagram(source: string, surface: RefObject<HTMLElement | null
       (svg) => current && setRendered({ svg, title: diagramTitle(firstLabel(svg)), theme }),
       (error: unknown) =>
         // oxlint-disable-next-line @nkzw/no-instanceof -- RenderSkipped is this folder's own Error subclass; the rule only lets names ending in "Error" through
-        current && !(error instanceof RenderSkipped) && setRendered({ error: error instanceof Error ? error.message : String(error), theme }),
+        current && !(error instanceof RenderSkipped) && setRendered({ error: messageOf(error), theme }),
     )
     return () => {
       current = false

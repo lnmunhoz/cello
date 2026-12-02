@@ -1,6 +1,7 @@
 // The `cello` command tree. Each command parses its arguments, makes one RPC call (two when it must
 // first turn a task key or a status name into an id, or mark what it shows read), and prints short
 // text, or JSON with --json.
+import { messageOf } from "@cello/domain/error"
 import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
@@ -49,7 +50,7 @@ import { buildsText } from "./builds.ts"
 import { commentScreenshots, commentStart, commentText, type ScreenshotFile } from "./comments.ts"
 import { authHeaders, connectTo, endpointOf } from "./connect.ts"
 import { CliEnv, dataDirOf, flavorOf } from "./env.ts"
-import { CliFailure, explain, isCliFailure, messageOf, uploadRefused } from "./errors.ts"
+import { CliFailure, explain, isCliFailure, uploadRefused } from "./errors.ts"
 import { editFields, priorityProblem } from "./edit.ts"
 import { ago, andList, author, columns, eventCells, localTime, type Names, plural } from "./format.ts"
 import { GUIDE } from "./guide.ts"
@@ -1034,7 +1035,7 @@ const openCommand = Command.make("open", {
         try: () => open(link),
         catch: (error) => new CliFailure({
           message: [
-            `Couldn't open it in Cello: ${error instanceof Error ? error.message : String(error)}`,
+            `Couldn't open it in Cello: ${messageOf(error)}`,
             "Is Cello's desktop app installed? The link, for your reply, is still:",
             link,
           ].join("\n"),

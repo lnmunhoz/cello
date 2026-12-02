@@ -1,6 +1,7 @@
 // Uploading what Lucas pastes or drops into a box (CEL-47, CEL-73): images only, up to 20 MB, each
 // posted at once; a refused one says why in a toast. `uploading` counts the ones still on their way, so
 // the box's send button can wait for them.
+import { messageOf } from "@cello/domain/error"
 import type { Attachment } from "@cello/contract/entities"
 import { toast } from "@cello/ui"
 import { useState } from "react"
@@ -17,7 +18,7 @@ export const useScreenshotUpload = (url: string) => {
       try {
         onUploaded(await uploadScreenshot(url, files[index]!, name))
       } catch (error) {
-        toast.error(error instanceof Error ? error.message : String(error))
+        toast.error(messageOf(error))
       } finally {
         setUploading((n) => n - 1)
       }

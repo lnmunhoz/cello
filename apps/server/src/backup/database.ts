@@ -1,5 +1,6 @@
 // Checking a database file that isn't open: a backup's copy right after it's made, and a backup's
 // database before restore puts it in place.
+import { messageOf } from "@cello/domain/error"
 import { Database } from "bun:sqlite"
 import * as Effect from "effect/Effect"
 import * as Migrations from "../persistence/Migrations.ts"
@@ -26,7 +27,7 @@ export const checkDatabase = (file: string): DatabaseCheck => {
     const level = migrated ? db.query<{ level: number | null }, []>("SELECT MAX(migration_id) AS level FROM migrations").get()?.level : 0
     return { ok: problems.length === 0, problems, schemaLevel: level ?? 0 }
   } catch (error) {
-    return { ok: false, problems: [error instanceof Error ? error.message : String(error)], schemaLevel: 0 }
+    return { ok: false, problems: [messageOf(error)], schemaLevel: 0 }
   } finally {
     db?.close()
   }

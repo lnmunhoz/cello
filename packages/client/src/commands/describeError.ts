@@ -1,4 +1,5 @@
 // One sentence for a toast or a field, from any error a command can fail with.
+import { messageOf } from "@cello/domain/error"
 import type * as Errors from "@cello/contract/errors"
 import * as Cause from "effect/Cause"
 import * as Predicate from "effect/Predicate"
@@ -54,7 +55,7 @@ const isCommandError = (error: unknown): error is CommandError =>
  * A command's error gets its sentence; anything else reads "Something went wrong".
  */
 export const describeFailure = (error: unknown, options: DescribeOptions = {}): string =>
-  isCommandError(error) ? sentence(error, options) : `Something went wrong: ${error instanceof Error ? error.message : String(error)}`
+  isCommandError(error) ? sentence(error, options) : `Something went wrong: ${messageOf(error)}`
 
 /** The sentence for a command's error. A new error kind fails typecheck until `sentence` has one. */
 export const describeError = (error: CommandError, options: DescribeOptions = {}): string => sentence(error, options)

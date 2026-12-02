@@ -3,6 +3,7 @@
 // it got (a 304 doesn't count against the limit), and after a rate-limit answer doesn't ask again until
 // GitHub says it may.
 
+import { messageOf } from "@cello/domain/error"
 import { RELEASE_URL_PREFIX } from "@cello/release/updates"
 
 /** What the updater reads releases from; the e2e tests serve a fake one (CELLO_UPDATE_FEED). */
@@ -71,7 +72,7 @@ export const githubFeed = (
           },
         })
       } catch (error) {
-        throw new Error(`Couldn't reach GitHub (${error instanceof Error ? error.message : String(error)})`, { cause: error })
+        throw new Error(`Couldn't reach GitHub (${messageOf(error)})`, { cause: error })
       }
       if (response.status === 304 && last !== null) return last
       const retry = retryAt(response, now())

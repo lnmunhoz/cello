@@ -1,5 +1,6 @@
 // Every error a command can end with, as one sentence that says what to do next. One table, keyed
 // by error tag; commands fail with CliFailure carrying that sentence.
+import { messageOf } from "@cello/domain/error"
 import type { HumanOnly, Invalid, KeyTaken, NotFound, VersionConflict } from "@cello/contract/errors"
 import type { Endpoint } from "@cello/host/endpoint"
 import { serverUrl } from "@cello/host/serverLock"
@@ -12,9 +13,6 @@ import * as Predicate from "effect/Predicate"
 export class CliFailure extends Data.TaggedError("CliFailure")<{ readonly message: string }> {}
 
 export const isCliFailure = (error: unknown): error is CliFailure => Predicate.isTagged(error, "CliFailure")
-
-/** A thrown value's message: an Error's own, else the value as text. */
-export const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
 /** What `explain` reads of a lost connection: effect's RpcClientError, or an upload's failure wrapped as one (cli.ts). */
 interface ConnectionLost {

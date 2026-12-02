@@ -7,6 +7,7 @@
 //
 // Every SDK call can fail (a deleted transcript, a claude that exits): each becomes an `error` event with a short
 // sentence of ours, never claude's own error text, which can carry its stderr and an apiKeyHelper's output.
+import { messageOf } from "@cello/domain/error"
 import * as fs from "node:fs"
 import { CelloClient } from "@cello/client/client"
 import type { BoardState } from "@cello/client/sync/applyEvents"
@@ -121,7 +122,7 @@ export const lockdownBreach = (init: {
 
 /** A short reason for a claude that failed, never its error text: "exited with code 1", else "stopped". */
 export const shortReason = (error: unknown): string => {
-  const code = /exited with code (\d+)/.exec(error instanceof Error ? error.message : String(error))?.[1]
+  const code = /exited with code (\d+)/.exec(messageOf(error))?.[1]
   return code === undefined ? "stopped unexpectedly" : `exited with code ${code}`
 }
 
@@ -362,7 +363,7 @@ export class ChatAgent extends Context.Service<ChatAgent, {
         )
 
       /** A session the SDK says isn't there: deleting or renaming it is then already done. */
-      const gone = (e: SdkFailed) => /not found/i.test(e.cause instanceof Error ? e.cause.message : String(e.cause))
+      const gone = (e: SdkFailed) => /not found/i.test(messageOf(e.cause))
       const unlessGone = <R>(effect: Effect.Effect<void, SdkFailed, R>) => Effect.catchIf(effect, gone, () => Effect.void)
 
       /** A failed SDK call ends the command with its sentence on the panel. */

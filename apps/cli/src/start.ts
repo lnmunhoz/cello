@@ -1,6 +1,7 @@
 // `cello start`: the server on 127.0.0.1:${CELLO_PORT:-4747} with data in ${CELLO_DATA_DIR:-~/.cello},
 // serving the built web app on the same port (CELLO_WEB_DIR's, else the built-in one). Runs until stopped.
 // CELLO_HOST, CELLO_ALLOWED_HOSTS and CELLO_SERVER_TOKEN(_FILE) serve it to other machines (@cello/server/server/listen).
+import { messageOf } from "@cello/domain/error"
 import * as fs from "node:fs"
 import { gitUserName } from "@cello/server/humanName"
 import * as Server from "@cello/server/server"
@@ -12,7 +13,7 @@ import * as Layer from "effect/Layer"
 import * as HttpServer from "effect/http/HttpServer"
 import { portOf } from "@cello/host/serverLock"
 import { CliEnv, dataDirOf } from "./env.ts"
-import { CliFailure, messageOf } from "./errors.ts"
+import { CliFailure } from "./errors.ts"
 import { webFor } from "./web.ts"
 
 export const start = Effect.gen(function* () {

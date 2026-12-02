@@ -3,6 +3,7 @@
 //   CELLO_PORT      default 4747
 //   CELLO_HOST, CELLO_ALLOWED_HOSTS, CELLO_SERVER_TOKEN, CELLO_SERVER_TOKEN_FILE  serving other machines: server/listen.ts
 //   CELLO_BUILD_COMMIT  the commit `server.build` reports; default: this checkout's HEAD
+import { messageOf } from "@cello/domain/error"
 import * as fs from "node:fs"
 import { DEFAULT_PORT } from "@cello/host/serverLock"
 import * as BunRuntime from "@effect/platform-bun/BunRuntime"
@@ -27,7 +28,7 @@ let listen: Listen
 try {
   listen = listenFromEnv(process.env, (file) => fs.readFileSync(file, "utf8"))
 } catch (error) {
-  refuse(error instanceof Error ? error.message : String(error))
+  refuse(messageOf(error))
 }
 
 Layer.launch(Server.layer({ ...listen, dataDir, port, humanName: gitUserName(), commit: buildCommit(process.env, import.meta.dir), checkout: import.meta.dir })).pipe(

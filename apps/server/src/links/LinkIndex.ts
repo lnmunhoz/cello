@@ -7,6 +7,7 @@
 // Plain functions over the SqlClient rather than a service, so Commands and Migrations can call them without
 // a new layer. Deriving never throws on what a row holds: the flush runs inside every write, and a throw
 // there would stop the board from saving. (A SQL failure is still a defect, as everywhere.)
+import { messageOf } from "@cello/domain/error"
 import { parseTaskKey, taskKeysIn } from "@cello/domain/taskKey"
 import * as Effect from "effect/Effect"
 import type * as SqlClient from "effect/sql/SqlClient"
@@ -184,7 +185,7 @@ const flushOne = (sql: Sql, resolve: Resolve, now: number, type: SourceType, id:
 
 /** A failure on one source, as the defect it is, naming the source: the flush rolls back with its transaction. */
 const dieOn = (type: string, id: string, failure: unknown) =>
-  Effect.die(new Error(`links: flushing ${type}:${id} failed: ${failure instanceof Error ? failure.message : String(failure)}`, { cause: failure }))
+  Effect.die(new Error(`links: flushing ${type}:${id} failed: ${messageOf(failure)}`, { cause: failure }))
 
 /**
  * Derives the links of every source queued in `links_pending` and replaces its rows: links it no longer has
