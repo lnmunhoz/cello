@@ -4,7 +4,7 @@
 import { SERVICE_LABEL, serviceTarget } from "@cello/host/launchAgent"
 import { lockPath, serverUrl } from "@cello/host/serverLock"
 import { shortCommit } from "@cello/release/build"
-import { columns } from "./format.ts"
+import { columns } from "@cello/client/output/format"
 
 /** One `launchctl` call. An optional step's failure is ignored (unloading what isn't loaded, say). */
 export interface Step {

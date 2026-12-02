@@ -1,5 +1,5 @@
 // Small text helpers shared by the commands' output.
-import { describeEvent, type HistoryNames } from "@cello/client/history"
+import { describeEvent, type HistoryNames } from "../history.ts"
 import type { Status } from "@cello/contract/entities"
 import type { StreamedEvent } from "@cello/contract/events"
 

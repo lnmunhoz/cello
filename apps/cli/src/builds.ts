@@ -2,7 +2,7 @@
 // the commits merged since the build before it indented under it.
 import type { BuildPage } from "@cello/contract/build"
 import { liveFor, shortCommit } from "@cello/release/build"
-import { columns, localTime } from "./format.ts"
+import { columns, localTime } from "@cello/client/output/format"
 
 export const buildsText = (page: BuildPage, now: number): string => {
   if (page.builds.length === 0) {

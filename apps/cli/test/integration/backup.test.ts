@@ -15,7 +15,7 @@ import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Scope from "effect/Scope"
 import { AGENT_SOURCE, connect, upload } from "../../../server/test/integration/harness.ts"
-import { localTime } from "../../src/format.ts"
+import { localTime } from "@cello/client/output/format"
 import { cello, TEST_HOME } from "./cli.ts"
 
 /** A running server (stopped by closing `running`), a project and a comment with two screenshots. */
