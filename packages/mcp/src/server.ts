@@ -2,6 +2,7 @@
 // instructions a client shows its model. The door provides the board: `cello mcp` (stdio) now, the board's /mcp later.
 import { CelloClient } from "@cello/client/client"
 import { olderBoardText } from "@cello/release/updates"
+import * as Cause from "effect/Cause"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
@@ -71,7 +72,7 @@ const versionGuard = Effect.sync(() => {
 
 type Guard = Effect.Success<typeof versionGuard>
 
-/** One tool on the server: decode the input, run it, and answer every failure in the CLI's words as an error result. */
+/** One tool on the server: decode the input, run it, and answer every failure and defect in the CLI's words as an error result. */
 const register = Effect.fnUntraced(function* (tool: CelloTool, guard: Guard) {
   const server = yield* McpServer.McpServer
   // The board the door provides, kept for each call (a call's own context has only the request).
@@ -102,7 +103,17 @@ const register = Effect.fnUntraced(function* (tool: CelloTool, guard: Guard) {
             Effect.gen(function* () {
               const older = tool.kind === "read" ? null : yield* guard
               return older === null ? callResult(yield* tool.run(input)) : failed(older)
-            }).pipe(Effect.catch((error) => Effect.map(McpBoard, (board) => failed(board.explain(error))))),
+            }).pipe(
+              // A defect too: McpServer would answer it as a JSON-RPC internal error, which tells the model nothing.
+              Effect.catchCause((cause) =>
+                Cause.hasInterrupts(cause)
+                  ? Effect.interrupt
+                  : Effect.andThen(
+                    Cause.hasDies(cause) ? Effect.logError(`${tool.name} died`, cause) : Effect.void,
+                    Effect.map(McpBoard, (board) => failed(board.explain(Cause.squash(cause)))),
+                  )
+              ),
+            ),
         }),
         Effect.provideContext(services),
       ),

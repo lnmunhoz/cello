@@ -1,5 +1,6 @@
 // The label, milestone and reaction steps the `cello` commands and the MCP tools (CEL-239) share: each finds what a
-// name means on the board, then makes the one write. Failures are CliFailure with the CLI's sentence.
+// name means on the board, then makes the one write. Failures are CliFailure with the CLI's sentence, where to look
+// next in the caller's words (Hints).
 import type { Label, LabelGroup, Milestone, ProjectRef } from "@cello/contract/entities"
 import { colorFromSeed } from "@cello/domain/color"
 import { findMilestone } from "@cello/domain/milestone"
@@ -12,24 +13,34 @@ import { reactTarget } from "./output/tasks.ts"
 
 type Client = CelloClient["Service"]
 
+/** Where to look next, in the caller's words: the CLI names its commands and flags, the MCP tools their tools and fields. */
+export interface Hints {
+  /** What lists every label, archived ones too: "`cello label list`". */
+  readonly labelList: string
+  /** The colour's flag or field: "--color". */
+  readonly color: string
+  /** What shows a task's comments with their ids: "`cello task get CEL-1`". */
+  readonly taskGet: (key: string) => string
+}
+
 /** The project's labels with counts, and one of them by name (any case, archived ones too), or a failure listing them. */
-export const labelNamed = (client: Client, ref: ProjectRef, name: string) =>
+export const labelNamed = (client: Client, ref: ProjectRef, name: string, hints: Hints) =>
   Effect.gen(function* () {
     const list = yield* client["label.list"]({ project: ref })
     const match = findNamed("label", list.labels.map((l) => ({ ...l, name: l.label.name })), name)
     if ("found" in match) return { list, found: match.found }
-    return yield* new CliFailure({ message: `${namedText(match.problem)} \`cello label list\` shows them all.` })
+    return yield* new CliFailure({ message: `${namedText(match.problem)} ${hints.labelList} shows them all.` })
   })
 
 /** A taken name or a bad colour explained, with what to do; other failures pass through. */
-const labelInvalid = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+const labelInvalid = (hints: Hints) => <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   Effect.catchIf(
     effect,
     (e): e is Extract<E, { readonly _tag: "Invalid" }> & { readonly field: string; readonly reason: string } => Predicate.isTagged(e, "Invalid"),
     (e) => Effect.fail(new CliFailure({
       message: e.field === "color"
-        ? "--color must be a colour like #3B82F6."
-        : `${e.reason.charAt(0).toUpperCase()}${e.reason.slice(1)}. Nothing was changed; \`cello label list\` shows every label, archived ones too.`,
+        ? `${hints.color} must be a colour like #3B82F6.`
+        : `${e.reason.charAt(0).toUpperCase()}${e.reason.slice(1)}. Nothing was changed; ${hints.labelList} shows every label, archived ones too.`,
     })),
   )
 
@@ -39,10 +50,10 @@ export interface LabelFields {
 }
 
 /** A new label in the project; without a colour, one picked from the name. */
-export const createLabel = (client: Client, ref: ProjectRef, name: string, fields: LabelFields) =>
+export const createLabel = (client: Client, ref: ProjectRef, name: string, fields: LabelFields, hints: Hints) =>
   Effect.gen(function* () {
     const { project } = yield* client["label.list"]({ project: ref })
-    return yield* labelInvalid(client["label.create"]({
+    return yield* labelInvalid(hints)(client["label.create"]({
       commandId: newCommandId(),
       projectId: project.id,
       name,
@@ -52,10 +63,10 @@ export const createLabel = (client: Client, ref: ProjectRef, name: string, field
   })
 
 /** Recolour, rename or regroup the label named `name`. */
-export const updateLabel = (client: Client, ref: ProjectRef, name: string, fields: LabelFields & { readonly rename?: string | undefined }) =>
+export const updateLabel = (client: Client, ref: ProjectRef, name: string, fields: LabelFields & { readonly rename?: string | undefined }, hints: Hints) =>
   Effect.gen(function* () {
-    const { found } = yield* labelNamed(client, ref, name)
-    return yield* labelInvalid(client["label.update"]({
+    const { found } = yield* labelNamed(client, ref, name, hints)
+    return yield* labelInvalid(hints)(client["label.update"]({
       commandId: newCommandId(),
       id: found.label.id,
       ...(fields.color === undefined ? {} : { color: fields.color }),
@@ -65,9 +76,9 @@ export const updateLabel = (client: Client, ref: ProjectRef, name: string, field
   })
 
 /** Archive the label named `name`: the write, how many tasks carry it, and the project's key. */
-export const archiveLabel = (client: Client, ref: ProjectRef, name: string) =>
+export const archiveLabel = (client: Client, ref: ProjectRef, name: string, hints: Hints) =>
   Effect.gen(function* () {
-    const { list, found } = yield* labelNamed(client, ref, name)
+    const { list, found } = yield* labelNamed(client, ref, name, hints)
     const written = yield* client["label.archive"]({ commandId: newCommandId(), id: found.label.id })
     return { written, tasks: found.tasks, projectKey: list.project.key }
   })
@@ -157,10 +168,11 @@ export const setMilestoneState = (client: Client, ref: ProjectRef, name: string,
 export const reactToComment = (
   client: Client,
   input: { readonly key: string; readonly comment: string; readonly emoji: string; readonly remove: boolean; readonly source: string | null },
+  hints: Hints,
 ) =>
   Effect.gen(function* () {
     const detail = yield* client["task.get"]({ key: input.key })
-    const target = reactTarget(detail, input.comment, input.source, `\`cello task get ${detail.task.key}\` shows each comment with its id.`)
+    const target = reactTarget(detail, input.comment, input.source, `${hints.taskGet(detail.task.key)} shows each comment with its id.`)
     if (typeof target === "string") return yield* new CliFailure({ message: target })
     const written = yield* client["comment.react"]({ commandId: newCommandId(), commentId: target.id, emoji: input.emoji, on: !input.remove })
     return { written, detail, target }

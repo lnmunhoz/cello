@@ -50,6 +50,16 @@ describe("upload", () => {
       const big = Buffer.alloc(MAX_ATTACHMENT_BYTES + 1).toString("base64")
       expect(yield* failure(upload([{ name: "a.mp4", data: big }]))).toMatch(/^a\.mp4 is .* MB; the limit is .* MB\.$/)
     }))
+
+  it.effect("takes base64 without its = padding, refuses empty data, and measures data over the cap before decoding it", () =>
+    Effect.gen(function* () {
+      const sent: Array<[string, number]> = []
+      yield* upload([{ name: "a.txt", data: "YWI" }]).pipe(Effect.provideService(McpBoard, board(sent)))
+      expect(sent).toEqual([["a.txt", 2]])
+      expect(yield* failure(upload([{ name: "a.png", data: "" }]))).toBe("a.png's data is empty: send the file's bytes as base64.")
+      // Not base64 at all: only its length is looked at.
+      expect(yield* failure(upload([{ name: "a.mp4", data: "*".repeat(MAX_ATTACHMENT_BYTES * 2) }]))).toMatch(/^a\.mp4 is .* MB; the limit is .* MB\.$/)
+    }))
 })
 
 describe("TOOLS", () => {
@@ -122,6 +132,14 @@ describe("a batch whose connection drops part-way", () => {
         "comment.add": () => Effect.fail(lost),
       }))
       expect(failure).toMatchObject({ _tag: "CliFailure", message: "CEL-1 may or may not have changed. Read it with task_get before trying again." })
+    }))
+})
+
+describe("task_update", () => {
+  it.effect("refuses an item whose only change is an empty list, before reading anything", () =>
+    Effect.gen(function* () {
+      const failure = yield* Effect.flip(runTool("task_update", { items: [{ key: "CEL-1", addLabels: [] }] }, {}))
+      expect(failure).toMatchObject({ message: "Each item changes something besides its key." })
     }))
 })
 

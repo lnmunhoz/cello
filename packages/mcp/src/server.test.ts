@@ -30,6 +30,16 @@ const clientOn = (rpcs: Record<string, (payload: any) => Effect.Effect<unknown, 
   )
 }
 
+describe("a defect in a tool", () => {
+  it.effect("becomes that call's error result, and the server goes on answering", () =>
+    Effect.gen(function* () {
+      const call = yield* clientOn({ "label.list": () => Effect.succeed({ project: { id: "p", key: "CEL" }, labels: [] }) })
+      // context isn't on this board: the call dies.
+      expect(yield* call("cello_context", {})).toEqual({ isError: true, text: expect.stringContaining("no context") })
+      expect(yield* call("label_list", {})).toMatchObject({ isError: false })
+    }).pipe(Effect.scoped))
+})
+
 describe("input", () => {
   it.effect("a field the tool doesn't have is refused by name, with the tool's word for a CLI flag", () =>
     Effect.gen(function* () {

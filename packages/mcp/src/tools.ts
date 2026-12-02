@@ -2,7 +2,18 @@
 // calls one TaskActions method or shared step (@cello/client/boardActions) or one RPC, and answers the text the CLI
 // prints plus the --json shape, with the cello:// links to put in replies. Failures are the CLI's sentences.
 import { batchResult, changeSummary, failureText, itemResultText } from "@cello/client/batch"
-import { archiveLabel, createLabel, createMilestone, editMilestone, findLabel, findMilestoneNamed, reactToComment, setMilestoneState, updateLabel } from "@cello/client/boardActions"
+import {
+  archiveLabel,
+  createLabel,
+  createMilestone,
+  editMilestone,
+  findLabel,
+  findMilestoneNamed,
+  type Hints,
+  reactToComment,
+  setMilestoneState,
+  updateLabel,
+} from "@cello/client/boardActions"
 import { CelloClient, newCommandId } from "@cello/client/client"
 import { archivedDocText, docListText, publishedText, replyLine } from "@cello/client/output/docs"
 import { CliFailure, namesFailure, tooBigText } from "@cello/client/output/errors"
@@ -127,6 +138,9 @@ const taskLinks = (keys: ReadonlyArray<string>) =>
 
 const now = Clock.currentTimeMillis
 
+/** Where to look next, named as tools and fields. */
+const HINTS: Hints = { labelList: "label_list", color: "color", taskGet: (key) => `task_get ${key}` }
+
 /** Chat's limits, so a write whose answer is lost (the box restarting) is reported as may-or-may-not, with what went in before it. */
 const limits = limitsFor(undefined)
 
@@ -155,9 +169,13 @@ export const upload = (inputs: ReadonlyArray<typeof FileInput.Type>) =>
         return yield* new CliFailure({ message: "Each file needs path, or data (base64) and name." })
       }
       const name = yield* fileName(file.name)
-      const decoded = Base64.decode(file.data)
+      const data = file.data.replace(/=+$/, "")
+      if (data === "") return yield* new CliFailure({ message: `${name}'s data is empty: send the file's bytes as base64.` })
+      // Measured before decoding, so an oversized call never holds its bytes twice.
+      const size = Math.floor((data.length * 3) / 4)
+      if (size > MAX_ATTACHMENT_BYTES) return yield* new CliFailure({ message: tooBigText(name, size) })
+      const decoded = Base64.decode(data + "=".repeat((4 - (data.length % 4)) % 4))
       if (Result.isFailure(decoded)) return yield* new CliFailure({ message: `${name}'s data isn't base64.` })
-      if (decoded.success.length > MAX_ATTACHMENT_BYTES) return yield* new CliFailure({ message: tooBigText(name, decoded.success.length) })
       // Its path is only a name for the board: a link in the markdown to "shot.png" finds it by that name.
       sent.push({ path: `/mcp/${name}`, upload: yield* board.upload(name, decoded.success) })
     }
@@ -323,7 +341,8 @@ export const TOOLS: ReadonlyArray<CelloTool> = [
     },
     Effect.fn("task_update")(function* (input) {
       const items: ChangeItem[] = input.items.map(({ version: _, ...item }) => item)
-      if (items.some((item) => Object.keys(item).length === 1)) return yield* new CliFailure({ message: "Each item changes something besides its key." })
+      const changes = (item: ChangeItem) => Object.entries(item).filter(([field, value]) => field !== "key" && !(Array.isArray(value) && value.length === 0))
+      if (items.some((item) => changes(item).length === 0)) return yield* new CliFailure({ message: "Each item changes something besides its key." })
       const expect = Object.fromEntries(input.items.flatMap((i) => (i.version === undefined ? [] : [[i.key, i.version]])))
       const base = newCommandId()
       const outcome = yield* (yield* TaskActions).change(commandIds.fromBase(base), { items, expect, limits }).pipe(namesFailure(true))
@@ -361,7 +380,7 @@ export const TOOLS: ReadonlyArray<CelloTool> = [
     },
     Effect.fn("task_react")(function* (input) {
       const remove = input.remove ?? false
-      const { written, detail, target } = yield* reactToComment(yield* CelloClient, { ...input, remove, source: (yield* McpBoard).source })
+      const { written, detail, target } = yield* reactToComment(yield* CelloClient, { ...input, remove, source: (yield* McpBoard).source }, HINTS)
       const link = yield* taskLink(detail.task.key)
       return linked(reactedText(detail, target, cleanReaction(input.emoji), remove, written.seq !== null), written, { [detail.task.key]: link }, link)
     }),
@@ -392,7 +411,8 @@ export const TOOLS: ReadonlyArray<CelloTool> = [
   tool(
     "label_save",
     "write",
-    "Make a label, or change the one with that name (any case, archived ones too): its colour, name or group. Put labels on tasks with task_update.",
+    "Make a label, or change the one with that name (any case; an archived one stays archived, as there's no unarchive): its colour, name or group. " +
+      "Put labels on tasks with task_update.",
     {
       project,
       name: described(Schema.NonEmptyString, "The label's name."),
@@ -405,10 +425,10 @@ export const TOOLS: ReadonlyArray<CelloTool> = [
       const ref = yield* projectOf(input.project)
       const fields = { color: input.color, group: input.group }
       if (input.rename !== undefined || (yield* findLabel(client, ref, input.name)) !== undefined) {
-        const written = yield* updateLabel(client, ref, input.name, { ...fields, rename: input.rename })
+        const written = yield* updateLabel(client, ref, input.name, { ...fields, rename: input.rename }, HINTS)
         return { text: labelUpdatedText(written, { color: input.color !== undefined, group: input.group }), data: { ...written, links: {} } }
       }
-      const written = yield* createLabel(client, ref, input.name, fields)
+      const written = yield* createLabel(client, ref, input.name, fields, HINTS)
       return { text: `Created label ${labelLine(written.result, input.group !== undefined)}`, data: { ...written, links: {} } }
     }),
   ),
@@ -418,7 +438,7 @@ export const TOOLS: ReadonlyArray<CelloTool> = [
     "Archive a label: it leaves cards, pickers and context, and can't be added to tasks any more. Tasks keep the link underneath; its name stays taken.",
     { project, name: described(Schema.NonEmptyString, "The label's name; any case.") },
     Effect.fn("label_archive")(function* (input) {
-      const { written, tasks, projectKey } = yield* archiveLabel(yield* CelloClient, yield* projectOf(input.project), input.name)
+      const { written, tasks, projectKey } = yield* archiveLabel(yield* CelloClient, yield* projectOf(input.project), input.name, HINTS)
       return { text: labelArchivedText(written, tasks, projectKey), data: { ...written, links: {} } }
     }),
   ),

@@ -40,7 +40,7 @@ import { editFields } from "./edit.ts"
 import { ago, andList, author, columns, localTime, type Names, plural, statusName } from "@cello/client/output/format"
 import { commentedText, contextText, createdText, labelsChangedText, reactedText, taskDetailText, taskListText } from "@cello/client/output/tasks"
 import { archivedDocText, docListText, publishedText, replyLine } from "@cello/client/output/docs"
-import { archiveLabel, createLabel, createMilestone, editMilestone, reactToComment, setMilestoneState, updateLabel } from "@cello/client/boardActions"
+import { archiveLabel, createLabel, createMilestone, editMilestone, type Hints, reactToComment, setMilestoneState, updateLabel } from "@cello/client/boardActions"
 import { GUIDE } from "@cello/mcp/guide"
 import { identityHeaders } from "./identity.ts"
 import { labelArchivedText, labelArgs, labelLine, labelListText, labelUpdatedText, parseChanges, parseGroup } from "@cello/client/output/labels"
@@ -117,6 +117,9 @@ const byName = <T extends { readonly name: string }>(kind: NameKind, rows: Reado
 }
 
 // ── commands ────────────────────────────────────────────────────────────────────────────────────
+
+/** Where a failure says to look next: these commands and flags. */
+const HINTS: Hints = { labelList: "`cello label list`", color: "--color", taskGet: (key) => `\`cello task get ${key}\`` }
 
 const json = Flag.Boolean("json").pipe(Flag.withDefault(false), Flag.withDescription("Print JSON for scripts."))
 const project = Flag.String("project").pipe(Flag.optional, Flag.withDescription("Project key, instead of the working folder's."))
@@ -260,7 +263,7 @@ const react = Command.make("react", {
   Effect.gen(function* () {
     const source = cleanSource(sourceOf((yield* CliEnv).env))
     const { written, detail, target } = yield* withClient((client) =>
-      reactToComment(client, { key: input.key, comment: input.comment, emoji: input.emoji, remove: input.remove, source })
+      reactToComment(client, { key: input.key, comment: input.comment, emoji: input.emoji, remove: input.remove, source }, HINTS)
     )
     if (input.json) return yield* printJson(written)
     yield* print(reactedText(detail, target, cleanReaction(input.emoji), input.remove, written.seq !== null))
@@ -433,7 +436,7 @@ const labelCreate = Command.make("create", {
     const group = yield* readGroup(input.group)
     const ref = yield* projectRef(input.project)
     const response = yield* withClient((client) =>
-      createLabel(client, ref, input.name, { color: Option.getOrUndefined(input.color), group })
+      createLabel(client, ref, input.name, { color: Option.getOrUndefined(input.color), group }, HINTS)
     )
     if (input.json) return yield* printJson(response)
     yield* print(`Created label ${labelLine(response.result, group !== undefined)}`)
@@ -456,7 +459,7 @@ const labelUpdate = Command.make("update", {
     const group = yield* readGroup(input.group)
     const ref = yield* projectRef(input.project)
     const response = yield* withClient((client) =>
-      updateLabel(client, ref, input.name, { color: Option.getOrUndefined(input.color), rename: Option.getOrUndefined(input.rename), group })
+      updateLabel(client, ref, input.name, { color: Option.getOrUndefined(input.color), rename: Option.getOrUndefined(input.rename), group }, HINTS)
     )
     if (input.json) return yield* printJson(response)
     yield* print(labelUpdatedText(response, { color: Option.isSome(input.color), group }))
@@ -465,7 +468,7 @@ const labelUpdate = Command.make("update", {
 const labelArchive = Command.make("archive", { name: labelName, project, json }, (input) =>
   Effect.gen(function* () {
     const ref = yield* projectRef(input.project)
-    const archived = yield* withClient((client) => archiveLabel(client, ref, input.name))
+    const archived = yield* withClient((client) => archiveLabel(client, ref, input.name, HINTS))
     if (input.json) return yield* printJson(archived.written)
     yield* print(labelArchivedText(archived.written, archived.tasks, archived.projectKey))
   })).pipe(Command.withDescription(

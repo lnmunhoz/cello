@@ -199,6 +199,16 @@ describe("cello mcp", () => {
       expect((yield* ok("label_archive", { name: "bug" })).text).toContain("bug")
     }).pipe(Effect.scoped))
 
+  it.live("hints name the tools and fields, not the CLI's commands and flags", () =>
+    Effect.gen(function* () {
+      const { call } = yield* setup()
+      expect((yield* call("label_save", { name: "bug", color: "blue" })).text).toBe("color must be a colour like #3B82F6.")
+      expect((yield* call("label_archive", { name: "nope" })).text).toMatch(/ label_list shows them all\.$/)
+      expect((yield* call("task_react", { key: "CEL-1", comment: "01NOPE", emoji: "👍" })).text).toBe(
+        "No comment 01NOPE on CEL-1. task_get CEL-1 shows each comment with its id.",
+      )
+    }).pipe(Effect.scoped))
+
   it.live("milestones: list, save (make, then change), show and close", () =>
     Effect.gen(function* () {
       const { ok } = yield* setup()
