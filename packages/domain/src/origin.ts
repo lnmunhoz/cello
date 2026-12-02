@@ -72,9 +72,13 @@ export const sourceOf = (env: Env): string => {
 /** Longest source name kept: the labels above are short; anything longer is cut, never refused. */
 const MAX_SOURCE = 80
 
-/** A source from a request header as the server keeps it: no control characters, trimmed, capped; empty is none. */
+/**
+ * A source from a request header as the server keeps it: no control or invisible format characters (zero-width,
+ * bidi marks, so two names that look alike are one actor; an emoji ZWJ sequence loses its joiner), trimmed, capped;
+ * empty is none.
+ */
 export const cleanSource = (value: string | null | undefined): string | null => {
-  const text = value?.replaceAll(/\p{Cc}/gu, "").trim().slice(0, MAX_SOURCE).trim()
+  const text = value?.replaceAll(/[\p{Cc}\p{Cf}]/gu, "").trim().slice(0, MAX_SOURCE).trim()
   return text ? text : null
 }
 

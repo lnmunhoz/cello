@@ -33,6 +33,14 @@ describe("cleanSource: a source from a request header, as the server keeps it", 
     expect(cleanSource("  ")).toBeNull()
     expect(cleanSource(undefined)).toBeNull()
   })
+
+  // CEL-239: "mcpproxy" plus a zero-width space would be another actor that reads the same.
+  it("drops invisible format characters (zero-width, bidi marks), so two names that look alike are one", () => {
+    expect(cleanSource("mcpproxy\u200b")).toBe("mcpproxy")
+    expect(cleanSource("\u202eCodex\u200d\ufeff")).toBe("Codex")
+    expect(cleanSource("\u200b")).toBeNull()
+    expect(mcpSourceOf("mcpproxy-go\u2060")).toBe("via mcpproxy")
+  })
 })
 
 describe("terminalName", () => {
