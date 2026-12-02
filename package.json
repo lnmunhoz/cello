@@ -29,6 +29,7 @@
     "@effect/vitest": "4.1.7",
     "@playwright/test": "1.65.1",
     "@types/bun": "^1.4.5",
+    "@types/node": "26.6.6",
     "@vitest/coverage-istanbul": "5.1.2",
     "oxlint": "1.96.0",
     "release-it": "21.1.3",

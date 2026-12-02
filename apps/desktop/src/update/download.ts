@@ -4,7 +4,6 @@
 import * as fs from "node:fs"
 import { Readable } from "node:stream"
 import { pipeline } from "node:stream/promises"
-import type { ReadableStream as WebReadableStream } from "node:stream/web"
 import type { FetchFile } from "./Updater.ts"
 
 export const downloadFile: FetchFile = async (url, file, size, onProgress) => {
@@ -13,8 +12,8 @@ export const downloadFile: FetchFile = async (url, file, size, onProgress) => {
   const total = Number(response.headers.get("content-length")) || size
   const part = `${file}.part`
   let received = 0
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- fetch's (DOM) stream and node:stream/web's are the same object at runtime; only the declarations differ
-  const counted = Readable.fromWeb(response.body as WebReadableStream<Uint8Array>)
+  // A web stream is async-iterable, so Readable.from takes it as it is, with no cast between fetch's and node:stream/web's declarations.
+  const counted = Readable.from(response.body)
   counted.on("data", (chunk: Buffer) => {
     received += chunk.length
     if (total > 0) onProgress(Math.min(1, received / total))
