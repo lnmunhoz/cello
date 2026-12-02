@@ -87,6 +87,14 @@ describe("a call to one of the user's servers (CEL-241)", () => {
     expect(splitToolName("Bash")).toEqual({ server: null, tool: "Bash" })
   })
 
+  it("splitToolName: a server named cello_ or a_ never reads as cello or a; loaded names decide first", () => {
+    expect(splitToolName("mcp__cello___task_get")).not.toMatchObject({ server: null, tool: "task_get" })
+    expect(splitToolName("mcp__a___tool")).not.toMatchObject({ server: "a" })
+    expect(splitToolName("mcp__a___tool", ["a"])).toEqual({ server: "a", tool: "_tool" })
+    expect(splitToolName("mcp__my-server__a__b", ["my-server"])).toEqual({ server: "my-server", tool: "a__b" })
+    expect(splitToolName("mcp__cello__task_get", ["proxy"])).toEqual({ server: null, tool: "task_get" })
+  })
+
   it("externalSummary: its input on one line, cut", () => {
     expect(externalSummary({ name: "github:list_issues", args: { repo: "x\ny" } })).toBe(String.raw`{"name":"github:list_issues","args":{"repo":"x\ny"}}`)
     expect(externalSummary({ text: "a".repeat(200) })).toHaveLength(121)

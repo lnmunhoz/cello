@@ -555,7 +555,7 @@ export class ChatAgent extends Context.Service<ChatAgent, {
             started = true
             for (const block of m.message.content) {
               if (block.type !== "tool_use") continue
-              const { server, tool } = splitToolName(block.name)
+              const { server, tool } = splitToolName(block.name, handle.servers)
               const summary = server === null ? startSummary(tool, block.input) : externalSummary(block.input)
               if (!results.has(block.id)) results.set(block.id, { summary, ...(server === null ? {} : { server }) })
               emit({ kind: "toolStarted", toolUseId: block.id, tool, summary, ...(server === null ? {} : { server }) })
