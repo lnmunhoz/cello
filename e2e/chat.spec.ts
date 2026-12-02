@@ -122,9 +122,9 @@ test("docked panel: checking, empty, project picker, streaming, folded reads, li
   page,
   cello,
 }) => {
-  const key = uniqueKey("THAI")
+  const key = uniqueKey("DICT")
   const otherKey = uniqueKey("BOX")
-  await seedProject(cello, "ThaiLookup", key)
+  await seedProject(cello, "Dictionary", key)
   await seedProject(cello, "box", otherKey)
   await installFakeChat(page, initialChatState)
 
@@ -153,7 +153,7 @@ test("docked panel: checking, empty, project picker, streaming, folded reads, li
   await expect(composer).toHaveAttribute("placeholder", "Ask about the board, or say what to change")
   await expect(panel.getByRole("button", { name: "File these ideas in Backlog: …" })).toBeVisible()
   await expect(panel.getByRole("button", { name: "Move everything about search to Todo" })).toBeVisible()
-  await expect(panel.locator("[data-chat-project-picker]")).toContainText("ThaiLookup")
+  await expect(panel.locator("[data-chat-project-picker]")).toContainText("Dictionary")
   await snapPair(page, "empty")
 
   await caption(page, "Example prompt fills the composer; project picker switches to All projects and survives tab changes")
@@ -172,9 +172,9 @@ test("docked panel: checking, empty, project picker, streaming, folded reads, li
   // Switching to another project resets the picker to that project.
   await page.locator(`[data-project-key="${otherKey}"]`).click()
   await expect(panel.locator("[data-chat-project-picker]")).toContainText("box")
-  // Back to ThaiLookup resets it to ThaiLookup.
+  // Back to Dictionary resets it to Dictionary.
   await page.locator(`[data-project-key="${key}"]`).click()
-  await expect(panel.locator("[data-chat-project-picker]")).toContainText("ThaiLookup")
+  await expect(panel.locator("[data-chat-project-picker]")).toContainText("Dictionary")
   await panel.getByRole("button", { name: "What's in progress, and what's stuck?" }).click()
 
   await caption(page, "Send shows user message and Working… immediately before events arrive; second Send keeps its text")
@@ -327,7 +327,7 @@ test("threads menu: flat recent list, search, inline rename, immediate delete, r
   cello,
 }) => {
   const key = uniqueKey("THRD")
-  await seedProject(cello, "ThaiLookup", key)
+  await seedProject(cello, "Dictionary", key)
   const now = Date.now()
   const longTitle = "Long stored thread title from Claude Code that exceeds sixty characters easily"
   const readyState: ChatState = {
@@ -335,7 +335,7 @@ test("threads menu: flat recent list, search, inline rename, immediate delete, r
     status: { status: "ready", detail: null, claude: { path: "/bin/claude", version: "2.1.333" } },
     sessionId: SESSION_1,
     threads: [
-      { sessionId: SESSION_1, title: "ThaiLookup search ideas", updatedAt: now - 5 * 60_000 },
+      { sessionId: SESSION_1, title: "Dictionary search ideas", updatedAt: now - 5 * 60_000 },
       { sessionId: SESSION_2, title: "Box backup checklist", updatedAt: now - 2 * 3_600_000 },
       { sessionId: SESSION_3, title: longTitle, updatedAt: now - 3 * 86_400_000 },
     ],
@@ -349,7 +349,7 @@ test("threads menu: flat recent list, search, inline rename, immediate delete, r
   await page.goto(`/${key}/issues`)
   await page.keyboard.press(modE)
   const panel = chatPanel(page)
-  await expect(panel.locator("[data-chat-threads-trigger]")).toContainText("ThaiLookup search ideas")
+  await expect(panel.locator("[data-chat-threads-trigger]")).toContainText("Dictionary search ideas")
 
   await caption(page, "Threads menu: flat Recent threads list, search, inline rename and delete")
   await panel.locator("[data-chat-threads-trigger]").click()
@@ -438,7 +438,7 @@ test("setup states (off, signed-out, not-found, outdated, cannot-start), turn er
   cello,
 }) => {
   const key = uniqueKey("STAT")
-  await seedProject(cello, "ThaiLookup", key)
+  await seedProject(cello, "Dictionary", key)
   await installFakeChat(page, {
     ...initialChatState,
     status: { status: "off", detail: null, claude: null },
@@ -547,14 +547,14 @@ test("approval card: bulk move, keyboard Space toggle, Enter never approves, unc
   cello,
 }) => {
   const key = uniqueKey("APRV")
-  await seedProject(cello, "ThaiLookup", key)
+  await seedProject(cello, "Dictionary", key)
   const readyState: ChatState = {
     ...initialChatState,
     status: { status: "ready", detail: null, claude: { path: "/Users/me/.local/bin/claude", version: "2.1.333" } },
     sessionId: SESSION_1,
-    threads: [{ sessionId: SESSION_1, title: "ThaiLookup search ideas", updatedAt: Date.now() - 60_000 }],
+    threads: [{ sessionId: SESSION_1, title: "Dictionary search ideas", updatedAt: Date.now() - 60_000 }],
     items: [
-      { kind: "user", text: "File these 3 ideas for ThaiLookup search" },
+      { kind: "user", text: "File these 3 ideas for Dictionary search" },
       { kind: "card", title: "Create 3 tasks in Backlog", outcome: "approved" },
       { kind: "assistant", id: "m0", text: `Filed ${key}-1, ${key}-2 and ${key}-3 in Backlog.` },
     ],
@@ -636,7 +636,7 @@ test("approval card: bulk move, keyboard Space toggle, Enter never approves, unc
   const card = panel.locator('[data-chat-approval-card="req-move"]')
   await expect(card).toBeVisible()
   await expect(card).toContainText("Move 4 tasks to Backlog")
-  await expect(card).toContainText("ThaiLookup · nothing changes until you choose")
+  await expect(card).toContainText("Dictionary · nothing changes until you choose")
   await expect(panel.locator("[data-chat-write-running]")).toHaveCount(0)
   await expect(panel.locator("[data-chat-working]")).toHaveCount(0)
   await expect(panel.locator("[data-chat-card-hint]")).toContainText("Approve or cancel the card above first.")
@@ -743,7 +743,7 @@ test("approval card: reload survival, cancel, queued card plain-text security, e
   cello,
 }) => {
   const key = uniqueKey("BTCH")
-  await seedProject(cello, "ThaiLookup", key)
+  await seedProject(cello, "Dictionary", key)
   const reloadCardState: ChatState = {
     ...initialChatState,
     status: { status: "ready", detail: null, claude: { path: "/Users/me/.local/bin/claude", version: "2.1.333" } },
@@ -922,12 +922,12 @@ test("approval mode: the Ask/Auto switch and Shift+Tab, an auto write applies wi
   cello,
 }) => {
   const key = uniqueKey("AUTO")
-  await seedProject(cello, "ThaiLookup", key)
+  await seedProject(cello, "Dictionary", key)
   const readyState: ChatState = {
     ...initialChatState,
     status: { status: "ready", detail: null, claude: { path: "/Users/me/.local/bin/claude", version: "2.1.333" } },
     sessionId: SESSION_1,
-    threads: [{ sessionId: SESSION_1, title: "Tidy ThaiLookup", updatedAt: Date.now() - 60_000 }],
+    threads: [{ sessionId: SESSION_1, title: "Tidy Dictionary", updatedAt: Date.now() - 60_000 }],
   }
   await installFakeChat(page, readyState)
   await page.goto(`/${key}/issues`)
@@ -1009,12 +1009,12 @@ test("model picker: Sonnet · Low by default, a Model group with hints and an Ef
   cello,
 }) => {
   const key = uniqueKey("MODL")
-  await seedProject(cello, "ThaiLookup", key)
+  await seedProject(cello, "Dictionary", key)
   await installFakeChat(page, {
     ...initialChatState,
     status: { status: "ready", detail: null, claude: { path: "/Users/me/.local/bin/claude", version: "2.1.333" } },
     sessionId: SESSION_1,
-    threads: [{ sessionId: SESSION_1, title: "Tidy ThaiLookup", updatedAt: Date.now() - 60_000 }],
+    threads: [{ sessionId: SESSION_1, title: "Tidy Dictionary", updatedAt: Date.now() - 60_000 }],
     items: [
       { kind: "user", text: "What's in Todo?" },
       { kind: "assistant", id: "m1", text: "Nothing yet." },

@@ -124,9 +124,9 @@ test("Chat home empty -> send -> centered thread with docked grouped list, Board
   page,
   cello,
 }) => {
-  const thaiKey = uniqueKey("THAI")
+  const thaiKey = uniqueKey("DICT")
   const boxKey = uniqueKey("BOX")
-  const thai = await seedProject(cello, "ThaiLookup", thaiKey)
+  const thai = await seedProject(cello, "Dictionary", thaiKey)
   const box = await seedProject(cello, "box", boxKey)
   const { statuses } = await defaultWorkspace(cello)
 
@@ -140,7 +140,7 @@ test("Chat home empty -> send -> centered thread with docked grouped list, Board
       }),
     )
 
-  // Seed ThaiLookup tasks across Backlog (hidden), Todo, In Progress, and Done.
+  // Seed Dictionary tasks across Backlog (hidden), Todo, In Progress, and Done.
   const b1 = (await seed(thai.id, "Backlog", "Fuzzy match for romanized input")).result
   const b2 = (await seed(thai.id, "Backlog", "Search by tone (mid, low, falling, high, rising)")).result
   await seed(thai.id, "Backlog", "Pronunciation quiz mode")
@@ -161,7 +161,7 @@ test("Chat home empty -> send -> centered thread with docked grouped list, Board
   await page.goto(`/chat?project=${thaiKey}`)
   await expect(page.locator("[data-chat-home]")).toBeVisible()
   await expect(page.locator("[data-chat-home-empty]")).toContainText("No threads yet")
-  await expect(page.locator("[data-chat-project-picker]")).toContainText("ThaiLookup")
+  await expect(page.locator("[data-chat-project-picker]")).toContainText("Dictionary")
   const composer = page.getByLabel("Message Cello chat")
   await expect(composer).toBeFocused()
   await page.mouse.move(0, 0)
@@ -172,16 +172,16 @@ test("Chat home empty -> send -> centered thread with docked grouped list, Board
   // The chip puts the caret after its text on the next frame; type over it only once it has.
   await expect(composer).toHaveValue("File these ideas in Backlog: ")
   await expect(composer).toHaveJSProperty("selectionStart", "File these ideas in Backlog: ".length)
-  await composer.fill("File these 2 ideas for ThaiLookup search: fuzzy match for romanized input, search by tone")
+  await composer.fill("File these 2 ideas for Dictionary search: fuzzy match for romanized input, search by tone")
   await composer.press("Enter")
   await expect(composer).toBeDisabled()
-  await expect(composer).toHaveValue("File these 2 ideas for ThaiLookup search: fuzzy match for romanized input, search by tone")
+  await expect(composer).toHaveValue("File these 2 ideas for Dictionary search: fuzzy match for romanized input, search by tone")
 
   await emit(page, { kind: "threadOpened", sessionId: SESSION_1, mode: "live", items: [] })
   await emit(page, {
     kind: "userMessage",
     id: "u1",
-    text: "File these 2 ideas for ThaiLookup search: fuzzy match for romanized input, search by tone",
+    text: "File these 2 ideas for Dictionary search: fuzzy match for romanized input, search by tone",
   })
   await expect(page).toHaveURL(new RegExp(`/chat/${SESSION_1}`))
   await expect(page.locator(`[data-chat-centered="${SESSION_1}"]`)).toBeVisible()
@@ -225,7 +225,7 @@ test("Chat home empty -> send -> centered thread with docked grouped list, Board
   await emit(page, {
     kind: "delta",
     messageId: "m1",
-    text: `Filed ${b1.key} and ${b2.key} in Backlog. Backlog is hidden on the ThaiLookup board, so it opens in the docked list.`,
+    text: `Filed ${b1.key} and ${b2.key} in Backlog. Backlog is hidden on the Dictionary board, so it opens in the docked list.`,
   })
   await emit(page, { kind: "turnEnded", reason: "done" })
 
@@ -265,7 +265,7 @@ test("Chat home empty -> send -> centered thread with docked grouped list, Board
   })
   await emit(page, {
     kind: "threads",
-    threads: [{ sessionId: SESSION_1, title: "Tidy ThaiLookup Todo", updatedAt: Date.now() }],
+    threads: [{ sessionId: SESSION_1, title: "Tidy Dictionary Todo", updatedAt: Date.now() }],
   })
 
   await caption(page, "Docked grouped list: hidden Backlog auto-opens at top marked hidden on the board, touched rows tinted")
@@ -297,7 +297,7 @@ test("Chat home empty -> send -> centered thread with docked grouped list, Board
   await expect(docked.locator(`[data-chat-docked-task="${b1.key}"]`)).toBeVisible()
   await expect(page.locator('[data-side-panel="viewer"]')).toHaveCount(0)
   await expect(page.locator(`[data-chat-task-chip="${b1.key}"]`)).toBeVisible()
-  await docked.getByRole("button", { name: "Back to ThaiLookup" }).click()
+  await docked.getByRole("button", { name: "Back to Dictionary" }).click()
   await expect(docked.locator(`[data-chat-docked-task="${b1.key}"]`)).toHaveCount(0)
 
   await caption(page, "Writes landing in another project follow both the docked board and composer picker to that project")
@@ -326,7 +326,7 @@ test("Chat home with threads, Waiting for you badge, opening a thread, Open full
   cello,
 }) => {
   const thaiKey = uniqueKey("HOME")
-  const thai = await seedProject(cello, "ThaiLookup", thaiKey)
+  const thai = await seedProject(cello, "Dictionary", thaiKey)
   const { statuses } = await defaultWorkspace(cello)
   const t1 = (
     await cello.run((c) =>
@@ -345,7 +345,7 @@ test("Chat home with threads, Waiting for you badge, opening a thread, Open full
     status: { status: "ready", detail: null, claude: { path: "/Users/me/.local/bin/claude", version: "2.1.333" } },
     sessionId: SESSION_1,
     threads: [
-      { sessionId: SESSION_1, title: "Tidy ThaiLookup Todo", updatedAt: now - 30_000 },
+      { sessionId: SESSION_1, title: "Tidy Dictionary Todo", updatedAt: now - 30_000 },
       { sessionId: SESSION_2, title: "Plan the box backup tasks", updatedAt: now - 3 * 3_600_000 },
       { sessionId: SESSION_3, title: "Which Cello tasks have no milestone?", updatedAt: now - 2 * 86_400_000 },
     ],
@@ -384,7 +384,7 @@ test("Chat home with threads, Waiting for you badge, opening a thread, Open full
   await expect(page).toHaveURL(/\/chat$/)
   await expect(page.locator("[data-chat-home]")).toBeVisible()
   const row1 = page.locator(`[data-chat-home-thread="${SESSION_1}"]`)
-  await expect(row1).toContainText("Tidy ThaiLookup Todo")
+  await expect(row1).toContainText("Tidy Dictionary Todo")
   await expect(row1).toContainText("1 change")
   await expect(row1.locator("[data-chat-thread-waiting]")).toHaveText("Waiting for you")
   // Other threads omit changes count and have no project dots.
@@ -417,11 +417,11 @@ test("Chat home with threads, Waiting for you badge, opening a thread, Open full
   await page.getByRole("link", { name: "Chat", exact: true }).click()
   await expect(page).toHaveURL(/\/chat(\?|$)/)
   await page.getByLabel("Message Cello chat").fill("What's stuck?")
-  await expect(page.locator("[data-chat-composer-notice]")).toHaveText("Finish or stop Tidy ThaiLookup Todo first")
+  await expect(page.locator("[data-chat-composer-notice]")).toHaveText("Finish or stop Tidy Dictionary Todo first")
   await expect(page.getByRole("button", { name: "Send" })).toBeDisabled()
   await page.locator(`[data-chat-home-thread="${SESSION_2}"]`).click()
   await expect(page).toHaveURL(new RegExp(`/chat/${SESSION_2}`))
-  await expect(page.locator("[data-chat-open-busy]")).toContainText("Finish or stop Tidy ThaiLookup Todo first to open this one.")
+  await expect(page.locator("[data-chat-open-busy]")).toContainText("Finish or stop Tidy Dictionary Todo first to open this one.")
   expect((await sentCommands(page)).filter((c) => c.kind === "openThread")).toHaveLength(0)
 
   await caption(page, "Once that card is decided, the thread at this address opens")
@@ -473,7 +473,7 @@ test("Chat side: left of the board by default on a project page and Chat home, t
   cello,
 }) => {
   const key = uniqueKey("SIDE")
-  const project = await seedProject(cello, "ThaiLookup", key)
+  const project = await seedProject(cello, "Dictionary", key)
   const { statuses } = await defaultWorkspace(cello)
   for (const title of ["Autocomplete flickers on slow 3G", "Dark mode for word cards"]) {
     await cello.run((c) =>
@@ -484,7 +484,7 @@ test("Chat side: left of the board by default on a project page and Chat home, t
     ...initialChatState,
     status: { status: "ready", detail: null, claude: { path: "/Users/me/.local/bin/claude", version: "2.1.333" } },
     sessionId: SESSION_1,
-    threads: [{ sessionId: SESSION_1, title: "Tidy ThaiLookup Todo", updatedAt: Date.now() - 60_000 }],
+    threads: [{ sessionId: SESSION_1, title: "Tidy Dictionary Todo", updatedAt: Date.now() - 60_000 }],
     items: [
       { kind: "user", text: "What's in Todo?" },
       { kind: "assistant", id: "m1", text: `Two tasks: ${key}-1 and ${key}-2.` },
@@ -569,7 +569,7 @@ test("Chat home failures: a send that fails keeps the draft with Try again, a ba
   cello,
 }) => {
   const key = uniqueKey("FAIL")
-  await seedProject(cello, "ThaiLookup", key)
+  await seedProject(cello, "Dictionary", key)
   const ready: ChatState = {
     ...initialChatState,
     status: { status: "ready", detail: null, claude: { path: "/Users/me/.local/bin/claude", version: "2.1.333" } },
