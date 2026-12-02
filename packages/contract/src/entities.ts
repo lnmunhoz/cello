@@ -13,7 +13,7 @@ export const orOther = <const L extends string>(literals: ReadonlyArray<L>) =>
     Schema.decodeTo(
       Schema.Literals([...literals, "other" as const]),
       SchemaTransformation.transform({
-        decode: (value: string): L | "other" => ((literals as ReadonlyArray<string>).includes(value) ? (value as L) : "other"),
+        decode: (value: string): L | "other" => literals.find((literal) => literal === value) ?? "other",
         encode: (value: L | "other"): string => value,
       }),
     ),
