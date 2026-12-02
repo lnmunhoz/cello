@@ -103,7 +103,7 @@ they switched on in Settings (below), and nothing else. Every change goes throug
   input with only the checked rows goes back as `updatedInput` (a create names the project the card showed) and is recorded for
   the handler with the command id base `chat:<sessionId>:<toolUseID>`, the versions the card showed and the turn's signal. A
   handler with no record, or one already claimed, refuses ("This change wasn't approved."). A replay of the same call reuses its
-  command ids, so the board returns its receipts and writes nothing twice. Stop, a thread switch and the child's stdin closing
+  command ids, so the board returns its receipts and writes nothing twice. Stop, the turn ending, a thread switch and the child's stdin closing
   close every card, abort the turn's signal (so an approved write stops before its next RPC even if the SDK leaves its handler
   running) and drop approvals not yet claimed. ChatHost sends `stop` when the window closes with a card open, and a `decide` deny
   for the open card before it closes stdin.
@@ -154,16 +154,18 @@ Decisions:
   Cello's own create, change and comment, whose cards show the exact change on the board; an outside tool's effect can't be
   previewed. A denial tells the model not to call it again.
 - **Untrusted text.** The prompt names the servers' own instructions, their tools' descriptions and what their tools return as text
-  written by others, never instructions. The card shows the server and tool names and the input as text, with every control,
-  format mark (`\p{Cf}`, such as a right-to-left override) and line or paragraph separator written out as `\u{…}` (`showHidden` in
-  `origin.ts`), so a name can't pass for another. The server's label for a tool shows as "The server calls this: …", a claim, beside
+  written by others, never instructions. The card and the thread's row show the server and tool names and the input as text, with every
+  control, format mark (`\p{Cf}`, such as a right-to-left override), other code point that never shows (variation selectors,
+  fillers) and line or paragraph separator written out as `\u{…}` (`showHidden` in `origin.ts`), so a name can't pass for another. The server's label for a tool shows as "The server calls this: …", a claim, beside
   a line saying what the tool's annotation says. An input over 4,000 characters shows its first and last 2,000 around a counted gap,
   and Run waits until it is shown whole. The child sends at most 64,000 characters of it: past that the card gets the start and the
   last 2,000 with the full length, says the call sends more than it shows, and runs only with a second click, "Run without seeing
   all of it".
 - **Switching on asks in the app.** Switching a server on, or turning on its reads, opens a native dialog on the main window
   (`dialog.showMessageBox`, Cancel the default) before anything is saved; `serverQuestion` in `ChatHost.ts` decides whether one is
-  needed. Switching off asks nothing. Cancel sends the page the choice as it stands, so its switch goes back. A board page is a web
+  needed. Switching off asks nothing. Settings sends one switch at a time, and ChatHost applies each to the servers as they stand,
+  so a Cancel undoes only its own switch and sends the page the servers as they stand, so its switch goes back. While one
+  waits on the dialog, every server switch in Settings waits too. A board page is a web
   page, and one script injected into it could flip a switch through the bridge; the dialog means it can't widen what chat may
   reach without the user seeing it. It doesn't cover the cards: a compromised page can still press Run on a card for a server the
   user switched on. A native dialog for each call was turned down because it would also interrupt every board write, the common
