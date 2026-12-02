@@ -1,6 +1,7 @@
 // Groups chat items into render blocks for the stream (CEL-153): consecutive read lookups fold
 // into one row, each decided approval card comes before its own write, and denials and the write
-// waiting on the open card stay out.
+// waiting on the open card stay out. A call to one of the user's MCP servers (CEL-241) is a row of its own, and its
+// card's outcome shows on that row, not as a card line.
 import { type ChatItem, isWriteDenial, READ_TOOLS } from "@cello/domain/chat"
 import { plural } from "@cello/domain/words"
 
@@ -22,6 +23,7 @@ export type ChatBlock =
       readonly auto: boolean
     }
   | { readonly kind: "write"; readonly key: string; readonly tool: ToolItem }
+  | { readonly kind: "external"; readonly key: string; readonly tool: ToolItem }
 
 /** A denial is the card's to show; the write waiting on the open card shows once it's decided. Every other write shows. */
 const shouldShowWrite = (item: ToolItem, openToolUseId: string | null): boolean => {
@@ -61,6 +63,15 @@ export const groupItems = (items: ReadonlyArray<ChatItem>, openToolUseId: string
 
   for (let i = 0; i < items.length; i++) {
     const item = items[i]!
+    if (item.kind === "card" && item.external === true) continue
+    if (item.kind === "tool" && item.server !== undefined) {
+      flushReads()
+      flushWrites()
+      cardWaiting = false
+      // Hidden while its card is open, like a board write.
+      if (item.toolUseId !== openToolUseId || item.ok !== null) blocks.push({ kind: "external", key: `external-${item.toolUseId}`, tool: item })
+      continue
+    }
     if (item.kind === "tool") {
       if (READS.has(item.tool)) {
         flushWrites()

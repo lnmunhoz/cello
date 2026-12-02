@@ -1,4 +1,4 @@
-import type { ApprovalRequested } from "@cello/domain/chat"
+import type { BoardApproval } from "@cello/domain/chat"
 import { describe, expect, it } from "vitest"
 import {
   APPROVAL_MODES,
@@ -9,7 +9,7 @@ import {
   singleLineText,
 } from "./approval.ts"
 
-const makeCard = (overrides: Partial<ApprovalRequested> = {}): ApprovalRequested => ({
+const makeCard = (overrides: Partial<BoardApproval> = {}): BoardApproval => ({
   kind: "approvalRequested",
   requestId: "r1",
   toolUseId: "tu1",

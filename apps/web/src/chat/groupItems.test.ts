@@ -24,6 +24,27 @@ const movedResult: ItemResult = {
 }
 
 describe("groupItems: folds consecutive read lookups and keeps cards and write rows", () => {
+  it("gives each call to the user's MCP servers its own row, never folded or paired with a card, and drops its card line (CEL-241)", () => {
+    const external = (toolUseId: string, name: string, ok: boolean | null) => ({ ...tool(toolUseId, name, "{}", ok), server: "proxy" })
+    const items: ChatItem[] = [
+      tool("t1", "task_list", "Looked at 2 tasks"),
+      external("e1", "call_tool_read", true),
+      external("e2", "task_change", false),
+      { kind: "card", title: "proxy · task_change", outcome: "cancelled", external: true },
+      tool("t2", "task_change", "Moving", true, movedResult),
+      { kind: "card", title: "Move CEL-2 to Todo", outcome: "approved" },
+      external("e3", "call_tool_write", null),
+    ]
+    expect(groupItems(items, "e3").map((b) => [b.kind, b.key])).toEqual([
+      ["reads", "reads-t1"],
+      ["external", "external-e1"],
+      ["external", "external-e2"],
+      ["card", "card-5"],
+      ["write", "write-t2"],
+    ])
+    expect(groupItems(items).at(-1)).toMatchObject({ kind: "external", key: "external-e3" })
+  })
+
   it("folds consecutive read tools into one reads group while keeping user, assistant, card and write items", () => {
     const items: ChatItem[] = [
       { kind: "user", text: "what's stuck?" },

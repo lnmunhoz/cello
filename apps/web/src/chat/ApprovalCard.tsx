@@ -1,7 +1,7 @@
 // Approval card and its collapsed one-line outcome row for Cello chat writes (CEL-153).
 import { projectByKey, statusesOf } from "@cello/client/sync/selectors"
 import type { Status } from "@cello/contract/entities"
-import type { ApprovalRequested, ChatCommand } from "@cello/domain/chat"
+import type { BoardApproval, ChatCommand } from "@cello/domain/chat"
 import { sameName } from "@cello/domain/names"
 import { plural } from "@cello/domain/words"
 import { urlParts } from "@cello/text/linkify"
@@ -46,7 +46,7 @@ function CardVerbIcon({ verb }: { readonly verb: string }) {
   }
 }
 
-type ApprovalChange = ApprovalRequested["rows"][number]["changes"][number]
+type ApprovalChange = BoardApproval["rows"][number]["changes"][number]
 
 const findStatus = (statuses: ReadonlyArray<Status>, name: string | null): Status | undefined =>
   name === null ? undefined : statuses.find((s) => sameName(s.name, name))
@@ -57,7 +57,7 @@ export function ApprovalCard({
   fresh,
   onDecide,
 }: {
-  readonly card: ApprovalRequested
+  readonly card: BoardApproval
   readonly projectName: string | null
   readonly fresh: boolean
   /** False when the answer couldn't be sent: the card unlocks and says so. */
