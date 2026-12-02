@@ -401,6 +401,8 @@ export class ChatAgent extends Context.Service<ChatAgent, {
       const external = async (handle: Live, server: string, tool: string, input: Parameters<CanUseTool>[1], options: Parameters<CanUseTool>[2]) => {
         handle.asked.add(options.toolUseID)
         const status = await handle.query.mcpServerStatus().catch(() => [])
+        // Closed while it was read (a thread switch, the lockdown): its card would land on whatever comes next.
+        if (handle.closed) return { behavior: "deny" as const, message: CLOSED }
         const annotations = status.find((s) => s.name === server && s.source !== "sdk")?.tools?.find((t) => t.name === tool)?.annotations
         if (runsAtOnce(annotations)) return { behavior: "allow" as const, updatedInput: input }
         const json = JSON.stringify(input, null, 2) ?? ""
@@ -419,8 +421,9 @@ export class ChatAgent extends Context.Service<ChatAgent, {
         return { behavior: "deny" as const, message: answer.outcome === "cancelled" ? EXTERNAL_DENIED : CLOSED }
       }
 
-      const canUseTool: CanUseTool = async (toolName, input, options) => {
-        const handle = live
+      /** canUseTool for one query: `own` is that query, whatever is live when a call comes. */
+      const canUseToolOf = (own: () => Live | null): CanUseTool => async (toolName, input, options) => {
+        const handle = own()
         const decision = toolPolicy(toolName, options.mcpServer, handle?.servers ?? [])
         if (decision.behavior === "external") return external(handle!, decision.server, decision.tool, input, options)
         return decision.behavior === "card" ? approve(decision.tool, input, options.toolUseID, options.signal) : decision
@@ -441,8 +444,9 @@ export class ChatAgent extends Context.Service<ChatAgent, {
         extra: Partial<Options>,
         on: { readonly model: ChatModel; readonly effort: ChatEffort } = { model, effort },
         servers: Readonly<Record<string, ServerConfig>> = {},
+        own: () => Live | null = () => null,
       ): QueryOptions => ({
-        ...queryOptions({ claude: found, cwd, env: config.env, version: config.version, signIn: config.signIn(), tools, canUseTool, ...on, servers, instructions }),
+        ...queryOptions({ claude: found, cwd, env: config.env, version: config.version, signIn: config.signIn(), tools, canUseTool: canUseToolOf(own), ...on, servers, instructions }),
         ...extra,
       })
 
@@ -572,8 +576,9 @@ export class ChatAgent extends Context.Service<ChatAgent, {
               const ok = block.is_error !== true
               const found = results.get(block.tool_use_id)
               // Every call to the user's servers reaches canUseTool (no allowedTools, no settings): one that ran
-              // without it means an allow rule chat can't see (managed settings), so the session ends.
-              if (found?.server !== undefined && !handle.asked.has(block.tool_use_id)) {
+              // without it means an allow rule chat can't see (managed settings), so the session ends. Claude Code
+              // fills in an error for a call it never asked about (Stop, a tool gone, a deny rule): that one didn't run.
+              if (found?.server !== undefined && ok && turn?.stopping !== true && !handle.asked.has(block.tool_use_id)) {
                 return refuse(handle, "", "Chat stopped: Claude Code ran a tool of an MCP server without asking Cello first. A managed setting may allow it.")
               }
               results.delete(block.tool_use_id)
@@ -626,8 +631,10 @@ export class ChatAgent extends Context.Service<ChatAgent, {
         const input = inbox()
         // Older claudes can't take servers over stdin and would fail to start: they get none (Settings says so).
         const servers = atLeast(found.version, MCP_FLOOR) ? chosenServers(config.readMcpServers(), serverNames) : {}
-        const query = yield* sdkCall(() => sdk.query(input.messages, optionsFor(found, extra, { model, effort }, servers)), "Claude Code didn't start.")
+        let self: Live | null = null
+        const query = yield* sdkCall(() => sdk.query(input.messages, optionsFor(found, extra, { model, effort }, servers, () => self)), "Claude Code didn't start.")
         const handle: Live = { query, input, closed: false, model, effort, servers: Object.keys(servers), fixed: fixedOf(instructions, serverNames), asked: new Set() }
+        self = handle
         live = handle
         yield* Effect.forkIn(pump(handle), scope)
         return handle

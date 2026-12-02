@@ -90,15 +90,17 @@ interface FakeOptions {
   switchFails?: boolean
   /** What mcpServerStatus answers: each server's tools and their annotations. */
   serverStatus?: ReadonlyArray<{ name: string; status: string; source?: string; tools?: ReadonlyArray<{ name: string; annotations?: Record<string, boolean> }> }>
+  /** mcpServerStatus calls `asked`, then answers once `answer` settles. */
+  statusGate?: { readonly asked: () => void; readonly answer: Promise<void> }
 }
 
 /** A fake Agent SDK: each query plays the next script for each user message; sessions live in memory. */
 const fakeClaude = (scripts: Script[], options: FakeOptions = {}) => {
-  const queries: Array<{ options: QueryOptions; texts: string[]; closed: boolean; interrupts: number; switches: string[] }> = []
+  const queries: Array<{ options: QueryOptions; texts: string[]; closed: boolean; interrupts: number; switches: string[]; statusAsks: number }> = []
   const sessions = new Map<string, { summary: string; lastModified: number; messages: Array<{ type: "user" | "assistant"; message: unknown }> }>()
   const service = ClaudeQuery.of({
     query: (prompt: AsyncIterable<SDKUserMessage>, queryOptions: QueryOptions): ChatQuery => {
-      const record = { options: queryOptions, texts: [] as string[], closed: false, interrupts: 0, switches: [] as string[] }
+      const record = { options: queryOptions, texts: [] as string[], closed: false, interrupts: 0, switches: [] as string[], statusAsks: 0 }
       queries.push(record)
       let interrupt = () => {}
       // As the SDK's: interrupt() aborts the turn's permission prompts and running tool calls.
@@ -167,7 +169,12 @@ const fakeClaude = (scripts: Script[], options: FakeOptions = {}) => {
           if (id !== undefined && !sessions.has(id)) throw new Error(`No conversation found with session ID: ${id}`)
           return {} as never
         },
-        mcpServerStatus: async () => (options.serverStatus ?? []) as never,
+        mcpServerStatus: async () => {
+          record.statusAsks++
+          options.statusGate?.asked()
+          await options.statusGate?.answer
+          return (options.serverStatus ?? []) as never
+        },
         setModel: async (model) => {
           if (options.switchFails) throw new Error("Claude Code process exited with code 1")
           record.switches.push(`model ${model}`)
@@ -1530,6 +1537,72 @@ describe("Cello chat with the user's MCP servers (CEL-241)", () => {
       yield* send("hi")
       expect((yield* next("error")).message).toContain("without asking Cello first")
       expect(claude.chats()[0]!.closed).toBe(true)
+    }).pipe(Effect.scoped))
+
+  it.live("Stop with a board card open and a call to proxy queued behind it ends as a normal stop", () =>
+    Effect.gen(function* () {
+      const change = { items: [{ key: "CEL-1", column: "Todo" }] }
+      const { agent, claude, next, send, events } = yield* setup([
+        async function* ({ call }) {
+          yield init([["proxy", "connected"]], ["mcp__proxy__call_tool_write"])
+          yield assistant([{ type: "tool_use", id: "tu1", name: "mcp__cello__task_change", input: change }, { type: "tool_use", id: "ext1", name: "mcp__proxy__call_tool_write", input: {} }])
+          yield toolResult("tu1", await call("tu1", "task_change", change))
+          // Claude Code fills in the call it never asked about.
+          yield toolResult("ext1", { text: "Interrupted by user", isError: true })
+          yield result("error_during_execution")
+        },
+      ], { servers: SERVERS, serverStatus: status })
+      yield* agent.setMcpServers(["proxy"])
+      yield* send("Move it and file it")
+      yield* next("approvalRequested")
+      yield* agent.stop()
+      expect(yield* next("turnEnded")).toEqual({ kind: "turnEnded", reason: "stopped" })
+      expect(events.some((e) => e.kind === "error")).toBe(false)
+      expect(claude.chats()[0]!.closed).toBe(false)
+    }).pipe(Effect.scoped))
+
+  it.live("an error result for a call to proxy that never reached canUseTool doesn't end the session", () =>
+    Effect.gen(function* () {
+      const { agent, claude, next, send, events } = yield* setup([
+        async function* () {
+          yield init([["proxy", "connected"]], ["mcp__proxy__call_tool_write"])
+          yield externalUse("ext1", "proxy", "gone_tool", {})
+          yield toolResult("ext1", { text: "Error: No such tool available: mcp__proxy__gone_tool", isError: true })
+          yield* reply("It's gone.")({} as Turn)
+        },
+      ], { servers: SERVERS })
+      yield* agent.setMcpServers(["proxy"])
+      yield* send("hi")
+      expect(yield* next("toolFinished")).toMatchObject({ toolUseId: "ext1", ok: false })
+      expect(yield* next("turnEnded")).toEqual({ kind: "turnEnded", reason: "done" })
+      expect(events.some((e) => e.kind === "error")).toBe(false)
+      expect(claude.chats()[0]!.closed).toBe(false)
+    }).pipe(Effect.scoped))
+
+  it.live("a call whose query closed while its tool's annotations were read is refused as closed, with no card on the next thread", () =>
+    Effect.gen(function* () {
+      let asked = () => {}
+      const askedNow = new Promise<void>((resolve) => {
+        asked = resolve
+      })
+      let answer = () => {}
+      const gate = { asked: () => asked(), answer: new Promise<void>((resolve) => {
+        answer = resolve
+      }) }
+      const seen: Array<{ allowed: boolean; message?: string }> = []
+      const { agent, claude, next, send, events } = yield* setup([externalCall("call_tool_write", { title: "x" }, seen), reply("New thread.")], { servers: SERVERS, serverStatus: status, statusGate: gate })
+      yield* agent.setMcpServers(["proxy"])
+      yield* send("File it")
+      yield* Effect.promise(() => askedNow)
+      yield* agent.newChat(undefined)
+      yield* send("Something else")
+      answer()
+      yield* next("turnEnded")
+      yield* next("turnEnded")
+      expect(seen).toEqual([{ allowed: false, message: CLOSED }])
+      expect(events.some((e) => e.kind === "approvalRequested")).toBe(false)
+      // The annotations came from the query that made the call.
+      expect(claude.chats().map((q) => q.statusAsks)).toEqual([1, 0])
     }).pipe(Effect.scoped))
 
   it.live("a server that fails to connect doesn't stop the chat; Settings says which", () =>
