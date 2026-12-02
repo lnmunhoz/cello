@@ -1,4 +1,4 @@
-// The Docker runner's progress.json (CEL-134): read from the container's output as it streams, so it
+// The Docker runner's e2e-progress.json (CEL-134): read from the container's output as it streams, so it
 // says "web-e2e 7 of 13, 1 failed" while the run goes, and each failure as it happens.
 import { describe, expect, it } from "vitest"
 import { feed, finish, lineSplitter, MAX_LINE, PROGRESS_FILE, startProgress } from "./progress.ts"
@@ -13,7 +13,7 @@ describe("progress from the container's output", () => {
       stage: null, passed: 0, failed: 0, skipped: 0, total: null, current: null, failures: [], done: false, outcome: null,
       folder: "/repo/test-results/docker/2026-11-17_020000-e2e-1",
     })
-    expect(PROGRESS_FILE).toBe("progress.json")
+    expect(PROGRESS_FILE).toBe("e2e-progress.json")
   })
 
   it("follows a Playwright run line by line: the stage, the total, each test as it ends, failures by spec and title", () => {

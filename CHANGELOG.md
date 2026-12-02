@@ -3,6 +3,19 @@
 Every release of Cello, newest first. `bun run release` writes each section from main's commits since the
 previous tag; how releases work is in [docs/releases.md](docs/releases.md).
 
+## [0.11.0](https://github.com/lnmunhoz/cello/compare/v0.10.0...v0.11.0) (2026-12-02)
+
+### Features
+
+- **test:** the Docker tests can run on another machine (CELLO_TEST_DOCKER_HOST), and the run's progress file is e2e-progress.json ([b979d41](https://github.com/lnmunhoz/cello/commit/b979d41c4480386073cbfcc2376fdfe31706c29a))
+- Cello chat uses your MCP servers and takes custom instructions (CEL-241) ([7dbcb9d](https://github.com/lnmunhoz/cello/commit/7dbcb9dec2d0b8495c1c0e13e67d0e18d6a78bd1))
+- MCP server: the board's tools for every agent, over stdio and /mcp (CEL-239) ([8a00c3b](https://github.com/lnmunhoz/cello/commit/8a00c3b8b640b0c85298c69f28856c5468fe2905))
+- Internals: Cloudflare's oxlint config, packages/ui design system, Effect and React cleanups (CEL-240) ([9ef9792](https://github.com/lnmunhoz/cello/commit/9ef97923f493d4b5a06aac6f5cb1524198405644))
+
+### Fixes
+
+- The release changelog reads pull requests merged on GitHub (CEL-243) ([c2f1a3b](https://github.com/lnmunhoz/cello/commit/c2f1a3b6987e9f385634a280177969bb4ad822be))
+
 ## [0.10.0](https://github.com/lnmunhoz/cello/compare/v0.9.0...v0.10.0) (2026-12-02)
 
 ### Features

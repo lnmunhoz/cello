@@ -263,6 +263,36 @@ describe("reading main's history from git", () => {
   })
 })
 
+// A pull request merged on GitHub lands as `Merge pull request #n from owner/branch`, with the pull
+// request's title as the body's first line: that title is the task's line, like a `merge:` commit's.
+describe("pull requests merged on GitHub", () => {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "cello-release-pr-")))
+  afterAll(() => fs.rmSync(base, { recursive: true, force: true }))
+  const git = (...args: string[]) => {
+    const result = spawnSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", ...args], { cwd: base, encoding: "utf8" })
+    if (result.status !== 0) throw new Error(result.stderr)
+    return result.stdout.trim()
+  }
+  const empty = (message: string) => git("commit", "-q", "--allow-empty", "-m", message)
+
+  git("init", "-q", "-b", "main")
+  empty("feat: M1 foundation")
+  git("tag", "-a", "v0.3.0", "-m", "Cello v0.3.0")
+  git("checkout", "-q", "-b", "cel-6")
+  empty("feat(chat): MCP servers (CEL-6)")
+  git("checkout", "-q", "main")
+  git("merge", "-q", "--no-ff", "cel-6", "-m", "Merge pull request #9 from lnmunhoz/cel-6", "-m", "Chat uses your MCP servers (CEL-6)")
+  git("checkout", "-q", "-b", "untitled")
+  empty("fix: something")
+  git("checkout", "-q", "main")
+  git("merge", "-q", "--no-ff", "untitled", "-m", "Merge pull request #10 from lnmunhoz/untitled")
+
+  it("files a merged pull request under its title, by what its branch brought", () => {
+    const entries = entriesOf(readCommits(base, "v0.3.0"))
+    expect(entries.map((e) => [e.section, e.text])).toEqual([["Fixes", "Merge pull request #10 from lnmunhoz/untitled"], ["Features", "Chat uses your MCP servers (CEL-6)"]])
+  })
+})
+
 // CEL-140: preview releases. A preview's notes cover what came since the last tag of any kind; a stable
 // release's cover everything since the last stable one, so Stable users read every change they get.
 describe("previews in main's history", () => {

@@ -1,4 +1,4 @@
-// The Docker runner keeps progress.json in the run folder current as the output streams (CEL-134;
+// The Docker runner keeps e2e-progress.json in the run folder current as the output streams (CEL-134;
 // ./progress.ts reads it). Fail-safe: a write that fails never touches the run.
 import * as fs from "node:fs"
 import * as path from "node:path"
