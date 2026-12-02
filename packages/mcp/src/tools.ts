@@ -34,6 +34,19 @@ export interface Reply {
   readonly isError?: boolean
 }
 
+/**
+ * CLI flags a tool takes under another name, and why. The parity test checks every flag against them, and a call that
+ * passes the flag's name is told the tool's.
+ */
+export const RENAMED_FLAGS: Readonly<Record<string, { readonly field: string; readonly why: string }>> = {
+  status: { field: "column", why: "the board calls them columns; the CLI's --status is the older word" },
+  label: { field: "labels", why: "a list of names in one field, where the CLI repeats --label" },
+  task: { field: "tasks", why: "a list of keys in one field, where the CLI repeats --task" },
+  kind: { field: "kinds", why: "cello_search takes a list of kinds, where the CLI takes them comma-separated" },
+  attach: { field: "files", why: "files go as data or a path, one field for both" },
+  asset: { field: "files", why: "files go as data or a path, one field for both" },
+}
+
 /** read: changes nothing. write: changes the board. destructive: archives (hides) something. */
 export type ToolKind = "read" | "write" | "destructive"
 

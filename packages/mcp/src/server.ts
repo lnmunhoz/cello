@@ -6,12 +6,13 @@ import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
+import * as SchemaIssue from "effect/SchemaIssue"
 import * as McpSchema from "effect/ai/McpSchema"
 import * as McpServer from "effect/ai/McpServer"
 import * as Tool from "effect/ai/Tool"
 import { GUIDE } from "./guide.ts"
 import { McpBoard } from "./McpBoard.ts"
-import { type CelloTool, type Reply, TOOLS, type ToolNeeds } from "./tools.ts"
+import { type CelloTool, RENAMED_FLAGS, type Reply, TOOLS, type ToolNeeds } from "./tools.ts"
 
 export const SERVER_NAME = "cello"
 
@@ -35,6 +36,29 @@ export const callResult = (reply: Reply) =>
   })
 
 const failed = (text: string) => new McpSchema.CallToolResult({ content: [{ type: "text", text }], isError: true })
+
+/** Every field name in a JSON schema, at any depth. */
+const fieldsIn = (schema: unknown): ReadonlyArray<string> => {
+  if (typeof schema !== "object" || schema === null) return []
+  const { properties, ...rest } = schema as { properties?: Record<string, unknown> }
+  return [...Object.keys(properties ?? {}), ...Object.values(properties ?? {}).flatMap(fieldsIn), ...Object.values(rest).flatMap(fieldsIn)]
+}
+
+const UNKNOWN_FIELD = "unknown field"
+const issues = SchemaIssue.makeFormatterStandardSchemaV1({
+  leafHook: (issue) => (issue._tag === "UnexpectedKey" ? UNKNOWN_FIELD : SchemaIssue.defaultLeafHook(issue)),
+})
+
+/** Why the input doesn't fit, one sentence per problem: an unknown field by name, with the tool's word when it's a CLI flag's. */
+const inputProblems = (issue: SchemaIssue.Issue, fields: ReadonlyArray<string>) =>
+  issues(issue).issues.map(({ path = [], message }) => {
+    const where = path.slice(0, -1).map((p) => (typeof p === "number" ? `[${p}]` : `.${String(p)}`)).join("").replace(/^\./, "")
+    if (message !== UNKNOWN_FIELD) return `${where === "" ? "" : `${where}.`}${String(path.at(-1) ?? "input")}: ${message}.`
+    const name = String(path.at(-1))
+    const renamed = RENAMED_FLAGS[name]
+    const hint = renamed !== undefined && fields.includes(renamed.field) ? `; use ${renamed.field}, this tool's name for --${name}` : ""
+    return `${where === "" ? "there's no" : `${where} has no`} field "${name}"${hint}.`
+  }).join(" ")
 
 /**
  * Before a write: null when the board is as new as this client, else why not. A board passed once stays passed for
@@ -60,7 +84,9 @@ const register = Effect.fnUntraced(function* (tool: CelloTool, guard: Guard) {
   // The board the door provides, kept for each call (a call's own context has only the request).
   const services = yield* Effect.context<ToolNeeds>()
   const decode = Schema.decodeUnknownEffect(tool.params)
-  const inputSchema = yield* Schema.decodeUnknownEffect(McpSchema.ToolJson)(Tool.getJsonSchemaFromSchema(tool.params)).pipe(Effect.orDie)
+  const jsonSchema = Tool.getJsonSchemaFromSchema(tool.params)
+  const fields = fieldsIn(jsonSchema)
+  const inputSchema = yield* Schema.decodeUnknownEffect(McpSchema.ToolJson)(jsonSchema).pipe(Effect.orDie)
   yield* server.addTool({
     tool: new McpSchema.Tool({
       name: tool.name,
@@ -76,9 +102,9 @@ const register = Effect.fnUntraced(function* (tool: CelloTool, guard: Guard) {
     annotations: Context.empty(),
     services: services as Context.Context<never>,
     handle: (payload) =>
-      decode(payload ?? {}, { onExcessProperty: "ignore", errors: "all" }).pipe(
+      decode(payload ?? {}, { onExcessProperty: "error", errors: "all" }).pipe(
         Effect.matchEffect({
-          onFailure: (error) => Effect.succeed(failed(`${tool.name}'s input doesn't fit: ${error.message}`)),
+          onFailure: (error) => Effect.succeed(failed(`${tool.name}'s input doesn't fit: ${inputProblems(error.issue, fields)}`)),
           onSuccess: (input) =>
             Effect.gen(function* () {
               const older = tool.kind === "read" ? null : yield* guard
