@@ -102,6 +102,8 @@ export function ChatThread({
     )
   }
 
+  // Only the servers this chat's Claude Code actually connected to.
+  const loaded = (state.servers ?? []).filter((s) => state.mcpServers.includes(s.name) && s.status === "connected").map((s) => s.name)
   const empty = blocks.length === 0 && state.openCard === null && !running && !showError && state.mode === "live"
   if (empty) {
     return (
@@ -118,10 +120,12 @@ export function ChatThread({
           {projectName ? `Ask about ${projectName}, or say what to change.` : "Ask about your board, or say what to change."}
         </p>
         <p className="mt-1 max-w-[300px] text-[13px] leading-relaxed text-muted">
-          {state.mcpServers.length === 0
+          {loaded.length === 0
             ? "It reads and changes tasks on this board, nothing else."
-            : `It reads and changes tasks on this board, and can use ${state.mcpServers.join(", ")}.`}{" "}
-          {state.approvalMode === "auto" ? "Auto is on: changes apply without asking, archive still asks." : "Every change asks you first."}
+            : `It reads and changes tasks on this board, and can use ${loaded.join(", ")}.`}{" "}
+          {state.approvalMode === "auto"
+            ? "Auto is on: board changes apply without asking; archive, and calls to other servers, still ask."
+            : "Every change asks you first."}
         </p>
         <div className="mt-5 flex flex-col gap-1.5">
           {EXAMPLE_PROMPTS.map(({ icon: Icon, label, fill }) => (

@@ -1414,9 +1414,9 @@ describe("Cello chat with the user's MCP servers (CEL-241)", () => {
         yield* reply("Done.")({} as Turn)
       }
       const { agent, claude, next, send, events, dataDir } = yield* setup([externalCall("call_tool_read", { q: "x" }, seen), failing], { servers: SERVERS, serverStatus: status })
-      yield* agent.setMcpServers([])
+      yield* agent.setMcpServers([], [])
       expect((yield* next("mcpServers")).servers.map((s) => [s.name, s.status])).toEqual([["proxy", "off"], ["local", "off"], ["Cello", "reserved"]])
-      yield* agent.setMcpServers(["proxy", "nope", "Cello", "cello"])
+      yield* agent.setMcpServers(["proxy", "nope", "Cello", "cello"], ["proxy"])
       expect((yield* next("mcpServers")).servers.map((s) => [s.name, s.status])).toEqual([
         ["proxy", "waiting"],
         ["local", "off"],
@@ -1443,21 +1443,50 @@ describe("Cello chat with the user's MCP servers (CEL-241)", () => {
       expect(JSON.stringify({ ...options, userServers: undefined, env: undefined, canUseTool: undefined, celloTools: undefined })).not.toContain(SECRET)
     }).pipe(Effect.scoped))
 
+  it.live("a change to the switches keeps what Claude Code said of each server still on, and forgets one switched off", () =>
+    Effect.gen(function* () {
+      const seen: Array<{ allowed: boolean; message?: string }> = []
+      const { agent, next, send } = yield* setup([externalCall("call_tool_read", { q: "x" }, seen)], { servers: SERVERS, serverStatus: status })
+      yield* agent.setMcpServers(["proxy"], ["proxy"])
+      yield* next("mcpServers")
+      yield* send("Look it up")
+      yield* next("turnEnded")
+      yield* agent.setMcpServers(["proxy", "local"], [])
+      expect((yield* next("mcpServers")).servers.map((s) => [s.name, s.status])).toEqual([["proxy", "connected"], ["local", "waiting"], ["Cello", "reserved"]])
+      yield* agent.setMcpServers(["local"], [])
+      yield* next("mcpServers")
+      yield* agent.setMcpServers(["proxy", "local"], [])
+      expect((yield* next("mcpServers")).servers.map((s) => [s.name, s.status])).toEqual([["proxy", "waiting"], ["local", "waiting"], ["Cello", "reserved"]])
+    }).pipe(Effect.scoped))
+
   it.live("a name the config doesn't have loads nothing, and the prompt stays Cello's own", () =>
     Effect.gen(function* () {
       const { agent, claude, next, send } = yield* setup([reply("Hi.")], { servers: SERVERS })
-      yield* agent.setMcpServers(["nope"])
+      yield* agent.setMcpServers(["nope"], [])
       yield* send("Hi")
       yield* next("turnEnded")
       expect(claude.chats()[0]!.options.userServers).toEqual({})
       expect(claude.chats()[0]!.options.systemPrompt).toContain("You have no files, no shell and no web.")
     }).pipe(Effect.scoped))
 
-  it.live("a call to a read-only tool runs with no card, in its own row", () =>
+  it.live("with its reads asking (the default), a call to a read-only tool shows a card like any other", () =>
+    Effect.gen(function* () {
+      const seen: Array<{ allowed: boolean; message?: string }> = []
+      const { agent, next, send } = yield* setup([externalCall("call_tool_read", { name: "list issues" }, seen)], { servers: SERVERS, serverStatus: status })
+      yield* agent.setMcpServers(["proxy"], [])
+      yield* send("Look it up")
+      const card = yield* next("approvalRequested")
+      expect(card).toMatchObject({ server: "proxy", tool: "call_tool_read" })
+      yield* agent.decide({ kind: "decide", requestId: card.requestId, allow: true })
+      yield* next("turnEnded")
+      expect(seen).toEqual([{ allowed: true }])
+    }).pipe(Effect.scoped))
+
+  it.live("with its reads let run without asking, a call to a read-only tool runs with no card, in its own row", () =>
     Effect.gen(function* () {
       const seen: Array<{ allowed: boolean; message?: string }> = []
       const { agent, next, send, events } = yield* setup([externalCall("call_tool_read", { name: "list issues" }, seen)], { servers: SERVERS, serverStatus: status })
-      yield* agent.setMcpServers(["proxy"])
+      yield* agent.setMcpServers(["proxy"], ["proxy"])
       yield* send("Look it up")
       expect(yield* next("toolStarted")).toEqual({ kind: "toolStarted", toolUseId: "ext1", tool: "call_tool_read", summary: '{"name":"list issues"}', server: "proxy" })
       expect(yield* next("toolFinished")).toMatchObject({ toolUseId: "ext1", ok: true })
@@ -1473,7 +1502,7 @@ describe("Cello chat with the user's MCP servers (CEL-241)", () => {
         [externalCall("call_tool_write", { title: "New issue" }, seen), externalCall("plain", { a: 1 }, seen, "ext2")],
         { servers: SERVERS, serverStatus: status },
       )
-      yield* agent.setMcpServers(["proxy"])
+      yield* agent.setMcpServers(["proxy"], [])
       yield* agent.setApprovalMode("auto")
       yield* send("File it")
       const card = yield* next("approvalRequested")
@@ -1516,7 +1545,7 @@ describe("Cello chat with the user's MCP servers (CEL-241)", () => {
           yield result()
         },
       ], { servers: SERVERS })
-      yield* agent.setMcpServers(["proxy"])
+      yield* agent.setMcpServers(["proxy"], [])
       yield* send("hi")
       expect((yield* next("error")).message).toContain("loaded more than Cello's tools (mcp__other__run, server other)")
       expect(events.some((e) => e.kind === "delta")).toBe(false)
@@ -1533,7 +1562,7 @@ describe("Cello chat with the user's MCP servers (CEL-241)", () => {
           yield* reply("Done.")({} as Turn)
         },
       ], { servers: SERVERS })
-      yield* agent.setMcpServers(["proxy"])
+      yield* agent.setMcpServers(["proxy"], [])
       yield* send("hi")
       expect((yield* next("error")).message).toContain("without asking Cello first")
       expect(claude.chats()[0]!.closed).toBe(true)
@@ -1552,7 +1581,7 @@ describe("Cello chat with the user's MCP servers (CEL-241)", () => {
           yield result("error_during_execution")
         },
       ], { servers: SERVERS, serverStatus: status })
-      yield* agent.setMcpServers(["proxy"])
+      yield* agent.setMcpServers(["proxy"], [])
       yield* send("Move it and file it")
       yield* next("approvalRequested")
       yield* agent.stop()
@@ -1571,7 +1600,7 @@ describe("Cello chat with the user's MCP servers (CEL-241)", () => {
           yield* reply("It's gone.")({} as Turn)
         },
       ], { servers: SERVERS })
-      yield* agent.setMcpServers(["proxy"])
+      yield* agent.setMcpServers(["proxy"], [])
       yield* send("hi")
       expect(yield* next("toolFinished")).toMatchObject({ toolUseId: "ext1", ok: false })
       expect(yield* next("turnEnded")).toEqual({ kind: "turnEnded", reason: "done" })
@@ -1591,7 +1620,7 @@ describe("Cello chat with the user's MCP servers (CEL-241)", () => {
       }) }
       const seen: Array<{ allowed: boolean; message?: string }> = []
       const { agent, claude, next, send, events } = yield* setup([externalCall("call_tool_write", { title: "x" }, seen), reply("New thread.")], { servers: SERVERS, serverStatus: status, statusGate: gate })
-      yield* agent.setMcpServers(["proxy"])
+      yield* agent.setMcpServers(["proxy"], [])
       yield* send("File it")
       yield* Effect.promise(() => askedNow)
       yield* agent.newChat(undefined)
@@ -1613,7 +1642,7 @@ describe("Cello chat with the user's MCP servers (CEL-241)", () => {
           yield* reply("Hi.")({} as Turn)
         },
       ], { servers: SERVERS })
-      yield* agent.setMcpServers(["proxy"])
+      yield* agent.setMcpServers(["proxy"], [])
       yield* next("mcpServers")
       yield* send("hi")
       expect((yield* next("mcpServers")).servers[0]).toMatchObject({ name: "proxy", status: "failed" })
@@ -1628,7 +1657,7 @@ describe("Cello chat with the user's MCP servers (CEL-241)", () => {
       yield* agent.setInstructions("Answer in Portuguese.")
       yield* send("Second")
       yield* next("turnEnded")
-      yield* agent.setMcpServers(["local"])
+      yield* agent.setMcpServers(["local"], [])
       yield* send("Third")
       yield* next("turnEnded")
       const [first, second, third] = claude.chats()
@@ -1643,7 +1672,7 @@ describe("Cello chat with the user's MCP servers (CEL-241)", () => {
     Effect.gen(function* () {
       const servers = { proxy: { ...SERVERS.proxy } }
       const { agent, claude, next, send } = yield* setup([reply("One."), reply("Two."), reply("Three.")], { servers })
-      yield* agent.setMcpServers(["proxy"])
+      yield* agent.setMcpServers(["proxy"], [])
       yield* send("First")
       yield* next("turnEnded")
       servers.proxy.url = "https://mcp.example.com/v2"
@@ -1661,7 +1690,7 @@ describe("Cello chat with the user's MCP servers (CEL-241)", () => {
   it.live("a Claude Code too old to take servers loads none, and Settings says so", () =>
     Effect.gen(function* () {
       const { agent, claude, next, send, events } = yield* setup([reply("Hi.")], { servers: SERVERS, findClaude: async () => ({ ...CLAUDE, version: "2.1.300" }) })
-      yield* agent.setMcpServers(["proxy"])
+      yield* agent.setMcpServers(["proxy"], [])
       yield* send("hi")
       yield* next("turnEnded")
       expect(claude.chats()[0]!.options.userServers).toEqual({})

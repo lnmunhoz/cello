@@ -42,9 +42,12 @@ export const DEFAULT_EFFORT: ChatEffort = "low"
 export const MAX_INSTRUCTIONS = 8_000
 /** How many MCP servers chat may load (CEL-241). */
 export const MAX_MCP_SERVERS = 50
+/** The first Claude Code that takes MCP servers over stdin (the SDK's `mcpServersDelivery: "initialize"`). */
+export const MCP_FLOOR = "2.1.326"
 
 /** An MCP server's name as Claude Code's config may hold it: a name from the panel never names anything else. */
 const ServerName = Schema.String.check(Schema.isBetweenLength(1, 100))
+const ServerNames = Schema.Array(ServerName).check(Schema.isMaxLength(MAX_MCP_SERVERS))
 
 /**
  * An MCP server from the user's Claude Code config (CEL-241), as the panel may see it: its name, how it connects,
@@ -99,7 +102,8 @@ export const ChatCommand = Schema.Union([
    * The MCP servers switched on, by name, from the next message on (CEL-241). ChatHost saves it. Only names: the
    * child loads each from the user's Claude Code config, so no command can hand it a command line, URL or header.
    */
-  Schema.Struct({ kind: Schema.Literal("setMcpServers"), names: Schema.Array(ServerName).check(Schema.isMaxLength(MAX_MCP_SERVERS)) }),
+  /** `reads`: the servers whose calls that only read run without a card ("Reads run without asking"); only names in `names` count. */
+  Schema.Struct({ kind: Schema.Literal("setMcpServers"), names: ServerNames, reads: ServerNames }),
   /** Reads the Claude Code config again and says what it found (an `mcpServers` event). */
   Schema.Struct({ kind: Schema.Literal("refreshMcpServers") }),
 ])
@@ -267,6 +271,8 @@ export const ChatState = Schema.Struct({
   instructions: Schema.String,
   /** The MCP servers switched on, by name (CEL-241). */
   mcpServers: Schema.Array(Schema.String),
+  /** The switched-on servers whose reads run without asking. */
+  mcpReads: Schema.Array(Schema.String),
   /** The servers in the user's Claude Code config with each one's status; null until the child has read it. */
   servers: Schema.NullOr(Schema.Array(McpServerInfo)),
   /** The last turn's failure, until the next message. */
@@ -307,7 +313,7 @@ export const ChatEvent = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("modelChanged"), model: ChatModel, effort: ChatEffort }),
   /** ChatHost's own, like the two above (CEL-241). */
   Schema.Struct({ kind: Schema.Literal("instructionsChanged"), text: Schema.String }),
-  Schema.Struct({ kind: Schema.Literal("mcpServersChanged"), names: Schema.Array(Schema.String) }),
+  Schema.Struct({ kind: Schema.Literal("mcpServersChanged"), names: Schema.Array(Schema.String), reads: Schema.Array(Schema.String) }),
   /** The child's: the servers in the user's Claude Code config, at its start, after a refresh and once a chat connects. */
   Schema.Struct({ kind: Schema.Literal("mcpServers"), servers: Schema.Array(McpServerInfo) }),
   Schema.Struct({ kind: Schema.Literal("turnEnded"), reason: Schema.Literals(["done", "stopped", "max-turns", "error"]) }),
@@ -337,6 +343,7 @@ export const initialChatState: ChatState = {
   effort: DEFAULT_EFFORT,
   instructions: "",
   mcpServers: [],
+  mcpReads: [],
   servers: null,
   error: null,
 }
@@ -353,7 +360,9 @@ export const withChatDefaults = (state: ChatState): ChatState => ({
   effort: isChatEffort(state.effort) ? state.effort : DEFAULT_EFFORT,
   // An app older than CEL-241 sends none of these.
   instructions: typeof state.instructions === "string" ? state.instructions : "",
-  mcpServers: Array.isArray(state.mcpServers) ? state.mcpServers : [],
+  // The defaults' own arrays, so a page can tell an answer from the app (a new array) from a refold.
+  mcpServers: Array.isArray(state.mcpServers) ? state.mcpServers : initialChatState.mcpServers,
+  mcpReads: Array.isArray(state.mcpReads) ? state.mcpReads : initialChatState.mcpReads,
   servers: Array.isArray(state.servers) ? state.servers : null,
 })
 
@@ -418,7 +427,7 @@ export const applyChatEvent = (state: ChatState, event: ChatEvent): ChatState =>
     case "instructionsChanged":
       return { ...state, instructions: event.text }
     case "mcpServersChanged":
-      return { ...state, mcpServers: event.names }
+      return { ...state, mcpServers: event.names, mcpReads: event.reads }
     case "mcpServers":
       return { ...state, servers: event.servers }
     case "turnEnded":

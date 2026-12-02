@@ -43,12 +43,25 @@ test("Settings → Chat: the servers from Claude Code's config with a switch eac
   await expect(servers.locator('[data-chat-mcp-server="future"]')).toContainText("Not supported")
   await expect(servers.locator('[data-chat-mcp-server="future"]').getByRole("switch")).toBeDisabled()
   await expect(servers.locator('[data-chat-mcp-server="Cello"]').getByRole("switch")).toBeDisabled()
-  await expect(servers).toContainText("A tool that only reads runs at once; any other call asks you first, in Auto too.")
+  await expect(servers).toContainText("Every call asks you first, in Auto too, unless you let a server's reads run without asking.")
+  await expect(servers.locator("[data-chat-mcp-reads]")).toHaveCount(0)
 
-  await caption(page, "Switching one on sends its name only")
-  await proxy.getByRole("switch").click()
-  expect((await sentCommands(page)).filter((c) => c.kind === "setMcpServers")).toEqual([{ kind: "setMcpServers", names: ["mcpproxy"] }])
-  await emit(page, { kind: "mcpServersChanged", names: ["mcpproxy"] })
+  await caption(page, "Switching one on sends its name only; the app answers once its own dialog says yes")
+  await proxy.getByRole("switch", { name: "Use mcpproxy in chat" }).click()
+  expect((await sentCommands(page)).filter((c) => c.kind === "setMcpServers")).toEqual([{ kind: "setMcpServers", names: ["mcpproxy"], reads: [] }])
+  await emit(page, { kind: "mcpServersChanged", names: ["mcpproxy"], reads: [] })
+
+  await caption(page, "A server on gets a second switch, off at first: its reads run without asking, with the risk said under it")
+  const reads = proxy.locator("[data-chat-mcp-reads]")
+  await expect(reads.getByRole("switch", { name: "Reads run without asking" })).not.toBeChecked()
+  await expect(reads).toContainText("A read can still send data out, for example by fetching a web address. Turn this on only for servers you trust.")
+  await reads.getByRole("switch", { name: "Reads run without asking" }).click()
+  expect((await sentCommands(page)).filter((c) => c.kind === "setMcpServers").at(-1)).toEqual({ kind: "setMcpServers", names: ["mcpproxy"], reads: ["mcpproxy"] })
+  await expect(reads.getByRole("switch", { name: "Reads run without asking" })).toBeChecked()
+
+  await caption(page, "The app's dialog was cancelled: it says the choice as it stands, and the switch goes back")
+  await emit(page, { kind: "mcpServersChanged", names: ["mcpproxy"], reads: [] })
+  await expect(reads.getByRole("switch", { name: "Reads run without asking" })).not.toBeChecked()
   await emit(page, {
     kind: "mcpServers",
     servers: [
@@ -57,7 +70,7 @@ test("Settings → Chat: the servers from Claude Code's config with a switch eac
       { name: "gone", transport: null, summary: "", status: "missing" },
     ],
   })
-  await expect(proxy.getByRole("switch")).toBeChecked()
+  await expect(proxy.getByRole("switch", { name: "Use mcpproxy in chat" })).toBeChecked()
   await expect(proxy).toContainText("Didn't connect")
   await expect(servers.locator('[data-chat-mcp-server="gone"]')).toContainText("No longer in Claude Code's config")
 
@@ -66,9 +79,14 @@ test("Settings → Chat: the servers from Claude Code's config with a switch eac
   const box = instructions.getByRole("textbox", { name: "Instructions" })
   await box.fill("Answer in Portuguese.")
   await instructions.getByRole("button", { name: "Save" }).click()
-  expect((await sentCommands(page)).filter((c) => c.kind === "setInstructions").at(-1)).toEqual({ kind: "setInstructions", text: "Answer in Portuguese." })
-  await emit(page, { kind: "instructionsChanged", text: "Answer in Portuguese." })
+  // Sent once: the click blurs the box first, and Save doesn't send it again.
+  expect((await sentCommands(page)).filter((c) => c.kind === "setInstructions")).toEqual([{ kind: "setInstructions", text: "Answer in Portuguese." }])
   await expect(instructions.getByRole("button", { name: "Save" })).toBeDisabled()
+  await box.fill("Answer in Portuguese. Be")
+
+  await caption(page, "The saved text comes back while more is being typed: the draft stays")
+  await emit(page, { kind: "instructionsChanged", text: "Answer in Portuguese." })
+  await expect(box).toHaveValue("Answer in Portuguese. Be")
   await box.fill("x".repeat(7_500))
   await expect(instructions).toContainText("7,500 of 8,000 characters")
 })

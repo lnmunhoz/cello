@@ -9,7 +9,8 @@
 // claims it once. That holds even if a later SDK, or an allow rule, ran a handler without asking canUseTool.
 //
 // The MCP servers the user switched on (CEL-241) come through `mcpServers` as `dynamic` servers. A call to one runs
-// at once only when its tool says it only reads (runsAtOnce); any other shows a card, in either approval mode.
+// at once only when the user let that server's reads run without asking and its tool says it only reads (runsAtOnce);
+// any other shows a card, in either approval mode.
 import { type ApprovalMode, type ApprovalRequested, type BoardApproval, type ExternalApproval, READ_TOOLS, WRITE_TOOLS } from "@cello/domain/chat"
 
 export type WriteTool = (typeof WRITE_TOOLS)[number]
@@ -47,11 +48,13 @@ export interface ToolAnnotations {
 }
 
 /**
- * Whether a call to one of the user's tools runs without a card: only when the tool itself says it only reads, and
- * not also that it destroys. No annotation, or one that says nothing, asks. Read from the tool's own annotations, so
- * mcpproxy's `call_tool_read` runs and its `call_tool_write` asks, whatever tool either one calls.
+ * Whether a call to one of the user's tools runs without a card: only for a server whose reads the user let run
+ * without asking (`readsOn`, off by default), and only when the tool itself says it only reads, and not also that it
+ * destroys. No annotation, or one that says nothing, asks. Read from the tool's own annotations, so mcpproxy's
+ * `call_tool_read` runs and its `call_tool_write` asks, whatever tool either one calls.
  */
-export const runsAtOnce = (annotations: ToolAnnotations | undefined): boolean => annotations?.readOnly === true && annotations.destructive !== true
+export const runsAtOnce = (annotations: ToolAnnotations | undefined, readsOn: boolean): boolean =>
+  readsOn && annotations?.readOnly === true && annotations.destructive !== true
 
 /** The writes `auto` mode approves at once. Not an archive, which can't be undone from chat, nor any write added later. */
 const AUTO_TOOLS: ReadonlyArray<WriteTool> = ["task_create", "task_change", "task_comment"]

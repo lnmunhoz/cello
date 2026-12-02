@@ -293,7 +293,11 @@ describe("the user's MCP servers (CEL-241)", () => {
     expect(toolPolicy("mcp__cello__task_list", { name: "cello", source: "dynamic" }, [])).toMatchObject({ behavior: "deny" })
   })
 
-  it("runsAtOnce: only a tool that says it only reads, and not that it destroys", () => {
+  it("runsAtOnce: never for a server whose reads ask, whatever its tool says", () => {
+    for (const annotations of [{ readOnly: true }, { readOnly: true, openWorld: false }, undefined]) expect(runsAtOnce(annotations, false)).toBe(false)
+  })
+
+  it("runsAtOnce, reads on: only a tool that says it only reads, and not that it destroys", () => {
     const table: Array<[Parameters<typeof runsAtOnce>[0], boolean]> = [
       [{ readOnly: true }, true],
       [{ readOnly: true, openWorld: true }, true],
@@ -304,7 +308,7 @@ describe("the user's MCP servers (CEL-241)", () => {
       [{}, false],
       [undefined, false],
     ]
-    for (const [annotations, expected] of table) expect(runsAtOnce(annotations), JSON.stringify(annotations)).toBe(expected)
+    for (const [annotations, expected] of table) expect(runsAtOnce(annotations, true), JSON.stringify(annotations)).toBe(expected)
   })
 })
 

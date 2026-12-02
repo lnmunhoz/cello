@@ -190,7 +190,12 @@ const TOOL_NAME = /^mcp__([A-Za-z0-9-](?:[A-Za-z0-9_-]*?[A-Za-z0-9-])?)__([^_].*
  * A tool call's name as claude sends it, `mcp__<server>__<tool>`: `server` null for Cello's own. `servers`: the
  * names the query loaded, which decide first; without them, the server's name is the shortest that fits.
  */
-export const splitToolName = (name: string, servers: ReadonlyArray<string> = []): { readonly server: string | null; readonly tool: string } => {
+export interface ToolName {
+  readonly server: string | null
+  readonly tool: string
+}
+
+export const splitToolName = (name: string, servers: ReadonlyArray<string> = []): ToolName => {
   const loaded = servers.find((s) => name.startsWith(`mcp__${s}__`))
   if (loaded !== undefined) return { server: loaded, tool: name.slice(`mcp__${loaded}__`.length) }
   const match = TOOL_NAME.exec(name)

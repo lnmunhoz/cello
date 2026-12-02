@@ -3,12 +3,13 @@
 // Which side of the board the chat sits on is kept in this browser (`cello:chat-side`), like the search layout.
 // The MCP servers chat may use and the custom instructions (CEL-241) are kept there too; the list of servers comes
 // from the chat child, which reads Claude Code's user config.
-import { type ChatState, type ChatStatus, MAX_INSTRUCTIONS, type McpServerInfo } from "@cello/domain/chat"
+import { type ChatState, type ChatStatus, MAX_INSTRUCTIONS, MCP_FLOOR, type McpServerInfo } from "@cello/domain/chat"
 import { Button, Field, SegmentedControl, SegmentedControlItem, Switch, Textarea } from "@cello/ui"
 import { PanelLeftIcon, PanelRightIcon } from "lucide-react"
 import { useEffect, useState } from "react"
 import { chatCommand, useDesktopChat, type ChatStoreState } from "../chat/chatAtom.ts"
 import { readChatSide, setChatSide, useChatSide } from "../chat/panelState.ts"
+import { type ServerChoice, settleChoices, shownChoice, withSwitch } from "./serverChoice.ts"
 
 export { useDesktopChat }
 
@@ -33,7 +34,7 @@ const SERVER_LINES: Readonly<Record<McpServerInfo["status"], string>> = {
   unsupported: "Not supported",
   reserved: "Named cello, Cello's own: rename it to use it",
   missing: "No longer in Claude Code's config",
-  outdated: "Needs Claude Code 2.1.326 or later",
+  outdated: `Needs Claude Code ${MCP_FLOOR} or later`,
 }
 
 /** The count shows from here up to the cap. */
@@ -78,7 +79,7 @@ export function ChatSettings({ state }: { state: ChatStoreState }) {
         </li>
       ) : null}
       {on ? <McpServers chat={state.chat} /> : null}
-      {on ? <Instructions key={state.chat.instructions} saved={state.chat.instructions} /> : null}
+      {on ? <Instructions saved={state.chat.instructions} /> : null}
     </ul>
   )
 }
@@ -109,16 +110,29 @@ function McpServers({ chat }: { chat: ChatState }) {
   useEffect(() => {
     chatCommand({ kind: "refreshMcpServers" })
   }, [])
-  const toggle = (name: string, next: boolean) =>
-    chatCommand({ kind: "setMcpServers", names: next ? [...chat.mcpServers, name] : chat.mcpServers.filter((n) => n !== name) })
+  // The app answers each choice (after its own dialog for one that switches something on); until then the switches
+  // show the last choice sent, and the next switch builds on it.
+  const confirmed: ServerChoice = { names: chat.mcpServers, reads: chat.mcpReads }
+  const [heard, setHeard] = useState(confirmed)
+  const [pending, setPending] = useState<ReadonlyArray<ServerChoice>>([])
+  if (heard.names !== chat.mcpServers || heard.reads !== chat.mcpReads) {
+    setHeard(confirmed)
+    setPending(settleChoices(pending, confirmed))
+  }
+  const shown = shownChoice(pending, confirmed)
+  const flip = (name: string, which: "server" | "reads", next: boolean) => {
+    const choice = withSwitch(shown, name, which, next)
+    setPending([...pending, choice])
+    chatCommand({ kind: "setMcpServers", names: [...choice.names], reads: [...choice.reads] })
+  }
   return (
     <li className="px-3 py-2.5 text-[13px]" data-chat-mcp-servers="">
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0 flex-1">
           <p className="font-medium">MCP servers</p>
           <p className="text-muted">
-            From Claude Code&apos;s user config, not a project&apos;s .mcp.json or plugins. A tool that only reads runs at once; any other call asks you
-            first, in Auto too. Applies from your next message.
+            From Claude Code&apos;s user config, not a project&apos;s .mcp.json or plugins. Every call asks you first, in Auto too, unless you let a
+            server&apos;s reads run without asking. A server switched on loads with your next message.
           </p>
         </div>
         <Button size="sm" onClick={() => chatCommand({ kind: "refreshMcpServers" })}>
@@ -135,30 +149,43 @@ function McpServers({ chat }: { chat: ChatState }) {
         <ul className="mt-2 divide-y divide-line rounded-md border border-line">
           {chat.servers.map((server) => {
             const usable = server.status !== "unsupported" && server.status !== "reserved"
-            const checked = chat.mcpServers.includes(server.name)
+            const checked = shown.names.includes(server.name)
             const line = SERVER_LINES[server.status]
             const bad = server.status === "failed" || server.status === "needs-auth" || server.status === "missing" || server.status === "outdated"
             return (
-              <li key={server.name} className="flex items-center gap-3 px-2.5 py-2" data-chat-mcp-server={server.name} data-status={server.status}>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate">
-                    <span className="font-medium">{server.name}</span>
-                    {server.transport ? (
-                      <span className="text-muted">
-                        {" "}
-                        · {server.transport}
-                        {server.summary ? ` · ${server.summary}` : ""}
-                      </span>
-                    ) : null}
-                  </p>
-                  {line ? <p className={bad ? "text-danger" : "text-muted"}>{line}</p> : null}
+              <li key={server.name} className="px-2.5 py-2" data-chat-mcp-server={server.name} data-status={server.status}>
+                <div className="flex items-center gap-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate">
+                      <span className="font-medium">{server.name}</span>
+                      {server.transport ? (
+                        <span className="text-muted">
+                          {" "}
+                          · {server.transport}
+                          {server.summary ? ` · ${server.summary}` : ""}
+                        </span>
+                      ) : null}
+                    </p>
+                    {line ? <p className={bad ? "text-danger" : "text-muted"}>{line}</p> : null}
+                  </div>
+                  <Switch
+                    aria-label={`Use ${server.name} in chat`}
+                    checked={checked}
+                    disabled={!usable && !checked}
+                    onCheckedChange={(next) => flip(server.name, "server", next)}
+                  />
                 </div>
-                <Switch
-                  aria-label={`Use ${server.name} in chat`}
-                  checked={checked}
-                  disabled={!usable && !checked}
-                  onCheckedChange={(next) => toggle(server.name, next)}
-                />
+                {checked ? (
+                  <div className="mt-2 border-t border-line pt-2" data-chat-mcp-reads="">
+                    <label className="flex items-center justify-between gap-3">
+                      <span>Reads run without asking</span>
+                      <Switch checked={shown.reads.includes(server.name)} onCheckedChange={(next) => flip(server.name, "reads", next)} />
+                    </label>
+                    <p className="text-muted">
+                      A read can still send data out, for example by fetching a web address. Turn this on only for servers you trust.
+                    </p>
+                  </div>
+                ) : null}
               </li>
             )
           })}
@@ -168,11 +195,21 @@ function McpServers({ chat }: { chat: ChatState }) {
   )
 }
 
-/** Saved on blur or with Save; remounted (by its key) when the saved text changes. */
+/** Saved on blur or with Save, once each; a saved text that arrives replaces the draft only when nothing was typed since. */
 function Instructions({ saved }: { saved: string }) {
   const [draft, setDraft] = useState(saved)
+  // The text last sent or heard: what the draft is compared with.
+  const [base, setBase] = useState(saved)
+  const [heard, setHeard] = useState(saved)
+  if (heard !== saved) {
+    setHeard(saved)
+    setBase(saved)
+    if (draft === base) setDraft(saved)
+  }
   const save = () => {
-    if (draft !== saved) chatCommand({ kind: "setInstructions", text: draft })
+    if (draft === base) return
+    chatCommand({ kind: "setInstructions", text: draft })
+    setBase(draft)
   }
   return (
     <li className="px-3 py-2.5 text-[13px]" data-chat-instructions="">
@@ -191,7 +228,7 @@ function Instructions({ saved }: { saved: string }) {
         />
       </Field>
       <div className="mt-2 flex justify-end">
-        <Button variant="primary" size="sm" disabled={draft === saved} onClick={save}>
+        <Button variant="primary" size="sm" disabled={draft === base} onClick={save}>
           Save
         </Button>
       </div>

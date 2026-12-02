@@ -26,6 +26,7 @@ import {
   DEFAULT_MODEL,
   EXTERNAL_DENIED,
   MAX_CARD_INPUT,
+  MCP_FLOOR,
   type McpServerInfo,
 } from "@cello/domain/chat"
 import { atLeast, CLAUDE_FLOOR, type ClaudeProbe, type SignIn } from "@cello/host/claudeCode"
@@ -44,7 +45,7 @@ import { limitsFor, type TaskActions } from "@cello/client/TaskActions"
 import { boardContext, type ChatScope } from "./boardContext.ts"
 import { type CanUseTool, type ChatQuery, ClaudeQuery, type Options, type QueryOptions, type SDKMessage, type SDKUserMessage } from "./ClaudeQuery.ts"
 import { claudeEnv } from "./env.ts"
-import { chosenServers, type FoundServer, MCP_FLOOR, type ServerConfig, serverList } from "./mcpServers.ts"
+import { chosenServers, type FoundServer, type ServerConfig, serverList } from "./mcpServers.ts"
 import { appliesAtOnce, approvalBook, CANCELLED, cardQueue, CLOSED, runsAtOnce, toolPolicy, type WriteTool } from "./policy.ts"
 import { type Preview, previewOf } from "./preview.ts"
 import { systemPrompt } from "./prompt.ts"
@@ -279,7 +280,7 @@ export class ChatAgent extends Context.Service<ChatAgent, {
   readonly setApprovalMode: (mode: ApprovalMode) => Effect.Effect<void>
   readonly setModel: (model: ChatModel, effort: ChatEffort) => Effect.Effect<void>
   readonly setInstructions: (text: string) => Effect.Effect<void>
-  readonly setMcpServers: (names: ReadonlyArray<string>) => Effect.Effect<void>
+  readonly setMcpServers: (names: ReadonlyArray<string>, reads: ReadonlyArray<string>) => Effect.Effect<void>
   readonly refreshMcpServers: () => Effect.Effect<void>
   readonly newChat: (seed: string | undefined) => Effect.Effect<void>
   readonly listThreads: () => Effect.Effect<void>
@@ -318,6 +319,8 @@ export class ChatAgent extends Context.Service<ChatAgent, {
       let instructions = ""
       /** The user's servers switched on, by name; read as each query starts. */
       let serverNames: ReadonlyArray<string> = []
+      /** The servers whose reads run without asking: read at each call, so a change needs no new query. */
+      let serverReads: ReadonlyArray<string> = []
       /** What the last query's claude said of each server switched on. */
       const serverStatuses = new Map<string, McpServerInfo["status"]>()
       /** A title given before the thread's first message: it starts with it. */
@@ -403,8 +406,9 @@ export class ChatAgent extends Context.Service<ChatAgent, {
       }
 
       /**
-       * A call to one of the user's servers: it runs when its tool says, now, that it only reads (asked each call, so
-       * a server that reconnected with other tools is read again); anything else waits for a card, in either mode.
+       * A call to one of the user's servers: it runs when the user let that server's reads run without asking and its
+       * tool says, now, that it only reads (asked each call, so a server that reconnected with other tools is read
+       * again); anything else waits for a card, in either mode.
        */
       const external = async (handle: Live, server: string, tool: string, input: Parameters<CanUseTool>[1], options: Parameters<CanUseTool>[2]) => {
         handle.asked.add(options.toolUseID)
@@ -412,7 +416,7 @@ export class ChatAgent extends Context.Service<ChatAgent, {
         // Closed while it was read (a thread switch, the lockdown): its card would land on whatever comes next.
         if (handle.closed) return { behavior: "deny" as const, message: CLOSED }
         const annotations = status.find((s) => s.name === server && s.source !== "sdk")?.tools?.find((t) => t.name === tool)?.annotations
-        if (runsAtOnce(annotations)) return { behavior: "allow" as const, updatedInput: input }
+        if (runsAtOnce(annotations, serverReads.includes(server))) return { behavior: "allow" as const, updatedInput: input }
         const json = JSON.stringify(input, null, 2) ?? ""
         const shown = cut(json, MAX_CARD_INPUT)
         const label = options.title ?? options.displayName
@@ -855,9 +859,11 @@ export class ChatAgent extends Context.Service<ChatAgent, {
        * Only names: each is loaded from the user's config at the next query, and a name it doesn't have loads nothing.
        * The desktop app sends it to each new child, so the list reaches Settings as the child starts.
        */
-      const setMcpServers = Effect.fn("ChatAgent.setMcpServers")(function* (names: ReadonlyArray<string>) {
+      const setMcpServers = Effect.fn("ChatAgent.setMcpServers")(function* (names: ReadonlyArray<string>, reads: ReadonlyArray<string>) {
         serverNames = names
-        serverStatuses.clear()
+        serverReads = reads.filter((n) => names.includes(n))
+        // A server still on keeps what Claude Code last said of it; one switched off has nothing to say.
+        for (const name of serverStatuses.keys()) if (!names.includes(name)) serverStatuses.delete(name)
         emitServers(yield* Effect.promise(config.readMcpServers))
       })
 

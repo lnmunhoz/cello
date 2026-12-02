@@ -40,9 +40,6 @@ export interface FoundServer {
   readonly problem: "unsupported" | "reserved" | null
 }
 
-/** The first Claude Code that takes servers over stdin (the SDK's `mcpServersDelivery: "initialize"`). */
-export const MCP_FLOOR = "2.1.326"
-
 /**
  * A name Claude Code uses as is in its tools' names (`mcp__<name>__<tool>`), with no `__`, and no `_` at either end,
  * that would blur where it ends: `cello_` would read as `cello`.

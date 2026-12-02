@@ -47,7 +47,7 @@ export const dispatch = (agent: ChatAgent["Service"], command: ChatCommand): Eff
     case "setInstructions":
       return agent.setInstructions(command.text)
     case "setMcpServers":
-      return agent.setMcpServers(command.names)
+      return agent.setMcpServers(command.names, command.reads)
     case "refreshMcpServers":
       return agent.refreshMcpServers()
     // setEnabled is ChatHost's own.

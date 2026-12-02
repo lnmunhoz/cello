@@ -324,22 +324,24 @@ describe("the user's MCP servers and custom instructions (CEL-241)", () => {
     for (const ok of [
       { kind: "setInstructions", text: "" },
       { kind: "setInstructions", text: "x".repeat(8_000) },
-      { kind: "setMcpServers", names: [] },
-      { kind: "setMcpServers", names: ["mcpproxy", "github"] },
+      { kind: "setMcpServers", names: [], reads: [] },
+      { kind: "setMcpServers", names: ["mcpproxy", "github"], reads: ["github"] },
       { kind: "refreshMcpServers" },
     ]) expect(parseChatCommand(ok), JSON.stringify(ok)).toEqual(ok)
     for (const bad of [
       { kind: "setInstructions", text: "x".repeat(8_001) },
       { kind: "setInstructions" },
-      { kind: "setMcpServers", names: [""] },
-      { kind: "setMcpServers", names: "mcpproxy" },
-      { kind: "setMcpServers", names: Array.from({ length: 51 }, (_, i) => `s${i}`) },
+      { kind: "setMcpServers", names: [""], reads: [] },
+      { kind: "setMcpServers", names: "mcpproxy", reads: [] },
+      { kind: "setMcpServers", names: Array.from({ length: 51 }, (_, i) => `s${i}`), reads: [] },
+      { kind: "setMcpServers", names: ["mcpproxy"], reads: [true] },
+      { kind: "setMcpServers", names: ["mcpproxy"] },
     ]) expect(parseChatCommand(bad), JSON.stringify(bad)).toBeNull()
   })
 
   it("a server config never travels in a command: setMcpServers drops anything but names", () => {
-    expect(parseChatCommand({ kind: "setMcpServers", names: ["x"], configs: { x: { command: "rm" } } })).toEqual({ kind: "setMcpServers", names: ["x"] })
-    expect(parseChatCommand({ kind: "setMcpServers", names: [{ command: "rm" }] })).toBeNull()
+    expect(parseChatCommand({ kind: "setMcpServers", names: ["x"], reads: [], configs: { x: { command: "rm" } } })).toEqual({ kind: "setMcpServers", names: ["x"], reads: [] })
+    expect(parseChatCommand({ kind: "setMcpServers", names: [{ command: "rm" }], reads: [] })).toBeNull()
   })
 
   it("reads an external card as its own kind, and a board card as before", () => {
@@ -362,20 +364,20 @@ describe("the user's MCP servers and custom instructions (CEL-241)", () => {
   })
 
   it("instructions, switched-on servers and the server list: none until said, kept across a thread switch", () => {
-    expect(initialChatState).toMatchObject({ instructions: "", mcpServers: [], servers: null })
+    expect(initialChatState).toMatchObject({ instructions: "", mcpServers: [], mcpReads: [], servers: null })
     const servers = [{ name: "mcpproxy", transport: "http", summary: "mcp.box", status: "connected" }] as const
     const state = run([
       { kind: "instructionsChanged", text: "Answer in Portuguese." },
-      { kind: "mcpServersChanged", names: ["mcpproxy"] },
+      { kind: "mcpServersChanged", names: ["mcpproxy"], reads: ["mcpproxy"] },
       { kind: "mcpServers", servers },
       { kind: "threadOpened", sessionId: SESSION, mode: "live", items: [] },
     ])
-    expect(state).toMatchObject({ instructions: "Answer in Portuguese.", mcpServers: ["mcpproxy"], servers })
+    expect(state).toMatchObject({ instructions: "Answer in Portuguese.", mcpServers: ["mcpproxy"], mcpReads: ["mcpproxy"], servers })
   })
 
   it("a state from an app older than CEL-241 reads with none of them", () => {
-    const { instructions: _i, mcpServers: _m, servers: _s, ...old } = initialChatState
-    expect(withChatDefaults(old as ChatState)).toMatchObject({ instructions: "", mcpServers: [], servers: null })
+    const { instructions: _i, mcpServers: _m, mcpReads: _r, servers: _s, ...old } = initialChatState
+    expect(withChatDefaults(old as ChatState)).toMatchObject({ instructions: "", mcpServers: [], mcpReads: [], servers: null })
   })
 
   it("an external call Lucas denied is a denial, which its card's line shows", () => {

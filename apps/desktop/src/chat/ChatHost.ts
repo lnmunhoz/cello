@@ -5,7 +5,8 @@
 // quits or the child exits. The child starts with the first command (Settings → Chat or the panel asks for status)
 // and stops when chat is turned off (<userData>/chat.json), on a board switch and on quit: stdin closed, then killed by
 // its pid if it hangs. The approval mode, model and effort are saved there too, with the MCP servers switched on and
-// the custom instructions (CEL-241), and ChatHost tells each new child the saved ones.
+// the custom instructions (CEL-241), and ChatHost tells each new child the saved ones. Switching a server on, or letting
+// its reads run without asking, waits for the desktop's own dialog (`confirm`): a board page can't do it alone.
 import { spawn } from "node:child_process"
 import * as readline from "node:readline"
 import {
@@ -54,9 +55,12 @@ export interface ChatHostOptions {
   readonly start: (handlers: ChildHandlers) => ChatChild | string
   /**
    * <userData>/chat.json: `{ "enabled": boolean, "approvalMode": "ask" | "auto", "model": ChatModel, "effort": ChatEffort,
-   * "instructions": string, "mcpServers": string[] }`. Server names only: their configs stay in Claude Code's.
+   * "instructions": string, "mcpServers": string[], "mcpReads": string[] }`. Server names only: their configs stay in
+   * Claude Code's. `mcpReads`: the servers on whose reads run without asking; a file without it has every read asking.
    */
   readonly settings: { read(): string | null; write(text: string): void }
+  /** The desktop's own dialog, Cancel the default: true when the human chose to go ahead. */
+  readonly confirm: (question: ServerQuestion) => Promise<boolean>
   /** Each event, stamped with a strictly increasing `seq`, to the window. */
   readonly emit: (event: ChatEvent, seq: number) => void
 }
@@ -68,6 +72,36 @@ const OFF: ChatEvent = { kind: "status", status: "off", detail: null, claude: nu
 
 const ndjson = (command: ChatCommand) => `${JSON.stringify(command)}\n`
 
+/** The MCP servers switched on, and those of them whose reads run without asking. */
+export interface ServerChoice {
+  readonly names: ReadonlyArray<string>
+  readonly reads: ReadonlyArray<string>
+}
+
+export interface ServerQuestion {
+  readonly message: string
+  readonly detail: string
+}
+
+const READS_RISK = "A read can still send data out, for example by fetching a web address. Turn this on only for servers you trust."
+
+/**
+ * What the desktop asks before a change to the servers goes ahead, or null when it needs no asking: only switching a
+ * server on, or letting its reads run without asking, widens what chat may do.
+ */
+export const serverQuestion = (before: ServerChoice, after: ServerChoice): ServerQuestion | null => {
+  const on = after.names.filter((name) => !before.names.includes(name))
+  const reads = after.reads.filter((name) => after.names.includes(name) && !before.reads.includes(name))
+  if (on.length === 0 && reads.length === 0) return null
+  const details: string[] = []
+  if (on.length > 0) details.push("Claude in Cello chat can then call its tools. Each call shows you a card first, unless you let its reads run without asking.")
+  if (reads.length > 0) details.push(`Calls that the server marks read-only will run without a card. ${READS_RISK}`)
+  return {
+    message: on.length > 0 ? `Turn on ${on.join(", ")} in Cello chat?` : `Let reads from ${reads.join(", ")} run without asking?`,
+    detail: details.join("\n\n"),
+  }
+}
+
 interface Settings {
   enabled: boolean
   approvalMode: ApprovalMode
@@ -75,18 +109,21 @@ interface Settings {
   effort: ChatEffort
   instructions: string
   mcpServers: ReadonlyArray<string>
+  mcpReads: ReadonlyArray<string>
 }
 
-const DEFAULTS: Settings = { enabled: true, approvalMode: "ask", model: DEFAULT_MODEL, effort: DEFAULT_EFFORT, instructions: "", mcpServers: [] }
+const DEFAULTS: Settings = { enabled: true, approvalMode: "ask", model: DEFAULT_MODEL, effort: DEFAULT_EFFORT, instructions: "", mcpServers: [], mcpReads: [] }
 
 /** A saved value its command's schema accepts, or none: the same limits as the panel's. */
 const savedInstructions = (text: unknown) => {
   const command = parseChatCommand({ kind: "setInstructions", text })
   return command?.kind === "setInstructions" ? command.text : DEFAULTS.instructions
 }
-const savedServers = (names: unknown) => {
-  const command = parseChatCommand({ kind: "setMcpServers", names })
-  return command?.kind === "setMcpServers" ? command.names : DEFAULTS.mcpServers
+const savedServers = (names: unknown, reads: unknown): ServerChoice => {
+  const command = parseChatCommand({ kind: "setMcpServers", names, reads: [] })
+  if (command?.kind !== "setMcpServers") return { names: DEFAULTS.mcpServers, reads: DEFAULTS.mcpReads }
+  const withReads = parseChatCommand({ kind: "setMcpServers", names, reads })
+  return { names: command.names, reads: withReads?.kind === "setMcpServers" ? withReads.reads.filter((n) => command.names.includes(n)) : [] }
 }
 
 /**
@@ -97,13 +134,15 @@ const settingsIn = (text: string | null): Settings => {
   try {
     const parsed: unknown = JSON.parse(text ?? "{}")
     const saved = isRecord(parsed) ? parsed : undefined
+    const servers = savedServers(saved?.mcpServers, saved?.mcpReads)
     return {
       enabled: saved?.enabled !== false,
       approvalMode: isApprovalMode(saved?.approvalMode) ? saved.approvalMode : DEFAULTS.approvalMode,
       model: isChatModel(saved?.model) ? saved.model : DEFAULT_MODEL,
       effort: isChatEffort(saved?.effort) ? saved.effort : DEFAULT_EFFORT,
       instructions: savedInstructions(saved?.instructions),
-      mcpServers: savedServers(saved?.mcpServers),
+      mcpServers: servers.names,
+      mcpReads: servers.reads,
     }
   } catch {
     return DEFAULTS
@@ -118,6 +157,9 @@ export class ChatHost {
   #effort: ChatEffort
   #instructions: string
   #mcpServers: ReadonlyArray<string>
+  #mcpReads: ReadonlyArray<string>
+  /** Server changes go one at a time: each is judged against the one before, after its dialog. */
+  #serversChanging: Promise<void> = Promise.resolve()
   #state: ChatState
   /** Strictly increasing stamp on every emitted event; snapshots carry the seq they were taken at. */
   #seq = 0
@@ -138,6 +180,7 @@ export class ChatHost {
     this.#effort = saved.effort
     this.#instructions = saved.instructions
     this.#mcpServers = saved.mcpServers
+    this.#mcpReads = saved.mcpReads
     this.#state = this.#initial()
   }
 
@@ -151,13 +194,18 @@ export class ChatHost {
     return { seq: this.#seq, state: this.#state }
   }
 
-  /** A command from the board, already checked by `parseChatCommand`. */
+  /** Settles when the server changes sent so far have, each after its dialog. */
+  get serversSettled(): Promise<void> {
+    return this.#serversChanging
+  }
+
+  /** A command from the board, already checked by `parseChatCommand`; a server change settles after its dialog. */
   command(command: ChatCommand): void {
     if (command.kind === "setEnabled") return this.#setEnabled(command.on)
     if (command.kind === "setApprovalMode") return this.#setApprovalMode(command.mode)
     if (command.kind === "setModel") return this.#setModel(command.model, command.effort)
     if (command.kind === "setInstructions") return this.#setInstructions(command.text)
-    if (command.kind === "setMcpServers") return this.#setMcpServers(command.names)
+    if (command.kind === "setMcpServers") return this.#setMcpServers({ names: command.names, reads: command.reads })
     if (!this.#enabled) return this.#emit(OFF)
     const fresh = this.#child === null
     const child = this.#ensure()
@@ -174,11 +222,11 @@ export class ChatHost {
     if (this.#state.openCard || this.#state.running) this.#child?.write(ndjson({ kind: "stop" }))
   }
 
-  /** An open card: the child is told to deny it, and the panel shows it closed. */
+  /** An open card: the child is told to stop, which closes it (the model reads it as closed), and the panel shows it closed. */
   #closeCard(): void {
     const card = this.#state.openCard
     if (!card) return
-    this.#child?.write(ndjson({ kind: "decide", requestId: card.requestId, allow: false }))
+    this.#child?.write(ndjson({ kind: "stop" }))
     this.#emit({ kind: "approvalResolved", requestId: card.requestId, outcome: "closed", kept: 0 })
   }
 
@@ -197,6 +245,7 @@ export class ChatHost {
       effort: this.#effort,
       instructions: this.#instructions,
       mcpServers: this.#mcpServers,
+      mcpReads: this.#mcpReads,
     }
     return this.#enabled ? initial : applyChatEvent(initial, OFF)
   }
@@ -226,6 +275,7 @@ export class ChatHost {
           effort: this.#effort,
           instructions: this.#instructions,
           mcpServers: this.#mcpServers,
+          mcpReads: this.#mcpReads,
         }),
       )
     } catch {
@@ -258,12 +308,25 @@ export class ChatHost {
     this.#child?.write(ndjson({ kind: "setInstructions", text }))
   }
 
-  /** Names only; the child answers with the list as it stands (`mcpServers`). */
-  #setMcpServers(names: ReadonlyArray<string>): void {
-    this.#mcpServers = names
-    this.#save()
-    this.#emit({ kind: "mcpServersChanged", names })
-    this.#child?.write(ndjson({ kind: "setMcpServers", names }))
+  /**
+   * Names only; the child answers with the list as it stands (`mcpServers`). One that widens what chat may do waits
+   * for the desktop's dialog; a cancel says the current choice again, so the panel's switch goes back.
+   */
+  #setMcpServers(choice: ServerChoice): void {
+    const change = async () => {
+      const names = choice.names
+      const reads = choice.reads.filter((n) => names.includes(n))
+      const question = serverQuestion({ names: this.#mcpServers, reads: this.#mcpReads }, { names, reads })
+      if (question !== null && !(await this.#options.confirm(question).catch(() => false))) {
+        return this.#emit({ kind: "mcpServersChanged", names: this.#mcpServers, reads: this.#mcpReads })
+      }
+      this.#mcpServers = names
+      this.#mcpReads = reads
+      this.#save()
+      this.#emit({ kind: "mcpServersChanged", names, reads })
+      this.#child?.write(ndjson({ kind: "setMcpServers", names, reads }))
+    }
+    this.#serversChanging = this.#serversChanging.then(change)
   }
 
   #setEnabled(on: boolean): void {
@@ -304,7 +367,7 @@ export class ChatHost {
       started.write(ndjson({ kind: "setModel", model: this.#model, effort: this.#effort }))
     }
     // With no servers and no instructions of its own.
-    if (this.#mcpServers.length > 0) started.write(ndjson({ kind: "setMcpServers", names: this.#mcpServers }))
+    if (this.#mcpServers.length > 0) started.write(ndjson({ kind: "setMcpServers", names: this.#mcpServers, reads: this.#mcpReads }))
     if (this.#instructions !== "") started.write(ndjson({ kind: "setInstructions", text: this.#instructions }))
     // A new child starts a new session: the thread on screen is resumed, so claude has what the screen shows.
     const { sessionId, items } = this.#state
@@ -363,7 +426,7 @@ export class ChatHost {
   #halt(): void {
     const child = this.#child
     if (!child) return
-    // An explicit deny before stdin closes: the write it waits on is refused, whatever the child does next.
+    // A stop before stdin closes: the card it waits on closes and its call is refused, whatever the child does next.
     this.#closeCard()
     this.#child = null
     this.#sendPending = false
