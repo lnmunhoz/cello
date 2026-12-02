@@ -84,4 +84,9 @@ export const layer = (allowedHosts: ReadonlyArray<string>) =>
     path: MCP_PATH,
     protocols: PROTOCOLS,
     registrations,
+    // Effect keeps sessions with no expiry, idle timeout or cap: a client's DELETE is what frees one. The board's
+    // token guards DELETE as it does POST.
+    // shortcut: a client that never sends DELETE leaves its session until the server restarts; upgrade if the
+    // library gains session expiry or memory grows.
+    allowSessionTermination: true,
   }).pipe(Layer.provide(callers(allowedHosts)), Layer.provide(bodyCap))

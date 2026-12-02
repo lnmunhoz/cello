@@ -59,7 +59,11 @@ const session = (port: number, clientName: string, auth: Record<string, string> 
         text: result?.content?.map((c) => c.text ?? "").join("\n") ?? "",
         isError: result?.isError === true,
       }))
-    return { request, call }
+    /** Ends the session (DELETE /mcp with its id), answering the status; `as` replaces its auth header. */
+    const end = (as: Record<string, string> = auth) =>
+      Effect.promise(async () => (await fetch(`http://127.0.0.1:${port}/mcp`, { method: "DELETE", headers: { ...headers, ...as } })).status)
+    const status = (method: string, params: unknown) => Effect.map(post(port, { jsonrpc: "2.0", id: ++id, method, params }, headers), (r) => r.status)
+    return { request, call, end, status }
   })
 
 /** A board on an ephemeral port (with the token unless `token: false`), holding project CEL with CEL-1 "Sidebar". */
@@ -157,6 +161,17 @@ describe("the board's /mcp", () => {
         isError: true,
         text: "A file by path works only with `cello mcp` on your machine; send it as data (base64) with its name.",
       })
+    }).pipe(Effect.scoped))
+
+  // Sessions have no expiry in Effect's HTTP layer: a client that ends one frees it.
+  it.live("ends a session on DELETE with the token, and refuses that session's calls after", () =>
+    Effect.gen(function* () {
+      const { port } = yield* board()
+      const a = yield* session(port, "agent-a")
+      expect(yield* a.end({ authorization: "Bearer wrong" })).toBe(401)
+      expect(yield* a.status("tools/list", {})).toBe(200)
+      expect(yield* a.end()).toBe(204)
+      expect(yield* a.status("tools/list", {})).toBe(404)
     }).pipe(Effect.scoped))
 
   it.live("answers 413 to a body over the cap, before reading it", () =>
