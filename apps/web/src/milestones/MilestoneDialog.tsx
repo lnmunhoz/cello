@@ -6,6 +6,7 @@ import { useAtomSet } from "@effect/atom-react"
 import * as Exit from "effect/Exit"
 import { useState, type FormEvent } from "react"
 import { commands } from "../lib/cello.ts"
+import { useFailureReport } from "../lib/dialogFailure.ts"
 import { newMilestoneStep } from "../task/newMilestone.ts"
 
 type Mode =
@@ -43,6 +44,7 @@ export function MilestoneDialog({ open, onOpenChange, board, mode }: { open: boo
     }
   }
   const close = () => onOpenChange(false)
+  const failed = useFailureReport(open, setError)
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
@@ -72,7 +74,7 @@ export function MilestoneDialog({ open, onOpenChange, board, mode }: { open: boo
         })
     }
     if (Exit.isSuccess(exit)) close()
-    else setError(describeCause(exit.cause))
+    else failed(describeCause(exit.cause))
   }
 
   return (
