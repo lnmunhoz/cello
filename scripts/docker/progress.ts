@@ -2,10 +2,10 @@
 // (`== web-e2e`, printed by the container script before each step), Playwright's total ("Running 13
 // tests using 1 worker") and its list reporter's line per test ("✓   7 e2e/board.spec.ts:40:1 › title
 // (2.1s)", ✘ for a failure, - for a skip), and Vitest's line per file. The runner writes it to
-// progress.json in the run folder as it changes.
+// e2e-progress.json in the run folder as it changes.
 
 /** The progress file's name in the run folder. */
-export const PROGRESS_FILE = "progress.json"
+export const PROGRESS_FILE = "e2e-progress.json"
 
 /** How many failures are kept: the newest. */
 const MAX_FAILURES = 20

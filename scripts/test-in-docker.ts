@@ -9,9 +9,10 @@
 //
 // Each run gets its own folder, test-results/docker/<time>-<label>-<pid>/ (scripts/docker/runFolders.ts),
 // with summary.txt, logs/, web/videos (MP4), desktop/videos (MP4) and desktop/screenshots;
-// test-results/docker/latest points at the newest. progress.json there says where the run is as it goes
+// test-results/docker/latest points at the newest. e2e-progress.json there says where the run is as it goes
 // (stage, passed and failed of the total, each failure; CEL-134). The label is the mode, or CELLO_TEST_LABEL.
-// TEST_CPUS and TEST_MEMORY change the 4 CPU and 6 GB caps. CELLO_E2E_SLOWMO and CELLO_E2E_ONLINE
+// TEST_CPUS and TEST_MEMORY change the 4 CPU and 6 GB caps. CELLO_TEST_DOCKER_HOST=ssh://[user@]host runs
+// the container on that machine's Docker instead (scripts/docker/remote.ts). CELLO_E2E_SLOWMO and CELLO_E2E_ONLINE
 // are passed in. The image (docker/test.Dockerfile) is built on the first run and again only when
 // the Dockerfile or the pinned Playwright or Bun version changes.
 import { spawn, spawnSync } from "node:child_process"
@@ -19,6 +20,7 @@ import * as fs from "node:fs"
 import * as path from "node:path"
 import { buildArgs, dockerArgs, imageTag, parseCommand, passedEnv, versions } from "./docker/container.ts"
 import { lineSplitter } from "./docker/progress.ts"
+import { fetchResults, parseSshHost, sendWorktree } from "./docker/remote.ts"
 import { progressReporter, writeAtomically } from "./docker/reporter.ts"
 import { finishRun, startRun } from "./docker/runFolders.ts"
 import { duration, parseSteps, resultFolders, stopReason, summarize } from "./docker/summary.ts"
@@ -54,6 +56,19 @@ if ("error" in parsed) {
 }
 const { mode, args } = parsed
 
+// Another machine's Docker, when asked for: every docker command below goes there.
+const remoteUrl = process.env.CELLO_TEST_DOCKER_HOST
+const remote = remoteUrl ? parseSshHost(remoteUrl) : undefined
+if (remoteUrl && !remote) {
+  console.error(`CELLO_TEST_DOCKER_HOST must look like ssh://[user@]host[:port], not ${remoteUrl}`)
+  process.exit(2)
+}
+if (remoteUrl) process.env.DOCKER_HOST = remoteUrl
+
+if (remote && !docker(["info"])) {
+  console.error(`Couldn't reach Docker on ${remote.target} over ssh (CELLO_TEST_DOCKER_HOST).`)
+  process.exit(1)
+}
 if (!docker(["info"])) {
   console.error("Docker isn't running. Start OrbStack (`open -a OrbStack`, or Docker Desktop) and try again.")
   process.exit(1)
@@ -78,7 +93,10 @@ const memory = process.env.TEST_MEMORY ?? "6g"
 const out = await startRun(path.join(repo, "test-results/docker"), process.env.CELLO_TEST_LABEL || mode)
 const folder = path.relative(repo, out)
 const started = new Date()
-console.log(`Running ${[mode, ...args].join(" ")} in ${image} (${cpus} CPUs, ${memory}); results in ${folder}/`)
+// On another machine the container mounts a copy of the worktree there, and its results come back after.
+const mounts = remote ? sendWorktree(remote, repo, path.basename(out)) : { src: repo, out }
+const where = remote ? ` on ${remote.target}` : ""
+console.log(`Running ${[mode, ...args].join(" ")} in ${image}${where} (${cpus} CPUs, ${memory}); results in ${folder}/`)
 
 // Ctrl+C (or a kill) stops the container by its name; this process stays to write the summary.
 const name = `cello-test-${path.basename(out)}`
@@ -89,10 +107,10 @@ const stop = () => {
 }
 process.on("SIGINT", stop)
 process.on("SIGTERM", stop)
-// Where the run is, in progress.json (CEL-134).
+// Where the run is, in e2e-progress.json (CEL-134).
 const progress = progressReporter(out, { write: writeAtomically })
 const status = await new Promise<number | null>((resolve) => {
-  const child = spawn("docker", dockerArgs({ image, name, mode, args, repo, out, cpus, memory, env: process.env }), { stdio: ["inherit", "pipe", "pipe"] })
+  const child = spawn("docker", dockerArgs({ image, name, mode, args, repo: mounts.src, out: mounts.out, cpus, memory, env: process.env }), { stdio: ["inherit", "pipe", "pipe"] })
   // The output still goes where it always did; each line also moves the progress on.
   const follow = (from: NodeJS.ReadableStream | null, to: NodeJS.WriteStream) => {
     const split = lineSplitter()
@@ -109,6 +127,7 @@ const status = await new Promise<number | null>((resolve) => {
   child.once("error", () => resolve(null))
   child.once("close", (code) => resolve(code))
 })
+if (remote && !fetchResults(remote, mounts.out, out)) console.error(`Couldn't copy the results back from ${remote.target}.`)
 progress.finish({ exit: status, signalled })
 
 const steps = parseSteps(read(path.join(out, "steps.tsv")))
