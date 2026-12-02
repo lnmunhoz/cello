@@ -4,8 +4,8 @@
 // when the window closes, and an open approval card resolves as "closed" then, or when the board changes, the app
 // quits or the child exits. The child starts with the first command (Settings → Chat or the panel asks for status)
 // and stops when chat is turned off (<userData>/chat.json), on a board switch and on quit: stdin closed, then killed by
-// its pid if it hangs. The approval mode, model and effort are saved there too, and ChatHost tells each new child the
-// saved ones.
+// its pid if it hangs. The approval mode, model and effort are saved there too, with the MCP servers switched on and
+// the custom instructions (CEL-241), and ChatHost tells each new child the saved ones.
 import { spawn } from "node:child_process"
 import * as readline from "node:readline"
 import {
@@ -22,6 +22,7 @@ import {
   isApprovalMode,
   isChatEffort,
   isChatModel,
+  parseChatCommand,
   parseChatEvent,
 } from "@cello/domain/chat"
 import { isRecord } from "@cello/domain/record"
@@ -51,7 +52,10 @@ export interface ChatSnapshot {
 export interface ChatHostOptions {
   /** Starts `cello chat serve`, or says why it can't (no cello binary, no board open yet). */
   readonly start: (handlers: ChildHandlers) => ChatChild | string
-  /** <userData>/chat.json: `{ "enabled": boolean, "approvalMode": "ask" | "auto", "model": ChatModel, "effort": ChatEffort }`. */
+  /**
+   * <userData>/chat.json: `{ "enabled": boolean, "approvalMode": "ask" | "auto", "model": ChatModel, "effort": ChatEffort,
+   * "instructions": string, "mcpServers": string[] }`. Server names only: their configs stay in Claude Code's.
+   */
   readonly settings: { read(): string | null; write(text: string): void }
   /** Each event, stamped with a strictly increasing `seq`, to the window. */
   readonly emit: (event: ChatEvent, seq: number) => void
@@ -69,9 +73,21 @@ interface Settings {
   approvalMode: ApprovalMode
   model: ChatModel
   effort: ChatEffort
+  instructions: string
+  mcpServers: ReadonlyArray<string>
 }
 
-const DEFAULTS: Settings = { enabled: true, approvalMode: "ask", model: DEFAULT_MODEL, effort: DEFAULT_EFFORT }
+const DEFAULTS: Settings = { enabled: true, approvalMode: "ask", model: DEFAULT_MODEL, effort: DEFAULT_EFFORT, instructions: "", mcpServers: [] }
+
+/** A saved value its command's schema accepts, or none: the same limits as the panel's. */
+const savedInstructions = (text: unknown) => {
+  const command = parseChatCommand({ kind: "setInstructions", text })
+  return command?.kind === "setInstructions" ? command.text : DEFAULTS.instructions
+}
+const savedServers = (names: unknown) => {
+  const command = parseChatCommand({ kind: "setMcpServers", names })
+  return command?.kind === "setMcpServers" ? command.names : DEFAULTS.mcpServers
+}
 
 /**
  * On unless chat.json says `"enabled": false`, and the default approval mode, model and effort unless it names ones
@@ -86,6 +102,8 @@ const settingsIn = (text: string | null): Settings => {
       approvalMode: isApprovalMode(saved?.approvalMode) ? saved.approvalMode : DEFAULTS.approvalMode,
       model: isChatModel(saved?.model) ? saved.model : DEFAULT_MODEL,
       effort: isChatEffort(saved?.effort) ? saved.effort : DEFAULT_EFFORT,
+      instructions: savedInstructions(saved?.instructions),
+      mcpServers: savedServers(saved?.mcpServers),
     }
   } catch {
     return DEFAULTS
@@ -98,6 +116,8 @@ export class ChatHost {
   #approvalMode: ApprovalMode
   #model: ChatModel
   #effort: ChatEffort
+  #instructions: string
+  #mcpServers: ReadonlyArray<string>
   #state: ChatState
   /** Strictly increasing stamp on every emitted event; snapshots carry the seq they were taken at. */
   #seq = 0
@@ -116,6 +136,8 @@ export class ChatHost {
     this.#approvalMode = saved.approvalMode
     this.#model = saved.model
     this.#effort = saved.effort
+    this.#instructions = saved.instructions
+    this.#mcpServers = saved.mcpServers
     this.#state = this.#initial()
   }
 
@@ -134,6 +156,8 @@ export class ChatHost {
     if (command.kind === "setEnabled") return this.#setEnabled(command.on)
     if (command.kind === "setApprovalMode") return this.#setApprovalMode(command.mode)
     if (command.kind === "setModel") return this.#setModel(command.model, command.effort)
+    if (command.kind === "setInstructions") return this.#setInstructions(command.text)
+    if (command.kind === "setMcpServers") return this.#setMcpServers(command.names)
     if (!this.#enabled) return this.#emit(OFF)
     const fresh = this.#child === null
     const child = this.#ensure()
@@ -166,7 +190,14 @@ export class ChatHost {
   }
 
   #initial(): ChatState {
-    const initial = { ...initialChatState, approvalMode: this.#approvalMode, model: this.#model, effort: this.#effort }
+    const initial = {
+      ...initialChatState,
+      approvalMode: this.#approvalMode,
+      model: this.#model,
+      effort: this.#effort,
+      instructions: this.#instructions,
+      mcpServers: this.#mcpServers,
+    }
     return this.#enabled ? initial : applyChatEvent(initial, OFF)
   }
 
@@ -188,7 +219,14 @@ export class ChatHost {
   #save(): void {
     try {
       this.#options.settings.write(
-        JSON.stringify({ enabled: this.#enabled, approvalMode: this.#approvalMode, model: this.#model, effort: this.#effort }),
+        JSON.stringify({
+          enabled: this.#enabled,
+          approvalMode: this.#approvalMode,
+          model: this.#model,
+          effort: this.#effort,
+          instructions: this.#instructions,
+          mcpServers: this.#mcpServers,
+        }),
       )
     } catch {
       // Not saved, the setting still holds until the app quits.
@@ -210,6 +248,22 @@ export class ChatHost {
     this.#save()
     this.#emit({ kind: "modelChanged", model, effort })
     this.#child?.write(ndjson({ kind: "setModel", model, effort }))
+  }
+
+  /** Like the model: saved and shown here; claude gets them from the next message, which starts a new query. */
+  #setInstructions(text: string): void {
+    this.#instructions = text
+    this.#save()
+    this.#emit({ kind: "instructionsChanged", text })
+    this.#child?.write(ndjson({ kind: "setInstructions", text }))
+  }
+
+  /** Names only; the child answers with the list as it stands (`mcpServers`). */
+  #setMcpServers(names: ReadonlyArray<string>): void {
+    this.#mcpServers = names
+    this.#save()
+    this.#emit({ kind: "mcpServersChanged", names })
+    this.#child?.write(ndjson({ kind: "setMcpServers", names }))
   }
 
   #setEnabled(on: boolean): void {
@@ -249,6 +303,9 @@ export class ChatHost {
     if (this.#model !== DEFAULT_MODEL || this.#effort !== DEFAULT_EFFORT) {
       started.write(ndjson({ kind: "setModel", model: this.#model, effort: this.#effort }))
     }
+    // With no servers and no instructions of its own.
+    if (this.#mcpServers.length > 0) started.write(ndjson({ kind: "setMcpServers", names: this.#mcpServers }))
+    if (this.#instructions !== "") started.write(ndjson({ kind: "setInstructions", text: this.#instructions }))
     // A new child starts a new session: the thread on screen is resumed, so claude has what the screen shows.
     const { sessionId, items } = this.#state
     if (sessionId !== null && items.length > 0) {
@@ -268,8 +325,15 @@ export class ChatHost {
       return
     }
     const event = parseChatEvent(value)
-    // A snapshot is ChatHost's own, to a reloaded page; so are the approval mode and the model, said when they changed.
-    if (event === null || event.kind === "snapshot" || event.kind === "approvalModeChanged" || event.kind === "modelChanged") return
+    // A snapshot is ChatHost's own, to a reloaded page; so are the settings, said when they changed.
+    if (
+      event === null ||
+      event.kind === "snapshot" ||
+      event.kind === "approvalModeChanged" ||
+      event.kind === "modelChanged" ||
+      event.kind === "instructionsChanged" ||
+      event.kind === "mcpServersChanged"
+    ) return
     this.#heard = true
     if (this.#resuming !== null && (event.kind === "threadOpened" || event.kind === "error")) {
       this.#resuming = null
