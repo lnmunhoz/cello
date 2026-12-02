@@ -73,7 +73,7 @@ async function expectFills(page: Page, probe: Locator, { panels = [], sideways =
 async function scrollEnd(el: Locator): Promise<() => Promise<number>> {
   await el.evaluate((node) => {
     const target = node as HTMLElement & { e2eScrollEnd?: Promise<number> }
-    target.e2eScrollEnd = new Promise((resolve) => node.addEventListener("scrollend", () => resolve(node.scrollTop + node.scrollLeft), { once: true }))
+    target.e2eScrollEnd = new Promise((resolve) => { node.addEventListener("scrollend", () => resolve(node.scrollTop + node.scrollLeft), { once: true }) })
   })
   return () => el.evaluate((node) => (node as HTMLElement & { e2eScrollEnd?: Promise<number> }).e2eScrollEnd!)
 }

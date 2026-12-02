@@ -5,7 +5,7 @@
 import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
-import type { Browser } from "@playwright/test"
+import type { Browser, Page } from "@playwright/test"
 import { caption, captionWithUrl, createProject, expect, test, uniqueKey } from "./fixtures.ts"
 import { celloAs, SHOTS, testVideo, WEB_URL } from "./cli.ts"
 
@@ -26,7 +26,7 @@ const SCOPE = [
 ].join("\n")
 
 /** `url` in its own unrecorded window, saved to e2e/videos/<name>-<scheme>.png once `ready` holds. */
-async function still(browser: Browser, url: string, name: string, colorScheme: "light" | "dark", ready: (page: import("@playwright/test").Page) => Promise<void>) {
+async function still(browser: Browser, url: string, name: string, colorScheme: "light" | "dark", ready: (page: Page) => Promise<void>) {
   const context = await browser.newContext({ baseURL: WEB_URL, viewport: { width: 1280, height: 1200 }, colorScheme })
   const page = await context.newPage()
   await page.goto(url)

@@ -26,7 +26,7 @@ const tick = async (page: Page, id: string, checked: "true" | "false" | "mixed")
 /** Expects exactly these tasks on the board (or the list), by number. */
 async function expectShown(items: Locator, key: string, numbers: ReadonlyArray<number>) {
   await expect(items).toHaveCount(numbers.length)
-  const keys = await items.evaluateAll((els) => els.map((el) => el.getAttribute("data-task-key")))
+  const keys = await items.evaluateAll((els) => els.map((el) => el.getAttribute("data-task-key") ?? ""))
   expect(keys.sort()).toEqual(numbers.map((n) => `${key}-${n}`).sort())
 }
 const boardCards = (page: Page) => page.locator("[data-agent-board] [data-task-key]")

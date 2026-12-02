@@ -167,9 +167,9 @@ async function framableSite() {
     response.writeHead(200, { "content-type": "text/html; charset=utf-8" })
     response.end(`<!doctype html><title>Dev server</title><body style="font:16px system-ui;padding:24px"><h1>A dev server page</h1></body>`)
   })
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+  await new Promise<void>((resolve) => { server.listen(0, "127.0.0.1", resolve) })
   return {
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/`,
-    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+    close: () => new Promise<void>((resolve) => { server.close(() => resolve()) }),
   }
 }

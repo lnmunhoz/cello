@@ -312,7 +312,7 @@ test("CEL-6: Lucas picks up a card while an agent's moves are still flying out o
     const before = { top: el.offsetTop, below: below.offsetTop, holes: document.querySelectorAll("[data-agent-hole]").length }
     el.focus()
     el.dispatchEvent(new KeyboardEvent("keydown", { key: " ", code: "Space", bubbles: true, cancelable: true }))
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    await new Promise((resolve) => { requestAnimationFrame(() => requestAnimationFrame(resolve)) })
     const after = { top: el.offsetTop, below: below.offsetTop, holes: document.querySelectorAll("[data-agent-hole]").length }
     return { before, after, moving: el.hasAttribute("data-moving") }
   }, [`${key}-4`, `${key}-5`] as const)

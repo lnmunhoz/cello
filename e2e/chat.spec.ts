@@ -31,7 +31,9 @@ const installFakeChat = async (page: Page, initial: ChatState = initialChatState
     try {
       const raw = sessionStorage.getItem(STORAGE_KEY)
       if (raw) currentSnap = JSON.parse(raw) as ChatState
-    } catch {}
+    } catch {
+      // Storage can be blocked or hold something else; start from the given snapshot.
+    }
     const listeners = new Set<(entry: { seq: number; event: ChatEvent }) => void>()
     const commands: ChatCommand[] = []
     let seq = 0
@@ -45,7 +47,9 @@ const installFakeChat = async (page: Page, initial: ChatState = initialChatState
         try {
           if (next === null) sessionStorage.removeItem(STORAGE_KEY)
           else sessionStorage.setItem(STORAGE_KEY, JSON.stringify(next))
-        } catch {}
+        } catch {
+          // Storage can be blocked; the next snapshot is then only kept in memory.
+        }
       },
     }
     window.celloDesktop = {
@@ -78,7 +82,9 @@ const setTheme = async (page: Page, dark: boolean) => {
     document.documentElement.classList.toggle("dark", isDark)
     try {
       localStorage.setItem("cello:theme", isDark ? "dark" : "light")
-    } catch {}
+    } catch {
+      // Storage can be blocked; the class set above still applies.
+    }
   }, dark)
 }
 

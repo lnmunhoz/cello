@@ -15,7 +15,7 @@ test.beforeEach(() => {
 })
 
 /** Two tasks in Todo and a page with a progress table of them, published through the CLI. Returns the page's path. */
-function publishProgress(key: string): { path: string; dir: string } {
+function publishProgress(key: string) {
   cello("task", "create", "Link task keys", "--project", key, "--status", "Todo")
   cello("task", "create", "Live status on pages", "--project", key, "--status", "Todo")
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cello-e2e-keys-"))

@@ -5,7 +5,7 @@
 import { writeFileSync } from "node:fs"
 import { join } from "node:path"
 
-const dir = import.meta.dir
+const dir = import.meta.dirname
 
 type Tint = { fill: string; stroke: string; accent: string }
 type Theme = {

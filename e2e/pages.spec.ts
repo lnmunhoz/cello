@@ -273,7 +273,7 @@ const edgeLabelBackgrounds = (page: Page, id: string) =>
     .locator("figure[data-mermaid]")
     .evaluate((figure) => ({
       figure: getComputedStyle(figure).backgroundColor,
-      labels: [...figure.querySelectorAll("span.edgeLabel")].filter((l) => l.textContent !== "").map((l) => getComputedStyle(l).backgroundColor),
+      labels: [...figure.querySelectorAll("span.edgeLabel")].flatMap((l) => (l.textContent === "" ? [] : [getComputedStyle(l).backgroundColor])),
     }))
 
 test("CEL-19: diagrams wrap long labels wide, keep their own init directive and their start on top, edge labels draw no grey box, and the version label follows a republish", async ({ page, browser }) => {

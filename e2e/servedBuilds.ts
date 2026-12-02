@@ -92,7 +92,10 @@ export const startCello = (build: ServedBuild, port: number, dataDir: string) =>
  */
 export const stop = (child: ChildProcess) =>
   new Promise<void>((resolve) => {
-    if (child.exitCode !== null || child.signalCode !== null) return resolve()
+    if (child.exitCode !== null || child.signalCode !== null) {
+      resolve()
+      return
+    }
     child.once("exit", () => resolve())
     process.kill(child.pid!, "SIGKILL")
   })
