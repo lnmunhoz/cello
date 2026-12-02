@@ -7,7 +7,9 @@ import type { TaskTimeline } from "@cello/contract/views"
 import * as Cause from "effect/Cause"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
+import * as Predicate from "effect/Predicate"
 import * as Queue from "effect/Queue"
+import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import * as Atom from "effect/reactivity/Atom"
 import * as AsyncResult from "effect/reactivity/AsyncResult"
@@ -47,13 +49,21 @@ export interface ActivityQuery {
   readonly source?: string
 }
 
+/** A refusal about a column's name, which the screen shows next to the field. */
+const isInvalidName = (error: unknown): boolean => Predicate.isTagged(error, "Invalid") && Predicate.hasProperty(error, "field") && error.field === "name"
+
+/** The JSON key of `searchFamily`. */
+const decodeSearchKey = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Struct({ query: Schema.String, workspaceId: Schema.NullOr(Schema.String), limit: Schema.Number })),
+)
+
 export interface CelloAtomsOptions {
   /** Shown when a command fails, after its patch is rolled back. */
   readonly onError?: (message: string, error: unknown) => void
   readonly retryDelay?: number
 }
 
-export const makeCelloAtoms = (runtime: Atom.AtomRuntime<CelloClient, any>, options: CelloAtomsOptions = {}) => {
+export const makeCelloAtoms = (runtime: Atom.AtomRuntime<CelloClient, unknown>, options: CelloAtomsOptions = {}) => {
   /** The workspace to follow; null follows the server's default. */
   const workspaceIdAtom = Atom.make<string | null>(null).pipe(Atom.keepAlive)
 
@@ -171,7 +181,7 @@ export const makeCelloAtoms = (runtime: Atom.AtomRuntime<CelloClient, any>, opti
     createProject: command({
       call: (c, a: { workspaceId: string; name: string; key: string; color?: string; repoPath?: string }, commandId) =>
         c["project.create"]({ commandId, ...a }),
-      quiet: (e) => (e as { _tag?: string })._tag === "KeyTaken",
+      quiet: (e) => Predicate.isTagged(e, "KeyTaken"),
     }),
     updateProject: command({
       patch: (a: { id: string; name?: string; color?: string; description?: string }) => patches.updateProject(a.id, a),
@@ -347,7 +357,7 @@ export const makeCelloAtoms = (runtime: Atom.AtomRuntime<CelloClient, any>, opti
         const { position: _, ...rest } = a
         return c["status.create"]({ commandId, ...rest })
       },
-      quiet: (e) => (e as { _tag?: string; field?: string })._tag === "Invalid" && (e as { field?: string }).field === "name",
+      quiet: isInvalidName,
     }),
     updateStatus: command({
       patch: (a: {
@@ -371,13 +381,13 @@ export const makeCelloAtoms = (runtime: Atom.AtomRuntime<CelloClient, any>, opti
         const { position: _, ...rest } = a
         return c["status.update"]({ commandId, ...rest })
       },
-      quiet: (e) => (e as { _tag?: string; field?: string })._tag === "Invalid" && (e as { field?: string }).field === "name",
+      quiet: isInvalidName,
     }),
     // No optimistic patch: its tasks' moves and the delete arrive as events, all from one command.
     // Invalid refusals show inline in the delete dialog; NotFound still toasts.
     deleteStatus: command({
       call: (c, a: { id: string; moveTo?: string }, commandId) => c["status.delete"]({ commandId, ...a }),
-      quiet: (e) => (e as { _tag?: string })._tag === "Invalid",
+      quiet: (e) => Predicate.isTagged(e, "Invalid"),
     }),
     createLabel: command({
       patch: (a: { projectId: string; name: string; color: string; group?: LabelGroup }, { commandId }) => {
@@ -589,7 +599,7 @@ export const makeCelloAtoms = (runtime: Atom.AtomRuntime<CelloClient, any>, opti
    */
   const searchFamily = Atom.family((key: string) =>
     runtime.atom(Effect.gen(function* () {
-      const { query, workspaceId, limit } = JSON.parse(key) as { query: string; workspaceId: string | null; limit: number }
+      const { query, workspaceId, limit } = decodeSearchKey(key)
       if (query.trim() === "" || workspaceId === null) return { query, terms: [], key: null, jump: null, groups: [] } satisfies SearchResults
       return yield* (yield* CelloClient)["search.query"]({ query, workspaceId, limit })
     })))

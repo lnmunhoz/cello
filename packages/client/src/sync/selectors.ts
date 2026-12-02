@@ -42,6 +42,13 @@ export const boardColumns = (state: BoardState, workspaceId: string, projectId: 
   return { visible: statuses.filter((s) => !s.hidden), hidden: statuses.filter((s) => s.hidden), tasks }
 }
 
+/** Where an item lands: the neighbor ids the server takes, and the position to show meanwhile. */
+export interface Placement<Neighbor extends string | null = string | null> {
+  before: Neighbor
+  after: Neighbor
+  position: string
+}
+
 /**
  * Where an item lands at `index` in a list it isn't part of (yet): the neighbor ids the
  * server takes (`before` sorts before it, `after` after it) and the position to show meanwhile.
@@ -49,7 +56,7 @@ export const boardColumns = (state: BoardState, workspaceId: string, projectId: 
 export const placement = <T extends { readonly id: string; readonly position: string }>(
   list: ReadonlyArray<T>,
   index: number,
-): { before: string | null; after: string | null; position: string } => {
+): Placement => {
   const prev = index > 0 ? list[index - 1] : undefined
   const next = list[index]
   return {
@@ -66,7 +73,7 @@ export const placement = <T extends { readonly id: string; readonly position: st
  */
 export const placementAtEnd = <T extends { readonly position: string }>(
   list: ReadonlyArray<T>,
-): { before: null; after: null; position: string } => {
+): Placement<null> => {
   const last = list.reduce<string | null>((max, t) => (max === null || t.position > max ? t.position : max), null)
   return { before: null, after: null, position: positionBetween(last, null) }
 }

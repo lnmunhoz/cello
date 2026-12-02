@@ -11,6 +11,7 @@ const put = <K extends Collection>(state: BoardState, key: K, row: Row<K>): Boar
   ({ ...state, [key]: { ...state[key], [row.id]: row } })
 
 const change = <K extends Collection>(key: K, id: string, f: (row: Row<K>) => Row<K>): Patch => (state) => {
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- TypeScript can't tie the generic key to its collection's row type
   const row = state[key][id] as Row<K> | undefined
   return row === undefined ? state : put(state, key, f(row))
 }

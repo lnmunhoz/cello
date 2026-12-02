@@ -18,7 +18,7 @@ export const ORDERING_LABELS: Readonly<Record<Ordering, string>> = {
 
 /** A known ordering, or null for anything else (a hand-edited URL, an old saved value). */
 export const parseOrdering = (value: unknown): Ordering | null =>
-  typeof value === "string" && (ORDERINGS as ReadonlyArray<string>).includes(value) ? (value as Ordering) : null
+  ORDERINGS.find((ordering) => ordering === value) ?? null
 
 type Compare = (a: Task, b: Task) => number
 

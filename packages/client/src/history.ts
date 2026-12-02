@@ -3,9 +3,9 @@ import type { BoardState } from "./sync/applyEvents.ts"
 import { type CelloEvent, isReadable, type StreamedEvent } from "@cello/contract/events"
 import { andList } from "@cello/domain/words"
 
-const FIELD_NAMES: Record<string, string> = { title: "title", description: "description", priority: "priority", dueDate: "due date", parentId: "parent" }
+const FIELD_NAMES: ReadonlyMap<string, string> = new Map([["title", "title"], ["description", "description"], ["priority", "priority"], ["dueDate", "due date"], ["parentId", "parent"]])
 
-const MILESTONE_FIELDS: Record<string, string> = { name: "name", goal: "goal", targetDate: "target date", position: "place in the order" }
+const MILESTONE_FIELDS: ReadonlyMap<string, string> = new Map([["name", "name"], ["goal", "goal"], ["targetDate", "target date"], ["position", "place in the order"]])
 
 /** The names an event's line needs. */
 export type HistoryNames = Pick<BoardState, "actors" | "statuses" | "labels"> & {
@@ -46,7 +46,7 @@ export const changeOf = (e: CelloEvent, state: HistoryNames, options: { readonly
     case "task.created":
       return "created the task"
     case "task.updated":
-      return `changed the ${andList(Object.keys(e.after).map((k) => FIELD_NAMES[k] ?? k))}`
+      return `changed the ${andList(Object.keys(e.after).map((k) => FIELD_NAMES.get(k) ?? k))}`
     case "task.moved":
       return e.from.statusId === e.to.statusId
         ? `reordered it in ${status(e.to.statusId)}`
@@ -72,7 +72,7 @@ export const changeOf = (e: CelloEvent, state: HistoryNames, options: { readonly
     case "milestone.created":
       return `created the milestone ${state.milestones?.[e.milestone.id]?.name ?? e.milestone.name}`
     case "milestone.updated":
-      return `changed ${milestone(e.id)}'s ${andList(Object.keys(e.after).map((k) => MILESTONE_FIELDS[k] ?? k))}`
+      return `changed ${milestone(e.id)}'s ${andList(Object.keys(e.after).map((k) => MILESTONE_FIELDS.get(k) ?? k))}`
     case "milestone.closed":
       return `closed ${milestone(e.id)}`
     case "milestone.reopened":

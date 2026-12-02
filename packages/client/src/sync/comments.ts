@@ -11,7 +11,7 @@ export const applyCommentEvents = (
   for (const e of events) {
     switch (e.type) {
       case "comment.added":
-        if (e.comment.taskId === taskId && !next.some((c) => c.id === e.comment.id)) next = [...next, e.comment]
+        if (e.comment.taskId === taskId && !next.some((c) => c.id === e.comment.id)) next = next.concat(e.comment)
         break
       case "comment.edited":
         if (next.some((c) => c.id === e.id)) next = next.map((c) => (c.id === e.id ? { ...c, ...e.after, updatedAt: e.ts } : c))
@@ -38,6 +38,8 @@ export const applyCommentEvents = (
         )
         break
       }
+      default:
+        break
     }
   }
   return next
