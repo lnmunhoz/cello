@@ -1,7 +1,7 @@
 // What @cello/ui adds on top of the library, rendered to markup. It lives here because packages/ui may import
 // only React, @ui-sdk/react and lucide-react, and rendering needs react-dom (scripts/boundaries.ts).
 import { Button, ButtonLink, Checkbox, Collapsible, CollapsibleChevron, CollapsiblePanel, CollapsibleTrigger, FacetOption, Field, Input } from "@cello/ui"
-import { createElement as h } from "react"
+import { createElement as h, isValidElement, type ReactElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it } from "vitest"
 
@@ -22,6 +22,19 @@ describe("Button's tooltip", () => {
   it("renders a plain button without one", () => {
     const html = renderToStaticMarkup(h(Button, null, "Go"))
     expect(html).not.toContain("tooltip")
+  })
+
+  it("keeps its element while a tooltip given as a prop comes and goes, so a focused button keeps focus", () => {
+    // React keeps a DOM node, and its focus, only while the element types down to it stay the same.
+    const shape = (element: ReactElement): unknown[] => {
+      const { children } = element.props as { children?: unknown }
+      const first = Array.isArray(children) ? children[0] : children
+      return isValidElement(first) ? [element.type, ...shape(first)] : [element.type]
+    }
+    const on = Button({ tooltip: "Copies the first 50, as shown", children: "Copy" })
+    const off = Button({ tooltip: undefined, children: "Copy" })
+    expect(shape(off)).toEqual(shape(on))
+    expect(renderToStaticMarkup(off)).not.toContain('role="tooltip"')
   })
 
   it("works on a ButtonLink too", () => {

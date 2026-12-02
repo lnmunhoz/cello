@@ -69,18 +69,23 @@ interface TooltipProps {
 }
 
 // The aria-label stays the name; the tooltip describes the button (Chromium drops a description equal to the name).
-const withTooltip = (control: ReactElement, { tooltip, shortcut }: TooltipProps) =>
-  tooltip ? (
-    <Tooltip shortcut={shortcut}>
+// A control given the prop at all keeps the wrapper while it's empty, so the element (and its focus) survives the
+// tooltip coming and going; one never given it renders bare.
+const withTooltip = (control: ReactElement, props: TooltipProps) => {
+  if (!("tooltip" in props)) return control
+  const { tooltip, shortcut } = props
+  return (
+    <Tooltip shortcut={shortcut} disabled={!tooltip}>
       <TooltipTrigger render={control} />
-      <TooltipContent side="bottom">
-        {tooltip}
-        {shortcut ? <TooltipShortcut /> : null}
-      </TooltipContent>
+      {tooltip ? (
+        <TooltipContent side="bottom">
+          {tooltip}
+          {shortcut ? <TooltipShortcut /> : null}
+        </TooltipContent>
+      ) : null}
     </Tooltip>
-  ) : (
-    control
   )
+}
 
 export type ButtonProps = Omit<ComponentProps<typeof BaseButton>, "className" | "style" | "title"> & VariantProps<typeof buttonLook> & TooltipProps
 
@@ -88,13 +93,15 @@ export type ButtonProps = Omit<ComponentProps<typeof BaseButton>, "className" | 
  * Any clickable action that isn't a link: toolbar icons, form submits, menu-like rows, prompts. `tooltip` names it
  * on hover; as another part's `render` (a MenuTrigger's), wrap that part in a Tooltip instead.
  */
-export function Button({ variant, size, type = "button", tooltip, shortcut, ...props }: ButtonProps) {
-  return withTooltip(<BaseButton type={type} {...props} className={buttonLook({ variant, size })} />, { tooltip, shortcut })
+export function Button({ variant, size, type = "button", ...rest }: ButtonProps) {
+  const { tooltip: _, shortcut: __, ...props } = rest
+  return withTooltip(<BaseButton type={type} {...props} className={buttonLook({ variant, size })} />, rest)
 }
 
 export type ButtonLinkProps = Omit<ComponentProps<"a">, "className" | "style" | "title"> & VariantProps<typeof buttonLook> & TooltipProps
 
 /** A link that looks like a button: for evidence and other things that open in a new tab. */
-export function ButtonLink({ variant, size, tooltip, shortcut, ...props }: ButtonLinkProps) {
-  return withTooltip(<a target="_blank" rel="noreferrer" {...props} className={buttonLook({ variant, size })} />, { tooltip, shortcut })
+export function ButtonLink({ variant, size, ...rest }: ButtonLinkProps) {
+  const { tooltip: _, shortcut: __, ...props } = rest
+  return withTooltip(<a target="_blank" rel="noreferrer" {...props} className={buttonLook({ variant, size })} />, rest)
 }
