@@ -83,7 +83,7 @@ describe("groupItems: folds consecutive read lookups and keeps cards and write r
     ]
     const blocks = groupItems(items)
     expect(blocks).toEqual([
-      { kind: "user", key: "user-0", text: "what's stuck?" },
+      { kind: "user", key: "user-0", text: "what's stuck?", files: [] },
       { kind: "reads", key: "reads-t1", tools: [items[1], items[2]] },
       { kind: "assistant", key: "assistant-m1-3", id: "m1", text: "Here is what I found." },
       { kind: "card", key: "card-4", title: "Move 2 tasks", outcome: "approved", auto: false },

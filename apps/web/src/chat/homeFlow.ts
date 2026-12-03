@@ -5,6 +5,7 @@ import { isSessionId, type ChatCommand, type ChatState } from "@cello/domain/cha
 import type { AnyRouter } from "@tanstack/react-router"
 import * as Atom from "effect/reactivity/Atom"
 import type { ChatStoreState } from "./chatAtom.ts"
+import { filesField, messageText } from "./chatFiles.ts"
 
 /**
  * A send from Chat home in flight. `beforeId`: the thread loaded when it started; a new one means `newChat` landed
@@ -78,6 +79,13 @@ export const busyThread = (
 }
 
 type SendCommand = Extract<ChatCommand, { kind: "send" }>
+
+/** A send's files (CEL-245): their ids, and what to do once chat took the send (empty the composer). */
+interface Attached {
+  readonly files: ReadonlyArray<string>
+  readonly taken?: () => void
+}
+const NO_FILES: Attached = { files: [] }
 
 /** A send from Chat home until its message lands: the draft stays and the composer is locked meanwhile. */
 export interface PendingHomeSend extends HomeSend {
@@ -266,27 +274,30 @@ export const createHomeFlow = (deps: {
     /** Scrolls the thread to its end, after a send or a Try again from the page. */
     scrolled: () => run(() => update({ scrollTrigger: state.scrollTrigger + 1 })),
     /** A send from Chat home: a fresh empty thread takes it; any other thread showing gives way to a new one first. */
-    sendFromHome: (scope: { readonly workspaceId: string | null; readonly projectKey: string | null }) =>
+    sendFromHome: (scope: { readonly workspaceId: string | null; readonly projectKey: string | null }, attached: Attached = NO_FILES) =>
       run(() => {
-        const text = state.draft.trim()
+        const text = messageText(state.draft, attached.files)
         if (!text || !scope.workspaceId || store === null || statusOf(store) !== "ready" || state.homeSend !== null) return
         if (busyThread(store.chat, store.pendingSend) !== null) return
         const { chat } = store
-        const command: SendCommand = { kind: "send", text, workspaceId: scope.workspaceId, projectKey: scope.projectKey, taskKey: null }
+        const command: SendCommand = { kind: "send", text, workspaceId: scope.workspaceId, projectKey: scope.projectKey, taskKey: null, ...filesField(attached.files) }
         update({ homeError: null })
         const fresh = chat.mode === "live" && chat.items.length === 0 && !chat.running && store.pendingSend === null && chat.openCard === null
         // Ask before recording it: the store answers at once, and this pass mustn't see a send it hasn't recorded.
         const before = { beforeId: chat.sessionId, errorBefore: chat.error }
         if (!deps.command(fresh ? command : { kind: "newChat" })) return update({ homeError: UNREACHABLE })
         update({ homeSend: { text, command, ...before, dispatched: fresh } })
+        attached.taken?.()
       }),
     /** A send in the centered thread; the draft clears once chat took it. */
-    sendInThread: (scope: { readonly workspaceId: string | null; readonly projectKey: string | null; readonly taskKey: string | null }) =>
+    sendInThread: (scope: { readonly workspaceId: string | null; readonly projectKey: string | null; readonly taskKey: string | null }, attached: Attached = NO_FILES) =>
       run(() => {
-        const text = state.draft.trim()
+        const text = messageText(state.draft, attached.files)
         if (!text || !scope.workspaceId || !canSendIn(store)) return
-        if (!deps.command({ kind: "send", text, workspaceId: scope.workspaceId, projectKey: scope.projectKey, taskKey: scope.taskKey })) return
+        const command: SendCommand = { kind: "send", text, workspaceId: scope.workspaceId, projectKey: scope.projectKey, taskKey: scope.taskKey, ...filesField(attached.files) }
+        if (!deps.command(command)) return
         update({ draft: "", scrollTrigger: state.scrollTrigger + 1 })
+        attached.taken?.()
       }),
     /** A new empty chat; nothing from Chat home waits on the old one. */
     newChat: () =>

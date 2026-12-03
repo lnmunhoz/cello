@@ -1,3 +1,4 @@
+import { attachmentsBlock } from "./attachments.ts"
 import { CARD_CANCELLED, CARD_CLOSED, NOT_APPROVED } from "@cello/domain/chat"
 import { describe, expect, it } from "vitest"
 import { boardKey, chatFolder, itemsOf, seedText, threadsOf, threadTitle } from "./threads.ts"
@@ -38,6 +39,26 @@ const user = (content: unknown) => ({ type: "user" as const, message: { role: "u
 const assistant = (id: string, content: unknown[]) => ({ type: "assistant" as const, message: { id, role: "assistant", content } })
 
 describe("itemsOf: a past thread's messages for the panel", () => {
+  it("a message's files come back as chips on it, and its images and list aren't rows of their own (CEL-245)", () => {
+    const list = attachmentsBlock([{ file: { id: "a", name: "shot.png", type: "image/png", size: 1200, path: "a/shot.png" }, seen: new Uint8Array([1]) }])
+    expect(itemsOf([
+      {
+        type: "user",
+        message: {
+          content: [
+            { type: "text", text: "<board_context>\nDate: today\n</board_context>\n\nwhat is this?" },
+            { type: "image", source: { type: "base64", media_type: "image/png", data: "AQ==" } },
+            { type: "text", text: list },
+          ],
+        },
+      },
+      { type: "user", message: { content: "and no files here" } },
+    ])).toEqual([
+      { kind: "user", text: "what is this?", files: [{ name: "shot.png", type: "image/png", size: 1200 }] },
+      { kind: "user", text: "and no files here" },
+    ])
+  })
+
   it("rebuilds a write row from its result's items", () => {
     const done = { key: "CEL-1", title: "Sidebar", link: "cello://task/CEL-1", summary: "Moved CEL-1 to Todo" }
     const written = { done: [done], failed: { key: "CEL-2", message: "CEL-2 was changed by Codex since you read it; read it again." }, notRun: ["CEL-3"] }

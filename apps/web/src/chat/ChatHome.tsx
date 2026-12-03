@@ -28,6 +28,7 @@ import { TaskOpenContext } from "../task/TaskKey.tsx"
 import { closeViewer, useViewerItem } from "../viewer/store.ts"
 import { chatAtom, chatCommand, hasDesktopChat, useDesktopChat } from "./chatAtom.ts"
 import { ChatComposer } from "./ChatComposer.tsx"
+import { useChatFiles } from "./chatFiles.ts"
 import { ChatMark } from "./ChatMark.tsx"
 import {
   CheckingView,
@@ -119,6 +120,7 @@ function DesktopChatHome() {
 
   const chatColRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const files = useChatFiles(window.celloDesktop?.chat)
 
   const chat = store?.chat ?? null
   const pendingSend = store?.pendingSend ?? null
@@ -242,9 +244,10 @@ function DesktopChatHome() {
     }
   }
 
-  const handleSendFromHome = () => homeFlow.sendFromHome({ workspaceId, projectKey: pickedProject?.key ?? null })
+  const sentFiles = { files: files.saving ? [] : files.ids, taken: files.clear }
+  const handleSendFromHome = () => !files.saving && homeFlow.sendFromHome({ workspaceId, projectKey: pickedProject?.key ?? null }, sentFiles)
 
-  const handleSendInThread = () => homeFlow.sendInThread({ workspaceId, projectKey: pickedProject?.key ?? null, taskKey: sentTaskKey })
+  const handleSendInThread = () => !files.saving && homeFlow.sendInThread({ workspaceId, projectKey: pickedProject?.key ?? null, taskKey: sentTaskKey }, sentFiles)
 
   const handleNewChat = (seed?: string) => {
     if (seed) return homeFlow.startFrom(seed, pickedProject?.key ?? null)
@@ -382,6 +385,7 @@ function DesktopChatHome() {
                 }
                 disabled={status !== "ready" || homeSend !== null}
                 showHint={false}
+                files={files}
                 onSend={handleSendFromHome}
                 onStop={() => chatCommand({ kind: "stop" })}
               />
@@ -638,6 +642,7 @@ function DesktopChatHome() {
                   onModelChange={(model, effort) => chatCommand({ kind: "setModel", model, effort })}
                   disabled={status !== "ready"}
                   showHint={chat.items.length === 0 && !running && chat.error === null}
+                  files={files}
                   onSend={handleSendInThread}
                   onStop={() => chatCommand({ kind: "stop" })}
                 />

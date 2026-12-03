@@ -39,6 +39,8 @@ export const BOARD_COMMAND = "cello:board-command"
 export const CHAT_COMMAND = "cello:chat-command"
 /** Main → board: a `ChatEvent`, from `cello chat serve` or ChatHost itself. */
 export const CHAT_EVENT = "cello:chat-event"
+/** Board → main (invoke): a file pasted, dropped or picked into chat (`ChatAttach`, CEL-245); main saves it and answers with its id. */
+export const CHAT_ATTACH = "cello:chat-attach"
 /** Board → main (invoke): the `ChatState` ChatHost keeps, so a page loaded mid-chat starts where it is. */
 export const CHAT_SNAPSHOT = "cello:chat-snapshot"
 

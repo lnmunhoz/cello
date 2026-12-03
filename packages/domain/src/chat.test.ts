@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import { MAX_CHAT_FILE_BYTES, parseChatAttach } from "./chat.ts"
 import { applyChatEvent, CARD_CANCELLED, CARD_CLOSED, type ChatEvent, type ChatState, EXTERNAL_DENIED, initialChatState, isExternalApproval, isSessionId, isWriteDenial, type ItemResult, NOT_APPROVED, parseChatCommand, parseChatEvent, parseItemResult, widened, withChatDefaults, withSwitch } from "./chat.ts"
 
 const SESSION = "6f1c2a52-3b5e-4c43-9d8e-1a2b3c4d5e6f"
@@ -411,5 +412,31 @@ describe("the user's MCP servers and custom instructions (CEL-241)", () => {
 
   it("an external call Lucas denied is a denial, which its card's line shows", () => {
     expect(isWriteDenial(EXTERNAL_DENIED)).toBe(true)
+  })
+})
+
+describe("files in chat (CEL-245)", () => {
+  const SEND = { kind: "send", text: "look", workspaceId: "w", projectKey: null, taskKey: null }
+
+  it("a send names up to 10 files by id", () => {
+    expect(parseChatCommand({ ...SEND, files: ["a", "b"] })).toEqual({ ...SEND, files: ["a", "b"] })
+    expect(parseChatCommand({ ...SEND, files: Array.from({ length: 11 }, (_, i) => `f${i}`) })).toBeNull()
+  })
+
+  it("a user message's files are chips on its row", () => {
+    const files = [{ name: "shot.png", type: "image/png", size: 3 }]
+    const state = applyChatEvent(initialChatState, { kind: "userMessage", id: "m", text: "look", files })
+    expect(state.items).toEqual([{ kind: "user", text: "look", files }])
+    expect(applyChatEvent(initialChatState, { kind: "userMessage", id: "m", text: "hi" }).items).toEqual([{ kind: "user", text: "hi" }])
+  })
+
+  it("an attach is a name, a type and bytes, with an optional smaller copy", () => {
+    const bytes = new Uint8Array([1])
+    expect(parseChatAttach({ name: "a.png", type: "image/png", bytes })).toEqual({ name: "a.png", type: "image/png", bytes })
+    expect(parseChatAttach({ name: "a.png", type: "image/png", bytes, view: bytes })).toEqual({ name: "a.png", type: "image/png", bytes, view: bytes })
+    expect(parseChatAttach({ name: "a.png", type: "image/png", bytes: [1] })).toBeNull()
+    expect(parseChatAttach({ name: "", type: "image/png", bytes })).toBeNull()
+    expect(parseChatAttach({ name: "a.png", type: "image/png", bytes: new Uint8Array() })).toBeNull()
+    expect(parseChatAttach({ name: "a.png", type: "image/png", bytes: { byteLength: MAX_CHAT_FILE_BYTES + 1 } })).toBeNull()
   })
 })

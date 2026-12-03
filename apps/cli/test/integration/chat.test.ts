@@ -100,11 +100,11 @@ interface FakeOptions {
 
 /** A fake Agent SDK: each query plays the next script for each user message; sessions live in memory. */
 const fakeClaude = (scripts: Script[], options: FakeOptions = {}) => {
-  const queries: Array<{ options: QueryOptions; texts: string[]; closed: boolean; interrupts: number; switches: string[]; statusAsks: number }> = []
+  const queries: Array<{ options: QueryOptions; texts: string[]; contents: unknown[]; closed: boolean; interrupts: number; switches: string[]; statusAsks: number }> = []
   const sessions = new Map<string, { summary: string; lastModified: number; messages: Array<{ type: "user" | "assistant"; message: unknown }> }>()
   const service = ClaudeQuery.of({
     query: (prompt: AsyncIterable<SDKUserMessage>, queryOptions: QueryOptions): ChatQuery => {
-      const record = { options: queryOptions, texts: [] as string[], closed: false, interrupts: 0, switches: [] as string[], statusAsks: 0 }
+      const record = { options: queryOptions, texts: [] as string[], contents: [] as unknown[], closed: false, interrupts: 0, switches: [] as string[], statusAsks: 0 }
       queries.push(record)
       let interrupt = () => {}
       // As the SDK's: interrupt() aborts the turn's permission prompts and running tool calls.
@@ -139,8 +139,11 @@ const fakeClaude = (scripts: Script[], options: FakeOptions = {}) => {
       }
       async function* messages(): AsyncGenerator<SDKMessage> {
         for await (const user of prompt) {
-          const text = user.message.content as string
+          // A message with files (CEL-245) is blocks: its words are the first text block.
+          const content = user.message.content
+          const text = typeof content === "string" ? content : (content as Array<{ type: string; text?: string }>).find((b) => b.type === "text")?.text ?? ""
           record.texts.push(text)
+          record.contents.push(content)
           if (queryOptions.sessionId !== undefined && !sessions.has(queryOptions.sessionId)) {
             sessions.set(queryOptions.sessionId, { summary: queryOptions.title ?? "", lastModified: sessions.size, messages: [] })
           }
@@ -2028,5 +2031,59 @@ describe("Cello chat with the user's MCP servers (CEL-241)", () => {
       yield* agent.refreshMcpServers()
       const last = events.filter((e) => e.kind === "mcpServers").at(-1)!
       expect(last.servers[0]).toMatchObject({ name: "proxy", status: "outdated" })
+    }).pipe(Effect.scoped))
+
+  it.live("a message's files (CEL-245): the model sees the image and the list of files with their paths; the panel gets chips", () =>
+    Effect.gen(function* () {
+      const { agent, claude, next, workspaceId, dataDir, events } = yield* setup([reply("A screenshot.")])
+      const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+      fs.mkdirSync(path.join(dataDir, "chat", "files", "a"), { recursive: true })
+      fs.writeFileSync(path.join(dataDir, "chat", "files", "a", "shot.png"), PNG)
+      fs.writeFileSync(path.join(dataDir, "chat", "files", "a", "demo.mov"), new Uint8Array([0, 0, 0, 0x14]))
+      yield* agent.send({
+        kind: "send",
+        text: "What's this?",
+        workspaceId,
+        projectKey: "CEL",
+        taskKey: null,
+        attached: [
+          { id: "a", name: "shot.png", type: "image/png", size: 8, path: "a/shot.png" },
+          { id: "b", name: "demo.mov", type: "video/quicktime", size: 4, path: "a/demo.mov" },
+        ],
+      })
+      yield* next("turnEnded")
+      const content = claude.chats()[0]!.contents[0] as Array<{ type: string; text?: string; source?: { media_type: string } }>
+      expect(content.map((b) => b.type)).toEqual(["text", "image", "text"])
+      expect(content[0]!.text).toMatch(/What's this\?$/)
+      expect(content[1]!.source?.media_type).toBe("image/png")
+      expect(content[2]!.text).toContain('"path":"a/demo.mov","shown":false')
+      expect(events.find((e) => e.kind === "userMessage")).toEqual({
+        kind: "userMessage",
+        id: expect.any(String),
+        text: "What's this?",
+        files: [{ name: "shot.png", type: "image/png", size: 8 }, { name: "demo.mov", type: "video/quicktime", size: 4 }],
+      })
+    }).pipe(Effect.scoped))
+
+  it.live("a tool puts an attached file on a task by its path, and only a file from chat's files folder (CEL-245)", () =>
+    Effect.gen(function* () {
+      const seen: Array<{ text: string; isError: boolean; denied: boolean }> = []
+      const { agent, next, send, human, dataDir } = yield* setup([
+        useTool("task_comment", { key: "CEL-1", body: "The screenshot", files: [{ path: "a/shot.png" }] }, seen),
+        useTool("task_comment", { key: "CEL-1", body: "Sneaky", files: [{ path: "../../secret.png" }] }, seen),
+      ])
+      const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+      fs.mkdirSync(path.join(dataDir, "chat", "files", "a"), { recursive: true })
+      fs.writeFileSync(path.join(dataDir, "chat", "files", "a", "shot.png"), PNG)
+      fs.writeFileSync(path.join(dataDir, "secret.png"), PNG)
+      yield* agent.setApprovalMode("auto")
+      yield* send("Put it on CEL-1")
+      yield* next("turnEnded")
+      yield* send("And this")
+      yield* next("turnEnded")
+      expect(seen[0]!.isError).toBe(false)
+      expect(seen[1]!.isError).toBe(true)
+      const { comments } = yield* human["task.get"]({ key: "CEL-1" })
+      expect(comments.map((c) => [c.body, (c.attachments ?? []).map((a) => a.name)])).toEqual([["The screenshot", ["shot.png"]]])
     }).pipe(Effect.scoped))
 })
