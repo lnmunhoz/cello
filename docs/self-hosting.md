@@ -30,7 +30,7 @@ docker compose logs cello                          # Cello is running at http://
 ```
 
 - **The token** is 64 hex characters from `openssl rand -hex 32`. The server refuses anything shorter. Keep it only in `.env` and in the Mac's `~/.config/cello/config.json`.
-- **The image** builds the CLI with the web app inside for the box's own architecture (`TARGETARCH`), so the same file builds on an x86_64 box and on an arm64 Mac. `CELLO_BUILD_COMMIT` gives the build its commit, since the build context has no `.git`.
+- **The image** builds the CLI with the web app inside for the box's own architecture (`TARGETARCH`), so the same file builds on an x86_64 box and on an arm64 Mac. `CELLO_BUILD_COMMIT` gives the build its commit, since the build context has no `.git`. The compose file passes `./src/.git` as a second context (`git`), so the image stores the repo's first-parent log (`CELLO_COMMIT_LOG`) and Settings → Builds lists what each build brought. A compose file from before CEL-251 builds fine, but every build says "no changes": copy `compose.example.yml` over it again.
 - **The port** is published on `127.0.0.1` only, so nothing but Caddy on the same machine reaches it. 8113 was free on the box; any free loopback port works if it matches the Caddy block.
 - **`hostname: cello`** stays fixed: the server's lock is keyed by host name, and a recreated container with a new one would never take over a lock left by a crash.
 
@@ -79,6 +79,7 @@ CELLO_BUILD_COMMIT=$(git -C src rev-parse --short HEAD) docker compose build
 docker compose up -d
 ```
 
+- **Once, for a box set up before CEL-251:** run `cp src/docker/compose.example.yml compose.yml` before the build (compose.yml holds no secrets; they're in `.env`). Without it every build in Settings → Builds says "no changes".
 - **Rebuild the desktop app too.** A deploy or release updates the Mac's `cello`, but not the Cello Dev app around it. The app reads `~/.config/cello/config.json` itself, so it has to be at least as new as the box. Run this in the repo, then quit the app (⌘Q) and open it again:
   ```bash
   cd apps/desktop && bun run package -- --install    # installs /Applications/Cello Dev.app

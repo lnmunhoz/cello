@@ -1,6 +1,7 @@
 // `cello start`: the server on 127.0.0.1:${CELLO_PORT:-4747} with data in ${CELLO_DATA_DIR:-~/.cello},
 // serving the built web app on the same port (CELLO_WEB_DIR's, else the built-in one). Runs until stopped.
 // CELLO_HOST, CELLO_ALLOWED_HOSTS and CELLO_SERVER_TOKEN(_FILE) serve it to other machines (@cello/server/server/listen).
+// CELLO_COMMIT_LOG names a stored git log for the build history's list of changes, where there's no checkout (Docker).
 import { messageOf } from "@cello/domain/error"
 import * as fs from "node:fs"
 import { gitUserName } from "@cello/server/humanName"
@@ -16,6 +17,16 @@ import { CliEnv, dataDirOf } from "./env.ts"
 import { CliFailure } from "./errors.ts"
 import { webFor } from "./web.ts"
 
+/** The stored git log CELLO_COMMIT_LOG names; left out when unset or unreadable, as the history then lists no changes. */
+const readCommitLog = (file: string | undefined): string | undefined => {
+  if (!file) return undefined
+  try {
+    return fs.readFileSync(file, "utf8")
+  } catch {
+    return undefined
+  }
+}
+
 export const start = Effect.gen(function* () {
   const { env, web, build } = yield* CliEnv
   const port = portOf(env)
@@ -26,9 +37,10 @@ export const start = Effect.gen(function* () {
   })
   const warnings: string[] = []
   const files = webFor(env, web, (message) => warnings.push(message))
+  const commitLog = readCommitLog(env.CELLO_COMMIT_LOG)
   for (const warning of warnings) yield* Console.error(warning)
   return yield* Effect.scoped(Effect.gen(function* () {
-    const context = yield* Layer.build(Server.layer({ ...listen, dataDir, port, humanName: gitUserName(), web: files, commit: build?.commit ?? null, checkout: build?.checkout }))
+    const context = yield* Layer.build(Server.layer({ ...listen, dataDir, port, humanName: gitUserName(), web: files, commit: build?.commit ?? null, checkout: build?.checkout, commitLog }))
     const address = Context.get(context, HttpServer.HttpServer).address
     const bound = "port" in address ? address.port : port
     // The desktop app's parseBanner reads this line: for 127.0.0.1 it must stay byte for byte the same.

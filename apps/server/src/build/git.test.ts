@@ -5,7 +5,7 @@ import * as os from "node:os"
 import * as path from "node:path"
 import { APP_VERSION } from "@cello/release/version"
 import { afterAll, describe, expect, it } from "vitest"
-import { buildCommit, commitOf, commitsBetween, isCommit, subjectsBetween, webBuildStamp } from "./git.ts"
+import { buildCommit, commitOf, commitsBetween, isCommit, logBetween, subjectsBetween, webBuildStamp } from "./git.ts"
 
 const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "cello-build-git-")))
 afterAll(() => fs.rmSync(base, { recursive: true, force: true }))
@@ -74,6 +74,27 @@ describe("the changes since the previous build", () => {
     expect(isCommit("c602f25")).toBe(true)
     expect(isCommit("C602F25")).toBe(false)
     expect(isCommit("c602f2")).toBe(false)
+  })
+})
+
+describe("the changes since the previous build, from a stored log (CEL-251)", () => {
+  // What docker/server.Dockerfile stores in the image, which has no .git.
+  const log = git(repo, "log", "--first-parent", "--format=%H%x09%s")
+
+  it("are what git says for the same commits, short hashes included", () => {
+    expect(logBetween(log, first, last)).toEqual(commitsBetween(repo, first, last))
+    expect(logBetween(log, last, last)).toEqual([])
+  })
+
+  it("are null when the log doesn't hold both commits, or they're the wrong way round", () => {
+    expect(logBetween(log, "0000000", last)).toBeNull()
+    expect(logBetween(log, last, first)).toBeNull()
+    expect(logBetween("", first, last)).toBeNull()
+    expect(logBetween(log, "--output=/tmp/x", last)).toBeNull()
+  })
+
+  it("stop at the limit", () => {
+    expect(logBetween(log, first, last, 1)).toEqual(["docs: what each column means"])
   })
 })
 
