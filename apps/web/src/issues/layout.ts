@@ -1,7 +1,8 @@
 // Which layout a project's Issues tab shows, and how cards are ordered in it. Both live in the URL
 // (`?layout=list&order=newest`), so a link and a reload keep them. The board and manual order are the
-// defaults and have no param. Without `?order`, the ordering last picked for this project and layout
-// on this device applies.
+// defaults and have no param. Without `?layout`, the layout last picked for this project on this device
+// applies, so coming back from another project keeps the list; without `?order`, the ordering last picked
+// for this project and layout.
 import { parseFilterSearch, type FilterSearch } from "@cello/client/sync/filters"
 import { parseOrdering, type Ordering } from "@cello/client/sync/ordering"
 import type { SearchParams } from "../lib/searchParams.ts"
@@ -30,12 +31,16 @@ export const parseIssuesSearch = (search: SearchParams): IssuesSearch => {
 }
 
 /** The grouping shown: milestone swimlanes are the board's only, so the list keeps its status groups. */
-export const groupingOf = (search: IssuesSearch): Grouping => (search.group === "milestone" && layoutOf(search) === "board" ? "milestone" : "status")
+export const groupingOf = (search: IssuesSearch, layout: Layout): Grouping => (search.group === "milestone" && layout === "board" ? "milestone" : "status")
 
 /** The search to navigate with after picking a grouping. Status removes the param. */
 export const groupSearch = (grouping: Grouping): IssuesSearch => ({ group: grouping === "milestone" ? "milestone" : undefined })
 
-export const layoutOf = (search: IssuesSearch): Layout => search.layout ?? "board"
+/** Where this device keeps the layout last picked for a project. */
+export const layoutKey = (projectKey: string): string => `cello:layout:${projectKey.toUpperCase()}`
+
+/** The layout shown: the URL's, else the one saved for the project, else the board. */
+export const layoutOf = (search: IssuesSearch, stored: string | null = null): Layout => search.layout ?? (stored === "list" ? "list" : "board")
 
 /**
  * The search to navigate with. The board sets `layout` to undefined, which removes the param. It

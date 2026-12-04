@@ -1,13 +1,13 @@
 import { applyFilter, matchContext } from "@cello/client/sync/filters"
 import { Button } from "@cello/ui"
-import { useParams, useSearch } from "@tanstack/react-router"
+import { useParams } from "@tanstack/react-router"
 import { BoardPage } from "../board/BoardPage.tsx"
 import { ListPage } from "../list/ListPage.tsx"
 import { useNow } from "../lib/useNow.ts"
 import { FacetPanel } from "./FacetPanel.tsx"
 import { usePanelShortcut } from "./FilterRail.tsx"
 import { filterSummary } from "./facets.ts"
-import { layoutOf } from "./layout.ts"
+import { useLayout } from "./useLayout.ts"
 import { projectTasks, useFilter, useKeepLinkedFilter, useProjectBoard } from "./useFilter.ts"
 
 /**
@@ -18,7 +18,7 @@ import { projectTasks, useFilter, useKeepLinkedFilter, useProjectBoard } from ".
  */
 export function IssuesPage() {
   const { number } = useParams({ strict: false })
-  const layout = layoutOf(useSearch({ from: "/$projectKey" }))
+  const { layout } = useLayout()
   const openNumber = number === undefined ? undefined : Number(number)
   useKeepLinkedFilter()
   usePanelShortcut()
