@@ -3,6 +3,27 @@
 Every release of Cello, newest first. `bun run release` writes each section from main's commits since the
 previous tag; how releases work is in [docs/releases.md](docs/releases.md).
 
+## [0.12.0](https://github.com/lnmunhoz/cello/compare/v0.11.0...v0.12.0) (2026-12-04)
+
+### Features
+
+- @ in chat suggests tasks to mention, @7 finds the numbers that start with 7 (CEL-250) ([b98d7e6](https://github.com/lnmunhoz/cello/commit/b98d7e605bb538a1f4aba8c015e26ed9b5c87842))
+- Display switches for labels, parent task and who created it (CEL-249) ([925f9b5](https://github.com/lnmunhoz/cello/commit/925f9b597b224506a9b6aa2a709a0fba65a7d497))
+- the Backlog column can move, e.g. to the front (CEL-248) ([3ffcd6a](https://github.com/lnmunhoz/cello/commit/3ffcd6a58d3216ca01d3fd6b7f1bcbe0bd7ec7e3))
+- paste, drop or pick files into Cello chat (CEL-245) ([525b47d](https://github.com/lnmunhoz/cello/commit/525b47d184746d95f5e88c765c51e851f296299d))
+- MCP and chat can do everything the board can: milestones, columns, projects, comments (CEL-244) ([cb633f0](https://github.com/lnmunhoz/cello/commit/cb633f0fbd9c2d5ee6224744824e4ed67862d902))
+
+### Fixes
+
+- builds on the box list what changed again (CEL-251) ([fe54368](https://github.com/lnmunhoz/cello/commit/fe543689564fe19bc09a19a72424b64d04a00add))
+- the Issues tab remembers List or Board per project (CEL-247) ([f020d2b](https://github.com/lnmunhoz/cello/commit/f020d2b49b89cf0e0325e8d895cba4ca8239b8e3))
+- with the chat on the right, an open task goes between the board and the chat (CEL-246) ([8cc4f0a](https://github.com/lnmunhoz/cello/commit/8cc4f0ab2fb9a7afd67449b24a921f20ef35264d))
+- chore(deps): Bump the minor-and-patch group across 1 directory with 18 updates ([5d613c7](https://github.com/lnmunhoz/cello/commit/5d613c79d44df0e7eb9b940f2ac6ef084e131ef8))
+
+### Other changes
+
+- chore(deps): bump the actions group with 3 updates ([69ba3f3](https://github.com/lnmunhoz/cello/commit/69ba3f33ecda6baea0540c48c351e42841720bb4))
+
 ## [0.11.0](https://github.com/lnmunhoz/cello/compare/v0.10.0...v0.11.0) (2026-12-02)
 
 ### Features
