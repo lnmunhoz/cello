@@ -2,14 +2,14 @@
 // into one row, each decided approval card comes before its own write, and denials and the write
 // waiting on the open card stay out. A call to one of the user's MCP servers (CEL-241) is a row of its own, and its
 // card's outcome shows on that row, not as a card line.
-import { CARD_CLOSED, type ChatItem, EXTERNAL_DENIED, isReadTool, isWriteDenial } from "@cello/domain/chat"
+import { CARD_CLOSED, type ChatFileInfo, type ChatItem, EXTERNAL_DENIED, isReadTool, isWriteDenial } from "@cello/domain/chat"
 import { plural } from "@cello/domain/words"
 
 export type ToolItem = Extract<ChatItem, { kind: "tool" }>
 export type CardItem = Extract<ChatItem, { kind: "card" }>
 
 export type ChatBlock =
-  | { readonly kind: "user"; readonly key: string; readonly text: string }
+  | { readonly kind: "user"; readonly key: string; readonly text: string; readonly files: ReadonlyArray<ChatFileInfo> }
   | { readonly kind: "assistant"; readonly key: string; readonly id: string; readonly text: string }
   | { readonly kind: "reads"; readonly key: string; readonly tools: ReadonlyArray<ToolItem> }
   | {
@@ -98,7 +98,7 @@ export const groupItems = (items: ReadonlyArray<ChatItem>, openToolUseId: string
     flushWrites()
     cardWaiting = false
     if (item.kind === "user") {
-      blocks.push({ kind: "user", key: `user-${i}`, text: item.text })
+      blocks.push({ kind: "user", key: `user-${i}`, text: item.text, files: item.files ?? [] })
     } else {
       blocks.push({ kind: "assistant", key: `assistant-${item.id || i}-${i}`, id: item.id, text: item.text })
     }

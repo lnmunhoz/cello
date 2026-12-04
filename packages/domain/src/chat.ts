@@ -22,6 +22,45 @@ export const MAX_MESSAGE = 8_000
 /** A thread title's longest text. */
 export const MAX_TITLE = 60
 
+/** How many files one message carries (CEL-245). */
+export const MAX_CHAT_FILES = 10
+/** A file's largest size: the board's upload cap, so any of them can go on a task or a page. */
+export const MAX_CHAT_FILE_BYTES = 50 * 1024 * 1024
+/** The image the model sees, when the panel made a smaller one: the API takes images up to 5 MB. */
+export const MAX_VIEW_BYTES = 5 * 1024 * 1024
+
+/** A file as a message shows it: its name, its type, how big. */
+export const ChatFileInfo = Schema.Struct({ name: Schema.String, type: Schema.String, size: Schema.Number })
+export type ChatFileInfo = typeof ChatFileInfo.Type
+
+/**
+ * A file the desktop app saved for a message (CEL-245), in the chat's `files` folder: `path` and `view` are from that
+ * folder. `view`: a smaller copy of an image for the model to see, when the panel made one. Only ChatHost writes these
+ * into a send: a page names its files by `id`, so it can't point the child at any other file on the Mac.
+ */
+export const AttachedFile = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  type: Schema.String,
+  size: Schema.Number,
+  path: Schema.String,
+  view: Schema.optionalKey(Schema.String),
+})
+export type AttachedFile = typeof AttachedFile.Type
+
+/** A pasted, dropped or picked file, from the panel to the app (`chat.attach`), before any message names it. */
+export const ChatAttach = Schema.Struct({
+  name: Schema.String.check(Schema.isBetweenLength(1, 255)),
+  type: Schema.String.check(Schema.isMaxLength(255)),
+  bytes: Schema.Uint8Array.check(Schema.makeFilter((b) => b.byteLength > 0 && b.byteLength <= MAX_CHAT_FILE_BYTES)),
+  view: Schema.optionalKey(Schema.Uint8Array.check(Schema.makeFilter((b) => b.byteLength > 0 && b.byteLength <= MAX_VIEW_BYTES))),
+})
+export type ChatAttach = typeof ChatAttach.Type
+const decodeAttach = Schema.decodeUnknownOption(ChatAttach)
+
+/** The attach request, or null for anything that isn't one. */
+export const parseChatAttach = (value: unknown): ChatAttach | null => Option.getOrNull(decodeAttach(value))
+
 /** `ask`: every write shows a card. `auto`: a tool of kind write runs at once; a destructive one (an archive, a delete) still asks. */
 export const ApprovalMode = Schema.Literals(["ask", "auto"])
 export type ApprovalMode = typeof ApprovalMode.Type
@@ -101,6 +140,10 @@ export const ChatCommand = Schema.Union([
     projectKey: Schema.NullOr(Schema.String.check(Schema.isPattern(new RegExp(PROJECT_KEY.source, "i")))),
     /** The task open in the viewer. It goes into `<board_context>`, so only a real key's shape gets through. */
     taskKey: Schema.NullOr(Schema.String.check(Schema.isMaxLength(30), Schema.isPattern(new RegExp(TASK_KEY.source, "i")))),
+    /** The page's: the ids `chat.attach` answered with (CEL-245). */
+    files: Schema.optionalKey(Schema.Array(Id).check(Schema.isMaxLength(MAX_CHAT_FILES))),
+    /** ChatHost's to the child: those files as it saved them. One from a page is dropped. */
+    attached: Schema.optionalKey(Schema.Array(AttachedFile).check(Schema.isMaxLength(MAX_CHAT_FILES))),
   }),
   Schema.Struct({ kind: Schema.Literal("stop") }),
   /** Approve (`allow`) with `items`, the indexes of the rows left checked (left out: all of them), or cancel. */
@@ -200,7 +243,8 @@ const decodeItemResult = Schema.decodeUnknownOption(Schema.fromJsonString(ItemRe
 export const parseItemResult = (text: string): ItemResult | null => Option.getOrNull(decodeItemResult(text))
 
 export const ChatItem = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal("user"), text: Schema.String }),
+  /** `files`: what was attached to it (CEL-245). */
+  Schema.Struct({ kind: Schema.Literal("user"), text: Schema.String, files: Schema.optionalKey(Schema.Array(ChatFileInfo)) }),
   /** `id`: the model's message, so streamed text lands in its own row. */
   Schema.Struct({ kind: Schema.Literal("assistant"), id: Schema.String, text: Schema.String }),
   /**
@@ -354,7 +398,7 @@ export const ChatEvent = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("threads"), threads: Schema.Array(Thread) }),
   /** `items`: its past messages, tool rows rebuilt. A new chat opens with none. */
   Schema.Struct({ kind: Schema.Literal("threadOpened"), sessionId: Schema.String, mode: ThreadMode, items: Schema.Array(ChatItem) }),
-  Schema.Struct({ kind: Schema.Literal("userMessage"), id: Schema.String, text: Schema.String }),
+  Schema.Struct({ kind: Schema.Literal("userMessage"), id: Schema.String, text: Schema.String, files: Schema.optionalKey(Schema.Array(ChatFileInfo)) }),
   Schema.Struct({ kind: Schema.Literal("delta"), messageId: Schema.String, text: Schema.String }),
   /** `server`: a call to one of the user's MCP servers. */
   Schema.Struct({ kind: Schema.Literal("toolStarted"), toolUseId: Schema.String, tool: Schema.String, summary: Schema.String, server: Schema.optionalKey(Schema.String) }),
@@ -460,7 +504,7 @@ export const applyChatEvent = (state: ChatState, event: ChatEvent): ChatState =>
     case "threadOpened":
       return { ...state, sessionId: event.sessionId, mode: event.mode, items: event.items, running: false, openCard: null, error: null }
     case "userMessage":
-      return { ...state, items: [...state.items, { kind: "user", text: event.text }], running: true, error: null }
+      return { ...state, items: [...state.items, { kind: "user", text: event.text, ...(event.files?.length ? { files: event.files } : {}) }], running: true, error: null }
     case "delta": {
       const last = state.items.at(-1)
       return last?.kind === "assistant" && last.id === event.messageId

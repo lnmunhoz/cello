@@ -1,11 +1,13 @@
 // The chat composer (CEL-153): bordered input box with project picker (defaulting to the board page's
 // project, plus "All projects"), the Ask/Auto switch, the model and effort picker, optional open-task context chip,
-// and Send / Stop button swap.
+// and Send / Stop button swap. Files (CEL-245) are pasted into it, dropped on it or picked with the paperclip.
 import type { Project } from "@cello/contract/entities"
 import { isChatEffort, isChatModel, MAX_MESSAGE, type ApprovalMode, type ChatEffort, type ChatModel } from "@cello/domain/chat"
 import { Button, Menu, MenuContent, MenuGroup, MenuGroupLabel, MenuItemIndicator, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger, ProjectDot, Textarea, variants } from "@cello/ui"
-import { ArrowUpIcon, CheckIcon, ChevronDownIcon, HandIcon, LayoutGridIcon, XIcon, ZapIcon } from "lucide-react"
-import { type ReactNode, type RefObject, useEffect, useRef } from "react"
+import { ArrowUpIcon, CheckIcon, ChevronDownIcon, HandIcon, LayoutGridIcon, PaperclipIcon, ZapIcon } from "lucide-react"
+import { type DragEvent, type ReactNode, type RefObject, useEffect, useRef, useState } from "react"
+import { ComposerFiles, RemovableChip } from "./ChatFileChips.tsx"
+import { type ChatFiles, messageText } from "./chatFiles.ts"
 import { APPROVAL_MODES } from "./approval.ts"
 import { CHAT_EFFORTS, CHAT_MODELS, modelLabel } from "./model.ts"
 
@@ -51,6 +53,7 @@ export function ChatComposer({
   effort,
   onModelChange,
   placeholder = "Ask about the board, or say what to change",
+  files,
   onSend,
   onStop,
 }: {
@@ -79,12 +82,18 @@ export function ChatComposer({
   readonly effort: ChatEffort
   readonly onModelChange: (model: ChatModel, effort: ChatEffort) => void
   readonly placeholder?: string
+  /** The files for the next message (CEL-245); left out, or an app that can't take them, and none can be added. */
+  readonly files?: ChatFiles
   readonly onSend: () => void
   readonly onStop: () => void
 }) {
   const picked = projectKey === null ? undefined : projects.find((p) => p.key.toUpperCase() === projectKey.toUpperCase())
   const mode = APPROVAL_MODES[approvalMode]
-  const canSend = !disabled && !running && !cardOpen && notice === null && draft.trim() !== ""
+  const canSend = !disabled && !running && !cardOpen && notice === null && messageText(draft, files?.ids ?? []) !== "" && files?.saving !== true
+  const takesFiles = files?.enabled === true && !disabled
+  const picker = useRef<HTMLInputElement>(null)
+  const [dropping, setDropping] = useState(false)
+  const hasFiles = (e: DragEvent) => takesFiles && [...e.dataTransfer.types].includes("Files")
 
   // Approve or Cancel removes the card and the focus with it: give it back to the input. Only when focus fell to
   // the page; someone who moved on to the board keeps their place.
@@ -101,7 +110,21 @@ export function ChatComposer({
     <div className={wrapLook({ size })}>
       <div
         data-chat-composer=""
-        className={`flex flex-col rounded-lg border border-line-strong bg-raised transition-colors focus-within:border-accent focus-within:ring-1 focus-within:ring-accent ${disabled ? "opacity-50" : ""}`}
+        data-dropping={dropping ? "" : undefined}
+        onDragOver={(e) => {
+          if (!hasFiles(e)) return
+          e.preventDefault()
+          e.dataTransfer.dropEffect = "copy"
+          setDropping(true)
+        }}
+        onDragLeave={() => setDropping(false)}
+        onDrop={(e) => {
+          if (!hasFiles(e)) return
+          e.preventDefault()
+          setDropping(false)
+          files?.attach([...e.dataTransfer.files])
+        }}
+        className={`@container flex flex-col rounded-lg border border-line-strong bg-raised transition-colors focus-within:border-accent focus-within:ring-1 focus-within:ring-accent data-dropping:border-accent data-dropping:ring-2 data-dropping:ring-accent ${disabled ? "opacity-50" : ""}`}
       >
         <Textarea
           ref={textareaRef}
@@ -113,6 +136,13 @@ export function ChatComposer({
           disabled={disabled}
           value={draft}
           onChange={(e) => onDraftChange(e.currentTarget.value)}
+          onPaste={(e) => {
+            if (!takesFiles) return
+            const pasted = [...(e.clipboardData?.files ?? [])]
+            if (pasted.length === 0) return
+            e.preventDefault()
+            files?.attach(pasted)
+          }}
           onKeyDown={(e) => {
             if (e.key === "Tab" && e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault()
@@ -125,6 +155,7 @@ export function ChatComposer({
             }
           }}
         />
+        {files ? <ComposerFiles files={files.files} onRemove={files.remove} /> : null}
         <div className={toolbarLook({ size })}>
           <Menu>
             <MenuTrigger
@@ -234,16 +265,28 @@ export function ChatComposer({
             </MenuContent>
           </Menu>
 
-          {taskKey ? (
-            <span
-              data-chat-task-chip={taskKey}
-              className="inline-flex h-[22px] min-w-0 shrink items-center gap-1 rounded-full border border-line pr-1 pl-2 text-xs whitespace-nowrap text-muted tabular-nums"
-            >
-              <span className="truncate">{taskKey}</span>
-              <Button variant="dismiss" size="iconXs" aria-label={`Remove ${taskKey} from context`} onClick={onDismissTask} disabled={disabled}>
-                <XIcon aria-hidden className="size-3" />
+          {files?.enabled ? (
+            // At the panel's narrowest the toolbar has no room for it beside Send: paste and drop still attach there.
+            <span className="contents @max-[340px]:hidden">
+              <Button variant="ghost" size="icon" disabled={disabled} aria-label="Attach files" tooltip="Attach files · or paste or drop them" onClick={() => picker.current?.click()}>
+                <PaperclipIcon aria-hidden className="size-3.5" />
               </Button>
+              <input
+                ref={picker}
+                type="file"
+                multiple
+                hidden
+                data-chat-file-picker=""
+                onChange={(e) => {
+                  files.attach([...(e.currentTarget.files ?? [])])
+                  e.currentTarget.value = ""
+                }}
+              />
             </span>
+          ) : null}
+
+          {taskKey ? (
+            <RemovableChip data-chat-task-chip={taskKey} label={taskKey} removeLabel={`Remove ${taskKey} from context`} onRemove={onDismissTask} disabled={disabled} />
           ) : null}
 
           <div className="ml-auto flex shrink-0 items-center">

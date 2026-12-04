@@ -717,3 +717,84 @@ describe("scrubStderr: what an exit's detail may show of the child's stderr", ()
   })
 })
 
+
+describe("ChatHost files (CEL-245)", () => {
+  const withFiles = () => {
+    const children = fakeChildren()
+    const saved: Array<{ name: string; bytes: number; view: boolean }> = []
+    let n = 0
+    const host = new ChatHost({
+      start: children.start,
+      settings: { read: () => JSON.stringify({ enabled: true }), write: () => {} },
+      emit: () => {},
+      confirm: async () => false,
+      files: {
+        save: (file) => {
+          n += 1
+          saved.push({ name: file.name, bytes: file.bytes.byteLength, view: file.view !== undefined })
+          return { id: `f${n}`, name: file.name, type: file.type, size: file.bytes.byteLength, path: `f${n}/${file.name}`, ...(file.view ? { view: `f${n}-view.jpg` } : {}) }
+        },
+      },
+    })
+    return { host, children, saved }
+  }
+  const SEND = { kind: "send", text: "look", workspaceId: "w", projectKey: null, taskKey: null } as const
+
+  it("saves an attached file and answers with what the composer shows and the id a send names it by", () => {
+    const { host, saved } = withFiles()
+    expect(host.attach({ name: "shot.png", type: "image/png", bytes: new Uint8Array([1, 2, 3]), view: new Uint8Array([4]) })).toEqual({ id: "f1", name: "shot.png", type: "image/png", size: 3 })
+    expect(saved).toEqual([{ name: "shot.png", bytes: 3, view: true }])
+  })
+
+  it("refuses what isn't a file: no bytes, empty bytes, a name that's too long", () => {
+    const { host, saved } = withFiles()
+    expect(host.attach({ name: "a.png", type: "image/png", bytes: "AAAA" })).toBeNull()
+    expect(host.attach({ name: "a.png", type: "image/png", bytes: new Uint8Array() })).toBeNull()
+    expect(host.attach({ name: "x".repeat(300), type: "image/png", bytes: new Uint8Array([1]) })).toBeNull()
+    expect(saved).toEqual([])
+  })
+
+  it("takes no files when it has nowhere to save them, or the save fails", () => {
+    const children = fakeChildren()
+    const bare = new ChatHost({ start: children.start, settings: { read: () => null, write: () => {} }, emit: () => {}, confirm: async () => false })
+    expect(bare.attach({ name: "a.png", type: "image/png", bytes: new Uint8Array([1]) })).toBeNull()
+    const failing = new ChatHost({
+      start: children.start,
+      settings: { read: () => null, write: () => {} },
+      emit: () => {},
+      confirm: async () => false,
+      files: { save: () => { throw new Error("disk full") } },
+    })
+    expect(failing.attach({ name: "a.png", type: "image/png", bytes: new Uint8Array([1]) })).toBeNull()
+  })
+
+  it("a send names its files by id; the child gets them as saved, and an id it never gave out names nothing", () => {
+    const { host, children } = withFiles()
+    host.attach({ name: "shot.png", type: "image/png", bytes: new Uint8Array([1, 2]) })
+    host.attach({ name: "demo.mov", type: "video/quicktime", bytes: new Uint8Array([9]) })
+    host.command({ ...SEND, files: ["f2", "nope", "f1"] })
+    expect(children.runs[0]!.written.at(-1)).toEqual({
+      ...SEND,
+      attached: [
+        { id: "f2", name: "demo.mov", type: "video/quicktime", size: 1, path: "f2/demo.mov" },
+        { id: "f1", name: "shot.png", type: "image/png", size: 2, path: "f1/shot.png" },
+      ],
+    })
+  })
+
+  it("drops files a page named itself: only ChatHost points the child at a file", () => {
+    const { host, children } = withFiles()
+    host.command({ ...SEND, attached: [{ id: "x", name: "id_rsa", type: "text/plain", size: 1, path: "../../.ssh/id_rsa" }] })
+    expect(children.runs[0]!.written.at(-1)).toEqual(SEND)
+  })
+
+  it("Try again names the same ids, and they still name the files", () => {
+    const { host, children } = withFiles()
+    host.attach({ name: "shot.png", type: "image/png", bytes: new Uint8Array([1]) })
+    host.command({ ...SEND, files: ["f1"] })
+    host.command({ ...SEND, files: ["f1"] })
+    const sends = children.runs[0]!.written.filter((c) => (c as { kind: string }).kind === "send")
+    expect(sends).toHaveLength(2)
+    expect(sends[1]).toEqual(sends[0])
+  })
+})

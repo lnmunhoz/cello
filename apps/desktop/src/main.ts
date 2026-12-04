@@ -13,6 +13,7 @@ import { readConfigFile } from "@cello/host/endpoint"
 import { parsePrint, plistPath, serviceLogPath, serviceTarget } from "@cello/host/launchAgent"
 import { parseUpdateCommand } from "@cello/release/updates"
 import { app, BaseWindow, dialog, Menu, session, shell, webContents } from "electron"
+import { chatFiles } from "./chat/chatFiles.ts"
 import { ChatHost, spawnServe } from "./chat/ChatHost.ts"
 import { errorCode } from "@cello/host/field"
 import { fileSettings } from "./fileSettings.ts"
@@ -198,6 +199,7 @@ function run() {
     },
     settings: fileSettings(path.join(app.getPath("userData"), "chat.json")),
     emit: (event, seq) => live()?.showChatEvent(event, seq),
+    files: chatFiles(path.join(app.getPath("userData"), "chat", "files")),
     // A server switched on, or its reads let run without asking (CEL-241): the desktop asks, so a board page can't alone.
     confirm: async ({ message, detail }) => {
       const window = live()?.window
@@ -364,6 +366,7 @@ function run() {
       boardCommand,
       chatCommand,
       chatSnapshot: () => chat.snapshot,
+      chatAttach: (message) => chat.attach(message),
       title: identity.name,
     })
     // An open approval card resolves as deny when its window goes (macOS keeps the app running without one).

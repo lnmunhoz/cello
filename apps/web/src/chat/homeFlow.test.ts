@@ -212,6 +212,22 @@ describe("createHomeFlow: Chat home's flows, out of the page", () => {
     expect(t.went).toEqual([[A, "CEL"]])
   })
 
+  it("sends a message's files by id, and a message of only files says so; the composer empties once it's taken (CEL-245)", () => {
+    const t = setup(ready({ sessionId: A }))
+    let emptied = 0
+    t.flow.sendFromHome({ workspaceId: "w1", projectKey: "CEL" }, { files: ["f1", "f2"], taken: () => (emptied += 1) })
+    expect(t.commands.at(-1)).toEqual({ kind: "send", text: "Attached files.", workspaceId: "w1", projectKey: "CEL", taskKey: null, files: ["f1", "f2"] })
+    expect(emptied).toBe(1)
+  })
+
+  it("sends nothing with no words and no files", () => {
+    const t = setup(ready({ sessionId: A }))
+    let emptied = 0
+    t.flow.sendFromHome({ workspaceId: "w1", projectKey: "CEL" }, { files: [], taken: () => (emptied += 1) })
+    expect(t.commands).toEqual([{ kind: "listThreads" }])
+    expect(emptied).toBe(0)
+  })
+
   it("starts a new chat first when another thread shows, and sends once its fresh thread is there", () => {
     const t = setup(ready({ sessionId: A, items: [{ kind: "user", text: "older" }] }))
     t.flow.setDraft("hi")

@@ -14,6 +14,7 @@
 import { messageOf } from "@cello/domain/error"
 import { createHash } from "node:crypto"
 import * as fs from "node:fs"
+import * as path from "node:path"
 import type { BatchResult } from "@cello/client/batch"
 import { CelloClient } from "@cello/client/client"
 import type { BoardState } from "@cello/client/sync/applyEvents"
@@ -33,7 +34,7 @@ import {
 import { CHAT_SOURCE, showHidden } from "@cello/domain/origin"
 import { atLeast, CLAUDE_FLOOR, type ClaudeProbe, type SignIn } from "@cello/host/claudeCode"
 import type { CliFailure } from "@cello/client/output/errors"
-import { McpBoard, type ReadCaps } from "@cello/mcp/McpBoard"
+import { LocalFiles, McpBoard, type ReadCaps } from "@cello/mcp/McpBoard"
 import { inputProblem } from "@cello/mcp/server"
 import type { CelloTool, ToolNeeds } from "@cello/mcp/tools"
 import type { Flavor } from "@cello/release/flavor"
@@ -58,6 +59,8 @@ import { chatTools } from "./chatTools.ts"
 import { appliesAtOnce, approvalBook, CANCELLED, cardQueue, CLOSED, runsAtOnce, toolPolicy } from "./policy.ts"
 import { type Preview, previewOf } from "./preview.ts"
 import { systemPrompt } from "./prompt.ts"
+import { loadFiles, messageContent } from "./attachments.ts"
+import { readLocalFile } from "../mcp.ts"
 import { chatFolder, itemsOf, seedText, threadsOf, threadTitle } from "./threads.ts"
 import { cardInput, type ChatTool, externalError, externalSummary, splitToolName, startSummary, stringField, toolErrorText, ToolProblem } from "./tools.ts"
 
@@ -214,8 +217,8 @@ const inbox = () => {
   }
   return {
     messages: messages(),
-    push: (text: string) => {
-      pending.push({ type: "user", message: { role: "user", content: text }, parent_tool_use_id: null })
+    push: (content: SDKUserMessage["message"]["content"]) => {
+      pending.push({ type: "user", message: { role: "user", content }, parent_tool_use_id: null })
       ping()
     },
     end: () => {
@@ -313,6 +316,8 @@ export class ChatAgent extends Context.Service<ChatAgent, {
       const services = yield* Effect.context<CelloClient | TaskActions>()
       const scope = yield* Effect.scope
       const cwd = chatFolder(config.chatDir, config.boardUrl)
+      /** Where the desktop app saves the files attached to messages (CEL-245). */
+      const filesDir = path.join(config.chatDir, "files")
       // claude won't start in a folder that isn't there; the SDK reports that as a binary that can't launch.
       fs.mkdirSync(cwd, { recursive: true })
       const { emit } = config
@@ -373,7 +378,9 @@ export class ChatAgent extends Context.Service<ChatAgent, {
           upload: config.upload,
         })
       const tools: ReadonlyArray<ChatTool> = chatTools({
-        run: <A>(effect: Effect.Effect<A, never, ToolNeeds>) => Effect.runPromiseWith(services)(Effect.provideService(effect, McpBoard, mcpBoard())),
+        // A file by path is one of the chat's attached files (CEL-245): the tools read only from that folder.
+        run: <A>(effect: Effect.Effect<A, never, ToolNeeds>) =>
+          Effect.runPromiseWith(services)(effect.pipe(Effect.provideService(McpBoard, mcpBoard()), Effect.provideService(LocalFiles, { read: readLocalFile(filesDir) }))),
         claim: book.claim,
         finished: (id, summary, write) => {
           if (id !== null && !resultSent.has(id)) results.set(id, { summary, ...(write?.batch ? { write: write.batch } : {}) })
@@ -856,8 +863,11 @@ export class ChatAgent extends Context.Service<ChatAgent, {
           emit({ kind: "threadOpened", sessionId, mode, items: [] })
         }
         turn = { aborts: new AbortController(), messageId: "", stopping: false, error: null, resetsAt: null }
-        emit({ kind: "userMessage", id: crypto.randomUUID(), text: command.text })
-        handle.input.push(text)
+        // The files the desktop app saved for it (CEL-245): images and PDFs shown, all of them listed with their paths.
+        const files = loadFiles(filesDir, command.attached ?? [])
+        const chips = files.map(({ file }) => ({ name: file.name, type: file.type, size: file.size }))
+        emit({ kind: "userMessage", id: crypto.randomUUID(), text: command.text, ...(chips.length > 0 ? { files: chips } : {}) })
+        handle.input.push(messageContent(text, files))
       }, reported)
 
       const stop = Effect.fn("ChatAgent.stop")(function* () {

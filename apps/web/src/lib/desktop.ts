@@ -3,7 +3,7 @@
 // artifacts, `frame-ancestors 'self'`). Its preload exposes `window.celloDesktop`. Cello's own pages,
 // text files, images and videos open in the board's own side panel (apps/web/src/viewer) either way;
 // in a plain browser the bridge is missing and outside sites open there too.
-import type { ChatCommand, ChatEvent, ChatState } from "@cello/domain/chat"
+import type { ChatCommand, ChatEvent, ChatFileInfo, ChatState } from "@cello/domain/chat"
 import type { DesktopBoardCommand, DesktopBoardState } from "@cello/domain/desktopBoard"
 import { parseTaskKey } from "@cello/domain/taskKey"
 import type { UpdateCommand, UpdateState } from "@cello/release/updates"
@@ -71,6 +71,16 @@ export interface DesktopChat {
   /** The state as main has it now and its sequence number; null only for a page that isn't the board. */
   snapshot(): Promise<DesktopChatSnapshot | null>
   command(command: ChatCommand): void
+  /**
+   * Saves a pasted, dropped or picked file for the next message (CEL-245): its id for the send's `files`, or null when
+   * the app refused it. `view`: a smaller JPEG of an image, for the model. Missing in apps before CEL-245.
+   */
+  attach?(file: { readonly name: string; readonly type: string; readonly bytes: Uint8Array; readonly view?: Uint8Array }): Promise<DesktopChatFile | null>
+}
+
+/** A file the app saved for chat: what the composer shows of it, and the id a send names it by. */
+export interface DesktopChatFile extends ChatFileInfo {
+  readonly id: string
 }
 
 /**

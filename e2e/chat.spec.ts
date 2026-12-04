@@ -7,7 +7,7 @@ import type { ChatState } from "../packages/domain/src/chat.ts"
 import { initialChatState } from "../packages/domain/src/chat.ts"
 import { addTasks, animationsSettled, caption, expect, seedProject, test, uniqueKey } from "./fixtures.ts"
 import type { Page } from "@playwright/test"
-import { emit, installFakeChat, sentCommands, setNextSnapshot } from "./fakeChat.ts"
+import { attachedFiles, emit, installFakeChat, sentCommands, setNextSnapshot } from "./fakeChat.ts"
 
 const SHOTS_DIR = path.resolve(import.meta.dirname, "videos/evidence")
 const SESSION_1 = "6f1c2a52-3b5e-4c43-9d8e-1a2b3c4d5e6f"
@@ -1140,6 +1140,8 @@ test("at its narrowest the panel's composer keeps Send and Stop in view: with Op
   await expect(panel.locator(`[data-chat-task-chip="${key}-1"]`)).toBeVisible()
   await expect(panel.locator("[data-chat-model-picker]")).toHaveAttribute("data-chat-model-picker", "opus xhigh")
   await expect(panel.locator("[data-chat-approval-mode]")).toHaveAttribute("data-chat-approval-mode", "auto")
+  // No room for the paperclip here; paste and drop still attach (CEL-245).
+  await expect(panel.getByRole("button", { name: "Attach files" })).toBeHidden()
   const composer = panel.getByLabel("Message Cello chat")
   const box = panel.locator("[data-chat-composer]")
   const fits = async (name: string) => {
@@ -1163,4 +1165,76 @@ test("at its narrowest the panel's composer keeps Send and Stop in view: with Op
   expect(await modelPicker.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
   await page.mouse.move(0, 0)
   await snapPair(page, "composer-320-running")
+})
+
+test("files in chat: pick, paste and drop files into the composer, take one out, send them alone, and the message shows their chips (CEL-245)", async ({
+  page,
+  cello,
+}) => {
+  const key = uniqueKey("FILE")
+  await seedProject(cello, "Dictionary", key)
+  await installFakeChat(page, {
+    ...initialChatState,
+    status: { status: "ready", detail: null, claude: { path: "/Users/me/.local/bin/claude", version: "2.1.333" } },
+  })
+  await page.goto(`/${key}/issues`)
+  await page.keyboard.press(modE)
+  const panel = chatPanel(page)
+  await expect(panel).toBeVisible()
+  const composerFile = (name: string) => panel.locator(`[data-chat-composer-file="${name}"]`)
+
+  await caption(page, "The paperclip picks files: each shows in the composer once the app has saved it")
+  await expect(panel.getByRole("button", { name: "Attach files" })).toBeVisible()
+  await panel.locator("[data-chat-file-picker]").setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("Pad Thai is a noodle dish.") })
+  await expect(composerFile("notes.txt")).toBeVisible()
+  await expect(composerFile("notes.txt")).not.toHaveAttribute("data-saving")
+
+  await caption(page, "A pasted screenshot comes as a thumbnail, named screenshot.png, not image.png")
+  await panel.getByRole("textbox", { name: "Message Cello chat" }).evaluate(async (box) => {
+    const canvas = new OffscreenCanvas(40, 30)
+    canvas.getContext("2d")!.fillRect(0, 0, 40, 30)
+    const blob = await canvas.convertToBlob({ type: "image/png" })
+    const data = new DataTransfer()
+    data.items.add(new File([blob], "image.png", { type: "image/png" }))
+    box.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }))
+  })
+  await expect(composerFile("screenshot.png").locator("img")).toBeVisible()
+
+  await caption(page, "A file dropped on the composer joins them, and its × takes it out")
+  await panel.locator("[data-chat-composer]").evaluate((box) => {
+    const data = new DataTransfer()
+    data.items.add(new File(["%PDF-1.4"], "report.pdf", { type: "application/pdf" }))
+    box.dispatchEvent(new DragEvent("dragover", { dataTransfer: data, bubbles: true, cancelable: true }))
+    box.dispatchEvent(new DragEvent("drop", { dataTransfer: data, bubbles: true, cancelable: true }))
+  })
+  await expect(composerFile("report.pdf")).toBeVisible()
+  await snapPair(page, "files-composer")
+  await panel.getByRole("button", { name: "Remove report.pdf" }).click()
+  await expect(composerFile("report.pdf")).toHaveCount(0)
+  expect(await attachedFiles(page)).toEqual([
+    { name: "notes.txt", type: "text/plain", size: 26, view: false },
+    { name: "screenshot.png", type: "image/png", size: expect.any(Number), view: false },
+    { name: "report.pdf", type: "application/pdf", size: 8, view: false },
+  ])
+
+  await caption(page, "Files alone can be sent: the message says Attached files. and names the two left by id")
+  await panel.getByRole("button", { name: "Send" }).click()
+  const sends = (await sentCommands(page)).filter((c) => c.kind === "send")
+  expect(sends).toEqual([expect.objectContaining({ kind: "send", text: "Attached files.", files: ["file-1", "file-2"] })])
+  await expect(panel.locator("[data-chat-composer-files]")).toHaveCount(0)
+
+  await caption(page, "The sent message shows each file as a chip with its size")
+  await emit(page, {
+    kind: "userMessage",
+    id: "u1",
+    text: "Attached files.",
+    files: [
+      { name: "notes.txt", type: "text/plain", size: 26 },
+      { name: "screenshot.png", type: "image/png", size: 512 },
+    ],
+  })
+  const chips = panel.locator("[data-chat-files] [data-chat-file]")
+  await expect(chips).toHaveCount(2)
+  await expect(chips.first()).toContainText("notes.txt")
+  await expect(chips.last()).toContainText("screenshot.png")
 })

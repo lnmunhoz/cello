@@ -13,6 +13,7 @@ import {
   BOARD_OPEN,
   BOARD_OPEN_TASK,
   BOARD_STATE,
+  CHAT_ATTACH,
   CHAT_COMMAND,
   CHAT_EVENT,
   CHAT_SNAPSHOT,
@@ -115,6 +116,13 @@ const bridge: CelloDesktop = {
       }
     },
     snapshot: () => ipcRenderer.invoke(CHAT_SNAPSHOT),
+    // Bytes don't survive sendPlain's JSON, so only these fields go, each checked here and again by main (parseChatAttach).
+    attach: (file) => {
+      const bytes = (value: unknown) => (Object.prototype.toString.call(value) === "[object Uint8Array]" ? value : undefined)
+      if (typeof file?.name !== "string" || typeof file.type !== "string" || bytes(file.bytes) === undefined) return Promise.resolve(null)
+      const view = bytes(file.view)
+      return ipcRenderer.invoke(CHAT_ATTACH, { name: file.name, type: file.type, bytes: file.bytes, ...(view ? { view } : {}) })
+    },
     // Main checks every field (parseChatCommand); only plain data crosses.
     command: (command) => sendPlain(CHAT_COMMAND, command),
   },

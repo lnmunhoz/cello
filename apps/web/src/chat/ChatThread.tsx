@@ -1,6 +1,7 @@
 // The chat message stream (CEL-153), shared with slice 6's Chat home: ScrollArea with stick-to-end,
 // empty state with example prompts, user messages, folded read rows, approval cards and decided card
 // outcomes, write rows with live task links, streaming markdown, inline error notice, and expired view.
+import { SentFiles } from "./ChatFileChips.tsx"
 import { type ChatCommand, type ChatState, isExternalApproval } from "@cello/domain/chat"
 import {
   Button,
@@ -171,6 +172,7 @@ export function ChatThread({
                     className={`rounded-lg border border-line bg-sunken px-3 py-2 leading-relaxed break-words whitespace-pre-wrap text-ink dark:bg-raised ${centered ? "text-[14px]" : "text-[13px]"} ${fresh ? "chat-enter" : ""}`}
                   >
                     {block.text}
+                    <SentFiles files={block.files} />
                   </div>
                 )
               case "reads":

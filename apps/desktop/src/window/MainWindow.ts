@@ -3,7 +3,7 @@
 // window-state.json; the panel's URL lives only as long as the app runs.
 import * as fs from "node:fs"
 import { BaseWindow, nativeTheme, screen, shell, webContents, WebContentsView, type WebContents } from "electron"
-import type { ChatEvent } from "@cello/domain/chat"
+import type { ChatEvent, ChatFileInfo } from "@cello/domain/chat"
 import type { DesktopBoardState } from "@cello/domain/desktopBoard"
 import type { UpdateState } from "@cello/release/updates"
 import type { ChatSnapshot } from "../chat/ChatHost.ts"
@@ -14,6 +14,7 @@ import {
   BOARD_OPEN,
   BOARD_OPEN_TASK,
   BOARD_STATE,
+  CHAT_ATTACH,
   CHAT_COMMAND,
   CHAT_EVENT,
   CHAT_SNAPSHOT,
@@ -58,6 +59,8 @@ export interface MainWindowOptions {
   readonly chatCommand: (message: unknown) => void
   /** The chat's state and sequence number now, for a page that asks (ChatHost keeps it). */
   readonly chatSnapshot: () => ChatSnapshot
+  /** A file for chat (CEL-245): what the page shows of it and its id, or null. */
+  readonly chatAttach: (message: unknown) => (ChatFileInfo & { readonly id: string }) | null
   /** The window's title: the app's name (Cello, or Cello Dev). */
   readonly title: string
 }
@@ -296,6 +299,7 @@ export class MainWindow {
       if (fromBoard(event)) this.options.chatCommand(message)
     })
     board.ipc.handle(CHAT_SNAPSHOT, (event) => (fromBoard(event) ? this.options.chatSnapshot() : null))
+    board.ipc.handle(CHAT_ATTACH, (event, message: unknown) => (fromBoard(event) ? this.options.chatAttach(message) : null))
     // Links that want a new window, and links off the board's origin, open in the panel.
     board.setWindowOpenHandler(({ url }) => {
       this.#route(url, boardWindowOpenAction(url, this.#origin))

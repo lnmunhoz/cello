@@ -3,6 +3,7 @@
 // `listSessions({ dir })` lists only them. These are the pure parts: the folder, titles, and a transcript read
 // back into panel rows.
 import * as path from "node:path"
+import { filesInBlock } from "./attachments.ts"
 import { type ChatItem, isReadTool, isWriteDenial, MAX_TITLE, parseItemResult } from "@cello/domain/chat"
 import * as Predicate from "effect/Predicate"
 import { plain } from "./boardContext.ts"
@@ -63,6 +64,13 @@ export const itemsOf = (messages: ReadonlyArray<{ readonly type: string; readonl
     const { content, id } = (message ?? {}) as { content?: unknown; id?: string }
     for (const block of blocksOf(content)) {
       if (type === "user" && block.type === "text" && block.text !== undefined) {
+        // A message's files (CEL-245) come after its words, as an <attachments> block: chips on that message.
+        const files = filesInBlock(block.text)
+        const last = items.at(-1)
+        if (files !== null) {
+          if (last?.kind === "user" && files.length > 0) items[items.length - 1] = { ...last, files }
+          continue
+        }
         const text = block.text.replace(ADDED, "")
         if (text) items.push({ kind: "user", text })
       } else if (type === "user" && block.type === "tool_result") {

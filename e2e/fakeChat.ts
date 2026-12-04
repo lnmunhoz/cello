@@ -11,6 +11,8 @@ declare global {
       emit: (event: ChatEvent) => void
       setNextSnapshot: (next: ChatState | null) => void
       commands: ChatCommand[]
+      /** The files the page handed to `attach` (CEL-245): name, type, size, and whether it sent a smaller copy. */
+      attached: { name: string; type: string; size: number; view: boolean }[]
     }
   }
 }
@@ -31,9 +33,11 @@ export const installFakeChat = async (page: Page, initial: ChatState = initialCh
     }
     const listeners = new Set<(entry: { seq: number; event: ChatEvent }) => void>()
     const commands: ChatCommand[] = []
+    const attached: { name: string; type: string; size: number; view: boolean }[] = []
     let seq = 0
     window.__fakeChat = {
       commands,
+      attached,
       emit(event: ChatEvent) {
         const entry = { seq: ++seq, event }
         for (const l of listeners) l(entry)
@@ -63,6 +67,10 @@ export const installFakeChat = async (page: Page, initial: ChatState = initialCh
         command(cmd) {
           commands.push(cmd)
         },
+        attach(file) {
+          attached.push({ name: file.name, type: file.type, size: file.bytes.byteLength, view: file.view !== undefined })
+          return Promise.resolve({ id: `file-${attached.length}`, name: file.name, type: file.type, size: file.bytes.byteLength })
+        },
       },
     }
   }, { snap: initial, features })
@@ -72,3 +80,4 @@ export const emit = (page: Page, event: ChatEvent) => page.evaluate((ev) => wind
 export const setNextSnapshot = (page: Page, next: ChatState | null) =>
   page.evaluate((snap) => window.__fakeChat?.setNextSnapshot(snap), next)
 export const sentCommands = (page: Page) => page.evaluate(() => window.__fakeChat?.commands ?? [])
+export const attachedFiles = (page: Page) => page.evaluate(() => window.__fakeChat?.attached ?? [])

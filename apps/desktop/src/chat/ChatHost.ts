@@ -12,6 +12,9 @@ import * as readline from "node:readline"
 import {
   applyChatEvent,
   type ApprovalMode,
+  type AttachedFile,
+  type ChatAttach,
+  type ChatFileInfo,
   type ChatCommand,
   type ChatEffort,
   type ChatEvent,
@@ -24,6 +27,7 @@ import {
   isChatEffort,
   isChatModel,
   MAX_MCP_SERVERS,
+  parseChatAttach,
   parseChatCommand,
   parseChatEvent,
   type ServerChoice,
@@ -68,6 +72,8 @@ export interface ChatHostOptions {
   readonly confirm: (question: ServerQuestion) => Promise<boolean>
   /** Each event, stamped with a strictly increasing `seq`, to the window. */
   readonly emit: (event: ChatEvent, seq: number) => void
+  /** Saves a file the page attached (CEL-245, chatFiles.ts); left out, chat takes no files. */
+  readonly files?: { save(file: ChatAttach): AttachedFile }
 }
 
 /** A child exits within about a second of stdin closing; one still running after this is killed. */
@@ -170,6 +176,8 @@ export class ChatHost {
   #sendPending = false
   /** The thread a new child was told to open (the one on screen), until it opens or fails. */
   #resuming: string | null = null
+  /** The files pages attached, by id: a send names them, and Try again names them again. */
+  readonly #attached = new Map<string, AttachedFile>()
 
   constructor(options: ChatHostOptions) {
     this.#options = options
@@ -199,6 +207,29 @@ export class ChatHost {
     return this.#serversChanging
   }
 
+  /**
+   * A file the page pasted, dropped or picked (`chat.attach`), saved now: what the page shows of it, and the id its
+   * send names it by. Null when it isn't a file the chat takes, or it couldn't be saved.
+   */
+  attach(input: unknown): (ChatFileInfo & { readonly id: string }) | null {
+    const file = parseChatAttach(input)
+    if (file === null || this.#options.files === undefined) return null
+    try {
+      const saved = this.#options.files.save(file)
+      this.#attached.set(saved.id, saved)
+      return { id: saved.id, name: saved.name, type: saved.type, size: saved.size }
+    } catch {
+      return null
+    }
+  }
+
+  /** A page's send with the files it names as they were saved; files it named itself (`attached`) are dropped. */
+  #withFiles(command: Extract<ChatCommand, { kind: "send" }>): Extract<ChatCommand, { kind: "send" }> {
+    const { files, attached: _dropped, ...rest } = command
+    const saved = (files ?? []).flatMap((id) => this.#attached.get(id) ?? [])
+    return saved.length === 0 ? rest : { ...rest, attached: saved }
+  }
+
   /** A command from the board, already checked by `parseChatCommand`; a server change settles after its dialog. */
   command(command: ChatCommand): void {
     if (command.kind === "setEnabled") return this.#setEnabled(command.on)
@@ -212,7 +243,7 @@ export class ChatHost {
     const fresh = this.#child === null
     const child = this.#ensure()
     if (!child || (fresh && command.kind === "status")) return
-    child.write(ndjson(command))
+    child.write(ndjson(command.kind === "send" ? this.#withFiles(command) : command))
     if (command.kind === "send") this.#sendPending = true
   }
 

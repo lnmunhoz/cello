@@ -13,6 +13,7 @@ import { useViewerItem } from "../viewer/store.ts"
 import { viewerTaskOf } from "../viewer/viewer.ts"
 import { chatAtom, chatCommand, useDesktopChat } from "./chatAtom.ts"
 import { ChatComposer } from "./ChatComposer.tsx"
+import { filesField, messageText, useChatFiles } from "./chatFiles.ts"
 import { ChatMark } from "./ChatMark.tsx"
 import {
   CheckingView,
@@ -97,6 +98,7 @@ export function ChatPanel({
 
   const panelRef = useRef<HTMLElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const files = useChatFiles(window.celloDesktop?.chat)
 
   const chat = store?.chat ?? null
   const pendingSend = store?.pendingSend ?? null
@@ -134,17 +136,19 @@ export function ChatPanel({
   const pickedProject = projectKey === null ? null : (projects.find((p) => p.key.toUpperCase() === projectKey.toUpperCase()) ?? null)
 
   const handleSend = () => {
-    const text = draft.trim()
-    if (!text || !workspaceId || running || chat?.openCard !== null || status !== "ready") return
+    const text = messageText(draft, files.ids)
+    if (!text || files.saving || !workspaceId || running || chat?.openCard !== null || status !== "ready") return
     const sent = chatCommand({
       kind: "send",
       text,
       workspaceId,
       projectKey: pickedProject?.key ?? null,
       taskKey: sentTaskKey,
+      ...filesField(files.ids),
     })
     if (!sent) return
     setDraft("")
+    files.clear()
     setScrollTrigger((n) => n + 1)
   }
 
@@ -303,6 +307,7 @@ export function ChatPanel({
               onModelChange={(model, effort) => chatCommand({ kind: "setModel", model, effort })}
               disabled={status !== "ready"}
               showHint={chat.items.length === 0 && !running && chat.error === null}
+              files={files}
               onSend={handleSend}
               onStop={() => chatCommand({ kind: "stop" })}
             />
