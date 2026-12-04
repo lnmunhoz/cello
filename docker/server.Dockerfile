@@ -5,6 +5,15 @@
 # TARGETARCH picks the binary's machine: amd64 for the box, arm64 for a Mac's OrbStack. The build stage
 # runs on the builder's own platform and cross-compiles, so a foreign arch needs no emulation.
 
+# The repo's first-parent log, so the build history lists what each build brought (CEL-251): the context has
+# no .git, so compose passes it as the named context `git` (compose.example.yml). Without one this empty
+# stage stands in, the log is empty, and builds list no changes.
+FROM scratch AS git
+FROM --platform=$BUILDPLATFORM alpine:3.20 AS log
+RUN apk add --no-cache git
+RUN --mount=type=bind,from=git,target=/repo \
+    (git -c safe.directory='*' --git-dir=/repo log --first-parent --max-count=1000 --format='%H%x09%s' HEAD 2>/dev/null || true) > /commits.tsv
+
 FROM --platform=$BUILDPLATFORM oven/bun:1.4.4 AS build
 ARG TARGETARCH
 # The commit the build records; the context has no .git (apps/server/src/build/git.ts).
@@ -23,8 +32,9 @@ RUN apt-get update \
  && useradd --uid 1000 --create-home cello \
  && install -d -o cello -g cello /data
 COPY --from=build /out/cello /usr/local/bin/cello
+COPY --from=log /commits.tsv /usr/local/share/cello/commits.tsv
 USER cello
-ENV CELLO_DATA_DIR=/data CELLO_HOST=0.0.0.0
+ENV CELLO_DATA_DIR=/data CELLO_HOST=0.0.0.0 CELLO_COMMIT_LOG=/usr/local/share/cello/commits.tsv
 EXPOSE 4747
 ENTRYPOINT ["cello"]
 CMD ["start"]

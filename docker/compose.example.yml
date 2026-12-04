@@ -9,6 +9,9 @@ services:
     build:
       context: ./src
       dockerfile: docker/server.Dockerfile
+      # The repo's history, for each build's list of changes in Settings → Builds (CEL-251).
+      additional_contexts:
+        git: ./src/.git
       args:
         CELLO_BUILD_COMMIT: ${CELLO_BUILD_COMMIT:-}
     image: cello-server:local

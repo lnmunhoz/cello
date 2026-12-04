@@ -38,6 +38,21 @@ export const commitsBetween = (dir: string, from: string, to: string, limit = 50
   return out === null ? null : out.split("\n").filter((line) => line !== "")
 }
 
+/**
+ * `commitsBetween` read from a stored first-parent log (`git log --first-parent --format=%H%x09%s`, newest
+ * first) instead of a checkout: the Docker image has no .git, so its build stores the log (CEL-251). Null
+ * when the log doesn't hold both commits, with `to` the newer.
+ */
+export const logBetween = (log: string, from: string, to: string, limit = 50): ReadonlyArray<string> | null => {
+  if (!isCommit(from) || !isCommit(to)) return null
+  const lines = log.split("\n").filter((line) => line !== "")
+  const at = (commit: string) => lines.findIndex((line) => line.startsWith(commit))
+  const newer = at(to)
+  const older = at(from)
+  if (newer === -1 || older === -1 || older < newer) return null
+  return lines.slice(newer, older).slice(0, limit).map((line) => line.slice(line.indexOf("\t") + 1))
+}
+
 /** `commitsBetween`, empty when git can't tell. */
 export const subjectsBetween = (dir: string, from: string, to: string, limit = 50): ReadonlyArray<string> =>
   commitsBetween(dir, from, to, limit) ?? []

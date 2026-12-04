@@ -18,7 +18,7 @@ import * as BackupSchedule from "./backup/BackupSchedule.ts"
 import * as BackupService from "./backup/BackupService.ts"
 import * as BuildHistory from "./build/BuildHistory.ts"
 import * as BuildInfo from "./build/BuildInfo.ts"
-import { commitsBetween } from "./build/git.ts"
+import { commitsBetween, logBetween } from "./build/git.ts"
 import * as CallerMiddleware from "./caller/CallerMiddleware.ts"
 import * as Migrations from "./persistence/Migrations.ts"
 import * as Seed from "./persistence/Seed.ts"
@@ -58,6 +58,11 @@ export interface ServerOptions {
    * previous build (CEL-50); without one (or when git can't tell) it takes the web build's own list.
    */
   readonly checkout?: string | null | undefined
+  /**
+   * The first-parent log (`%H%x09%s` lines, newest first) a build without a checkout carries, read when
+   * there's no checkout or git can't tell (CEL-251): the Docker image's, from CELLO_COMMIT_LOG.
+   */
+  readonly commitLog?: string | undefined
   /** Take the daily backup (on unless false). Integration tests turn it off; the schedule has its own tests. */
   readonly autoBackup?: boolean | undefined
 }
@@ -93,8 +98,12 @@ export const layer = (options: ServerOptions) => {
   const assets = AssetStore.layer({ dir: path.join(options.dataDir, AssetStore.ASSETS_DIR) })
   const backups = BackupService.layer({ dir: path.join(options.dataDir, BackupService.BACKUPS_DIR) })
   const build = BuildInfo.layer({ commit: options.commit ?? null, web: options.web })
-  const checkout = options.checkout
-  const history = BuildHistory.layer({ changesBetween: checkout ? (from, to) => commitsBetween(checkout, from, to) : undefined })
+  const { checkout, commitLog } = options
+  const history = BuildHistory.layer({
+    changesBetween: checkout || commitLog
+      ? (from, to) => (checkout ? commitsBetween(checkout, from, to) : null) ?? (commitLog ? logBetween(commitLog, from, to) : null)
+      : undefined,
+  })
   const app = history.pipe(
     Layer.provideMerge(Layer.mergeAll(Services.layer, backups, build)),
     Layer.provideMerge(storage),
