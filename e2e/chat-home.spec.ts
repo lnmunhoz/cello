@@ -415,7 +415,7 @@ const edges = async (locator: ReturnType<Page["locator"]>) => {
   return { left: box.x, right: box.x + box.width }
 }
 
-test("Chat side: left of the board by default on a project page and Chat home, the panel's Move button and Settings switch it, the task pane stays far right", async ({
+test("Chat side: left of the board by default on a project page and Chat home, the panel's Move button and Settings switch it, a task opens between the board and a right-hand chat", async ({
   page,
   cello,
 }) => {
@@ -486,8 +486,10 @@ test("Chat side: left of the board by default on a project page and Chat home, t
   await page.locator(`[data-task-key="${key}-1"]`).first().click()
   await expect(taskPane).toBeVisible()
   await animationsSettled(page)
-  expect((await edges(panel)).right).toBeLessThanOrEqual((await edges(taskPane)).left)
-  expect((await edges(taskPane)).right).toBeGreaterThan(1430)
+  // The chat keeps the right edge; the task opens between the board and the chat.
+  expect((await edges(board)).right).toBeLessThanOrEqual((await edges(taskPane)).left)
+  expect((await edges(taskPane)).right).toBeLessThanOrEqual((await edges(panel)).left)
+  expect((await edges(panel)).right).toBeGreaterThan(1430)
   await page.mouse.move(0, 0)
   await snapPair(page, "chat-side-right-task")
 
