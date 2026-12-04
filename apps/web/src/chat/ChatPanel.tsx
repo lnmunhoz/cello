@@ -42,7 +42,6 @@ const panelThreads = panelThreadsAtom(chatAtom, chatCommand)
 export function ChatPanel({
   routeProjectKey,
   side,
-  column,
   width,
   rule,
   onResize,
@@ -53,8 +52,6 @@ export function ChatPanel({
   readonly routeProjectKey: string
   /** Which side of the board it sits on: its border and resize edge face the board. */
   readonly side: ChatSide
-  /** Its column in the project page's grid. */
-  readonly column: number
   /** Its width, kept by the project page, whose grid sizes its column within `rule`. */
   readonly width: number
   readonly rule: WidthRule
@@ -201,8 +198,7 @@ export function ChatPanel({
       onAnimationEnd={(e) => {
         if (e.target === e.currentTarget && e.animationName.startsWith("chat-panel-in")) onSlid()
       }}
-      style={{ gridColumn: column }}
-      className={`chat-panel-slide relative row-span-full flex min-h-0 shrink-0 flex-col border-line bg-surface ${side === "left" ? "border-r" : "border-l"}`}
+      className={`chat-panel-slide relative col-start-(--chat-column) row-span-full md:col-start-(--chat-column-wide) flex min-h-0 shrink-0 flex-col border-line bg-surface ${side === "left" ? "border-r" : "border-l"}`}
     >
       <ResizeHandle
         edge={side === "left" ? "right" : "left"}

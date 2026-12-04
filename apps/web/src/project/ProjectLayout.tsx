@@ -66,6 +66,8 @@ export function ProjectLayout() {
         "--columns-wide": columns.wide,
         "--board-column": columns.board,
         "--task-column": columns.task,
+        "--chat-column": columns.chat,
+        "--chat-column-wide": columns.chatWide,
         ...(chatShown ? { "--chat-panel-width": widthTrack(chatWidth, chatRule) } : {}),
         ...(docked ? { "--task-panel-width": widthTrack(width, taskRule) } : {}),
       }}
@@ -78,7 +80,6 @@ export function ProjectLayout() {
         <ChatPanel
           routeProjectKey={projectKey}
           side={chatSide}
-          column={columns.chat}
           width={chatWidth}
           rule={chatRule}
           onResize={resizeChat}
