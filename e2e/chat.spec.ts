@@ -5,7 +5,7 @@ import * as fs from "node:fs"
 import * as path from "node:path"
 import type { ChatState } from "../packages/domain/src/chat.ts"
 import { initialChatState } from "../packages/domain/src/chat.ts"
-import { addTasks, animationsSettled, caption, expect, seedProject, test, uniqueKey } from "./fixtures.ts"
+import { addTasks, animationsSettled, caption, defaultWorkspace, expect, newCommandId, seedProject, test, uniqueKey } from "./fixtures.ts"
 import type { Page } from "@playwright/test"
 import { attachedFiles, emit, installFakeChat, sentCommands, setNextSnapshot } from "./fakeChat.ts"
 
@@ -1237,4 +1237,59 @@ test("files in chat: pick, paste and drop files into the composer, take one out,
   await expect(chips).toHaveCount(2)
   await expect(chips.first()).toContainText("notes.txt")
   await expect(chips.last()).toContainText("screenshot.png")
+})
+
+test("task mentions: @ lists the project's tasks, @7 finds the ones whose number starts with 7, Enter puts the key in and doesn't send (CEL-250)", async ({
+  page,
+  cello,
+}) => {
+  const key = uniqueKey("MENT")
+  const project = await seedProject(cello, "Mentions", key)
+  const { statuses } = await defaultWorkspace(cello)
+  for (let i = 1; i <= 12; i++) {
+    await cello.run((c) => c["task.create"]({ commandId: newCommandId(), projectId: project.id, title: `Task number ${i}`, statusId: statuses["Todo"]!.id }))
+  }
+  await installFakeChat(page, {
+    ...initialChatState,
+    status: { status: "ready", detail: null, claude: { path: "/Users/me/.local/bin/claude", version: "2.1.333" } },
+  })
+  await page.goto(`/${key}/issues`)
+  await page.keyboard.press(modE)
+  const panel = chatPanel(page)
+  const box = panel.getByRole("textbox", { name: "Message Cello chat" })
+  await expect(box).toBeVisible()
+  const options = page.getByRole("option")
+
+  await caption(page, "Typing @ lists the project's tasks, most recently changed first")
+  await box.click()
+  await box.pressSequentially("Look at @")
+  await expect(options).toHaveCount(8)
+  await expect(options.first()).toContainText(`${key}-12`)
+
+  await caption(page, "@7 finds the tasks whose number starts with 7")
+  await box.pressSequentially("7")
+  await expect(options).toHaveCount(1)
+  await expect(options.first()).toContainText(`${key}-7`)
+  await expect(options.first()).toContainText("Task number 7")
+  await snapPair(page, "mentions")
+
+  await caption(page, "Enter picks it: the key goes in the message, and nothing is sent")
+  await box.press("Enter")
+  await expect(box).toHaveValue(`Look at ${key}-7 `)
+  await expect(options).toHaveCount(0)
+  expect((await sentCommands(page)).filter((c) => c.kind === "send")).toHaveLength(0)
+
+  await caption(page, "@1 lists 1, 10, 11 and 12; Escape closes it, and the next Enter sends")
+  await box.pressSequentially("and @1")
+  await expect(options).toHaveCount(4)
+  await box.press("Escape")
+  await expect(options).toHaveCount(0)
+  await caption(page, "A query no task matches says so")
+  await box.pressSequentially(" @zzz")
+  await expect(page.getByText("No tasks match")).toBeVisible()
+  await snapPair(page, "mentions-none")
+  await box.press("Escape")
+  await box.press("Enter")
+  await expect(panel.locator('[data-chat-item="user"]')).toHaveCount(1)
+  expect((await sentCommands(page)).filter((c) => c.kind === "send")).toMatchObject([{ kind: "send", text: `Look at ${key}-7 and @1 @zzz` }])
 })

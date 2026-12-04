@@ -3,12 +3,14 @@
 // and Send / Stop button swap. Files (CEL-245) are pasted into it, dropped on it or picked with the paperclip.
 import type { Project } from "@cello/contract/entities"
 import { isChatEffort, isChatModel, MAX_MESSAGE, type ApprovalMode, type ChatEffort, type ChatModel } from "@cello/domain/chat"
-import { Button, Menu, MenuContent, MenuGroup, MenuGroupLabel, MenuItemIndicator, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger, ProjectDot, Textarea, variants } from "@cello/ui"
+import { Button, Menu, MenuContent, MenuGroup, MenuGroupLabel, MenuItemIndicator, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger, ProjectDot, type TextEditorAdapter, Textarea, textFieldAdapter, TriggerMenu, TriggerMenuContent, TriggerMenuEmpty, TriggerMenuItem, TriggerMenuList, TriggerMenuStatus, variants } from "@cello/ui"
 import { ArrowUpIcon, CheckIcon, ChevronDownIcon, HandIcon, LayoutGridIcon, PaperclipIcon, ZapIcon } from "lucide-react"
 import { type DragEvent, type ReactNode, type RefObject, useEffect, useRef, useState } from "react"
 import { ComposerFiles, RemovableChip } from "./ChatFileChips.tsx"
 import { type ChatFiles, messageText } from "./chatFiles.ts"
 import { APPROVAL_MODES } from "./approval.ts"
+import { useBoard } from "../lib/hooks.ts"
+import { matchMentions, MENTION_QUERY, mentionTasksOf, mentionText } from "./taskMentions.ts"
 import { CHAT_EFFORTS, CHAT_MODELS, modelLabel } from "./model.ts"
 
 const ALL_PROJECTS = "__all__"
@@ -94,6 +96,17 @@ export function ChatComposer({
   const picker = useRef<HTMLInputElement>(null)
   const [dropping, setDropping] = useState(false)
   const hasFiles = (e: DragEvent) => takesFiles && [...e.dataTransfer.types].includes("Files")
+  // Typing @ suggests tasks to mention (CEL-250): the chat's projects', the picked one's first.
+  const board = useBoard()
+  const [editor, setEditor] = useState<TextEditorAdapter>()
+  const mentionable = board ? mentionTasksOf(board, new Set(projects.map((p) => p.id))) : []
+  const mentions = [{
+    char: "@",
+    pattern: MENTION_QUERY,
+    maxLength: 40,
+    items: (query: string) => matchMentions(mentionable, query, projectKey).map((t) => ({ value: t.key, label: `${t.key} ${t.title}` })),
+    insert: (item: { readonly value: string }) => mentionText(item.value),
+  }]
 
   // Approve or Cancel removes the card and the focus with it: give it back to the input. Only when focus fell to
   // the page; someone who moved on to the board keeps their place.
@@ -126,8 +139,12 @@ export function ChatComposer({
         }}
         className={`@container flex flex-col rounded-lg border border-line-strong bg-raised transition-colors focus-within:border-accent focus-within:ring-1 focus-within:ring-accent data-dropping:border-accent data-dropping:ring-2 data-dropping:ring-accent ${disabled ? "opacity-50" : ""}`}
       >
+        <TriggerMenu editor={editor} triggers={mentions}>
         <Textarea
-          ref={textareaRef}
+          ref={(field) => {
+            textareaRef.current = field
+            if (field && editor?.element !== field) setEditor(textFieldAdapter(field))
+          }}
           variant={TEXTAREA[size].variant}
           rows={TEXTAREA[size].rows}
           aria-label="Message Cello chat"
@@ -144,6 +161,8 @@ export function ChatComposer({
             files?.attach(pasted)
           }}
           onKeyDown={(e) => {
+            // The mention list took the key (Enter or Tab chose a task, Escape closed it).
+            if (e.defaultPrevented) return
             if (e.key === "Tab" && e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault()
               onApprovalModeChange(mode.next)
@@ -155,6 +174,21 @@ export function ChatComposer({
             }
           }}
         />
+          <TriggerMenuStatus />
+          <TriggerMenuContent>
+            <TriggerMenuEmpty>No tasks match</TriggerMenuEmpty>
+            <TriggerMenuList>
+              {(state) =>
+                state.items.flatMap((item) => typeof item === "object" && "value" in item && typeof item.value === "string" ? [
+                  <TriggerMenuItem key={item.value} value={item.value} label={item.label}>
+                    <span className="shrink-0 font-mono text-xs text-muted">{item.value}</span>
+                    <span className="min-w-0 truncate">{item.label?.slice(item.value.length + 1)}</span>
+                  </TriggerMenuItem>,
+                ] : [])
+              }
+            </TriggerMenuList>
+          </TriggerMenuContent>
+        </TriggerMenu>
         {files ? <ComposerFiles files={files.files} onRemove={files.remove} /> : null}
         <div className={toolbarLook({ size })}>
           <Menu>
