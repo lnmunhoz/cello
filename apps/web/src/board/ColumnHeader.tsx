@@ -32,6 +32,7 @@ export function ColumnHeader({
   onRequestDelete,
   onAnnounce,
   onHiddenChanged,
+  unfolded = [],
 }: {
   status: Status
   headingId: string
@@ -46,6 +47,8 @@ export function ColumnHeader({
   onRequestDelete: (status: Status) => void
   onAnnounce: (message: string) => void
   onHiddenChanged: (statusId: string, hidden: boolean) => void
+  /** The hidden columns shown open, which move among the visible ones. */
+  unfolded?: ReadonlyArray<string>
 }) {
   const optimistic = isOptimisticStatus(status.id)
   const update = useAtomSet(commands.updateStatus, { mode: "promiseExit" })
@@ -69,8 +72,8 @@ export function ColumnHeader({
     return () => cancelAnimationFrame(frame)
   }, [renaming])
 
-  const moveLeft = moveColumnPlacement(liveStatuses, status.id, "left")
-  const moveRight = moveColumnPlacement(liveStatuses, status.id, "right")
+  const moveLeft = moveColumnPlacement(liveStatuses, status.id, "left", unfolded)
+  const moveRight = moveColumnPlacement(liveStatuses, status.id, "right", unfolded)
   // A pending column may still fail, so it can't be what keeps this one on the board.
   const confirmed = liveStatuses.filter((s) => !isOptimisticStatus(s.id))
   const hideRef = status.hidden ? null : hideRefusal(confirmed, status.id, true)

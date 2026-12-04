@@ -54,17 +54,19 @@ export interface ColumnMove {
 }
 
 /**
- * Moves a visible column one step left or right among visible columns only, leaving hidden columns
- * in place (D3). Returns null at the ends or for hidden/optimistic columns.
+ * Moves a column one step left or right among the columns on the board, leaving folded hidden columns
+ * in place (D3). `unfolded`: the hidden columns shown open, which take part like the visible ones, so an
+ * unfolded Backlog can go anywhere. Returns null at the ends, and for folded or optimistic columns.
  */
 export const moveColumnPlacement = (
   liveStatuses: ReadonlyArray<Status>,
   statusId: string,
   direction: "left" | "right",
+  unfolded: ReadonlyArray<string> = [],
 ): ColumnMove | null => {
   if (isOptimisticStatus(statusId)) return null
   const confirmed = liveStatuses.filter((s) => !isOptimisticStatus(s.id))
-  const visible = confirmed.filter((s) => !s.hidden)
+  const visible = confirmed.filter((s) => !s.hidden || unfolded.includes(s.id))
   const index = visible.findIndex((s) => s.id === statusId)
   if (index === -1) return null
   const targetVisibleIndex = direction === "left" ? index - 1 : index + 1

@@ -135,6 +135,16 @@ describe("moveColumnPlacement", () => {
     expect(moveColumnPlacement(board, "backlog", "right")).toBeNull()
     expect(moveColumnPlacement(board, "secret", "left")).toBeNull()
   })
+
+  it("moves an unfolded hidden column among the shown ones, so Backlog can go anywhere", () => {
+    const right = moveColumnPlacement(board, "backlog", "right", ["backlog"])
+    expect(right!.placement.before).toBe("todo")
+    expect(right!.placement.after).toBe("secret")
+    expect(right!.announcement).toBe("Backlog moved to position 2 of 5")
+    expect(moveColumnPlacement(board, "backlog", "left", ["backlog"])).toBeNull()
+    // An unfolded column is a neighbour too: Todo moves left past it.
+    expect(moveColumnPlacement(board, "todo", "left", ["backlog"])!.placement.after).toBe("backlog")
+  })
 })
 
 describe("defaultDeleteTarget", () => {
