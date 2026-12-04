@@ -4,8 +4,9 @@ import { useNavigate, useSearch } from "@tanstack/react-router"
 import { KanbanIcon, ListIcon, SlidersHorizontalIcon } from "lucide-react"
 import type { ReactNode } from "react"
 import { showAgentCursors, useAgentCursorsShown } from "../board/cursors/settings.ts"
-import { showCardMilestone, useCardMilestone } from "../board/cardMilestone.ts"
-import { groupingOf, groupSearch, layoutOf, searchFor, type Layout } from "./layout.ts"
+import { showCardCreator, showCardLabels, showCardMilestone, showCardParent, useCardCreator, useCardLabels, useCardMilestone, useCardParent } from "../board/cardMilestone.ts"
+import { groupingOf, groupSearch } from "./layout.ts"
+import { useLayout } from "./useLayout.ts"
 import { useOrdering } from "./useOrdering.ts"
 
 const orderingOptions = ORDERINGS.map((value) => ({ value, label: ORDERING_LABELS[value] }))
@@ -18,11 +19,11 @@ const groupingOptions = [{ value: "status", label: "Status" }, { value: "milesto
  */
 export function DisplayOptions() {
   const search = useSearch({ from: "/$projectKey" })
-  const layout = layoutOf(search)
-  const grouping = groupingOf(search)
+  const { layout, pick: pickLayout } = useLayout()
+  const grouping = groupingOf(search, layout)
   const navigate = useNavigate()
-  const pickLayout = (next: Layout) => void navigate({ to: ".", search: (prev) => ({ ...prev, ...searchFor(next) }) })
   const { ordering, pick } = useOrdering()
+  const shown = { milestone: useCardMilestone(), labels: useCardLabels(), parent: useCardParent(), creator: useCardCreator() }
 
   return (
     <DisplayMenu note={ordering === "manual" ? null : ORDERING_LABELS[ordering]}>
@@ -62,7 +63,11 @@ export function DisplayOptions() {
           />
         </DisplayField>
       </DisplayFields>
-      <CardMilestoneRow />
+      {/* A list row has no milestone chip; the board's cards do. */}
+      {layout === "board" ? <SwitchRow label="Show milestone on cards" on={shown.milestone} set={showCardMilestone} /> : null}
+      <SwitchRow label="Show labels" on={shown.labels} set={showCardLabels} />
+      <SwitchRow label="Show parent task" on={shown.parent} set={showCardParent} />
+      <SwitchRow label="Show who created it" on={shown.creator} set={showCardCreator} />
       <AgentCursorsRow />
     </DisplayMenu>
   )
@@ -102,13 +107,12 @@ export function DisplayField({ label, children }: { label: string; children: Rea
   )
 }
 
-/** A card's milestone chip (CEL-113): on unless turned off on this device. */
-function CardMilestoneRow() {
-  const on = useCardMilestone()
+/** One of what a card or row shows (./board/cardMilestone.ts): on unless turned off on this device. */
+function SwitchRow({ label, on, set }: { label: string; on: boolean; set: (on: boolean) => void }) {
   return (
     <label className="flex items-center justify-between gap-3 border-t border-line pt-2 text-[13px]">
-      <span className="text-muted">Show milestone on cards</span>
-      <Switch checked={on} onCheckedChange={(next) => showCardMilestone(next)} />
+      <span className="text-muted">{label}</span>
+      <Switch checked={on} onCheckedChange={(next) => set(next)} />
     </label>
   )
 }
