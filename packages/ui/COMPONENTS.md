@@ -224,6 +224,18 @@ Import everything from `@cello/ui`. Read [AGENTS.md](AGENTS.md) before adding to
 | `TooltipContent` |  | `@ui-sdk/react/tooltip` | The tooltip's bubble, beside its trigger. |
 | `TooltipShortcut` |  | `@ui-sdk/react/tooltip` | The keys of the tooltip's `shortcut`, or of its own, as the platform shows them (⌘B, Ctrl+B). |
 
+## TriggerMenu.tsx
+
+| Export | Variants and sizes | Built on | When to use |
+| --- | --- | --- | --- |
+| `TriggerMenu` |  | `@ui-sdk/react/trigger-menu` | Suggestions at the caret when a trigger such as @ is typed in a field: the chat composer's task mentions. |
+| `textFieldAdapter` |  | `@ui-sdk/react/trigger-menu` | Connects a TriggerMenu to a textarea or input you render yourself (`editor`), keeping the field's own look. |
+| `TriggerMenuList` |  | `@ui-sdk/react/trigger-menu` | A TriggerMenu's list, which renders its items. |
+| `TriggerMenuContent` |  | `@ui-sdk/react/trigger-menu` | The floating panel of a TriggerMenu's suggestions, above the field by default. |
+| `TriggerMenuItem` |  | `@ui-sdk/react/trigger-menu` | One suggestion in a TriggerMenuList; `label` is what it's matched by. |
+| `TriggerMenuEmpty` |  | `@ui-sdk/react/trigger-menu` | What a TriggerMenu says when nothing matches. |
+| `TriggerMenuStatus` |  | `@ui-sdk/react/trigger-menu` | The count of suggestions, said to screen readers only. |
+
 ## resize.ts
 
 | Export | Variants and sizes | Built on | When to use |
