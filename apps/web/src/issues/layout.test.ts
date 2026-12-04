@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { groupingOf, groupSearch, layoutOf, orderingKey, orderingOf, orderSearch, parseIssuesSearch, searchFor } from "./layout.ts"
+import { groupingOf, groupSearch, layoutKey, layoutOf, orderingKey, orderingOf, orderSearch, parseIssuesSearch, searchFor } from "./layout.ts"
 
 describe("issues layout in the URL", () => {
   it("reads ?layout=list, and anything else as the board", () => {
@@ -26,9 +26,9 @@ describe("issues layout in the URL", () => {
     expect(parseIssuesSearch({ group: "milestone" })).toEqual({ group: "milestone" })
     expect(parseIssuesSearch({ group: "status" })).toEqual({})
     expect(parseIssuesSearch({ group: "label" })).toEqual({})
-    expect(groupingOf({ group: "milestone" })).toBe("milestone")
-    expect(groupingOf({ group: "milestone", layout: "list" })).toBe("status")
-    expect(groupingOf({})).toBe("status")
+    expect(groupingOf({ group: "milestone" }, "board")).toBe("milestone")
+    expect(groupingOf({ group: "milestone" }, "list")).toBe("status")
+    expect(groupingOf({}, "board")).toBe("status")
     expect(groupSearch("status")).toEqual({ group: undefined })
     expect(groupSearch("milestone")).toEqual({ group: "milestone" })
   })
@@ -36,6 +36,14 @@ describe("issues layout in the URL", () => {
   it("names the layout a search shows", () => {
     expect(layoutOf({ layout: "list" })).toBe("list")
     expect(layoutOf({})).toBe("board")
+  })
+
+  it("without ?layout, shows the layout saved for the project, so coming back from another project keeps the list", () => {
+    expect(layoutOf({}, "list")).toBe("list")
+    expect(layoutOf({}, "board")).toBe("board")
+    expect(layoutOf({}, "junk")).toBe("board")
+    expect(layoutOf({ layout: "list" }, "board")).toBe("list")
+    expect(layoutKey("thai")).toBe("cello:layout:THAI")
   })
 
   it("writes the board as no param, so a plain link opens the board", () => {
