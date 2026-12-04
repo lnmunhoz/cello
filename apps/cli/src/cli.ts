@@ -8,7 +8,7 @@ import * as path from "node:path"
 import type { CelloClient } from "@cello/client/client"
 import { newCommandId } from "@cello/client/client"
 import type { Backup } from "@cello/contract/backups"
-import { type DocumentKind, LABEL_GROUPS, LabelGroup, type Project, type ProjectRef } from "@cello/contract/entities"
+import { type DocumentKind, type KnownStatusCategory, LABEL_GROUPS, LabelGroup, type Project, type ProjectRef, STATUS_KINDS } from "@cello/contract/entities"
 import { configPath, type Endpoint, localEndpoint } from "@cello/host/endpoint"
 import { homeOf, portOf } from "@cello/host/serverLock"
 import { BACKUPS_DIR } from "@cello/server/backup/BackupService"
@@ -18,6 +18,7 @@ import { celloOpenLink } from "@cello/release/celloLink"
 import { pagePath } from "@cello/text/document"
 import { formatBytes } from "@cello/text/bytes"
 import { cleanReaction } from "@cello/domain/reaction"
+import { orList } from "@cello/domain/words"
 import { cleanSource, sourceOf } from "@cello/domain/origin"
 import { findNamed, type NameKind, nameOf, priorityOf } from "@cello/domain/names"
 import { shortCommit } from "@cello/release/build"
@@ -38,9 +39,41 @@ import { explain } from "./errors.ts"
 import { CliFailure, namedText, namesFailure, priorityProblem, tooBigText } from "@cello/client/output/errors"
 import { editFields } from "./edit.ts"
 import { andList, columns, localTime, plural, statusName } from "@cello/client/output/format"
-import { commentedText, contextText, createdText, labelsChangedText, reactedText, taskDetailText, taskListText } from "@cello/client/output/tasks"
-import { archivedDocText, docListText, publishedText, replyLine } from "@cello/client/output/docs"
-import { archiveLabel, createLabel, createMilestone, editMilestone, type Hints, reactToComment, setMilestoneState, updateLabel } from "@cello/client/boardActions"
+import { archivedTasksText, commentedText, contextText, createdText, labelsChangedText, reactedText, taskDetailText, taskListText } from "@cello/client/output/tasks"
+import { archivedDocText, docHistoryText, docListText, publishedText, replyLine } from "@cello/client/output/docs"
+import {
+  activityOf,
+  archiveLabel,
+  columnsOf,
+  createColumn,
+  createLabel,
+  createMilestone,
+  createProject,
+  createWorkspace,
+  deleteColumn,
+  deleteComment,
+  docHistory,
+  editColumn,
+  editComment,
+  editMilestone,
+  editProject,
+  type Hints,
+  reactToComment,
+  setMilestoneState,
+  updateLabel,
+} from "@cello/client/boardActions"
+import {
+  activityText,
+  columnCreatedText,
+  columnDeletedText,
+  columnEditedText,
+  columnListText,
+  commentDeletedText,
+  commentEditedText,
+  projectCreatedText,
+  projectEditedText,
+  workspaceCreatedText,
+} from "@cello/client/output/board"
 import { GUIDE } from "@cello/mcp/guide"
 import { identityHeaders } from "./identity.ts"
 import { labelArchivedText, labelArgs, labelLine, labelListText, labelUpdatedText, parseChanges, parseGroup } from "@cello/client/output/labels"
@@ -119,7 +152,14 @@ const byName = <T extends { readonly name: string }>(kind: NameKind, rows: Reado
 // ── commands ────────────────────────────────────────────────────────────────────────────────────
 
 /** Where a failure says to look next: these commands and flags. */
-const HINTS: Hints = { labelList: "`cello label list`", color: "--color", taskGet: (key) => `\`cello task get ${key}\`` }
+const HINTS: Hints = {
+  labelList: "`cello label list`",
+  color: "--color",
+  taskGet: (key) => `\`cello task get ${key}\``,
+  moveTo: "--move-to",
+  columnEdit: "--name, --color \"#3B82F6\", --category, --hidden or --no-hidden, --before or --after another column",
+  projectEdit: "--name, --color \"#3B82F6\", --description, or several",
+}
 
 const json = Flag.Boolean("json").pipe(Flag.withDefault(false), Flag.withDescription("Print JSON for scripts."))
 const project = Flag.String("project").pipe(Flag.optional, Flag.withDescription("Project key, instead of the working folder's."))
@@ -320,6 +360,60 @@ const edit = Command.make("edit", {
   })).pipe(Command.withDescription(
     "Change a task's title, description, priority or milestone; only the flags you give change.",
   ))
+
+const keys = Argument.String("keys").pipe(Argument.variadic({ min: 1 }), Argument.withDescription("Task keys, e.g. CEL-3 CEL-4."))
+
+/** Archive tasks, or bring archived ones back; stops at the first that fails. */
+const taskArchive = (archived: boolean) =>
+  Command.make(archived ? "archive" : "unarchive", { keys, json }, (input) =>
+    Effect.gen(function* () {
+      const written = yield* withActions((actions) =>
+        Effect.flatMap((archived ? actions.archive : actions.unarchive)(commandIds.fresh, { keys: input.keys }), settled)
+      )
+      if (input.json) return yield* printJson(written)
+      yield* print(archivedTasksText(written, archived))
+    })).pipe(Command.withDescription(
+      archived
+        ? "Archive tasks: they leave the board and lists, and `cello task unarchive` brings them back. Stops at the first that fails."
+        : "Bring archived tasks back to the board, in the column they left from. Stops at the first that fails.",
+    ))
+
+// ── comments (CEL-244) ──────────────────────────────────────────────────────────────────────────
+
+const commentRef = Argument.String("comment").pipe(
+  Argument.withDescription("The comment's id (`cello task get` shows it after each comment's author), or `last`: your newest comment on the task."),
+)
+
+const commentEdit = Command.make("edit", {
+  key,
+  comment: commentRef,
+  text: Argument.String("text").pipe(Argument.optional, Argument.withDescription("The new text, in quotes; markdown renders on the card.")),
+  bodyFile: Flag.String("body-file").pipe(Flag.optional, Flag.withDescription("Read the new text from a file; - is stdin.")),
+  json,
+}, (input) =>
+  Effect.gen(function* () {
+    const body = yield* bodyText(input.text, input.bodyFile)
+    if (body === undefined || !body.trim()) {
+      return yield* new CliFailure({ message: `Say the new text: cello comment edit ${input.key} ${input.comment} "text", or --body-file - for markdown from stdin.` })
+    }
+    const source = cleanSource(sourceOf((yield* CliEnv).env))
+    const { written, detail } = yield* withClient((client) => editComment(client, { key: input.key, comment: input.comment, body, source }, HINTS))
+    if (input.json) return yield* printJson(written)
+    yield* print(commentEditedText(detail.task.key, written))
+  })).pipe(Command.withDescription("Replace the text of one of your comments on a task. Only your own: another's is refused."))
+
+const commentDelete = Command.make("delete", { key, comment: commentRef, json }, (input) =>
+  Effect.gen(function* () {
+    const source = cleanSource(sourceOf((yield* CliEnv).env))
+    const { written, detail } = yield* withClient((client) => deleteComment(client, { key: input.key, comment: input.comment, source }, HINTS))
+    if (input.json) return yield* printJson(written)
+    yield* print(commentDeletedText(detail.task.key, written.result))
+  })).pipe(Command.withDescription("Delete one of your comments on a task. Only your own: another's is refused."))
+
+const commentCommand = Command.make("comment").pipe(
+  Command.withDescription("Change what you said on a task: edit, delete. Add a comment with `cello task comment`."),
+  Command.withSubcommands([commentEdit, commentDelete]),
+)
 
 // ── screenshots ─────────────────────────────────────────────────────────────────────────────────
 
@@ -574,6 +668,194 @@ const milestone = Command.make("milestone").pipe(
   Command.withSubcommands([milestoneList, milestoneShow, milestoneCreate, milestoneEdit, milestoneState(true), milestoneState(false)]),
 )
 
+// ── columns (CEL-244) ───────────────────────────────────────────────────────────────────────────
+
+const columnName = Argument.String("name").pipe(Argument.withDescription("The column's name; any case."))
+const categoryFlag = Flag.String("category").pipe(
+  Flag.optional,
+  Flag.withDescription(`Its kind: ${STATUS_KINDS.join(", ")}. Done (completed) and canceled close a task; backlog and unstarted are not yet started.`),
+)
+const hiddenFlag = Flag.Boolean("hidden").pipe(Flag.optional, Flag.withDescription("Hide it from the board (--no-hidden shows it); its tasks stay in it."))
+const beforeColumn = Flag.String("before").pipe(Flag.optional, Flag.withDescription("Put it right before (left of) this column."))
+const afterColumn = Flag.String("after").pipe(Flag.optional, Flag.withDescription("Put it right after (right of) this column."))
+
+/** `--category`, read; an unknown kind fails before anything is sent. */
+const readCategory = (value: Option.Option<string>) =>
+  Effect.gen(function* () {
+    if (Option.isNone(value)) return undefined
+    const kind = STATUS_KINDS.find((k): k is KnownStatusCategory => k === value.value.trim().toLowerCase())
+    if (kind === undefined) return yield* new CliFailure({ message: `No kind "${value.value}". Use ${orList(STATUS_KINDS)}.` })
+    return kind
+  })
+
+const columnList = Command.make("list", { project, json }, (input) =>
+  Effect.gen(function* () {
+    const ref = yield* projectRef(input.project)
+    const { columns: live } = yield* withClient((client) => columnsOf(client, ref))
+    if (input.json) return yield* printJson(live)
+    yield* print(columnListText(live))
+  })).pipe(Command.withDescription("The board's columns in order: each one's kind, and which are hidden. Columns belong to the workspace, so its projects share them."))
+
+const columnCreate = Command.make("create", {
+  name: columnName,
+  color: Flag.String("color").pipe(Flag.optional, Flag.withDescription("A colour like \"#3B82F6\" (quoted, so the shell keeps the #). Default: one picked from the name.")),
+  category: categoryFlag,
+  hidden: hiddenFlag,
+  before: beforeColumn,
+  after: afterColumn,
+  project,
+  json,
+}, (input) =>
+  Effect.gen(function* () {
+    const category = yield* readCategory(input.category)
+    const ref = yield* projectRef(input.project)
+    const written = yield* withClient((client) =>
+      createColumn(client, ref, input.name, {
+        color: Option.getOrUndefined(input.color),
+        category,
+        hidden: Option.getOrUndefined(input.hidden),
+        before: Option.getOrUndefined(input.before),
+        after: Option.getOrUndefined(input.after),
+      })
+    )
+    if (input.json) return yield* printJson(written)
+    yield* print(columnCreatedText(written))
+  })).pipe(Command.withDescription("Add a column to the board: Active unless --category says otherwise, last unless --before or --after places it."))
+
+const columnEdit = Command.make("edit", {
+  name: columnName,
+  rename: Flag.String("name").pipe(Flag.optional, Flag.withDescription("A new name for the column.")),
+  color: colorFlag,
+  category: categoryFlag,
+  hidden: hiddenFlag,
+  before: beforeColumn,
+  after: afterColumn,
+  project,
+  json,
+}, (input) =>
+  Effect.gen(function* () {
+    const category = yield* readCategory(input.category)
+    const ref = yield* projectRef(input.project)
+    const written = yield* withClient((client) =>
+      editColumn(client, ref, input.name, {
+        rename: Option.getOrUndefined(input.rename),
+        color: Option.getOrUndefined(input.color),
+        category,
+        hidden: Option.getOrUndefined(input.hidden),
+        before: Option.getOrUndefined(input.before),
+        after: Option.getOrUndefined(input.after),
+      }, HINTS)
+    )
+    if (input.json) return yield* printJson(written)
+    yield* print(columnEditedText(written))
+  })).pipe(Command.withDescription("Rename a column, recolour it, change its kind, hide or show it, or move it."))
+
+const columnDelete = Command.make("delete", {
+  name: columnName,
+  moveTo: Flag.String("move-to").pipe(Flag.optional, Flag.withDescription("The column its tasks go to, in every project on the board. Needed when it has tasks.")),
+  project,
+  json,
+}, (input) =>
+  Effect.gen(function* () {
+    const ref = yield* projectRef(input.project)
+    const { written, movedTo } = yield* withClient((client) => deleteColumn(client, ref, input.name, Option.getOrUndefined(input.moveTo), HINTS))
+    if (input.json) return yield* printJson(written)
+    yield* print(columnDeletedText(written, movedTo))
+  })).pipe(Command.withDescription(
+    "Delete a column. One with tasks needs --move-to: its tasks (archived ones too) go to the end of that column first. The last column, and the last Done one, stay.",
+  ))
+
+const columnCommand = Command.make("column").pipe(
+  Command.withDescription("The board's columns (the workspace's, shared by its projects): list, create, edit, delete."),
+  Command.withSubcommands([columnList, columnCreate, columnEdit, columnDelete]),
+)
+
+// ── projects and workspaces (CEL-244) ───────────────────────────────────────────────────────────
+
+const projectColor = Flag.String("color").pipe(Flag.optional, Flag.withDescription("A colour like \"#3B82F6\" (quoted, so the shell keeps the #)."))
+const descriptionFlag = Flag.String("description").pipe(Flag.optional, Flag.withDescription("What the project is, in a line or two."))
+
+const projectCreate = Command.make("create", {
+  name: Argument.String("name").pipe(Argument.withDescription("The project's name.")),
+  key: Flag.String("key").pipe(
+    Flag.optional,
+    Flag.withDescription("Its task key: 2 to 10 letters or digits, starting with a letter. Default: one made from the name that no project has."),
+  ),
+  color: projectColor,
+  description: descriptionFlag,
+  workspace: Flag.String("workspace").pipe(Flag.optional, Flag.withDescription("The workspace to put it in, by name. Default: the first one.")),
+  json,
+}, (input) =>
+  Effect.gen(function* () {
+    const written = yield* withClient((client) =>
+      createProject(client, {
+        name: input.name,
+        key: Option.getOrUndefined(input.key),
+        color: Option.getOrUndefined(input.color),
+        description: Option.getOrUndefined(input.description),
+        workspace: Option.getOrUndefined(input.workspace),
+      })
+    )
+    if (input.json) return yield* printJson(written)
+    yield* print(projectCreatedText(written.result))
+  })).pipe(Command.withDescription("Make a project with no repository. To make the repository you're in a project, use `cello init`."))
+
+const projectEdit = Command.make("edit", {
+  name: Flag.String("name").pipe(Flag.optional, Flag.withDescription("A new name for the project. Its key stays.")),
+  color: projectColor,
+  description: descriptionFlag,
+  project,
+  json,
+}, (input) =>
+  Effect.gen(function* () {
+    const ref = yield* projectRef(input.project)
+    const written = yield* withClient((client) =>
+      editProject(client, ref, {
+        name: Option.getOrUndefined(input.name),
+        color: Option.getOrUndefined(input.color),
+        description: Option.getOrUndefined(input.description),
+      }, HINTS)
+    )
+    if (input.json) return yield* printJson(written)
+    yield* print(projectEditedText(written))
+  })).pipe(Command.withDescription("Rename the project, or change its colour or description."))
+
+const projectCommand = Command.make("project").pipe(
+  Command.withDescription("Projects: create, edit. `cello init` makes the repository you're in one."),
+  Command.withSubcommands([projectCreate, projectEdit]),
+)
+
+const workspaceCreate = Command.make("create", { name: Argument.String("name").pipe(Argument.withDescription("The workspace's name.")), json }, (input) =>
+  Effect.gen(function* () {
+    const written = yield* withClient((client) => createWorkspace(client, input.name))
+    if (input.json) return yield* printJson(written)
+    yield* print(workspaceCreatedText(written.result))
+  })).pipe(Command.withDescription("Make a workspace: projects in it share their columns. A name another workspace has is refused."))
+
+const workspaceCommand = Command.make("workspace").pipe(
+  Command.withDescription("Workspaces: create. Put a project in one with `cello project create --workspace`."),
+  Command.withSubcommands([workspaceCreate]),
+)
+
+// ── activity (CEL-244) ──────────────────────────────────────────────────────────────────────────
+
+const activityCommand = Command.make("activity", {
+  project,
+  limit: Flag.Int("limit").pipe(Flag.optional, Flag.withDescription("How many changes to read, 1 to 200. Default: 50.")),
+  before: Flag.Int("before").pipe(Flag.optional, Flag.withDescription("The next, older page: the number the last page's More: line gave.")),
+  json,
+}, (input) =>
+  Effect.gen(function* () {
+    const ref = yield* projectRef(input.project)
+    const { activity, board } = yield* withClient((client) =>
+      activityOf(client, ref, { limit: Option.getOrUndefined(input.limit), before: Option.getOrUndefined(input.before) })
+    )
+    if (input.json) return yield* printJson(activity)
+    yield* print(activityText(activity, board, (yield* CliEnv).now(), (next) => `More: cello activity --before ${next}`))
+  })).pipe(Command.withDescription(
+    "What happened in the project, newest first: tasks, comments, pages, milestones and columns, and who did it. One person's quick run of changes to a task is one row.",
+  ))
+
 // ── documents ───────────────────────────────────────────────────────────────────────────────────
 
 const KINDS: ReadonlyArray<DocumentKind> = ["page", "doc", "spec"]
@@ -683,9 +965,21 @@ const docArchive = Command.make("archive", {
     yield* print(archivedDocText(response.result))
   })).pipe(Command.withDescription("Hide a page from the Docs tab; its link keeps working, and publishing it again brings it back."))
 
+const docHistoryCommand = Command.make("history", {
+  slug: Argument.String("slug").pipe(Argument.withDescription("The page's slug, e.g. billing-audit.")),
+  project,
+  json,
+}, (input) =>
+  Effect.gen(function* () {
+    const ref = yield* projectRef(input.project)
+    const { versions } = yield* withClient((client) => docHistory(client, ref, input.slug))
+    if (input.json) return yield* printJson(versions)
+    yield* print(docHistoryText(versions, (yield* CliEnv).now()))
+  })).pipe(Command.withDescription("A page's versions, newest first: each one's number, when, who and its title then. `cello doc get --version` reads one."))
+
 const doc = Command.make("doc").pipe(
-  Command.withDescription("Pages, docs and specs: publish, list, get, archive."),
-  Command.withSubcommands([docPublish, docList, docGet, docArchive]),
+  Command.withDescription("Pages, docs and specs: publish, list, get, history, archive."),
+  Command.withSubcommands([docPublish, docList, docGet, docHistoryCommand, docArchive]),
 )
 
 // ── open (CEL-88) ───────────────────────────────────────────────────────────────────────────────
@@ -1040,7 +1334,7 @@ const mcpCommand = Command.make("mcp", {}, () => Effect.flatMap(Effect.promise((
 
 const task = Command.make("task").pipe(
   Command.withDescription("Tasks: list, get, create, edit, move, label, comment, react."),
-  Command.withSubcommands([list, get, create, edit, move, taskLabel, comment, react]),
+  Command.withSubcommands([list, get, create, edit, move, taskLabel, comment, react, taskArchive(true), taskArchive(false)]),
 )
 
 const startCommand = Command.make("start", {}, () => start).pipe(
@@ -1240,7 +1534,7 @@ const remote = Command.make("remote").pipe(
 
 export const cello = Command.make("cello").pipe(
   Command.withDescription("A local task board for you and your coding agents."),
-  Command.withSubcommands([context, init, task, label, milestone, doc, openCommand, searchCommand, relatedCommand, guide, mcpCommand, startCommand, service, remote, backup, restoreCommand, buildsCommand]),
+  Command.withSubcommands([context, init, task, commentCommand, label, milestone, columnCommand, projectCommand, workspaceCommand, doc, activityCommand, openCommand, searchCommand, relatedCommand, guide, mcpCommand, startCommand, service, remote, backup, restoreCommand, buildsCommand]),
 )
 
 /**

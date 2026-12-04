@@ -11,9 +11,9 @@ import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
 import * as Stream from "effect/Stream"
 import { TaskActions } from "@cello/client/TaskActions"
-import { connectTo, endpointOf } from "../connect.ts"
+import { connectTo, endpointOf, postUpload } from "../connect.ts"
 import { CliEnv, flavorOf, stderrLogger } from "../env.ts"
-import { CliFailure } from "../errors.ts"
+import { CliFailure, explain } from "../errors.ts"
 import { ChatAgent } from "./ChatAgent.ts"
 import { ClaudeQuery } from "./ClaudeQuery.ts"
 import { serverReader } from "./mcpServers.ts"
@@ -105,6 +105,9 @@ export const serve = Effect.gen(function* () {
     readMcpServers: serverReader(env),
     now,
     timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    explain: (error) => explain(error, { endpoint, now: now() }),
+    // A copy: fetch takes only bytes over a plain ArrayBuffer.
+    upload: (name, bytes) => postUpload(endpoint, now)(name, new Uint8Array(bytes)),
   }).pipe(Layer.provide(TaskActions.layer), Layer.provide(ClaudeQuery.layer))
   const stdin = Stream.fromReadableStream({ evaluate: () => Bun.stdin.stream(), onError: (error) => error })
   // Any board answers reads; ChatAgent checks the board's version before each write's card.

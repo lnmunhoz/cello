@@ -1,8 +1,9 @@
 // Cello chat's agent (CEL-153): drives the user's own `claude` through the Agent SDK for the desktop app's chat
 // panel, and reports what happens as ChatEvents. One live query at a time, fed by streaming input; a thread is
 // one SDK session in this board's own folder (threads.ts). The board's state follows the event stream, so each
-// message carries a current `<board_context>`. Reads run; each write waits for Lucas to approve its card, unless
-// the approval mode is `auto` and the write isn't an archive (policy.ts). The model and effort picked in the panel
+// message carries a current `<board_context>`. The tools are the MCP tools `cello mcp` serves (chatTools.ts). Reads
+// run; each write waits for Lucas to approve its card, unless the approval mode is `auto` and the call isn't
+// destructive (policy.ts). The model and effort picked in the panel
 // apply from the next message: the live query switches before it gets it, or, if it can't, a new one resumes the thread.
 // The MCP servers switched on in Settings and the user's own instructions (CEL-241) are fixed per query: a change
 // to either starts a new query that resumes the thread at the next message. A call to one of those servers runs at
@@ -13,6 +14,7 @@
 import { messageOf } from "@cello/domain/error"
 import { createHash } from "node:crypto"
 import * as fs from "node:fs"
+import type { BatchResult } from "@cello/client/batch"
 import { CelloClient } from "@cello/client/client"
 import type { BoardState } from "@cello/client/sync/applyEvents"
 import { follow, sourceFromClient } from "@cello/client/sync/follow"
@@ -28,10 +30,15 @@ import {
   MCP_FLOOR,
   type McpServerInfo,
 } from "@cello/domain/chat"
-import { showHidden } from "@cello/domain/origin"
+import { CHAT_SOURCE, showHidden } from "@cello/domain/origin"
 import { atLeast, CLAUDE_FLOOR, type ClaudeProbe, type SignIn } from "@cello/host/claudeCode"
+import type { CliFailure } from "@cello/client/output/errors"
+import { McpBoard, type ReadCaps } from "@cello/mcp/McpBoard"
+import { inputProblem } from "@cello/mcp/server"
+import type { CelloTool, ToolNeeds } from "@cello/mcp/tools"
 import type { Flavor } from "@cello/release/flavor"
 import { olderBoardText } from "@cello/release/updates"
+import { cut } from "@cello/text/cut"
 import * as Context from "effect/Context"
 import * as Cause from "effect/Cause"
 import * as Data from "effect/Data"
@@ -42,16 +49,17 @@ import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
 import * as Stream from "effect/Stream"
 import { limitsFor, type TaskActions } from "@cello/client/TaskActions"
+import * as Result from "effect/Result"
 import { boardContext, type ChatScope } from "./boardContext.ts"
 import { type CanUseTool, type ChatQuery, ClaudeQuery, type Options, type QueryOptions, type SDKMessage, type SDKUserMessage } from "./ClaudeQuery.ts"
 import { claudeEnv } from "./env.ts"
 import { chosenServers, type FoundServer, type ServerConfig, serverList } from "./mcpServers.ts"
-import { appliesAtOnce, approvalBook, CANCELLED, cardQueue, CLOSED, runsAtOnce, toolPolicy, type WriteTool } from "./policy.ts"
+import { chatTools } from "./chatTools.ts"
+import { appliesAtOnce, approvalBook, CANCELLED, cardQueue, CLOSED, runsAtOnce, toolPolicy } from "./policy.ts"
 import { type Preview, previewOf } from "./preview.ts"
 import { systemPrompt } from "./prompt.ts"
 import { chatFolder, itemsOf, seedText, threadsOf, threadTitle } from "./threads.ts"
-import { cardInput, type ChatTool, cut, externalError, externalSummary, readTools, splitToolName, startSummary, stringField, toolErrorText, ToolProblem, type WriteResult } from "./tools.ts"
-import { keptInput, parseWriteInput, type WriteInput, writeTools } from "./writeTools.ts"
+import { cardInput, type ChatTool, externalError, externalSummary, splitToolName, startSummary, stringField, toolErrorText, ToolProblem } from "./tools.ts"
 
 type Env = Readonly<Record<string, string | undefined>>
 type Found = Extract<ClaudeProbe, { kind: "found" }>
@@ -172,6 +180,10 @@ export interface ChatConfig {
   readonly readMcpServers: () => Promise<ReadonlyArray<FoundServer>>
   readonly now: () => number
   readonly timeZone: string
+  /** A failure in the CLI's words, as `cello mcp` answers it. */
+  readonly explain: (error: unknown) => string
+  /** Sends a file's bytes to the board (POST /uploads) and answers the upload's id: a comment's files. */
+  readonly upload: (name: string, bytes: Uint8Array) => Effect.Effect<string, CliFailure>
 }
 
 class BoardUnreachable extends Data.TaggedError("BoardUnreachable") {}
@@ -249,6 +261,12 @@ interface Turn {
   error: string | null
   resetsAt: number | null
 }
+
+/**
+ * What a read answers in chat: claude here has no Read tool, and Claude Code saves an answer too big for the turn to
+ * a file only Read opens, so a read past these is cut and says so (as chat's own tools did before CEL-244).
+ */
+const CHAT_READ_CAPS: ReadCaps = { tasks: 25, description: 8192, comment: 1024, doc: 12_288 }
 
 const STATUS_TEXT = {
   "not-found": "Claude Code isn't installed, or Cello can't find it. Install it, run claude in a terminal and sign in, then Retry.",
@@ -333,50 +351,51 @@ export class ChatAgent extends Context.Service<ChatAgent, {
       let board: { readonly workspaceId: string; state: BoardState; connection: "live" | "reconnecting" } | null = null
       let boardFiber: Fiber.Fiber<void, unknown> | null = null
       /** Each tool row's line: its start, then what the handler found, and a write's items; `server`: one of the user's. */
-      const results = new Map<string, { readonly summary: string; readonly write?: WriteResult; readonly server?: string }>()
+      const results = new Map<string, { readonly summary: string; readonly write?: BatchResult; readonly server?: string }>()
       /** Tool calls whose row already has its result: a write that finishes later (after Stop) reports again. */
       const resultSent = new Set<string>()
-      const toolFinished = (toolUseId: string, ok: boolean, summary: string, write: WriteResult | undefined) =>
+      const toolFinished = (toolUseId: string, ok: boolean, summary: string, write: BatchResult | undefined) =>
         emit({ kind: "toolFinished", toolUseId, ok: write?.ok ?? ok, summary, commandIds: write?.commandIds ?? [], committed: write?.committed ?? [], items: write?.items ?? null })
 
       const book = approvalBook()
       const cards = cardQueue(emit)
-      const deps = {
-        run: <A>(effect: Effect.Effect<A, never, CelloClient | TaskActions>) => Effect.runPromiseWith(services)(effect),
-        board: () => board!.state,
-        scope: () => chatScope,
-        flavor: config.flavor,
-        finished: (id: string | null, summary: string, write?: WriteResult) => {
-          if (id === null) return
-          if (!resultSent.has(id)) return void results.set(id, { summary, ...(write ? { write } : {}) })
-          if (write) toolFinished(id, write.ok, summary, write)
+      /** The board as the tools see it at a call: the panel's project is the one a call without `project` is about. */
+      const mcpBoard = () =>
+        McpBoard.of({
+          httpUrl: config.boardUrl,
+          flavor: config.flavor,
+          project: chatScope.projectKey === null ? null : { key: chatScope.projectKey },
+          ...(chatScope.workspaceId === "" ? {} : { workspaceId: chatScope.workspaceId }),
+          readCaps: CHAT_READ_CAPS,
+          version: config.version,
+          source: CHAT_SOURCE,
+          explain: config.explain,
+          upload: config.upload,
+        })
+      const tools: ReadonlyArray<ChatTool> = chatTools({
+        run: <A>(effect: Effect.Effect<A, never, ToolNeeds>) => Effect.runPromiseWith(services)(Effect.provideService(effect, McpBoard, mcpBoard())),
+        claim: book.claim,
+        finished: (id, summary, write) => {
+          if (id !== null && !resultSent.has(id)) results.set(id, { summary, ...(write?.batch ? { write: write.batch } : {}) })
+          // A write that ends after its row was closed (Stop) says what it did after all.
+          else if (id !== null && write) toolFinished(id, write.ok, summary, write.batch)
+          // Only a write lets the next card read the board after it: a read can end while an earlier write still runs.
+          if (write) cards.written()
         },
-      }
-      const tools = [
-        ...readTools(deps),
-        // A write that finished lets the next card read the board after it.
-        ...writeTools({
-          ...deps,
-          claim: book.claim,
-          finished: (id, summary, write) => {
-            deps.finished(id, summary, write)
-            cards.written()
-          },
-        }),
-      ]
+      })
 
       /**
        * A write's card, read from the board when the call reaches the front of the queue (so it shows what the writes
        * before it did). A board older than this CLI would drop the versions the writes pass, so it gets no card.
        */
-      const cardOf = <T extends WriteTool>(tool: T, input: WriteInput<T>, signal: AbortSignal) =>
+      const cardOf = (tool: CelloTool, input: unknown, signal: AbortSignal) =>
         Effect.gen(function* () {
           const state = board?.state
           if (state === undefined) return yield* new ToolProblem({ message: "Can't reach the Cello board." })
           const { version } = yield* client["server.build"]({})
           const older = olderBoardText(version, config.version, "chat can change tasks")
           if (older !== null) return yield* new ToolProblem({ message: older })
-          return yield* previewOf(tool, input, { board: state, scope: chatScope, limits: limitsFor(signal) })
+          return yield* previewOf(tool, input, { board: state, scope: chatScope, source: CHAT_SOURCE, limits: limitsFor(signal) })
         })
 
       /**
@@ -385,26 +404,27 @@ export class ChatAgent extends Context.Service<ChatAgent, {
        * it is when the card reaches the front) the card approves itself with every row, on the same path, so the
        * handler's checks and the queue's order hold.
        */
-      const approve = async (tool: WriteTool, raw: unknown, toolUseId: string, sdkSignal: AbortSignal) => {
-        const parsed = parseWriteInput(tool, raw)
-        if ("problem" in parsed) return { behavior: "deny" as const, message: parsed.problem }
+      const approve = async (tool: CelloTool, raw: unknown, toolUseId: string, sdkSignal: AbortSignal) => {
+        const parsed = Effect.runSync(Effect.result(tool.decode(raw ?? {})))
+        if (Result.isFailure(parsed)) return { behavior: "deny" as const, message: inputProblem(tool, parsed.failure) }
         const turnSignal = turn?.aborts.signal
         // A call after its turn ended has no card to wait on.
         if (turnSignal === undefined) return { behavior: "deny" as const, message: CLOSED }
         const signal = AbortSignal.any([sdkSignal, turnSignal])
         let preview: Preview | null = null
         const answer = await cards.ask(async () => {
-          const read = await Effect.runPromiseWith(services)(Effect.exit(cardOf(tool, parsed.input, signal)))
+          const read = await Effect.runPromiseWith(services)(Effect.exit(cardOf(tool, raw, signal)))
           if (Exit.isFailure(read)) return { deny: toolErrorText(Cause.squash(read.cause)) }
           preview = read.value
-          return { card: { toolUseId, title: read.value.title, verb: read.value.verb, rows: read.value.rows } }
-        }, signal, () => appliesAtOnce(approvalMode, tool))
+          const { title, verb, rows, plain } = read.value
+          return { card: { toolUseId, title, verb, rows, ...(plain ? { plain } : {}) } }
+        }, signal, () => appliesAtOnce(approvalMode, tool.kind))
         if (answer.outcome === "refused") return { behavior: "deny" as const, message: answer.message }
         if (answer.outcome !== "approved" || preview === null) return { behavior: "deny" as const, message: answer.outcome === "cancelled" ? CANCELLED : CLOSED }
-        const { rows, versions } = preview as Preview
-        const input = keptInput(tool, (preview as Preview).input, answer.kept)
+        const { rows, keep } = preview as Preview
+        const input = keep(answer.kept)
         const unchecked = rows.filter((r) => !answer.kept.includes(r.index)).map((r) => r.key ?? r.title)
-        book.record(toolUseId, { tool, input, baseId: `chat:${sessionId}:${toolUseId}`, versions, unchecked, signal: turnSignal })
+        book.record(toolUseId, { tool: tool.name, input, baseId: `chat:${sessionId}:${toolUseId}`, unchecked, signal: turnSignal })
         return { behavior: "allow" as const, updatedInput: input }
       }
 

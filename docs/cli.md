@@ -92,6 +92,8 @@ cello task edit CEL-12 --body-file - < notes.md
 cello task edit CEL-12 --milestone none
 cello task move CEL-12 Todo              # any column, any case
 cello task label CEL-12 +board +cli -ui  # add and remove labels in one change
+cello task archive CEL-12 CEL-13         # off the board and out of lists
+cello task unarchive CEL-12              # back in the column it left
 ```
 
 - **Labels and milestones must exist.** An unknown name fails with the real names and close matches, and nothing changes. Only open milestones take tasks.
@@ -110,11 +112,15 @@ cello task comment CEL-12 "The empty state" --attach empty.png --attach empty-da
 cello task react CEL-12 last 👍          # on the newest comment you didn't write
 cello task react CEL-12 01JD2X7Q8M4K5N6P7R8S9T0V1W ✅
 cello task react CEL-12 last 👍 --remove
+
+cello comment edit CEL-12 last "Found it: the min-height was missing."   # your newest comment
+cello comment delete CEL-12 01JD2X7Q8M4K5N6P7R8S9T0V1W
 ```
 
 - **Comments are GitHub-flavored markdown.** Tables, task lists, links and ```` ```diff ```` blocks render on the card. Task keys link to their task.
 - **`--attach`** takes an image (PNG, JPEG, GIF, WebP or AVIF, up to 50 MB). Test output and videos go in a page. `cello task get` saves each comment's screenshots to temp files and prints their paths.
 - **`last`** is the newest comment from another source, else the newest comment. Any other comment goes by its id, which `cello task get` prints after each author.
+- **`cello comment edit` and `delete` touch only your own comments,** the ones from this source; there, `last` is your newest. Another's is refused.
 - **A reaction is one emoji.** Reacting twice with the same one changes nothing. A reaction isn't activity on the task.
 
 ## Labels
@@ -143,6 +149,33 @@ cello milestone reopen M4
 ```
 
 Progress is done of total. Done counts as done, Canceled is left out, and Backlog is counted but shown apart. A closed milestone stays closed when one of its tasks leaves Done.
+
+## Columns, projects and workspaces
+
+```bash
+cello column list                                   # in order, with each one's kind, hidden ones too
+cello column create Review --after "In Progress"    # Active unless --category says otherwise
+cello column edit Review --name QA --hidden         # --no-hidden shows it again
+cello column delete Todo --move-to Review           # one with tasks needs --move-to
+
+cello project create "Thai Lookup" --key THAI --description "The dictionary"
+cello project edit --project THAI --color "#10B981"
+cello workspace create "Side projects"
+cello project create Garden --workspace "Side projects"
+```
+
+- **Columns belong to the workspace,** so every project in it shares them. A column's kind (`backlog`, `unstarted`, `started`, `completed`, `canceled`) decides how its tasks count: `task list` shows Not started and Active, and Done and Canceled close a task.
+- **Deleting a column with tasks** moves them, archived ones too and in every project, to the end of `--move-to` first. The last column, and the last Done one, stay.
+- **`project create`** makes a project with no repository; `cello init` makes the repository you're in one. The key stays when the project is renamed.
+
+## Activity
+
+```bash
+cello activity                     # the project's changes, newest first
+cello activity --limit 20 --before 1733190000000   # the next page: the number the More: line gave
+```
+
+A row is one change, or one person's quick run of changes to a task: when, who, what it was about and what happened.
 
 ## Search
 
@@ -187,6 +220,7 @@ cello doc publish plan.md --kind spec --task CEL-15
 cello doc publish - --slug m2-progress < report.md    # from stdin: --slug lets you update it later
 cello doc list --kind spec
 cello doc get billing-audit --version 1
+cello doc history billing-audit                       # its versions, newest first
 cello doc archive billing-audit
 
 cello open billing-audit                 # opens the page in the board's side panel
@@ -211,11 +245,13 @@ Put `git diff` output in a ```` ```diff ```` block, in a comment or a page, and 
 - **Codex:** `codex mcp add cello -- cello mcp`
 - **T3 Code:** under `mcpServers` in `~/.t3/userdata/settings.json`, `"cello": { "command": "cello", "args": ["mcp"] }`
 
-There are 20 tools: `cello_context`, `cello_search`, `cello_related`, `task_list`, `task_get`, `task_create`, `task_update`, `task_comment`, `task_react`, `task_archive`, `label_list`, `label_save`, `label_archive`, `milestone_list`, `milestone_save`, `milestone_close`, `doc_list`, `doc_get`, `doc_publish` and `doc_archive`.
+There are 28 tools: `cello_context`, `cello_search`, `cello_related`, `task_list`, `task_get`, `task_create`, `task_update`, `task_comment`, `task_react`, `task_archive`, `task_unarchive`, `comment_update`, `comment_delete`, `activity_list`, `label_list`, `label_save`, `label_archive`, `milestone_list`, `milestone_save`, `milestone_close`, `column_save`, `column_delete`, `project_save`, `workspace_save`, `doc_list`, `doc_get`, `doc_publish` and `doc_archive`.
 
 - **They answer what the matching command prints,** plus its `--json` shape as structured content, with the `cello://` links to use in replies. A failure is the command's sentence, as an error result, and a field the tool doesn't have is refused by name (pass `column`, not `status`). An unexpected error, which the CLI prints with its detail, reads only "Something went wrong on the board's side": the detail goes to the log (stderr for `cello mcp`, the server's log for `/mcp`), since it can name the server's files.
 - **`task_create` and `task_update` take a list** and stop at the first item that fails, reporting what was done, what failed and what never ran. Pass each task's `version` from `task_get` to `task_update`, and a change made since you read it is refused.
-- **`label_save` and `milestone_save` make the item** when no label or milestone has that name, and change it otherwise. An archived label is changed and stays archived, as with `cello label update`.
+- **`label_save`, `milestone_save` and `column_save` make the item** when none has that name, and change it otherwise. An archived label is changed and stays archived, as with `cello label update`. `cello_context` lists the columns.
+- **`project_save` makes a project** when `project` is left out, and changes the one `project` names otherwise. `workspace_save` makes a workspace.
+- **`doc_list` with `slug`** lists that page's versions, as `cello doc history` does.
 - **Files** for `task_comment` and `doc_publish` go as `data` (base64) with a `name`, or as a `path` from the folder `cello mcp` was started in. A path that leads outside that folder, by `..`, an absolute path or a link, is refused, and so is a dotfile or anything in a dot-folder (`.env`, `.git`), so the board's token and other secrets stay off the board. When `cello mcp` runs in `/`, the home folder or a folder above it, no file goes up by path at all: start it in a project folder. Each file is capped like the CLI's.
 - **The server's instructions** are the workflow in short. This guide is the `cello://guide` resource.
 
@@ -524,6 +560,62 @@ cello task react [flags] <key> <comment> <emoji>
 | `--remove` | Take your reaction with that emoji back instead. |
 | `--json` | Print JSON for scripts. |
 
+### cello task archive
+
+Archive tasks: they leave the board and lists, and `cello task unarchive` brings them back. Stops at the first that fails.
+
+```
+cello task archive [flags] <keys...>
+```
+
+| | |
+| --- | --- |
+| `keys... string` | Task keys, e.g. CEL-3 CEL-4. |
+| `--json` | Print JSON for scripts. |
+
+### cello task unarchive
+
+Bring archived tasks back to the board, in the column they left from. Stops at the first that fails.
+
+```
+cello task unarchive [flags] <keys...>
+```
+
+| | |
+| --- | --- |
+| `keys... string` | Task keys, e.g. CEL-3 CEL-4. |
+| `--json` | Print JSON for scripts. |
+
+### cello comment edit
+
+Replace the text of one of your comments on a task. Only your own: another's is refused.
+
+```
+cello comment edit [flags] <key> <comment> [<text>]
+```
+
+| | |
+| --- | --- |
+| `key string` | A task key, e.g. CEL-3. |
+| `comment string` | The comment's id (`cello task get` shows it after each comment's author), or `last`: your newest comment on the task. |
+| `text string` | The new text, in quotes; markdown renders on the card. (optional) |
+| `--body-file string` | Read the new text from a file; - is stdin. |
+| `--json` | Print JSON for scripts. |
+
+### cello comment delete
+
+Delete one of your comments on a task. Only your own: another's is refused.
+
+```
+cello comment delete [flags] <key> <comment>
+```
+
+| | |
+| --- | --- |
+| `key string` | A task key, e.g. CEL-3. |
+| `comment string` | The comment's id (`cello task get` shows it after each comment's author), or `last`: your newest comment on the task. |
+| `--json` | Print JSON for scripts. |
+
 ### cello label list
 
 The project's labels: each one's colour and how many of its tasks carry it, under its group, then the archived ones. Other projects' labels aren't listed.
@@ -674,6 +766,119 @@ cello milestone reopen [flags] <name>
 | `--project string` | Project key, instead of the working folder's. |
 | `--json` | Print JSON for scripts. |
 
+### cello column list
+
+The board's columns in order: each one's kind, and which are hidden. Columns belong to the workspace, so its projects share them.
+
+```
+cello column list [flags]
+```
+
+| | |
+| --- | --- |
+| `--project string` | Project key, instead of the working folder's. |
+| `--json` | Print JSON for scripts. |
+
+### cello column create
+
+Add a column to the board: Active unless --category says otherwise, last unless --before or --after places it.
+
+```
+cello column create [flags] <name>
+```
+
+| | |
+| --- | --- |
+| `name string` | The column's name; any case. |
+| `--color string` | A colour like "#3B82F6" (quoted, so the shell keeps the #). Default: one picked from the name. |
+| `--category string` | Its kind: backlog, unstarted, started, completed, canceled. Done (completed) and canceled close a task; backlog and unstarted are not yet started. |
+| `--hidden` | Hide it from the board (--no-hidden shows it); its tasks stay in it. |
+| `--before string` | Put it right before (left of) this column. |
+| `--after string` | Put it right after (right of) this column. |
+| `--project string` | Project key, instead of the working folder's. |
+| `--json` | Print JSON for scripts. |
+
+### cello column edit
+
+Rename a column, recolour it, change its kind, hide or show it, or move it.
+
+```
+cello column edit [flags] <name>
+```
+
+| | |
+| --- | --- |
+| `name string` | The column's name; any case. |
+| `--name string` | A new name for the column. |
+| `--color string` | A colour like "#3B82F6" (quoted, so the shell keeps the #). |
+| `--category string` | Its kind: backlog, unstarted, started, completed, canceled. Done (completed) and canceled close a task; backlog and unstarted are not yet started. |
+| `--hidden` | Hide it from the board (--no-hidden shows it); its tasks stay in it. |
+| `--before string` | Put it right before (left of) this column. |
+| `--after string` | Put it right after (right of) this column. |
+| `--project string` | Project key, instead of the working folder's. |
+| `--json` | Print JSON for scripts. |
+
+### cello column delete
+
+Delete a column. One with tasks needs --move-to: its tasks (archived ones too) go to the end of that column first. The last column, and the last Done one, stay.
+
+```
+cello column delete [flags] <name>
+```
+
+| | |
+| --- | --- |
+| `name string` | The column's name; any case. |
+| `--move-to string` | The column its tasks go to, in every project on the board. Needed when it has tasks. |
+| `--project string` | Project key, instead of the working folder's. |
+| `--json` | Print JSON for scripts. |
+
+### cello project create
+
+Make a project with no repository. To make the repository you're in a project, use `cello init`.
+
+```
+cello project create [flags] <name>
+```
+
+| | |
+| --- | --- |
+| `name string` | The project's name. |
+| `--key string` | Its task key: 2 to 10 letters or digits, starting with a letter. Default: one made from the name that no project has. |
+| `--color string` | A colour like "#3B82F6" (quoted, so the shell keeps the #). |
+| `--description string` | What the project is, in a line or two. |
+| `--workspace string` | The workspace to put it in, by name. Default: the first one. |
+| `--json` | Print JSON for scripts. |
+
+### cello project edit
+
+Rename the project, or change its colour or description.
+
+```
+cello project edit [flags]
+```
+
+| | |
+| --- | --- |
+| `--name string` | A new name for the project. Its key stays. |
+| `--color string` | A colour like "#3B82F6" (quoted, so the shell keeps the #). |
+| `--description string` | What the project is, in a line or two. |
+| `--project string` | Project key, instead of the working folder's. |
+| `--json` | Print JSON for scripts. |
+
+### cello workspace create
+
+Make a workspace: projects in it share their columns. A name another workspace has is refused.
+
+```
+cello workspace create [flags] <name>
+```
+
+| | |
+| --- | --- |
+| `name string` | The workspace's name. |
+| `--json` | Print JSON for scripts. |
+
 ### cello doc publish
 
 Publish a markdown report, plan or summary as a page in Cello and print its URL, and the cello:// link to put in replies.
@@ -723,6 +928,20 @@ cello doc get [flags] <slug>
 | `--json` | Print JSON for scripts. |
 | `--version integer` | An older version, by number. |
 
+### cello doc history
+
+A page's versions, newest first: each one's number, when, who and its title then. `cello doc get --version` reads one.
+
+```
+cello doc history [flags] <slug>
+```
+
+| | |
+| --- | --- |
+| `slug string` | The page's slug, e.g. billing-audit. |
+| `--project string` | Project key, instead of the working folder's. |
+| `--json` | Print JSON for scripts. |
+
 ### cello doc archive
 
 Hide a page from the Docs tab; its link keeps working, and publishing it again brings it back.
@@ -735,6 +954,21 @@ cello doc archive [flags] <slug>
 | --- | --- |
 | `slug string` | The page's slug, e.g. billing-audit. |
 | `--project string` | Project key, instead of the working folder's. |
+| `--json` | Print JSON for scripts. |
+
+### cello activity
+
+What happened in the project, newest first: tasks, comments, pages, milestones and columns, and who did it. One person's quick run of changes to a task is one row.
+
+```
+cello activity [flags]
+```
+
+| | |
+| --- | --- |
+| `--project string` | Project key, instead of the working folder's. |
+| `--limit integer` | How many changes to read, 1 to 200. Default: 50. |
+| `--before integer` | The next, older page: the number the last page's More: line gave. |
 | `--json` | Print JSON for scripts. |
 
 ### cello open

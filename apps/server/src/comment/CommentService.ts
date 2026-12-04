@@ -168,6 +168,12 @@ const make = Effect.gen(function* () {
     }).pipe(Effect.catchTag("SqlError", Effect.die)))
   })
 
+  /** An agent edits or deletes only its own comments; the human (no source) any. */
+  const ownedBy = (caller: { readonly actorId: string; readonly source: string | null }, comment: Comment) =>
+    caller.source === null || comment.actorId === caller.actorId
+      ? Effect.succeed(comment)
+      : Effect.fail(new Invalid({ field: "id", reason: "that comment is someone else's: an agent can edit or delete only its own" }))
+
   const edit = Effect.fn("CommentService.edit")(function* (
     input: { readonly commandId: string; readonly id: string; readonly body: string },
   ) {
@@ -175,7 +181,7 @@ const make = Effect.gen(function* () {
     return yield* commands.write({ commandId: input.commandId, rpc: "comment.edit" }, (context) =>
       Effect.gen(function* () {
         const { now, emit } = context
-        const current = yield* load(input.id)
+        const current = yield* ownedBy(context.caller, yield* load(input.id))
         if (current.body === body) return current
         yield* sql`UPDATE comments SET body = ${body}, updated_at = ${now} WHERE id = ${current.id}`
         yield* tasks.touchWithin(context, current.taskId)
@@ -191,7 +197,7 @@ const make = Effect.gen(function* () {
     return yield* commands.write({ commandId: input.commandId, rpc: "comment.delete" }, (context) =>
       Effect.gen(function* () {
         const { now, emit } = context
-        const current = yield* load(input.id)
+        const current = yield* ownedBy(context.caller, yield* load(input.id))
         yield* sql`UPDATE comments SET deleted_at = ${now}, updated_at = ${now} WHERE id = ${current.id}`
         // The board can't work out the latest remaining comment: the event says it.
         const { lastCommentAt } = yield* tasks.touchWithin(context, current.taskId)

@@ -71,7 +71,7 @@ export function ChatComposer({
   readonly disabled: boolean
   readonly showHint: boolean
   readonly size?: ComposerSize
-  /** Ask: every change shows a card. Auto: changes apply at once, an archive still asks. Shift+Tab switches. */
+  /** Ask: every change shows a card. Auto: changes apply at once; an archive or a delete still asks. Shift+Tab switches. */
   readonly approvalMode: ApprovalMode
   readonly onApprovalModeChange: (mode: ApprovalMode) => void
   /** What the next message runs on; a reply already running keeps its own. */

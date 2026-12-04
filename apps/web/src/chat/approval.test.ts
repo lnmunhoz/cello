@@ -115,7 +115,7 @@ describe("approval mode", () => {
     expect(APPROVAL_MODES.ask).toMatchObject({ label: "Ask", hint: "Ask: approve each change", next: "auto" })
     expect(APPROVAL_MODES.auto).toMatchObject({
       label: "Auto",
-      hint: "Auto: changes apply without asking; archive still asks",
+      hint: "Auto: changes apply without asking; archiving or deleting still asks",
       next: "ask",
     })
   })

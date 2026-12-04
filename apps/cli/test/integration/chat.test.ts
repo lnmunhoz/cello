@@ -16,15 +16,19 @@ import * as Layer from "effect/Layer"
 import * as Stream from "effect/Stream"
 import * as fs from "node:fs"
 import * as path from "node:path"
-import { z } from "zod"
 import { connect } from "../../../server/test/integration/harness.ts"
 import { TaskActions } from "@cello/client/TaskActions"
 import { ChatAgent } from "../../src/chat/ChatAgent.ts"
+import { postUpload } from "../../src/connect.ts"
+import { explain } from "../../src/errors.ts"
 import { type ChatQuery, ClaudeQuery, type QueryOptions, type SDKMessage, type SDKUserMessage } from "../../src/chat/ClaudeQuery.ts"
 import { TOO_LONG } from "../../src/chat/ndjson.ts"
 import { type FoundServer, readServers } from "../../src/chat/mcpServers.ts"
 import { CANCELLED, CLOSED, NOT_APPROVED } from "../../src/chat/policy.ts"
 import { serveLines } from "../../src/chat/serve.ts"
+
+/** A 1x1 PNG, base64: comments take images. */
+const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="
 
 const CLAUDE = { kind: "found", path: "/fake/claude", version: "2.1.333", PATH: "/fake" } as const
 
@@ -49,7 +53,7 @@ interface Turn {
 }
 type Script = (turn: Turn) => AsyncIterable<SDKMessage>
 /** `input`: what canUseTool approved, which the handler ran. */
-type ToolAnswer = { readonly text: string; readonly isError: boolean; readonly denied: boolean; readonly input?: unknown }
+type ToolAnswer = { readonly text: string; readonly isError: boolean; readonly denied: boolean; readonly input?: unknown; readonly data?: unknown }
 /** `meta: false`: the handler gets no `_meta` with its tool call's id. `before`: the handler starts once it settles. */
 type HandlerOptions = { readonly meta?: boolean; readonly before?: Promise<void> }
 
@@ -108,12 +112,12 @@ const fakeClaude = (scripts: Script[], options: FakeOptions = {}) => {
       const run: Turn["run"] = async (toolUseId, tool, args, options = {}) => {
         const handler = queryOptions.celloTools.find((t) => t.name === tool)!
         await options.before
-        const answer = await handler.handler(z.object(handler.shape).parse(args), {
+        const answer = await handler.handler(args, {
           signal: aborts.signal,
           ...(options.meta === false ? {} : { _meta: { "claudecode/toolUseId": toolUseId } }),
         })
         const text = (answer.content[0] as { text: string }).text
-        return { text, isError: answer.isError === true, denied: false }
+        return { text, isError: answer.isError === true, denied: false, ...(answer.structuredContent === undefined ? {} : { data: answer.structuredContent }) }
       }
       const call: Turn["call"] = async (toolUseId, tool, args, options) => {
         const decision = await queryOptions.canUseTool!(`mcp__cello__${tool}`, args, {
@@ -254,6 +258,7 @@ const setup = (
     const chatClient = yield* connect(port, { [SOURCE_HEADER]: CHAT_SOURCE })
     const claude = fakeClaude(scripts, options)
     const recorded = recorder()
+    const endpoint = { kind: "local", port, httpUrl: `http://127.0.0.1:${port}`, wsUrl: `ws://127.0.0.1:${port}/ws` } as const
     // Built in the test's scope: the agent's query and board stream live until the test ends.
     const agent = Context.get(yield* Layer.build(
       ChatAgent.layer({
@@ -268,6 +273,8 @@ const setup = (
         readMcpServers: async (): Promise<ReadonlyArray<FoundServer>> => readServers({ HOME: dataDir }, () => JSON.stringify({ mcpServers: options.servers ?? {} })),
         now: () => Date.UTC(2026, 11, 1, 5, 0),
         timeZone: "Asia/Bangkok",
+        explain: (error) => explain(error, { endpoint, now: Date.now() }),
+        upload: (name, bytes) => postUpload(endpoint, Date.now)(name, new Uint8Array(bytes)),
       }).pipe(Layer.provide(TaskActions.layer), Layer.provide(Layer.succeed(ClaudeQuery)(claude.service)), Layer.provide(Layer.succeed(CelloClient)(chatClient))),
     ), ChatAgent)
     const send = (text: string, scope: { projectKey?: string | null; taskKey?: string | null } = {}) =>
@@ -366,55 +373,64 @@ describe("Cello chat", () => {
       expect(claude.chats()[1]!.options.sessionId).toBe(opened.sessionId)
     }).pipe(Effect.scoped))
 
-  it.live("a read tool runs through canUseTool and TaskActions, and its row says what it found", () =>
+  it.live("a read tool runs at once, as `cello mcp` serves it: the CLI's text, its links as data; its row keeps its line", () =>
     Effect.gen(function* () {
-      const seen: Array<{ text: string; isError: boolean; denied: boolean }> = []
-      const { next, send } = yield* setup([useTool("task_list", { project: "cel", column: "backlog", label: "UI" }, seen)])
+      const seen: ToolAnswer[] = []
+      const { next, send, events } = yield* setup([useTool("task_list", { project: "CEL", column: "Backlog", label: "ui" }, seen)])
       yield* send("What's labelled ui?")
-      expect(yield* next("toolStarted")).toEqual({ kind: "toolStarted", toolUseId: "tu1", tool: "task_list", summary: "Listing tasks in backlog" })
-      const finished = yield* next("toolFinished")
-      expect(finished).toMatchObject({ toolUseId: "tu1", ok: true })
-      expect(finished.summary).not.toBe("Listing tasks in backlog")
+      expect(yield* next("toolStarted")).toEqual({ kind: "toolStarted", toolUseId: "tu1", tool: "task_list", summary: "Listing tasks in Backlog" })
+      expect(yield* next("toolFinished")).toMatchObject({ toolUseId: "tu1", ok: true, summary: "Listing tasks in Backlog" })
       yield* next("turnEnded")
-      expect(seen[0]!.isError).toBe(false)
-      const body = JSON.parse(seen[0]!.text)
-      expect(JSON.stringify(body)).toContain("CEL-1")
-      expect(JSON.stringify(body)).not.toContain("CEL-2")
+      expect(events.some((e) => e.kind === "approvalRequested")).toBe(false)
+      expect(seen[0]).toMatchObject({ isError: false, denied: false, data: { links: { "CEL-1": "cello://CEL-1" } } })
+      expect(seen[0]!.text).toContain("CEL-1")
+      expect(seen[0]!.text).not.toContain("CEL-2")
+    }).pipe(Effect.scoped))
+
+  it.live("a call without project is about the panel's; with all projects it's told to pick one", () =>
+    Effect.gen(function* () {
+      const seen: ToolAnswer[] = []
+      const { next, send } = yield* setup([useTool("task_list", { column: "Backlog" }, seen), useTool("task_list", { column: "Backlog" }, seen)])
+      yield* send("What's open?")
+      yield* next("turnEnded")
+      expect(seen[0]!.text).toContain("CEL-2")
+      yield* send("And everywhere?", { projectKey: null })
+      yield* next("turnEnded")
+      expect(seen[1]).toEqual({ text: "No project here: pass project, one of CEL.", isError: true, denied: false })
     }).pipe(Effect.scoped))
 
   it.live("a name that matches nothing comes back as a sentence the model can act on", () =>
     Effect.gen(function* () {
-      const seen: Array<{ text: string; isError: boolean; denied: boolean }> = []
+      const seen: ToolAnswer[] = []
       const { next, send } = yield* setup([useTool("task_list", { project: "CEL", label: "uii" }, seen)])
       yield* send("list")
       const finished = yield* next("toolFinished")
       yield* next("turnEnded")
       expect(seen[0]).toMatchObject({ isError: true, denied: false })
-      // The board's own sentence: task.list checks the name.
-      expect(seen[0]!.text).toContain('no label named "uii". Labels: server, ui')
+      expect(seen[0]!.text).toContain('"uii"')
       expect(finished).toMatchObject({ ok: false, summary: seen[0]!.text })
     }).pipe(Effect.scoped))
 
-  it.live("task_get gives a missing key a way to find it", () =>
+  it.live("an input that doesn't fit its tool is refused with the tool's own sentence", () =>
     Effect.gen(function* () {
-      const seen: Array<{ text: string; isError: boolean; denied: boolean }> = []
-      const { next, send } = yield* setup([useTool("task_get", { key: "CEL-99" }, seen)])
-      yield* send("CEL-99?")
-      yield* next("turnEnded")
-      expect(seen[0]).toEqual({ isError: true, denied: false, text: "No task CEL-99. Find it with task_list or search." })
-    }).pipe(Effect.scoped))
-
-  it.live("task_get lists at most 20 subtasks and says how many it left out", () =>
-    Effect.gen(function* () {
-      const seen: Array<{ text: string; isError: boolean; denied: boolean }> = []
-      const { next, send, human, project } = yield* setup([useTool("task_get", { key: "CEL-1" }, seen)])
-      const parent = (yield* human["task.get"]({ key: "CEL-1" })).task
-      for (let i = 0; i < 21; i++) yield* human["task.create"]({ commandId: newCommandId(), projectId: project.id, title: `Part ${i}`, parentId: parent.id })
+      const seen: ToolAnswer[] = []
+      const { next, send } = yield* setup([useTool("task_get", { key: "CEL-1", status: "Todo" }, seen)])
       yield* send("CEL-1?")
       yield* next("turnEnded")
-      const body = JSON.parse(seen[0]!.text)
-      expect(body.subtasks).toHaveLength(20)
-      expect(body.moreSubtasks).toBe(1)
+      expect(seen[0]).toEqual({ isError: true, denied: false, text: `task_get's input doesn't fit: there's no field "status".` })
+    }).pipe(Effect.scoped))
+
+  it.live("task_get and cello_search give each task its link", () =>
+    Effect.gen(function* () {
+      const seen: ToolAnswer[] = []
+      const { next, send } = yield* setup([useTool("task_get", { key: "CEL-1" }, seen), useTool("cello_search", { query: "CEL-1" }, seen)])
+      for (const text of ["a", "b"]) {
+        yield* send(text)
+        yield* next("turnEnded")
+      }
+      expect(seen[0]).toMatchObject({ isError: false, data: { task: { key: "CEL-1" }, links: { "CEL-1": "cello://CEL-1" } } })
+      expect(seen[0]!.text).toContain("cello://CEL-1")
+      expect(seen[1]).toMatchObject({ isError: false, data: { jump: { taskKey: "CEL-1" }, links: { "CEL-1": "cello://CEL-1" } } })
     }).pipe(Effect.scoped))
 
   it.live("Stop interrupts the running reply, which ends as stopped", () =>
@@ -677,47 +693,6 @@ describe("Cello chat", () => {
       expect(events.some((e) => e.kind === "error")).toBe(false)
     }).pipe(Effect.scoped))
 
-  it.live("search keeps every kind's hits, the key's task first, and gives docs their project", () =>
-    Effect.gen(function* () {
-      const seen: Array<{ text: string; isError: boolean; denied: boolean }> = []
-      const { next, send, human, project } = yield* setup([
-        useTool("search", { query: "zebra", limit: 1 }, seen),
-        useTool("search", { query: "CEL-1" }, seen),
-      ])
-      const toolbar = (yield* human["task.get"]({ key: "CEL-2" })).task
-      yield* human["task.create"]({ commandId: newCommandId(), projectId: project.id, title: "Zebra crossing" })
-      yield* human["comment.add"]({ commandId: newCommandId(), taskId: toolbar.id, body: "A zebra stripe, see CEL-1" })
-      yield* human["document.publish"]({ commandId: newCommandId(), project: { key: "CEL" }, title: "Zebra notes", body: "All about the zebra." })
-      yield* send("zebra?")
-      yield* next("turnEnded")
-      type Hits = { hits: Array<{ kind: string; key?: string }> }
-      const words = JSON.parse(seen[0]!.text) as Hits
-      expect(words.hits.map((h) => h.kind).sort()).toEqual(["comment", "document", "task"])
-      expect(words.hits.find((h) => h.kind === "document")).toMatchObject({ project: "CEL", slug: expect.any(String) })
-      yield* send("CEL-1?")
-      yield* next("turnEnded")
-      const key = JSON.parse(seen[1]!.text) as Hits
-      expect(key.hits[0]).toMatchObject({ kind: "task", key: "CEL-1", link: "cello://CEL-1" })
-      expect(key.hits.filter((h) => h.kind === "task" && h.key === "CEL-1")).toHaveLength(1)
-    }).pipe(Effect.scoped))
-
-  it.live("tasks in task_get and activity_list carry their links", () =>
-    Effect.gen(function* () {
-      const seen: Array<{ text: string; isError: boolean; denied: boolean }> = []
-      const { next, send, human, project } = yield* setup([useTool("task_get", { key: "CEL-3" }, seen), useTool("task_get", { key: "CEL-1" }, seen), useTool("activity_list", {}, seen)])
-      const parent = (yield* human["task.get"]({ key: "CEL-1" })).task
-      yield* human["task.create"]({ commandId: newCommandId(), projectId: project.id, title: "Part", parentId: parent.id })
-      for (const text of ["a", "b", "c"]) {
-        yield* send(text)
-        yield* next("turnEnded")
-      }
-      expect(JSON.parse(seen[0]!.text).parent).toEqual({ key: "CEL-1", link: "cello://CEL-1" })
-      expect(JSON.parse(seen[1]!.text).subtasks).toEqual([expect.objectContaining({ key: "CEL-3", link: "cello://CEL-3" })])
-      const items = JSON.parse(seen[2]!.text).items as Array<{ key: string | null; link?: string }>
-      expect(items.length).toBeGreaterThan(0)
-      for (const item of items) expect(item.link).toBe(item.key === null ? undefined : `cello://${item.key}`)
-    }).pipe(Effect.scoped))
-
   it.live("Stop while a Send is still getting ready cancels that Send", () =>
     Effect.gen(function* () {
       // A claude that never answers where it is: the Send is stuck before it sends anything.
@@ -769,7 +744,8 @@ describe("Cello chat writes", () => {
       expect(finished).toMatchObject({
         ok: true,
         summary: "Created 2 tasks",
-        items: { done: [{ key: "CEL-3", summary: "Created CEL-3 in Backlog" }, { key: "CEL-4", summary: "Created CEL-4 in Todo" }], failed: null, notRun: [] },
+        // The title is the row's own: the line doesn't repeat it.
+        items: { done: [{ key: "CEL-3", title: "Dark mode", summary: "Created CEL-3 in Backlog" }, { key: "CEL-4", title: "Export", summary: "Created CEL-4 in Todo" }], failed: null, notRun: [] },
       })
       const base = `chat:${sessionOf(events)}:tu1`
       expect(finished.commandIds).toEqual([`${base}:0:create`, `${base}:1:create`])
@@ -787,7 +763,7 @@ describe("Cello chat writes", () => {
   it.live("a move shows each task's column now and after; an unchecked row is dropped from the call", () =>
     Effect.gen(function* () {
       const seen: ToolAnswer[] = []
-      const { agent, next, send, human } = yield* setup([useTool("task_change", { items: [{ key: "cel-1", column: "todo" }, { key: "CEL-2", column: "Todo" }] }, seen)])
+      const { agent, next, send, human } = yield* setup([useTool("task_update", { items: [{ key: "cel-1", column: "todo" }, { key: "CEL-2", column: "Todo" }] }, seen)])
       yield* send("Move both to Todo")
       const card = yield* next("approvalRequested")
       expect(card).toMatchObject({
@@ -826,7 +802,7 @@ describe("Cello chat writes", () => {
   it.live("a name that matches nothing refuses the call with the problem, and shows no card", () =>
     Effect.gen(function* () {
       const seen: ToolAnswer[] = []
-      const { next, send, events } = yield* setup([useTool("task_change", { items: [{ key: "CEL-1", addLabels: ["zebra"], column: "Doing it" }] }, seen)])
+      const { next, send, events } = yield* setup([useTool("task_update", { items: [{ key: "CEL-1", addLabels: ["zebra"], column: "Doing it" }] }, seen)])
       yield* send("Label it")
       yield* next("turnEnded")
       expect(seen[0]).toMatchObject({ isError: true, denied: true })
@@ -915,7 +891,7 @@ describe("Cello chat writes", () => {
     Effect.gen(function* () {
       const seen: ToolAnswer[] = []
       const args = { items: [{ key: "CEL-1", priority: "high" }, { key: "CEL-2", priority: "high" }, { key: "CEL-3", priority: "high" }] }
-      const { agent, next, send, human, project, port } = yield* setup([useTool("task_change", args, seen)])
+      const { agent, next, send, human, project, port } = yield* setup([useTool("task_update", args, seen)])
       yield* human["task.create"]({ commandId: newCommandId(), projectId: project.id, title: "Footer" })
       yield* send("Make them high")
       const card = yield* next("approvalRequested")
@@ -969,8 +945,8 @@ describe("Cello chat writes", () => {
           yield toolUse("tu1", "task_comment", { key: "CEL-1", body: comment })
           const first = await call("tu1", "task_comment", { key: "CEL-1", body: comment })
           yield toolResult("tu1", first)
-          yield toolUse("tu2", "task_change", { items: [{ key: "CEL-2", description }] })
-          yield toolResult("tu2", await call("tu2", "task_change", { items: [{ key: "CEL-2", description }] }))
+          yield toolUse("tu2", "task_update", { items: [{ key: "CEL-2", description }] })
+          yield toolResult("tu2", await call("tu2", "task_update", { items: [{ key: "CEL-2", description }] }))
           yield* reply("Done.")({} as Turn)
         },
       ])
@@ -1016,8 +992,8 @@ describe("Cello chat writes", () => {
       const second = { items: [{ key: "CEL-1", column: "Done" }] }
       const { agent, next, send } = yield* setup([
         async function* ({ call }) {
-          yield assistant([{ type: "tool_use", id: "tu1", name: "mcp__cello__task_change", input: first }, { type: "tool_use", id: "tu2", name: "mcp__cello__task_change", input: second }])
-          seen.push(...await Promise.all([call("tu1", "task_change", first), call("tu2", "task_change", second)]))
+          yield assistant([{ type: "tool_use", id: "tu1", name: "mcp__cello__task_update", input: first }, { type: "tool_use", id: "tu2", name: "mcp__cello__task_update", input: second }])
+          seen.push(...await Promise.all([call("tu1", "task_update", first), call("tu2", "task_update", second)]))
           yield toolResult("tu1", seen[0]!)
           yield toolResult("tu2", seen[1]!)
           yield* reply("Done.")({} as Turn)
@@ -1069,15 +1045,15 @@ describe("Cello chat writes", () => {
     Effect.gen(function* () {
       const seen: ToolAnswer[] = []
       const { agent, next, send } = yield* setup([
-        useTool("task_change", { items: [{ key: "CEL-1", addLabels: ["ui"] }, { key: "CEL-2", addLabels: ["ui"] }] }, seen),
-        useTool("task_change", { items: [{ key: "CEL-1", addLabels: ["UI"] }] }, seen),
+        useTool("task_update", { items: [{ key: "CEL-1", addLabels: ["ui"] }, { key: "CEL-2", addLabels: ["ui"] }] }, seen),
+        useTool("task_update", { items: [{ key: "CEL-1", addLabels: ["UI"] }] }, seen),
       ])
       yield* send("Label both ui")
       const card = yield* next("approvalRequested")
       expect(card).toMatchObject({ title: "Change CEL-2", rows: [{ index: 0, key: "CEL-2", changes: [{ field: "labels", from: null, to: "ui" }] }] })
       yield* agent.decide({ kind: "decide", requestId: card.requestId, allow: true })
       yield* next("turnEnded")
-      expect(seen[0]!.input).toEqual({ items: [{ key: "CEL-2", addLabels: ["ui"] }] })
+      expect(seen[0]!.input).toEqual({ items: [{ key: "CEL-2", addLabels: ["ui"], version: expect.any(Number) }] })
       yield* send("Label the sidebar ui")
       yield* next("turnEnded")
       expect(seen[1]).toEqual({ text: "CEL-1 already has those labels; nothing to change.", isError: true, denied: true })
@@ -1087,10 +1063,10 @@ describe("Cello chat writes", () => {
     Effect.gen(function* () {
       const seen: ToolAnswer[] = []
       const calls: Array<[string, Record<string, unknown>]> = [
-        ["task_change", { items: [{ key: "CEL-1", addLabels: ["server"], removeLabels: ["Server"] }] }],
-        ["task_change", { items: [{ key: "CEL-1", milestone: "M1" }] }],
+        ["task_update", { items: [{ key: "CEL-1", addLabels: ["server"], removeLabels: ["Server"] }] }],
+        ["task_update", { items: [{ key: "CEL-1", milestone: "M1" }] }],
         ["task_create", { items: [{ title: "Child", parent: "THAI-1" }] }],
-        ["task_change", { items: [{ key: "CEL-1", parent: "cel-1" }] }],
+        ["task_update", { items: [{ key: "CEL-1", parent: "cel-1" }] }],
         ["task_archive", { keys: ["CEL-1", "cel-1"] }],
       ]
       const { next, send, events, human, workspaceId, project } = yield* setup(calls.map(([tool, args]) => useTool(tool, args, seen)))
@@ -1144,6 +1120,36 @@ describe("Cello chat writes", () => {
       yield* Effect.promise(() => pending!)
       expect((yield* human["task.get"]({ key: "CEL-1" })).task.archivedAt).toBeNull()
     }).pipe(Effect.scoped))
+
+  it.live("so does one that isn't a task's: it reads, then stops before its write and says so", () =>
+    Effect.gen(function* () {
+      const args = { name: "Beta" }
+      let pending: Promise<ToolAnswer> | null = null
+      let decided = () => {}
+      const approved = new Promise<void>((resolve) => {
+        decided = resolve
+      })
+      let ended = () => {}
+      const turnOver = new Promise<void>((resolve) => {
+        ended = resolve
+      })
+      const { agent, next, send, human } = yield* setup([
+        async function* ({ call }) {
+          yield toolUse("tu1", "milestone_save", args)
+          pending = call("tu1", "milestone_save", args, { before: turnOver })
+          await approved
+          yield result("error_during_execution")
+        },
+      ])
+      yield* send("Make Beta")
+      yield* agent.decide({ kind: "decide", requestId: (yield* next("approvalRequested")).requestId, allow: true })
+      decided()
+      yield* next("turnEnded")
+      ended()
+      expect(yield* next("toolFinished")).toMatchObject({ toolUseId: "tu1", ok: false, summary: "Stopped before it ran: nothing was changed.", items: null })
+      yield* Effect.promise(() => pending!)
+      expect((yield* human["milestone.list"]({ project: { key: "CEL" } })).milestones).toEqual([])
+    }).pipe(Effect.scoped))
 })
 
 describe("Cello chat approval modes", () => {
@@ -1156,7 +1162,7 @@ describe("Cello chat approval modes", () => {
       // One call id each: they share a thread.
       const calls: Array<[string, Record<string, unknown>]> = [
         ["task_create", { items: [{ title: "Dark mode" }] }],
-        ["task_change", { items: [{ key: "CEL-1", column: "Todo" }] }],
+        ["task_update", { items: [{ key: "CEL-1", column: "Todo" }] }],
         ["task_comment", { key: "CEL-2", body: "Looks good" }],
       ]
       const { agent, next, send, human, events } = yield* setup(calls.map(([tool, args], i): Script =>
@@ -1202,6 +1208,132 @@ describe("Cello chat approval modes", () => {
       yield* agent.decide({ kind: "decide", requestId: card.requestId, allow: true })
       yield* next("turnEnded")
       expect((yield* human["task.get"]({ key: "CEL-1" })).task.archivedAt).not.toBeNull()
+    }).pipe(Effect.scoped))
+
+  it.live("a write that isn't a task's: in ask mode a plain card, what it does and a line per field in words, then it runs as approved", () =>
+    Effect.gen(function* () {
+      const seen: ToolAnswer[] = []
+      const args = { name: "Beta", goal: "Ship it\nto [testers](https://beta.example)", due: "2027-01-15" }
+      const { agent, next, send, human, project, events } = yield* setup([useTool("milestone_save", args, seen)])
+      yield* send("Make a Beta milestone")
+      expect(yield* next("toolStarted")).toMatchObject({ tool: "milestone_save", summary: "Saving milestone Beta" })
+      const card = yield* next("approvalRequested")
+      expect(card).toEqual({
+        kind: "approvalRequested",
+        requestId: expect.any(String),
+        toolUseId: "tu1",
+        title: "Create milestone Beta",
+        verb: "Approve",
+        plain: true,
+        rows: [{
+          index: 0,
+          key: null,
+          title: "Create milestone Beta",
+          changes: [
+            { field: "Goal", from: null, to: "Ship it", body: args.goal, links: ["https://beta.example"] },
+            { field: "Due", from: null, to: "Jan 15, 2027" },
+          ],
+        }],
+      })
+      expect((yield* human["milestone.list"]({ project: { key: "CEL" } })).milestones).toEqual([])
+      yield* agent.decide({ kind: "decide", requestId: card.requestId, allow: true })
+      const finished = yield* next("toolFinished")
+      yield* next("turnEnded")
+      expect(finished).toMatchObject({ ok: true, summary: expect.stringContaining("Created milestone Beta"), items: null })
+      expect(seen[0]).toMatchObject({ isError: false, denied: false, input: args })
+      const [milestone] = (yield* human["milestone.list"]({ project: { key: project.key } })).milestones
+      expect(milestone!.milestone).toMatchObject({ name: "Beta", goal: args.goal, targetDate: "2027-01-15" })
+      expect(events.reduce(applyChatEvent, initialChatState).items).toContainEqual({ kind: "card", title: "Create milestone Beta", outcome: "approved" })
+    }).pipe(Effect.scoped))
+
+  it.live("a plain card reads the board: Update for one that exists, the comment `last` means, the tasks a column delete moves", () =>
+    Effect.gen(function* () {
+      const seen: ToolAnswer[] = []
+      const calls: Array<[string, Record<string, unknown>]> = [
+        ["milestone_save", { name: "beta", due: null }],
+        ["comment_update", { key: "CEL-1", comment: "last", body: "Fixed" }],
+        ["column_delete", { name: "Backlog" }],
+        ["column_delete", { name: "Backlog", moveTo: "Todo" }],
+      ]
+      const { agent, next, send, human, project, events } = yield* setup(calls.map(([tool, args]) => useTool(tool, args, seen)))
+      // A comment of Lucas's only: chat has none of its own on CEL-1.
+      yield* human["milestone.create"]({ commandId: newCommandId(), projectId: project.id, name: "Beta" })
+      const detail = yield* human["task.get"]({ key: "CEL-1" })
+      yield* human["comment.add"]({ commandId: newCommandId(), taskId: detail.task.id, body: "Lucas's own" })
+      const decide = (title: string) =>
+        Effect.gen(function* () {
+          const card = yield* next("approvalRequested")
+          expect(card.title).toBe(title)
+          yield* agent.decide({ kind: "decide", requestId: card.requestId, allow: true })
+          yield* next("turnEnded")
+          return card
+        })
+      yield* send("Clear Beta's date")
+      expect((yield* decide("Update milestone Beta")).rows[0]!.changes).toEqual([{ field: "Due", from: null, to: "None" }])
+      // Only Lucas has commented: there's no comment of chat's to edit, so no card.
+      yield* send("Fix your comment")
+      yield* next("turnEnded")
+      expect(seen[1]).toMatchObject({ isError: true, denied: true, text: "You haven't commented on CEL-1. task_get CEL-1 shows each comment with its id." })
+      yield* send("Delete Backlog")
+      yield* next("turnEnded")
+      expect(seen[2]).toMatchObject({ isError: true, denied: true, text: "Backlog has 2 tasks: moveTo names the column they go to." })
+      yield* send("Delete Backlog, move them to Todo")
+      expect((yield* decide("Delete column Backlog")).rows[0]!.changes).toEqual([{ field: "Moves", from: null, to: "2 tasks to Todo" }])
+      expect(yield* columnOf(human, "CEL-1")).toBe("Todo")
+      expect(events.some((e) => e.kind === "approvalRequested" && e.title.startsWith("Edit comment"))).toBe(false)
+    }).pipe(Effect.scoped))
+
+  it.live("comment_update with last: the card shows the comment it found, and the write edits that one", () =>
+    Effect.gen(function* () {
+      const seen: ToolAnswer[] = []
+      const { agent, next, send, human } = yield* setup([
+        useTool("task_comment", { key: "CEL-1", body: "First take" }, seen),
+        useTool("comment_update", { key: "CEL-1", comment: "last", body: "Second take" }, seen),
+      ])
+      yield* send("Comment")
+      yield* agent.decide({ kind: "decide", requestId: (yield* next("approvalRequested")).requestId, allow: true })
+      yield* next("turnEnded")
+      const mine = (yield* human["task.get"]({ key: "CEL-1" })).comments[0]!
+      yield* send("Fix it")
+      const card = yield* next("approvalRequested")
+      expect(card).toMatchObject({
+        title: "Edit comment on CEL-1",
+        rows: [{ changes: [{ field: "Comment", from: null, to: `${CHAT_SOURCE}: First take` }, { field: "Text", from: null, to: "Second take" }] }],
+      })
+      yield* agent.decide({ kind: "decide", requestId: card.requestId, allow: true })
+      yield* next("turnEnded")
+      expect(seen[1]!.input).toEqual({ key: "CEL-1", comment: mine.id, body: "Second take" })
+      expect((yield* human["task.get"]({ key: "CEL-1" })).comments.map((c) => c.body)).toEqual(["Second take"])
+    }).pipe(Effect.scoped))
+
+  it.live("auto: a write that isn't a task's runs at once, its plain card marked auto", () =>
+    Effect.gen(function* () {
+      const seen: ToolAnswer[] = []
+      const { agent, next, send, human } = yield* setup([useTool("milestone_save", { name: "Beta" }, seen)])
+      yield* agent.setApprovalMode("auto")
+      yield* send("Make a Beta milestone")
+      expect(yield* next("approvalRequested")).toMatchObject({ title: "Create milestone Beta", plain: true, auto: true })
+      expect(yield* next("approvalResolved")).toMatchObject({ outcome: "approved", kept: 1 })
+      yield* next("turnEnded")
+      expect(seen[0]).toMatchObject({ isError: false, denied: false })
+      expect((yield* human["milestone.list"]({ project: { key: "CEL" } })).milestones.map((m) => m.milestone.name)).toEqual(["Beta"])
+    }).pipe(Effect.scoped))
+
+  it.live("a comment's files go up with it, under the call's command ids", () =>
+    Effect.gen(function* () {
+      const seen: ToolAnswer[] = []
+      const args = { key: "CEL-1", body: "Here", files: [{ name: "dot.png", data: PNG }] }
+      const { agent, next, send, human, events } = yield* setup([useTool("task_comment", args, seen)])
+      yield* send("Attach it")
+      const card = yield* next("approvalRequested")
+      expect(card.rows[0]!.changes.map((c) => c.field)).toEqual(["comment", "files"])
+      expect(card.rows[0]!.changes[1]).toEqual({ field: "files", from: null, to: "dot.png" })
+      yield* agent.decide({ kind: "decide", requestId: card.requestId, allow: true })
+      const finished = yield* next("toolFinished")
+      yield* next("turnEnded")
+      expect(finished).toMatchObject({ ok: true, summary: "Commented on CEL-1", commandIds: [`chat:${(events.find((e) => e.kind === "threadOpened") as { sessionId: string }).sessionId}:tu1:0:comment`] })
+      const [comment] = (yield* human["task.get"]({ key: "CEL-1" })).comments
+      expect(comment).toMatchObject({ body: "Here", attachments: [expect.objectContaining({ name: "dot.png" })] })
     }).pipe(Effect.scoped))
 
   it.live("auto: a board older than this CLI still refuses the write, with no card", () =>
@@ -1610,8 +1742,8 @@ describe("Cello chat with the user's MCP servers (CEL-241)", () => {
       const { agent, claude, next, send, events } = yield* setup([
         async function* ({ call }) {
           yield init([["proxy", "connected"]], ["mcp__proxy__call_tool_write"])
-          yield assistant([{ type: "tool_use", id: "tu1", name: "mcp__cello__task_change", input: change }, { type: "tool_use", id: "ext1", name: "mcp__proxy__call_tool_write", input: {} }])
-          yield toolResult("tu1", await call("tu1", "task_change", change))
+          yield assistant([{ type: "tool_use", id: "tu1", name: "mcp__cello__task_update", input: change }, { type: "tool_use", id: "ext1", name: "mcp__proxy__call_tool_write", input: {} }])
+          yield toolResult("tu1", await call("tu1", "task_update", change))
           // Claude Code fills in the call it never asked about.
           yield toolResult("ext1", { text: "Interrupted by user", isError: true })
           yield result("error_during_execution")
@@ -1775,8 +1907,8 @@ describe("Cello chat with the user's MCP servers (CEL-241)", () => {
       const answers: Array<{ text: string; denied: boolean }> = []
       const { next, send, events } = yield* setup([
         async function* ({ call }) {
-          yield toolUse("tu1", "task_change", change)
-          const asked = call("tu1", "task_change", change)
+          yield toolUse("tu1", "task_update", change)
+          const asked = call("tu1", "task_update", change)
           await shown.opened
           yield result("error_during_execution")
           answers.push(await asked)

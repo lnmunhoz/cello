@@ -3,11 +3,12 @@
 // `listSessions({ dir })` lists only them. These are the pure parts: the folder, titles, and a transcript read
 // back into panel rows.
 import * as path from "node:path"
-import { type ChatItem, isWriteDenial, MAX_TITLE, parseItemResult, WRITE_TOOLS } from "@cello/domain/chat"
+import { type ChatItem, isReadTool, isWriteDenial, MAX_TITLE, parseItemResult } from "@cello/domain/chat"
 import * as Predicate from "effect/Predicate"
 import { plain } from "./boardContext.ts"
-import { externalError, externalSummary, oneLine, splitToolName, startSummary, stringField } from "./tools.ts"
-import { writeRowSummary } from "./writeTools.ts"
+import { oneLine } from "@cello/text/cut"
+import { externalError, externalSummary, splitToolName, startSummary, stringField } from "./tools.ts"
+import { writeLine, writeRowSummary } from "./chatTools.ts"
 
 /** The board's origin as a folder name: `127.0.0.1-4747`, `cello.box`. localhost is 127.0.0.1. */
 export const boardKey = (httpUrl: string): string => {
@@ -70,7 +71,7 @@ export const itemsOf = (messages: ReadonlyArray<{ readonly type: string; readonl
         if (row?.kind !== "tool") continue
         // A write's result is its items: the row gets them back, with the line the panel showed. A denied write
         // (cancelled, closed, not approved) gets its sentence, as live, so the panel hides it the same way.
-        const isWrite = row.server === undefined && (WRITE_TOOLS as ReadonlyArray<string>).includes(row.tool)
+        const isWrite = row.server === undefined && !isReadTool(row.tool)
         const text = blocksOf(block.content).map((b) => b.text ?? "").join("")
         // A failed call to one of the user's servers says why, as live.
         if (row.server !== undefined && block.is_error === true) {
@@ -82,6 +83,9 @@ export const itemsOf = (messages: ReadonlyArray<{ readonly type: string; readonl
           ? { ...row, ok: written.failed === null && written.notRun.length === 0, summary: writeRowSummary(row.tool, written), items: written }
           : isWrite && isWriteDenial(text)
           ? { ...row, ok: false, summary: text.trim() }
+          : isWrite
+          // A write that isn't a task batch: its first line, what it did or why it didn't, as live.
+          ? { ...row, ok: block.is_error !== true, summary: writeLine(text) || row.summary }
           : { ...row, ok: block.is_error !== true }
       } else if (type === "assistant" && block.type === "text" && block.text) {
         const last = items.at(-1)

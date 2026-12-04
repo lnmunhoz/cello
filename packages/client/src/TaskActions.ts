@@ -22,7 +22,7 @@ import * as Layer from "effect/Layer"
 import * as Predicate from "effect/Predicate"
 import type { RpcClientError } from "effect/rpc/RpcClientError"
 
-export type WriteRpc = "create" | "update" | "labels" | "milestone" | "move" | "comment" | "archive"
+export type WriteRpc = "create" | "update" | "labels" | "milestone" | "move" | "comment" | "archive" | "unarchive"
 
 /** The command id for one RPC of one item. */
 export type CommandIds = (item: number, rpc: WriteRpc) => string
@@ -271,6 +271,11 @@ export class TaskActions extends Context.Service<TaskActions, {
     ids: CommandIds,
     input: { readonly keys: ReadonlyArray<string>; readonly limits?: Limits },
   ) => Effect.Effect<Outcome<ReadonlyArray<Written<Task>>>, ReadError>
+  /** Brings archived tasks back where they were; as `archive`, a key twice is refused. */
+  readonly unarchive: (
+    ids: CommandIds,
+    input: { readonly keys: ReadonlyArray<string>; readonly limits?: Limits },
+  ) => Effect.Effect<Outcome<ReadonlyArray<Written<Task>>>, ReadError>
 }>()("cello/TaskActions") {
   static readonly layer: Layer.Layer<TaskActions, never, CelloClient> = Layer.effect(TaskActions, Effect.gen(function* () {
     const client = yield* CelloClient
@@ -444,12 +449,14 @@ export class TaskActions extends Context.Service<TaskActions, {
       return yield* planArchive((yield* recorder(commandIds.fresh, limits)).read, keys)
     })
 
-    const archive = Effect.fn("TaskActions.archive")(function* (ids: CommandIds, input: { readonly keys: ReadonlyArray<string>; readonly limits?: Limits }) {
-      const run = yield* recorder(ids, input.limits)
-      const tasks = yield* planArchive(run.read, input.keys)
-      return yield* run.batch(tasks, (task, i) => run.write(i, "archive", (commandId) => client["task.archive"]({ commandId, id: task.id })))
-    })
+    const archiving = (rpc: "archive" | "unarchive") =>
+      Effect.fn(`TaskActions.${rpc}`)(function* (ids: CommandIds, input: { readonly keys: ReadonlyArray<string>; readonly limits?: Limits }) {
+        const run = yield* recorder(ids, input.limits)
+        const tasks = yield* planArchive(run.read, input.keys)
+        return yield* run.batch(tasks, (task, i) =>
+          run.write(i, rpc, (commandId) => client[rpc === "archive" ? "task.archive" : "task.unarchive"]({ commandId, id: task.id })))
+      })
 
-    return TaskActions.of({ list, get, prepareCreate, create, prepareChange, change, comment, prepareArchive, archive })
+    return TaskActions.of({ list, get, prepareCreate, create, prepareChange, change, comment, prepareArchive, archive: archiving("archive"), unarchive: archiving("unarchive") })
   }))
 }

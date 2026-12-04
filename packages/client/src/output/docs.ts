@@ -1,5 +1,5 @@
 // What the `cello doc` commands print, shared with the MCP tools (CEL-239).
-import type { Document, DocumentKind } from "@cello/contract/entities"
+import type { Document, DocumentKind, DocumentVersion } from "@cello/contract/entities"
 import type { DocumentList } from "@cello/contract/views"
 import { ago, columns, plural } from "./format.ts"
 
@@ -42,3 +42,7 @@ export const docListText = (result: DocumentList, kind: DocumentKind | undefined
 
 /** `cello doc archive`. */
 export const archivedDocText = (doc: Pick<Document, "kind" | "title">) => `Archived ${doc.kind} "${doc.title}"`
+
+/** `cello doc history`: a row per version, newest first: its number, when, who, and its title then. */
+export const docHistoryText = (versions: ReadonlyArray<DocumentVersion>, now: number): string =>
+  columns(versions.map((v) => [`v${v.version}`, ago(v.createdAt, now), v.author.name, v.title])).join("\n")

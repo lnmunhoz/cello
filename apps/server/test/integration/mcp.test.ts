@@ -1,5 +1,5 @@
 // CEL-239: the board's /mcp over real HTTP, as mcpproxy reaches it: behind the board's token and allowed hosts like
-// every route, the same 20 tools as `cello mcp`, and each session's writes credited to the client that made them.
+// every route, the same 28 tools as `cello mcp`, and each session's writes credited to the client that made them.
 // What each tool answers is in apps/cli/test/integration/mcp.test.ts; this file is about the door.
 import * as net from "node:net"
 import * as BunSocket from "@effect/platform-bun/BunSocket"
@@ -114,12 +114,12 @@ describe("the board's /mcp", () => {
       expect((yield* post(port, initialize, { authorization: "Bearer wrong" })).status).toBe(401)
     }).pipe(Effect.scoped))
 
-  it.live("lists the 20 tools once initialized", () =>
+  it.live("lists the 28 tools once initialized", () =>
     Effect.gen(function* () {
       const { port } = yield* board()
       const { request } = yield* session(port, "agent-a")
       const { result } = yield* request("tools/list", {})
-      expect(result?.tools).toHaveLength(20)
+      expect(result?.tools).toHaveLength(28)
     }).pipe(Effect.scoped))
 
   it.live("reads the board, and credits a write and its upload to the client's name", () =>
@@ -156,7 +156,7 @@ describe("the board's /mcp", () => {
       const initialize = { jsonrpc: "2.0", id: 0, method: "initialize", params: {} }
       expect((yield* post(port, initialize, { origin: "https://evil.example" })).status).toBe(403)
       const { request } = yield* session(port, "agent-a", {})
-      expect((yield* request("tools/list", {})).result?.tools).toHaveLength(20)
+      expect((yield* request("tools/list", {})).result?.tools).toHaveLength(28)
     }).pipe(Effect.scoped))
 
   it.live("refuses a file by path: there are no local files on the board's side", () =>

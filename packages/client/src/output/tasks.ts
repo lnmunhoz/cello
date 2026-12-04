@@ -47,6 +47,10 @@ export const contextText = (ctx: ProjectContext, now: number): string => {
   return lines.join("\n")
 }
 
+/** `cello task archive` and `unarchive`: a line per task. */
+export const archivedTasksText = (tasks: ReadonlyArray<{ readonly result: Task }>, archived: boolean): string =>
+  tasks.map(({ result: t }) => `${archived ? "Archived" : "Restored"} ${t.key}  ${t.title}`).join("\n")
+
 /** `cello task list`: a row per task, or which tasks there are none of. */
 export const taskListText = (
   list: TaskList,
@@ -124,14 +128,32 @@ export const labelsChangedText = (detail: TaskDetail, task: Task, seq: number | 
 export const commentedText = (key: string, images: number): string =>
   `Commented on ${key.toUpperCase()}${images === 0 ? "" : images === 1 ? " with 1 image" : ` with ${images} images`}`
 
+/** Whether `source` wrote a comment: its actor is that source's agent (an agent's actor is its source's, CEL-232). */
+export const writtenBy = (detail: TaskDetail, source: string | null) => (comment: Comment): boolean =>
+  detail.actors.some((a) => a.id === comment.actorId && a.kind === "agent" && a.client === source)
+
+/**
+ * One of `source`'s own comments, which `cello comment edit` and `delete` (and their tools) change: by id, or `last`,
+ * its newest. Another's is refused: an agent edits and deletes only what it wrote, as the human does on the board. A
+ * string is why there's none.
+ */
+export const ownComment = (detail: TaskDetail, wanted: string, source: string | null, how: string): Comment | string => {
+  const mine = writtenBy(detail, source)
+  const last = wanted.toLowerCase() === "last"
+  const target = last ? detail.comments.findLast(mine) : detail.comments.find((c) => c.id === wanted)
+  const key = detail.task.key
+  if (target === undefined) return last ? `You haven't commented on ${key}. ${how}` : `No comment ${wanted} on ${key}. ${how}`
+  return mine(target) ? target : `That comment is ${author(detail.actors, target.actorId)}'s: you can edit or delete only your own.`
+}
+
 /**
  * The comment `cello task react` means: an id, or `last`, the newest comment another source wrote (an agent's actor
  * is its source's, CEL-232), else the newest. A string is why there's none.
  */
 export const reactTarget = (detail: TaskDetail, wanted: string, source: string | null, how: string): Comment | string => {
-  const mine = (actorId: string) => detail.actors.some((a) => a.id === actorId && a.kind === "agent" && a.client === source)
+  const mine = writtenBy(detail, source)
   const last = wanted.toLowerCase() === "last"
-  const target = last ? detail.comments.findLast((c) => !mine(c.actorId)) ?? detail.comments.at(-1) : detail.comments.find((c) => c.id === wanted)
+  const target = last ? detail.comments.findLast((c) => !mine(c)) ?? detail.comments.at(-1) : detail.comments.find((c) => c.id === wanted)
   if (target !== undefined) return target
   const key = detail.task.key
   return last ? `${key} has no comments yet. ${how}` : `No comment ${wanted} on ${key}. ${how}`

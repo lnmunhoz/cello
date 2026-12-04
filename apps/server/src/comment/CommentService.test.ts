@@ -97,7 +97,8 @@ describe("CommentService", () => {
       run(Effect.gen(function* () {
         const comments = yield* CommentService.CommentService
         const { tasks, task } = yield* created
-        const { result: first } = yield* comments.add({ commandId: cmd(), taskId: task.id, body: "First" })
+        // The agent's own comment: an agent edits only its own.
+        const { result: first } = yield* agent(comments.add({ commandId: cmd(), taskId: task.id, body: "First" }))
         yield* comments.add({ commandId: cmd(), taskId: task.id, body: "Second" })
 
         yield* TestClock.adjust("1 minute")

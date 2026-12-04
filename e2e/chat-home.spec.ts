@@ -197,7 +197,7 @@ test("Chat home empty -> send -> centered thread with docked grouped list, Board
     messageId: "m2",
     text: `Three haven't changed recently. ${t1.key} has audio work active, so I left it out.`,
   })
-  await emit(page, { kind: "toolStarted", toolUseId: "w-move", tool: "task_change", summary: "Moving 3 tasks" })
+  await emit(page, { kind: "toolStarted", toolUseId: "w-move", tool: "task_update", summary: "Moving 3 tasks" })
   await emit(page, {
     kind: "approvalRequested",
     requestId: "req-move",
@@ -250,7 +250,7 @@ test("Chat home empty -> send -> centered thread with docked grouped list, Board
   await caption(page, "Writes landing in another project follow both the docked board and composer picker to that project")
   await emit(page, { kind: "approvalResolved", requestId: "req-move", outcome: "cancelled", kept: 0 })
   await emit(page, { kind: "turnEnded", reason: "done" })
-  await emit(page, { kind: "toolStarted", toolUseId: "w-box", tool: "task_change", summary: `Changed ${box1.key}` })
+  await emit(page, { kind: "toolStarted", toolUseId: "w-box", tool: "task_update", summary: `Changed ${box1.key}` })
   await emit(page, {
     kind: "toolFinished",
     toolUseId: "w-box",
@@ -301,7 +301,7 @@ test("Chat home with threads, Waiting for you badge, opening a thread, Open full
       {
         kind: "tool",
         toolUseId: "w0",
-        tool: "task_change",
+        tool: "task_update",
         summary: `Changed ${t1.key}`,
         ok: true,
         items: {

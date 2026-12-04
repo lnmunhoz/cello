@@ -22,6 +22,7 @@ import { ApprovalCard, DecidedCardRow } from "./ApprovalCard.tsx"
 import { ChatMark } from "./ChatMark.tsx"
 import { ExternalApprovalCard } from "./ExternalApprovalCard.tsx"
 import { ExternalRow } from "./ExternalRow.tsx"
+import { PlainApprovalCard } from "./PlainApprovalCard.tsx"
 import { groupItems, readsSummary, type ToolItem } from "./groupItems.ts"
 import { WriteRow } from "./WriteRow.tsx"
 
@@ -200,6 +201,13 @@ export function ChatThread({
 
           {state.openCard !== null && isExternalApproval(state.openCard) ? (
             <ExternalApprovalCard
+              key={state.openCard.requestId}
+              card={state.openCard}
+              fresh={state.openCard.requestId !== initialOpenCardId}
+              onDecide={onDecide}
+            />
+          ) : state.openCard?.plain === true ? (
+            <PlainApprovalCard
               key={state.openCard.requestId}
               card={state.openCard}
               fresh={state.openCard.requestId !== initialOpenCardId}

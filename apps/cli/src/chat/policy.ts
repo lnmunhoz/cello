@@ -2,8 +2,10 @@
 // claude's own permission check leaves undecided: a deny rule ends a call first, and an allow rule in settings chat
 // can't switch off (managed policy) could skip it. Chat sets no allowedTools and marks its MCP tools `always_ask`,
 // and loads no other tools (ChatAgent checks the init message), so in practice each cello call lands here. Reads
-// run; every write shows a card, which approval mode `auto` approves at once for creates, changes and comments. Trust is keyed on the server's `source`, never on the name: only an in-process
-// server this process registered says "sdk". No `mcpServer` at all means a claude older than the floor.
+// run, by the MCP tool's kind (CEL-244); every write and destructive call shows a card, which approval mode `auto`
+// approves at once for a write but never for a destructive call. Trust is keyed on the server's `source`, never on the
+// name: only an in-process server this process registered says "sdk". No `mcpServer` at all means a claude older than
+// the floor.
 //
 // A write handler runs only what was approved: canUseTool records each approval by its tool call, and the handler
 // claims it once. That holds even if a later SDK, or an allow rule, ran a handler without asking canUseTool.
@@ -11,9 +13,8 @@
 // The MCP servers the user switched on (CEL-241) come through `mcpServers` as `dynamic` servers. A call to one runs
 // at once only when the user let that server's reads run without asking and its tool says it only reads (runsAtOnce);
 // any other shows a card, in either approval mode.
-import { type ApprovalMode, type ApprovalRequested, type BoardApproval, type ExternalApproval, READ_TOOLS, WRITE_TOOLS } from "@cello/domain/chat"
-
-export type WriteTool = (typeof WRITE_TOOLS)[number]
+import type { ApprovalMode, ApprovalRequested, BoardApproval, ExternalApproval } from "@cello/domain/chat"
+import { type CelloTool, type ToolKind, TOOLS } from "@cello/mcp/tools"
 
 /** The name claude calls a tool of the `cello` server by. */
 export const mcpName = (tool: string): string => `mcp__cello__${tool}`
@@ -21,7 +22,8 @@ export const mcpName = (tool: string): string => `mcp__cello__${tool}`
 export type Decision =
   | { readonly behavior: "allow" }
   | { readonly behavior: "deny"; readonly message: string }
-  | { readonly behavior: "card"; readonly tool: WriteTool }
+  /** A write or destructive call: its card decides. */
+  | { readonly behavior: "card"; readonly tool: CelloTool }
   /** A tool of one of the user's servers: runsAtOnce decides, from what the server says of it now. */
   | { readonly behavior: "external"; readonly server: string; readonly tool: string }
 
@@ -35,9 +37,9 @@ export const toolPolicy = (toolName: string, mcpServer: { readonly name: string;
     return { behavior: "external", server: mcpServer.name, tool: toolName.slice(`mcp__${mcpServer.name}__`.length) }
   }
   if (mcpServer?.source !== "sdk" || mcpServer.name !== "cello") return { behavior: "deny", message: "Only Cello's board tools and the MCP servers switched on in Settings are available." }
-  if (READ_TOOLS.some((tool) => mcpName(tool) === toolName)) return { behavior: "allow" }
-  const write = WRITE_TOOLS.find((tool) => mcpName(tool) === toolName)
-  return write === undefined ? { behavior: "deny", message: "That tool isn't available." } : { behavior: "card", tool: write }
+  const tool = TOOLS.find((t) => mcpName(t.name) === toolName)
+  if (tool === undefined) return { behavior: "deny", message: "That tool isn't available." }
+  return tool.kind === "read" ? { behavior: "allow" } : { behavior: "card", tool }
 }
 
 /** What an MCP server says of one of its tools (`mcpServerStatus()`), when it says anything. */
@@ -56,21 +58,20 @@ export interface ToolAnnotations {
 export const runsAtOnce = (annotations: ToolAnnotations | undefined, readsOn: boolean): boolean =>
   readsOn && annotations?.readOnly === true && annotations.destructive !== true
 
-/** The writes `auto` mode approves at once. Not an archive, which can't be undone from chat, nor any write added later. */
-const AUTO_TOOLS: ReadonlyArray<WriteTool> = ["task_create", "task_change", "task_comment"]
-
-/** Whether a write's card approves itself: in `auto` mode, only the tools listed in AUTO_TOOLS. */
-export const appliesAtOnce = (mode: ApprovalMode, tool: WriteTool): boolean => mode === "auto" && AUTO_TOOLS.includes(tool)
+/** Whether a call's card approves itself: in `auto` mode, a write; never a destructive call (an archive), which asks. */
+export const appliesAtOnce = (mode: ApprovalMode, kind: ToolKind): boolean => mode === "auto" && kind === "write"
 
 /** A write's result when its card was cancelled, closed undecided, or never approved (the panel hides those rows). */
 export { CARD_CANCELLED as CANCELLED, CARD_CLOSED as CLOSED, NOT_APPROVED } from "@cello/domain/chat"
 
-/** What was approved for one tool call: the input as approved, its command ids' base and the versions the card showed. */
+/**
+ * What was approved for one tool call: the input as approved (a task_update's items carry the versions the card
+ * showed) and its command ids' base.
+ */
 export interface Approval {
-  readonly tool: WriteTool
+  readonly tool: string
   readonly input: unknown
   readonly baseId: string
-  readonly versions: Readonly<Record<string, number>>
   /** The rows Lucas unchecked (their keys, or a new task's title): the result tells the model not to retry them. */
   readonly unchecked: ReadonlyArray<string>
   /** The turn's: Stop aborts it, so the write stops even when the SDK doesn't abort its handler. */
@@ -90,7 +91,7 @@ export const approvalBook = () => {
   const records = new Map<string, Approval & { claimed: boolean }>()
   return {
     record: (toolUseId: string, approval: Approval) => void records.set(toolUseId, { ...approval, claimed: false }),
-    claim: (tool: WriteTool, toolUseId: string | null, input: unknown): Approval | null => {
+    claim: (tool: string, toolUseId: string | null, input: unknown): Approval | null => {
       const wanted = canonical(input)
       const fits = (r: Approval & { claimed: boolean }) => !r.claimed && r.tool === tool && canonical(r.input) === wanted
       const record = toolUseId === null ? [...records.values()].find(fits) : records.get(toolUseId)

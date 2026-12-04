@@ -5,7 +5,7 @@ import { MAX_ATTACHMENT_BYTES } from "@cello/text/attachment"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
-import { LocalFiles, McpBoard } from "./McpBoard.ts"
+import { LocalFiles, McpBoard, ToolCall } from "./McpBoard.ts"
 import { TOOLS, upload } from "./tools.ts"
 
 /** A board that records what goes up and names each upload after its file. */
@@ -63,13 +63,13 @@ describe("upload", () => {
 })
 
 describe("TOOLS", () => {
-  it("has 20 tools, each with a description and a name MCP accepts", () => {
-    expect(TOOLS).toHaveLength(20)
+  it("has 28 tools, each with a description and a name MCP accepts", () => {
+    expect(TOOLS).toHaveLength(28)
     for (const tool of TOOLS) {
       expect(tool.name).toMatch(/^[a-z_]{1,64}$/)
       expect(tool.description.length).toBeGreaterThan(20)
     }
-    expect(TOOLS.filter((t) => t.kind === "destructive").map((t) => t.name)).toEqual(["task_archive", "label_archive", "doc_archive"])
+    expect(TOOLS.filter((t) => t.kind === "destructive").map((t) => t.name)).toEqual(["task_archive", "comment_delete", "label_archive", "column_delete", "doc_archive"])
   })
 })
 
@@ -82,20 +82,34 @@ const task = (n: number, title = `Task ${n}`) =>
 /** The project CEL as `context` and `task.get` answer it, with one column. */
 const names = { project: { id: "p", key: "CEL" }, statuses: [{ id: "s1", name: "Backlog", category: "backlog", deletedAt: null, hidden: false }], labels: [], milestones: [] }
 
-/** Runs tool `name` on a fake board: `rpcs` answers each RPC, TaskActions is the real one over it. */
 /** The fields of an RPC's payload the fake board reads. */
 interface Payload {
   readonly id: string
   readonly key: string
   readonly title: string
+  readonly [field: string]: unknown
 }
 
-const runTool = (name: string, input: unknown, rpcs: Record<string, (payload: Payload) => Effect.Effect<unknown, unknown>>) => {
-  const client = Layer.succeed(CelloClient)({ context: () => Effect.succeed(names), ...rpcs } as never)
-  return Effect.flatten(TOOLS.find((t) => t.name === name)!.decode(input)).pipe(
-    Effect.provide(Layer.mergeAll(TaskActions.layer, Layer.succeed(McpBoard)(board([]))).pipe(Layer.provideMerge(client))),
-  )
+type Rpcs = Record<string, (payload: Payload) => Effect.Effect<unknown, unknown>>
+
+/** Where a call runs: the board's fields (Cello chat's workspace, its caps), and chat's tool call. */
+interface Where {
+  readonly board?: Partial<McpBoard["Service"]>
+  readonly call?: { readonly baseId: string; readonly signal: AbortSignal | undefined }
 }
+
+/** Runs tool `name` on a fake board: `rpcs` answers each RPC, TaskActions is the real one over it. */
+const runTool = (name: string, input: unknown, rpcs: Rpcs, where: Where = {}) => {
+  const client = Layer.succeed(CelloClient)({ context: () => Effect.succeed(names), ...rpcs } as never)
+  const run = Effect.flatten(TOOLS.find((t) => t.name === name)!.decode(input)).pipe(
+    Effect.provide(Layer.mergeAll(TaskActions.layer, Layer.succeed(McpBoard)({ ...board([]), ...where.board })).pipe(Layer.provideMerge(client))),
+  )
+  return where.call === undefined ? run : Effect.provideService(run, ToolCall, where.call)
+}
+
+/** An RPC that records each payload it gets, then answers `answer`. */
+const recording = (sent: Payload[], answer: (payload: Payload) => object = () => ({ result: {}, seq: 1 })) => (payload: Payload) =>
+  Effect.sync(() => (sent.push(payload), answer(payload)))
 
 /** An RPC that answers the first `n` calls, then loses the connection. */
 const answersThenDrops = (n: number, answer: (payload: Payload, call: number) => object) => {
@@ -132,13 +146,15 @@ describe("a batch whose connection drops part-way", () => {
       expect(archived.data).toMatchObject({ done: [{ key: "CEL-1" }], failed: { key: "CEL-2" }, notRun: [] })
     }))
 
-  it.effect("task_comment whose answer is lost says it may have gone in, rather than that the board can't be reached", () =>
+  it.effect("task_comment whose answer is lost says it may have gone in, rather than that the board can't be reached, and keeps the id it sent", () =>
     Effect.gen(function* () {
-      const failure = yield* Effect.flip(runTool("task_comment", { key: "CEL-1", body: "Done" }, {
+      const reply = yield* runTool("task_comment", { key: "CEL-1", body: "Done" }, {
         "task.get": () => Effect.succeed({ ...names, task: task(1) }),
         "comment.add": () => Effect.fail(lost),
-      }))
-      expect(failure).toMatchObject({ _tag: "CliFailure", message: "CEL-1 may or may not have changed. Read it with task_get before trying again." })
+      }, { call: { baseId: "chat:s:tu1", signal: undefined } })
+      expect(reply.isError).toBe(true)
+      expect(reply.data).toMatchObject({ done: [], failed: { key: "CEL-1", message: "CEL-1 may or may not have changed. Read it with task_get before trying again." } })
+      expect(reply.batch?.commandIds).toEqual(["chat:s:tu1:0:comment"])
     }))
 })
 
@@ -165,5 +181,140 @@ describe("doc_publish", () => {
       expect(reply.isError).toBeUndefined()
       expect(reply.text).toContain("http://127.0.0.1:4747/CEL/pages/audit")
       expect(reply.data).toMatchObject({ link: expect.stringMatching(/^cello:\/\//) })
+    }))
+})
+
+describe("task_comment", () => {
+  it.effect("stopped before it ran says so and sends nothing: no ok, no Commented on", () =>
+    Effect.gen(function* () {
+      const sent: Payload[] = []
+      const stop = new AbortController()
+      stop.abort()
+      const reply = yield* runTool("task_comment", { key: "CEL-1", body: "Done" }, {
+        "task.get": () => Effect.succeed({ ...names, task: task(1) }),
+        "comment.add": recording(sent),
+      }, { call: { baseId: "chat:s:tu1", signal: stop.signal } })
+      expect(sent).toEqual([])
+      expect(reply.isError).toBe(true)
+      expect(reply.batch).toMatchObject({ ok: false, items: { done: [], failed: null, notRun: ["CEL-1"] } })
+    }))
+})
+
+describe("refused before anything is read (Cello chat asks before its card)", () => {
+  const refusal = (name: string, input: unknown) => TOOLS.find((t) => t.name === name)!.refusal(input)
+
+  it("task_comment with nothing to say, project_save with nothing to change, a task_update item with no change", () => {
+    expect(refusal("task_comment", { key: "CEL-1", body: "  " })).toBe("Say something: give body, files, or both.")
+    expect(refusal("task_comment", { key: "CEL-1", body: "Hi" })).toBeNull()
+    expect(refusal("project_save", {})).toBe("Give name to make a project, or project to change one.")
+    expect(refusal("project_save", { project: "CEL" })).toBe("Say what to change: name, color, description, or several.")
+    expect(refusal("project_save", { project: "CEL", key: "X" })).toBe("key and workspace are a new project's: leave project out to make one.")
+    expect(refusal("project_save", { project: "CEL", color: "#000000" })).toBeNull()
+    expect(refusal("task_update", { items: [{ key: "CEL-1", title: "x" }, { key: "CEL-2", version: 3 }] })).toBe("Each item changes something besides its key.")
+    expect(refusal("task_update", { items: [{ key: "CEL-1", title: "x" }] })).toBeNull()
+  })
+
+  it.effect("the run refuses the same, before any RPC", () =>
+    Effect.gen(function* () {
+      expect(yield* Effect.flip(runTool("project_save", { project: "CEL" }, {}))).toMatchObject({ message: "Say what to change: name, color, description, or several." })
+      expect(yield* Effect.flip(runTool("task_comment", { key: "CEL-1" }, {}))).toMatchObject({ message: "Say something: give body, files, or both." })
+    }))
+})
+
+describe("a write that isn't a task batch, from Cello chat", () => {
+  const milestones = { project: names.project, milestones: [] }
+
+  it.effect("takes its command id from the tool call, so a replay writes nothing twice", () =>
+    Effect.gen(function* () {
+      const sent: Payload[] = []
+      yield* runTool("milestone_save", { project: "CEL", name: "Beta" }, {
+        "milestone.list": () => Effect.succeed(milestones),
+        "milestone.create": recording(sent, () => ({ result: { id: "m1", name: "Beta", state: "open", targetDate: null, goal: "" }, seq: 1 })),
+      }, { call: { baseId: "chat:s:tu1", signal: undefined } })
+      expect(sent.map((p) => p["commandId"])).toEqual(["chat:s:tu1:milestone.create"])
+    }))
+
+  it.effect("stopped after its reads, writes nothing and says so", () =>
+    Effect.gen(function* () {
+      const sent: Payload[] = []
+      const stop = new AbortController()
+      const failure = yield* Effect.flip(runTool("milestone_save", { project: "CEL", name: "Beta" }, {
+        "milestone.list": () => Effect.sync(() => (stop.abort(), milestones)),
+        "milestone.create": recording(sent),
+      }, { call: { baseId: "chat:s:tu1", signal: stop.signal } }))
+      expect(sent).toEqual([])
+      expect(failure).toMatchObject({ message: "Stopped before it ran: nothing was changed." })
+    }))
+})
+
+describe("project_save", () => {
+  it.effect("a new project whose description fails says it was made, so it isn't made twice", () =>
+    Effect.gen(function* () {
+      const failure = yield* Effect.flip(runTool("project_save", { name: "Docs", description: "All the docs" }, {
+        "snapshot.get": () => Effect.succeed({ workspaces: [{ id: "w1", name: "Personal" }] }),
+        "project.create": () => Effect.succeed({ result: { id: "p2", key: "DOCS", name: "Docs" }, seq: 1 }),
+        "project.update": () => Effect.fail(lost),
+      }))
+      expect(failure).toMatchObject({
+        message: "Created project DOCS · Docs, but setting its description failed: Can't reach the Cello server. Don't create it again: edit DOCS to set it.",
+      })
+    }))
+})
+
+describe("Cello chat's workspace and caps", () => {
+  const snapshot = { projects: [{ key: "CEL", archivedAt: null }, { key: "OLD", archivedAt: 5 }], statuses: [] }
+
+  it.effect("with no project, a call lists the workspace's live projects, and cello_search searches the workspace", () =>
+    Effect.gen(function* () {
+      const asked: Payload[] = []
+      const failure = yield* Effect.flip(runTool("task_list", {}, { "snapshot.get": recording(asked, () => snapshot) }, { board: { workspaceId: "w2" } }))
+      expect(failure).toMatchObject({ message: "No project here: pass project, one of CEL." })
+      expect(asked).toEqual([{ scope: { workspaceId: "w2" } }])
+      const searched: Payload[] = []
+      yield* runTool("cello_search", { query: "dark" }, { "search.query": recording(searched, () => ({ query: "dark", terms: [], key: null, jump: null, groups: [] })) }, {
+        board: { workspaceId: "w2" },
+      })
+      expect(searched).toEqual([{ query: "dark", limit: 5, workspaceId: "w2" }])
+      // Over MCP, with neither: which project to search.
+      expect(yield* Effect.flip(runTool("cello_search", { query: "dark" }, { "snapshot.get": () => Effect.succeed(snapshot) }))).toMatchObject({
+        message: "No project here: pass project, one of CEL.",
+      })
+    }))
+
+  it.effect("column_save on All projects makes the column in chat's workspace", () =>
+    Effect.gen(function* () {
+      const sent: Payload[] = []
+      const column = { id: "s9", name: "QA", category: "active", deletedAt: null, hidden: false }
+      yield* runTool("column_save", { name: "QA", color: "#000000" }, {
+        "snapshot.get": () => Effect.succeed({ statuses: names.statuses }),
+        "status.create": recording(sent, () => ({ result: column, seq: 1 })),
+      }, { board: { workspaceId: "w2" } })
+      expect(sent).toMatchObject([{ workspaceId: "w2", name: "QA" }])
+    }))
+
+  it.effect("task_list lists 25 at most unless asked; task_get and doc_get cut long text and say so", () =>
+    Effect.gen(function* () {
+      const caps = { tasks: 25, description: 10, comment: 5, doc: 8 }
+      const tasks = Array.from({ length: 30 }, (_, i) => task(i + 1))
+      const list = { "task.list": () => Effect.succeed({ ...names, tasks }) }
+      expect((yield* runTool("task_list", { project: "CEL" }, list, { board: { readCaps: caps } })).data).toMatchObject({ total: 30, truncated: true })
+      expect((yield* runTool("task_list", { project: "CEL", limit: 30 }, list, { board: { readCaps: caps } })).data).toMatchObject({ truncated: false })
+      expect((yield* runTool("task_list", { project: "CEL" }, list)).data).toMatchObject({ truncated: false })
+      const detail = { ...names, actors: [], documents: [], history: [], task: { ...task(1), description: "a".repeat(30) }, comments: [{ id: "c1", actorId: "a", body: "hello world", createdAt: 1, deletedAt: null, reactions: [] }] }
+      const got = yield* runTool("task_get", { key: "CEL-1" }, { "task.get": () => Effect.succeed(detail) }, { board: { readCaps: caps } })
+      expect(got.data).toMatchObject({ truncated: true, task: { description: `${"a".repeat(10)}…` }, comments: [{ body: "hello…" }] })
+      expect(got.text).toContain("Cut short here")
+      const doc = { id: "d1", slug: "audit", kind: "page", title: "Audit", body: "# Audit and more", version: 1 }
+      const read = yield* runTool("doc_get", { project: "CEL", slug: "audit" }, {
+        "label.list": () => Effect.succeed({ project: names.project, labels: [] }),
+        "document.get": () => Effect.succeed(doc),
+      }, { board: { readCaps: caps } })
+      expect(read.data).toMatchObject({ truncated: true, body: "# Audit …" })
+      // Over MCP, all of it.
+      const whole = yield* runTool("doc_get", { project: "CEL", slug: "audit" }, {
+        "label.list": () => Effect.succeed({ project: names.project, labels: [] }),
+        "document.get": () => Effect.succeed(doc),
+      })
+      expect(whole.text).toBe("# Audit and more")
     }))
 })

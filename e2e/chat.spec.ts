@@ -563,7 +563,7 @@ test("approval card: bulk move, keyboard Space toggle, Enter never approves, unc
     messageId: "m2",
     text: "Four haven't changed since Nov 14 and none has a due date or milestone.",
   })
-  await emit(page, { kind: "toolStarted", toolUseId: "w-move", tool: "task_change", summary: "Changing 4 tasks" })
+  await emit(page, { kind: "toolStarted", toolUseId: "w-move", tool: "task_update", summary: "Changing 4 tasks" })
   await emit(page, {
     kind: "approvalRequested",
     requestId: "req-move",
@@ -815,7 +815,7 @@ test("approval card: reload survival, cancel, queued card plain-text security, e
 
   // Partly failed batch row: done + failed reason + notRun with live links.
   await emit(page, { kind: "userMessage", id: "u3", text: "Make all three high priority" })
-  await emit(page, { kind: "toolStarted", toolUseId: "tu-batch", tool: "task_change", summary: "Changing 3 tasks" })
+  await emit(page, { kind: "toolStarted", toolUseId: "tu-batch", tool: "task_update", summary: "Changing 3 tasks" })
   await emit(page, {
     kind: "approvalRequested",
     requestId: "req-batch",
@@ -913,7 +913,7 @@ test("approval mode: the Ask/Auto switch and Shift+Tab, an auto write applies wi
   expect((await sentCommands(page)).filter((c) => c.kind === "setApprovalMode")).toEqual([{ kind: "setApprovalMode", mode: "auto" }])
   await emit(page, { kind: "approvalModeChanged", mode: "auto" })
   await expect(modeSwitch).toHaveAttribute("data-chat-approval-mode", "auto")
-  await expect(modeSwitch).toHaveAccessibleDescription(/Auto: changes apply without asking; archive still asks/)
+  await expect(modeSwitch).toHaveAccessibleDescription(/Auto: changes apply without asking; archiving or deleting still asks/)
   await panel.getByRole("textbox", { name: "Message Cello chat" }).focus()
   await page.keyboard.press("Shift+Tab")
   await expect(panel.getByRole("textbox", { name: "Message Cello chat" })).toBeFocused()
@@ -923,7 +923,7 @@ test("approval mode: the Ask/Auto switch and Shift+Tab, an auto write applies wi
 
   await caption(page, "In Auto, a move applies at once: one line marked Applied automatically, then its rows, no card")
   await emit(page, { kind: "userMessage", id: "u1", text: "Move the autocomplete bug to In Progress" })
-  await emit(page, { kind: "toolStarted", toolUseId: "w-auto", tool: "task_change", summary: "Changing 1 task" })
+  await emit(page, { kind: "toolStarted", toolUseId: "w-auto", tool: "task_update", summary: "Changing 1 task" })
   await emit(page, {
     kind: "approvalRequested",
     requestId: "req-auto",
@@ -967,6 +967,87 @@ test("approval mode: the Ask/Auto switch and Shift+Tab, an auto write applies wi
   await expect(panel.locator("[data-chat-card-auto]")).toHaveCount(1)
   await page.mouse.move(0, 0)
   await snapPair(page, "approval-auto")
+})
+
+test("plain card: a write with no card of its own (milestone_save) says what it does and a line per field in words in Ask, and runs at once in Auto (CEL-244)", async ({
+  page,
+  cello,
+}) => {
+  const key = uniqueKey("PLAN")
+  await seedProject(cello, "Dictionary", key)
+  await installFakeChat(page, {
+    ...initialChatState,
+    status: { status: "ready", detail: null, claude: { path: "/Users/me/.local/bin/claude", version: "2.1.333" } },
+    sessionId: SESSION_1,
+    threads: [{ sessionId: SESSION_1, title: "Plan the beta", updatedAt: Date.now() - 60_000 }],
+  })
+  await page.goto(`/${key}/issues`)
+  await page.keyboard.press(modE)
+  const panel = chatPanel(page)
+  await expect(panel).toBeVisible()
+
+  await caption(page, "In Ask, a milestone save shows a plain card: what it does, a line per field in words, Approve or Deny")
+  await emit(page, { kind: "userMessage", id: "u1", text: "Make a Beta milestone for Jan 15" })
+  await emit(page, { kind: "toolStarted", toolUseId: "w-ms", tool: "milestone_save", summary: "Saving milestone Beta" })
+  await emit(page, {
+    kind: "approvalRequested",
+    requestId: "req-ms",
+    toolUseId: "w-ms",
+    title: "Create milestone Beta",
+    verb: "Approve",
+    plain: true,
+    rows: [
+      {
+        index: 0,
+        key: null,
+        title: "Create milestone Beta",
+        changes: [
+          { field: "Goal", from: null, to: "Ship it", body: "Ship it\nto [testers](https://beta.example)", links: ["https://beta.example"] },
+          { field: "Due", from: null, to: "Jan 15, 2027" },
+        ],
+      },
+    ],
+  })
+  const card = panel.locator('[data-chat-approval-card="req-ms"]')
+  await expect(card).toBeVisible()
+  await expect(card).toContainText("Create milestone Beta")
+  await expect(card.locator("[data-chat-plain-fields]")).toContainText("Goal:Ship it")
+  await expect(card.locator("[data-chat-plain-fields]")).toContainText("Due:Jan 15, 2027")
+  await expect(card.locator("[data-chat-change-body]")).toContainText("to [testers](https://beta.example)")
+  await expect(card.locator("[data-chat-change-links]")).toContainText("beta.example")
+  await expect(card.getByRole("checkbox")).toHaveCount(0)
+  await expect(card.getByRole("button", { name: "Deny" })).toBeEnabled()
+  await page.mouse.move(0, 0)
+  await snapPair(page, "plain-card")
+
+  await card.getByRole("button", { name: "Approve" }).click()
+  expect(await sentCommands(page)).toContainEqual({ kind: "decide", requestId: "req-ms", allow: true })
+  await emit(page, { kind: "approvalResolved", requestId: "req-ms", outcome: "approved", kept: 1 })
+  await emit(page, { kind: "toolFinished", toolUseId: "w-ms", ok: true, summary: "Created milestone Beta", commandIds: [], committed: [], items: null })
+  await expect(card).toHaveCount(0)
+  await expect(panel.locator('[data-chat-card-outcome="approved"]').last()).toContainText("Create milestone Beta")
+
+  await caption(page, "In Auto, the same write runs at once: one line marked Applied automatically, no card")
+  await emit(page, { kind: "approvalModeChanged", mode: "auto" })
+  await emit(page, { kind: "toolStarted", toolUseId: "w-ms2", tool: "milestone_save", summary: "Saving milestone Launch" })
+  await emit(page, {
+    kind: "approvalRequested",
+    requestId: "req-ms2",
+    toolUseId: "w-ms2",
+    title: "Create milestone Launch",
+    verb: "Approve",
+    plain: true,
+    auto: true,
+    rows: [{ index: 0, key: null, title: "Create milestone Launch", changes: [{ field: "Due", from: null, to: "Feb 1, 2027" }] }],
+  })
+  await emit(page, { kind: "approvalResolved", requestId: "req-ms2", outcome: "approved", kept: 1 })
+  await emit(page, { kind: "toolFinished", toolUseId: "w-ms2", ok: true, summary: "Created milestone Launch", commandIds: [], committed: [], items: null })
+  await emit(page, { kind: "turnEnded", reason: "done" })
+  await expect(panel.locator("[data-chat-approval-card]")).toHaveCount(0)
+  await expect(panel.locator("[data-chat-card-auto]")).toContainText("Create milestone Launch")
+  await expect(panel.locator("[data-chat-card-auto]")).toContainText("Applied automatically")
+  await page.mouse.move(0, 0)
+  await snapPair(page, "plain-auto")
 })
 
 test("model picker: Sonnet · Low by default, a Model group with hints and an Effort group, picks go to the host, on the panel and Chat home", async ({

@@ -189,6 +189,12 @@ SPEC plans one MCP server on `effect/ai`, served at `/mcp` with schemas from the
 shapes, so chat's tools use zod, and only `apps/cli/src/chat/tools.ts` imports it. Handlers decode, call one `TaskActions` method and
 map errors. When `/mcp` exists, chat connects to it and these definitions go.
 
+**Updated CEL-244:** chat no longer has tools of its own, and nothing imports zod. It serves the MCP tools themselves
+(`packages/mcp/src/tools.ts`, the ones `cello mcp` serves) in-process, on its own MCP server built from the SDK's `Server`
+(`ClaudeQuery.ts`), with each tool's JSON Schema from its Effect schema (`chatTools.ts`). A write still goes through a card first,
+picked by the tool's kind. Chat gives the tools what only it has: its workspace, read caps, and a `ToolCall` whose id makes every
+write's command ids and whose signal stops it.
+
 ## Not proven here
 
 - claude.ai connectors with a claude.ai login (none on this Mac). The setting stays, and the smoke test checks the server list.

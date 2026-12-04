@@ -8,7 +8,7 @@ import { Button } from "@cello/ui"
 import { PlugIcon } from "lucide-react"
 import { useState } from "react"
 import { externalInputView } from "./approval.ts"
-import { CardFrame, useCardAnswer } from "./CardFrame.tsx"
+import { CardActions, CardFrame, useCardAnswer } from "./CardFrame.tsx"
 
 /** What the tool says of itself, as the card's line under its title. */
 const MARKED: Readonly<Record<ExternalApproval["annotation"], string>> = {
@@ -52,14 +52,13 @@ export function ExternalApprovalCard({
       icon={<PlugIcon aria-hidden className="mt-0.5 size-3.5 shrink-0 text-accent" />}
       subtitle={`${MARKED[card.annotation]} · nothing runs until you choose`}
       actions={
-        <>
-          <Button variant="secondary" size="md" disabled={answer.submitted} onClick={() => answer.decide({ kind: "decide", requestId: card.requestId, allow: false })}>
-            Deny
-          </Button>
-          <Button variant="primary" size="md" disabled={answer.submitted || !runnable} onClick={run}>
-            {sure ? "Run without seeing all of it" : `Run ${card.tool}`}
-          </Button>
-        </>
+        <CardActions
+          answer={answer}
+          requestId={card.requestId}
+          approveLabel={sure ? "Run without seeing all of it" : `Run ${card.tool}`}
+          approveDisabled={!runnable}
+          onApprove={run}
+        />
       }
     >
       <div className="px-3 py-2.5">

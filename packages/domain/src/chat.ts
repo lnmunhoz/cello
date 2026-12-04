@@ -22,7 +22,7 @@ export const MAX_MESSAGE = 8_000
 /** A thread title's longest text. */
 export const MAX_TITLE = 60
 
-/** `ask`: every write shows a card. `auto`: creates, changes and comments run at once; an archive still asks. */
+/** `ask`: every write shows a card. `auto`: a tool of kind write runs at once; a destructive one (an archive, a delete) still asks. */
 export const ApprovalMode = Schema.Literals(["ask", "auto"])
 export type ApprovalMode = typeof ApprovalMode.Type
 
@@ -145,10 +145,26 @@ export type ChatCommand = typeof ChatCommand.Type
 export const ChatStatus = Schema.Literals(["off", "not-found", "cannot-start", "signed-out", "outdated", "ready", "stopped"])
 export type ChatStatus = typeof ChatStatus.Type
 
-/** The agent's tools that only read; the panel folds their rows into one line. */
-export const READ_TOOLS = ["task_list", "task_get", "search", "activity_list", "doc_get"] as const
-/** The agent's tools that write; each call shows an approval card first, and its row lists what it did. */
-export const WRITE_TOOLS = ["task_create", "task_change", "task_comment", "task_archive"] as const
+/**
+ * The agent's tools that only read (the MCP tools of kind read, CEL-244); the panel folds their rows into one line.
+ * Every other Cello tool writes: its row lists what it did. LEGACY_READ_TOOLS: reads before CEL-244, in old threads.
+ */
+export const READ_TOOLS = [
+  "cello_context",
+  "cello_search",
+  "cello_related",
+  "task_list",
+  "task_get",
+  "label_list",
+  "milestone_list",
+  "doc_list",
+  "doc_get",
+  "activity_list",
+] as const
+export const LEGACY_READ_TOOLS = ["search"] as const
+
+/** Whether a Cello tool only reads, by its name, old threads' names too. */
+export const isReadTool = (tool: string): boolean => (READ_TOOLS as ReadonlyArray<string>).includes(tool) || (LEGACY_READ_TOOLS as ReadonlyArray<string>).includes(tool)
 
 /** A write's result when its card was cancelled: the agent reads it, and the panel hides the row (the card's line shows it). */
 export const CARD_CANCELLED = "Cancelled by Lucas; ask how to narrow it."
@@ -220,7 +236,9 @@ export type ChatItem = typeof ChatItem.Type
  * `to` as its first line, `body` as the whole text (shown in full: it's what gets written) and `links`, every link
  * and image address in it, listed so a planted one can't hide; a description's `from` is the current one, cut.
  * `decide` answers with the `index`es left checked. `auto`: approval mode `auto` applied it with every row, no
- * decision asked; its `approvalResolved` follows at once, and the tool row shows how it went.
+ * decision asked; its `approvalResolved` follows at once, and the tool row shows how it went. `plain`: a write that
+ * isn't a task's (a milestone, label, page, column...): one row whose changes are the fields it sets, nothing to
+ * uncheck (CEL-244); a page from before reads it as a card with one row.
  */
 export const BoardApproval = Schema.Struct({
   kind: Schema.Literal("approvalRequested"),
@@ -229,6 +247,7 @@ export const BoardApproval = Schema.Struct({
   title: Schema.String,
   verb: Schema.String,
   auto: Schema.optionalKey(Schema.Boolean),
+  plain: Schema.optionalKey(Schema.Boolean),
   rows: Schema.Array(Schema.Struct({
     index: Schema.Number,
     key: Schema.NullOr(Schema.String),

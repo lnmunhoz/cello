@@ -52,11 +52,11 @@ const NEXT_PATCH = (({ major, minor, patch }) => `${major}.${minor}.${patch + 1}
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
 
 describe("cello mcp", () => {
-  it.live("lists the 20 tools with read, write and destructive hints", () =>
+  it.live("lists the 28 tools with read, write and destructive hints", () =>
     Effect.gen(function* () {
       const { client } = yield* setup()
       const { tools } = yield* client.listTools()
-      expect(tools.map((t) => t.name).sort()).toHaveLength(20)
+      expect(tools.map((t) => t.name).sort()).toHaveLength(28)
       const hints = Object.fromEntries(tools.map((t) => [t.name, [t.annotations?.readOnlyHint, t.annotations?.destructiveHint]]))
       expect(hints["task_get"]).toEqual([true, false])
       expect(hints["task_create"]).toEqual([false, false])
@@ -230,5 +230,62 @@ describe("cello mcp", () => {
       expect(got.text).toContain("All good.")
       expect(got.text).not.toContain("](shot.png)")
       expect((yield* ok("doc_archive", { slug })).text).toContain("cello://")
+    }).pipe(Effect.scoped))
+
+  it.live("columns: save (make, then change), and delete: one with tasks needs moveTo (CEL-244)", () =>
+    Effect.gen(function* () {
+      const { ok, call } = yield* setup()
+      expect((yield* ok("column_save", { name: "Review", after: "In Progress" })).text).toBe("Created column Review · Active")
+      expect((yield* ok("column_save", { name: "review", hidden: true, rename: "QA" })).text).toBe("Updated column QA · Active · hidden")
+      expect((yield* ok("cello_context")).text).toMatch(/hidden: .*QA/)
+      expect((yield* call("column_delete", { name: "Backlog" }))).toEqual({
+        text: "Backlog has tasks: moveTo names the column they go to. Nothing was changed.",
+        data: undefined,
+        isError: true,
+      })
+      expect((yield* ok("column_delete", { name: "Backlog", moveTo: "QA" })).text).toBe("Deleted column Backlog; its tasks are in QA now.")
+      expect((yield* call("column_save", { name: "Later", category: "someday" })).isError).toBe(true)
+    }).pipe(Effect.scoped))
+
+  it.live("projects and workspaces: project_save makes one without project, changes the one named with it; workspace_save (CEL-244)", () =>
+    Effect.gen(function* () {
+      const { ok, call } = yield* setup()
+      expect((yield* ok("workspace_save", { name: "Side" })).text).toBe("Created workspace Side")
+      expect((yield* call("workspace_save", { name: "side" })).text).toBe(`There's already a workspace named "Side".`)
+      expect((yield* ok("project_save", { name: "Garden", key: "GDN", workspace: "Side" })).text).toBe("Created project GDN · Garden (tasks GDN-1, GDN-2, …)")
+      expect((yield* ok("project_save", { project: "GDN", description: "Veg", name: "Gardening" })).text).toBe("Updated project GDN · Gardening")
+      expect((yield* call("project_save", { project: "GDN", key: "GRD" })).text).toBe("key and workspace are a new project's: leave project out to make one.")
+      expect((yield* call("project_save", {})).text).toBe("Give name to make a project, or project to change one.")
+    }).pipe(Effect.scoped))
+
+  it.live("comments: comment_update and comment_delete, your own only (CEL-244)", () =>
+    Effect.gen(function* () {
+      const { ok, call, human } = yield* setup()
+      yield* ok("task_comment", { key: "CEL-1", body: "Draft" })
+      expect((yield* ok("comment_update", { key: "CEL-1", comment: "last", body: "Final" })).text.split("\n")[0]).toBe(`Edited your comment on CEL-1: "Final"`)
+      const detail = yield* human["task.get"]({ key: "CEL-1" })
+      yield* human["comment.add"]({ commandId: newCommandId(), taskId: detail.task.id, body: "Lucas here" })
+      const lucas = (yield* human["task.get"]({ key: "CEL-1" })).comments.at(-1)!.id
+      expect((yield* call("comment_delete", { key: "CEL-1", comment: lucas })).text).toBe("That comment is Lucas's: you can edit or delete only your own.")
+      expect((yield* ok("comment_delete", { key: "CEL-1", comment: "last" })).text.split("\n")[0]).toBe(`Deleted your comment on CEL-1: "Final"`)
+      expect((yield* human["task.get"]({ key: "CEL-1" })).comments.map((c) => c.body)).toEqual(["Lucas here"])
+    }).pipe(Effect.scoped))
+
+  it.live("task_unarchive brings back what task_archive took; activity_list and doc_list's versions (CEL-244)", () =>
+    Effect.gen(function* () {
+      const { ok } = yield* setup()
+      yield* ok("task_archive", { keys: ["CEL-1"] })
+      const restored = yield* ok("task_unarchive", { keys: ["CEL-1"] })
+      expect(restored.text).toContain("Restored CEL-1")
+      expect(restored.data.done[0].link).toMatch(/^cello:\/\//)
+      const activity = yield* ok("activity_list", { limit: 1 })
+      expect(activity.text).toMatch(/CEL-1/)
+      expect(activity.text.split("\n").at(-1)).toMatch(/^More: activity_list with before \d+$/)
+      expect(activity.data.links["CEL-1"]).toMatch(/^cello:\/\//)
+      yield* ok("doc_publish", { body: "# Plan\n\nOne.", slug: "plan" })
+      yield* ok("doc_publish", { body: "# Plan v2\n\nTwo.", slug: "plan" })
+      const history = yield* ok("doc_list", { slug: "plan" })
+      expect(history.text.split("\n").map((l) => l.split("  ")[0])).toEqual(["v2", "v1"])
+      expect(history.data.versions).toHaveLength(2)
     }).pipe(Effect.scoped))
 })

@@ -20,7 +20,7 @@ export const APPROVAL_MODES: Readonly<
   Record<ApprovalMode, { readonly label: string; readonly hint: string; readonly next: ApprovalMode }>
 > = {
   ask: { label: "Ask", hint: "Ask: approve each change", next: "auto" },
-  auto: { label: "Auto", hint: "Auto: changes apply without asking; archive still asks", next: "ask" },
+  auto: { label: "Auto", hint: "Auto: changes apply without asking; archiving or deleting still asks", next: "ask" },
 }
 
 /**

@@ -1,4 +1,4 @@
-// The board's MCP endpoint (CEL-239): the same 20 tools as `cello mcp`, over Streamable HTTP at /mcp, for a client
+// The board's MCP endpoint (CEL-239): the same 28 tools as `cello mcp`, over Streamable HTTP at /mcp, for a client
 // that can't start `cello` itself (mcpproxy on the box). The board's global middleware guards it like every route
 // (AllowedOrigins, then the token: server.ts' access). Each call runs as the MCP client that made it, by the name
 // it gave at initialize, over an in-process RPC client: the same handlers and caller middleware as the CLI's calls.
