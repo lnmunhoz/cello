@@ -8,7 +8,7 @@ import { StatusIcon } from "../components/StatusIcon.tsx"
 import { formatDue } from "../lib/format.ts"
 import { CommentCount } from "../task/CommentCount.tsx"
 import { ProvenanceLine } from "../task/Provenance.tsx"
-import { useCardMilestone } from "./cardMilestone.ts"
+import { useCardCreator, useCardLabels, useCardMilestone, useCardParent } from "./cardMilestone.ts"
 
 /**
  * A card's look: the board's card, the copy an agent's waiting move leaves in its old slot, and the chat's docked
@@ -24,8 +24,11 @@ export const CARD = "group flex flex-col gap-1.5 rounded-lg border border-line b
  */
 export function CardBody({ task, board, titleLink }: { task: Task; board: BoardState; titleLink?: (title: string) => ReactNode }) {
   const status = board.statuses[task.statusId]
-  const parent = task.parentId ? board.tasks[task.parentId] : undefined
+  const parentShown = useCardParent()
+  const parent = parentShown && task.parentId ? board.tasks[task.parentId] : undefined
   const milestoneShown = useCardMilestone()
+  const labelsShown = useCardLabels()
+  const creatorShown = useCardCreator()
   return (
     <>
       <span className="flex min-w-0 items-center gap-1 text-xs text-muted">
@@ -51,9 +54,9 @@ export function CardBody({ task, board, titleLink }: { task: Task; board: BoardS
           {titleLink ? titleLink(task.title) : task.title}
         </span>
       </span>
-      <CardChips task={task} board={board} milestone={milestoneShown} />
+      <CardChips task={task} board={board} milestone={milestoneShown} labels={labelsShown} />
       <span className="flex min-w-0 items-center justify-between gap-2">
-        <ProvenanceLine task={task} board={board} />
+        {creatorShown ? <ProvenanceLine task={task} board={board} /> : <span />}
         <CommentCount task={task} />
       </span>
     </>
@@ -64,8 +67,8 @@ export function CardBody({ task, board, titleLink }: { task: Task; board: BoardS
  * The card's chips, a row only when there is one: priority, due date, labels and its milestone (unless
  * `milestone` is false: Display hides it on cards).
  */
-export function CardChips({ task, board, milestone: showMilestone = true }: { task: Task; board: BoardState; milestone?: boolean }) {
-  const labels = task.labelIds.map((id) => board.labels[id]).filter((l) => l !== undefined && l.archivedAt === null)
+export function CardChips({ task, board, milestone: showMilestone = true, labels: showLabels = true }: { task: Task; board: BoardState; milestone?: boolean; labels?: boolean }) {
+  const labels = !showLabels ? [] : task.labelIds.map((id) => board.labels[id]).filter((l) => l !== undefined && l.archivedAt === null)
   const milestone = showMilestone && task.milestoneId ? board.milestones[task.milestoneId] : undefined
   if (task.priority === 0 && task.dueDate === null && labels.length === 0 && milestone === undefined) return null
   return (

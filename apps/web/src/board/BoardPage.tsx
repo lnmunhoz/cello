@@ -103,13 +103,13 @@ function Board({
   const [kindTips] = useState(() => createTooltipController<string>())
   const move = useAtomSet(commands.moveTask)
   const setMilestone = useAtomSet(commands.setTaskMilestone)
-  const grouping = groupingOf(useSearch({ from: "/$projectKey" }))
+  const grouping = groupingOf(useSearch({ from: "/$projectKey" }), "board")
   const navigate = useNavigate()
   const placement = useTaskPlacement(openNumber !== undefined)
   const visual = useCursorVisual()
   useAgentCursors(project.id)
-  const unfoldedHidden = columns.hidden.filter((s) => unfolded.includes(s.id))
-  const shown: Status[] = [...columns.visible, ...unfoldedHidden]
+  // Unfolded hidden columns stand in their place in the board's order, so an unfolded Backlog shows where it was put.
+  const shown: Status[] = liveStatuses.filter((s) => !s.hidden || unfolded.includes(s.id))
   const droppable = shown.filter((s) => !isOptimisticStatus(s.id))
   const folded = columns.hidden.filter((s) => !unfolded.includes(s.id))
   const deletingStatus = deletingId ? (liveStatuses.find((s) => s.id === deletingId) ?? null) : null
@@ -185,6 +185,7 @@ function Board({
           onRequestDelete={(s) => setDeletingId(s.id)}
           onAnnounce={setAnnouncement}
           onHiddenChanged={(id) => clearUnfolded(id)}
+          unfolded={unfolded}
         />
         {composing === key && !optimistic ? (
           <div className="px-2 pb-1.5">
@@ -270,9 +271,8 @@ function Board({
                   </SwimlaneSection>
                 ))
                 : [
-                  ...columns.visible.map((status) => column(status, WHOLE_BOARD)),
+                  ...shown.map((status) => column(status, WHOLE_BOARD)),
                   <AddColumnSlot key="add-column" workspaceId={workspaceId} liveStatuses={liveStatuses} />,
-                  ...unfoldedHidden.map((status) => column(status, WHOLE_BOARD)),
                 ]),
             ]}
           </Kanban>

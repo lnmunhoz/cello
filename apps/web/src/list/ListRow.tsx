@@ -10,6 +10,7 @@ import { StatusIcon } from "../components/StatusIcon.tsx"
 import { formatDue } from "../lib/format.ts"
 import { CommentCount } from "../task/CommentCount.tsx"
 import { RowCreated } from "../task/Provenance.tsx"
+import { useCardCreator, useCardLabels, useCardParent } from "../board/cardMilestone.ts"
 
 const MAX_LABELS = 3
 
@@ -123,8 +124,9 @@ function RowBody({
   trailing: ReactNode
 }) {
   const status = board.statuses[task.statusId]
-  const parent = parentOf(board, task)
-  const labels = labelsOf(board, task)
+  const parent = useCardParent() ? parentOf(board, task) : undefined
+  const labels = useCardLabels() ? labelsOf(board, task) : []
+  const creatorShown = useCardCreator()
   return (
     <>
       <span className="flex w-3.5 shrink-0 justify-center">{task.priority > 0 ? <PriorityIcon priority={task.priority} /> : null}</span>
@@ -150,13 +152,13 @@ function RowBody({
       {trailing !== undefined ? (
         <span className="flex shrink-0 items-center gap-2">{trailing}</span>
       ) : (
-        <RowMeta task={task} board={board} labels={labels} />
+        <RowMeta task={task} board={board} labels={labels} creator={creatorShown} />
       )}
     </>
   )
 }
 
-function RowMeta({ task, board, labels }: { task: Task; board: BoardState; labels: ReturnType<typeof labelsOf> }) {
+function RowMeta({ task, board, labels, creator }: { task: Task; board: BoardState; labels: ReturnType<typeof labelsOf>; creator: boolean }) {
   return (
     <>
       <span className="flex shrink-0 items-center gap-1.5">
@@ -174,7 +176,7 @@ function RowMeta({ task, board, labels }: { task: Task; board: BoardState; label
           </Chip>
         ) : null}
       </span>
-      <RowCreated task={task} board={board} />
+      {creator ? <RowCreated task={task} board={board} /> : null}
     </>
   )
 }
