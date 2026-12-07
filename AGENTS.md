@@ -39,6 +39,7 @@ Cello's own backlog is the **CEL** project on the human's board. Run `cello cont
 - **No sleeps, timeouts, retries or polling in tests.** The one exception, `UNDER_LOAD`, is for tests that launch a real OS process: [docs/testing.md](docs/testing.md).
 - **Run only the e2e specs a change touches.** Name them in the report. The full suite runs only for shared-shell or config changes, before a minor or major release, or when the human asks: [docs/testing.md](docs/testing.md).
 - **UI is tested in Docker, never on the human's screen.** Never run the desktop app or its e2e on the Mac. Results land in `test-results/docker/latest/`; look at them and attach them.
+- **Hand the human a finished build to try with `bun run try`.** When a feature they'll want to click through is done, or when they ask to try a branch, run it from the worktree (in the background) and say which window opened. It is for the human only: never use it to test.
 - **Keep docs/cli.md current, in the same commit,** for any change to what the CLI does.
   - The command reference is generated: describe each flag in `apps/cli/src/cli.ts`, then run `bun run docs:cli`. `apps/cli/src/reference.test.ts` enforces it.
   - The hand-written sections are your job.
@@ -62,6 +63,7 @@ bun run lint                 # oxlint over the repo, one folder at a time (scrip
 bun run lint:fix             # the same, fixing what oxlint can
 bun run check:effect         # Effect's diagnostics (@effect/tsgo), with --strict: errors and warnings fail it, messages don't
 bun run dev                  # server on 4748 with data in ./.cello, Vite on 5199
+bun run try                  # open this worktree's desktop app for the human to try (own board on a free dev port, a Demo project)
 bun run test:e2e             # web e2e (Playwright) in Docker; -- e2e/board.spec.ts picks a spec
 bun run test:docker          # everything in Docker: unit + integration, typecheck, lint, check:effect, web and desktop e2e
 bun run test:docker:desktop  # desktop (Electron) e2e in Docker under Xvfb; -- <spec>
