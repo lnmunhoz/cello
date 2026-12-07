@@ -6,6 +6,7 @@
   "workspaces": ["packages/*", "apps/*"],
   "scripts": {
     "dev": "bun run --filter @cello/server dev & bun run --filter @cello/web dev",
+    "try": "bun scripts/try.ts",
     "test": "bun --bun vitest run",
     "test:watch": "bun --bun vitest",
     "test:coverage": "bun --bun vitest run --coverage",

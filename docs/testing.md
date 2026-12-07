@@ -42,6 +42,7 @@ The **full e2e suite** (`bun run test:docker`, or `bun run test:e2e` with no spe
 
 - **Never run the desktop app, its e2e tests or the packaged app on the Mac.** `apps/desktop/playwright.config.ts` refuses to run there.
 - `CELLO_ALLOW_LOCAL_DESKTOP=1` is only for a check that needs macOS itself (the Dock, `cello://` through LaunchServices, the app menu), and only when they ask for one.
+- **The one exception is `bun run try`** (`scripts/try.ts`): it opens a worktree's build for the human to click through, when a feature is done or they ask to try a branch. It builds the CLI, starts a server on the first free port from 4748 with `<worktree>/.cello` (or joins the one already holding that folder), adds a Demo project, and opens the app beside the installed one, with its own user data in `<worktree>/.cello/desktop`, so two worktrees' apps run side by side. Closing the app stops the server it started; the server's output is in `<worktree>/.cello/logs/try-server.log`. It refuses `~/.cello` and port 4747. It never counts as a test.
 
 ## How the Docker runs work
 
