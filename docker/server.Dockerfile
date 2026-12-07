@@ -14,7 +14,7 @@ RUN apk add --no-cache git
 RUN --mount=type=bind,from=git,target=/repo \
     (git -c safe.directory='*' --git-dir=/repo log --first-parent --max-count=1000 --format='%H%x09%s' HEAD 2>/dev/null || true) > /commits.tsv
 
-FROM --platform=$BUILDPLATFORM oven/bun:1.4.4 AS build
+FROM --platform=$BUILDPLATFORM oven/bun:1.4.5 AS build
 ARG TARGETARCH
 # The commit the build records; the context has no .git (apps/server/src/build/git.ts).
 ARG CELLO_BUILD_COMMIT=""
