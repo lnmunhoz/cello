@@ -26,6 +26,8 @@ import {
   StoppedBar,
 } from "./ChatStatusViews.tsx"
 import { ChatThread } from "./ChatThread.tsx"
+import { type PaneTarget, paneRoute, targetLabel, turnStep, type TurnWatch } from "./followChat.ts"
+import { GoToPill } from "./GoToPill.tsx"
 import {
   CHAT_SHORTCUT,
   chatTakesEscape,
@@ -111,6 +113,20 @@ export function ChatPanel({
   const running = (chat?.running ?? false) || pendingSend !== null
   const isInitialChecking = isChatInitialChecking(store)
   const isUnavailable = status === "off" || SETUP_STATUSES.has(status) || isInitialChecking
+
+  // Floating over the full board (CEL-254): the board stays where you put it, and what a turn made is offered as a
+  // Go to pill. Several new tasks are on the board already.
+  const [turnWatch, setTurnWatch] = useState<TurnWatch>({ sessionId: null, running: false, from: 0 })
+  const [made, setMade] = useState<Exclude<PaneTarget, { kind: "tasks" }> | null>(null)
+  const turn = turnStep(turnWatch, { sessionId: chat?.sessionId ?? null, running }, chat?.items ?? [])
+  if (turn !== null) {
+    setTurnWatch(turn.watch)
+    setMade(floating && turn.target?.kind !== "tasks" ? turn.target : null)
+  }
+  const goToMade = (target: Exclude<PaneTarget, { kind: "tasks" }>) => {
+    setMade(null)
+    void navigate(paneRoute(target))
+  }
 
   // Focus the composer when opening an empty ready thread or starting a new chat. An effect: focus is the DOM's, and
   // the composer's textarea exists only once this has rendered.
@@ -333,6 +349,12 @@ export function ChatPanel({
           {stopped || restarting ? (
             <div className="shrink-0 px-3 pb-2">
               <StoppedBar restarting={restarting} childExited={chat.error?.error === "child-exited"} />
+            </div>
+          ) : null}
+
+          {made !== null ? (
+            <div className="flex shrink-0 justify-center px-3 pb-2">
+              <GoToPill label={targetLabel(made)} onGo={() => goToMade(made)} />
             </div>
           ) : null}
 

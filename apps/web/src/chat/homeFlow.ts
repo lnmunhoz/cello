@@ -1,7 +1,7 @@
 // How a send and a thread opened from Chat home finish (CEL-153): pure steps over the shared chat state, so the
 // page keeps the draft until the message has landed, and shows the error when it didn't. `createHomeFlow` runs
 // them as the chat and the address change, so the page only renders the flow's state and calls its actions.
-import { isSessionId, type ChatCommand, type ChatState } from "@cello/domain/chat"
+import { isSessionId, type ChatCommand, type ChatPage, type ChatState } from "@cello/domain/chat"
 import type { AnyRouter } from "@tanstack/react-router"
 import * as Atom from "effect/reactivity/Atom"
 import type { ChatStoreState } from "./chatAtom.ts"
@@ -290,11 +290,16 @@ export const createHomeFlow = (deps: {
         attached.taken?.()
       }),
     /** A send in the centered thread; the draft clears once chat took it. */
-    sendInThread: (scope: { readonly workspaceId: string | null; readonly projectKey: string | null; readonly taskKey: string | null }, attached: Attached = NO_FILES) =>
+    sendInThread: (
+      scope: { readonly workspaceId: string | null; readonly projectKey: string | null; readonly taskKey: string | null; readonly page?: ChatPage | null },
+      attached: Attached = NO_FILES,
+    ) =>
       run(() => {
         const text = messageText(state.draft, attached.files)
         if (!text || !scope.workspaceId || !canSendIn(store)) return
-        const command: SendCommand = { kind: "send", text, workspaceId: scope.workspaceId, projectKey: scope.projectKey, taskKey: scope.taskKey, ...filesField(attached.files) }
+        // The milestone or page the docked board shows (CEL-254), as a board page sends its own (CEL-252).
+        const page = scope.page ? { page: scope.page } : {}
+        const command: SendCommand = { kind: "send", text, workspaceId: scope.workspaceId, projectKey: scope.projectKey, taskKey: scope.taskKey, ...page, ...filesField(attached.files) }
         if (!deps.command(command)) return
         update({ draft: "", scrollTrigger: state.scrollTrigger + 1 })
         attached.taken?.()

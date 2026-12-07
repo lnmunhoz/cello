@@ -50,6 +50,7 @@ import { commentedText, contextText, type createdText, reactedText, taskDetailTe
 import { type ChangeItem, commandIds, limitsFor, TaskActions } from "@cello/client/TaskActions"
 import { DocumentKind, LABEL_GROUPS, type ProjectRef, STATUS_KINDS, type Task } from "@cello/contract/entities"
 import type { UploadedFile } from "@cello/contract/rpcs"
+import type { WriteRef } from "@cello/domain/chat"
 import { nameOf } from "@cello/domain/names"
 import { cleanReaction } from "@cello/domain/reaction"
 import { celloOpenLink, celloTaskLink } from "@cello/release/celloLink"
@@ -74,6 +75,8 @@ export interface Reply {
   readonly isError?: boolean
   /** A task batch's items and command ids, for Cello chat's row; never sent over MCP. */
   readonly batch?: BatchResult
+  /** The milestone or page a write made or changed, for Cello chat's row to open (CEL-254); never sent over MCP. */
+  readonly ref?: WriteRef
 }
 
 /**
@@ -334,6 +337,14 @@ const batchReply = (result: BatchResult): Reply => ({
 const linked = (text: string, data: Reply["data"], links: Record<string, string>, link: string): Reply => ({
   text: `${text}\n${replyLine(link)}`,
   data: { ...data, links },
+})
+
+const milestoneRef = (m: { readonly id: string; readonly name: string }, projectKey: string, created: boolean): WriteRef => ({
+  kind: "milestone",
+  id: m.id,
+  projectKey,
+  name: m.name,
+  created,
 })
 
 /** task_archive and task_unarchive: the batch, each done one's line, its link. */
@@ -684,14 +695,15 @@ export const TOOLS: ReadonlyArray<CelloTool> = [
     Effect.fn("milestone_save")(function* (input) {
       const client = yield* CelloClient
       const ref = yield* projectOf(input.project)
+      const projectKey = yield* projectKeyOf(ref)
       const moves = input.rename !== undefined || input.before !== undefined || input.after !== undefined
       const ids = yield* writeIds
       if (moves || (yield* findMilestoneNamed(client, ref, input.name)) !== undefined) {
         const written = yield* editMilestone(client, ref, input.name, input, ids)
-        return { text: milestoneEditedText(written), data: { ...written, links: {} } }
+        return { text: milestoneEditedText(written), data: { ...written, links: {} }, ref: milestoneRef(written.result, projectKey, false) }
       }
       const written = yield* createMilestone(client, ref, input.name, input, ids)
-      return { text: `Created milestone ${milestoneLine(written.result)}`, data: { ...written, links: {} } }
+      return { text: `Created milestone ${milestoneLine(written.result)}`, data: { ...written, links: {} }, ref: milestoneRef(written.result, projectKey, true) }
     }),
   ),
   tool(
@@ -701,8 +713,10 @@ export const TOOLS: ReadonlyArray<CelloTool> = [
     { project, name: described(Schema.NonEmptyString, "The milestone's name; any case."), reopen: optional(Schema.Boolean, "Reopen it instead.") },
     Effect.fn("milestone_close")(function* (input) {
       const closing = input.reopen !== true
-      const { written, progress } = yield* setMilestoneState(yield* CelloClient, yield* projectOf(input.project), input.name, closing, yield* writeIds)
-      return { text: milestoneStateText(written, closing, progress), data: { ...written, links: {} } }
+      const ref = yield* projectOf(input.project)
+      const projectKey = yield* projectKeyOf(ref)
+      const { written, progress } = yield* setMilestoneState(yield* CelloClient, ref, input.name, closing, yield* writeIds)
+      return { text: milestoneStateText(written, closing, progress), data: { ...written, links: {} }, ref: milestoneRef(written.result, projectKey, false) }
     }),
   ),
   tool(
@@ -852,7 +866,12 @@ export const TOOLS: ReadonlyArray<CelloTool> = [
         ...(sent.length ? { files: sent } : {}),
       })
       const { url, link } = yield* pageLinks(projectKey, written.result.slug)
-      return { text: publishedText(written, url, link, sent.length), data: { ...written, url, link, links: { [written.result.slug]: link } } }
+      return {
+        text: publishedText(written, url, link, sent.length),
+        data: { ...written, url, link, links: { [written.result.slug]: link } },
+        // Version 1: this publish made the page; a later one updated a page that was there.
+        ref: { kind: "doc", projectKey, slug: written.result.slug, name: written.result.title, created: written.result.version === 1 },
+      }
     }),
   ),
   tool(

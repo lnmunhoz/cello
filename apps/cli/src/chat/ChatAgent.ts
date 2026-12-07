@@ -30,6 +30,7 @@ import {
   EXTERNAL_DENIED,
   MCP_FLOOR,
   type McpServerInfo,
+  type WriteRef,
 } from "@cello/domain/chat"
 import { CHAT_SOURCE, showHidden } from "@cello/domain/origin"
 import { atLeast, CLAUDE_FLOOR, type ClaudeProbe, type SignIn } from "@cello/host/claudeCode"
@@ -356,11 +357,11 @@ export class ChatAgent extends Context.Service<ChatAgent, {
       let board: { readonly workspaceId: string; state: BoardState; connection: "live" | "reconnecting" } | null = null
       let boardFiber: Fiber.Fiber<void, unknown> | null = null
       /** Each tool row's line: its start, then what the handler found, and a write's items; `server`: one of the user's. */
-      const results = new Map<string, { readonly summary: string; readonly write?: BatchResult; readonly server?: string }>()
+      const results = new Map<string, { readonly summary: string; readonly write?: BatchResult; readonly server?: string; readonly ref?: WriteRef }>()
       /** Tool calls whose row already has its result: a write that finishes later (after Stop) reports again. */
       const resultSent = new Set<string>()
-      const toolFinished = (toolUseId: string, ok: boolean, summary: string, write: BatchResult | undefined) =>
-        emit({ kind: "toolFinished", toolUseId, ok: write?.ok ?? ok, summary, commandIds: write?.commandIds ?? [], committed: write?.committed ?? [], items: write?.items ?? null })
+      const toolFinished = (toolUseId: string, ok: boolean, summary: string, write: BatchResult | undefined, ref?: WriteRef) =>
+        emit({ kind: "toolFinished", toolUseId, ok: write?.ok ?? ok, summary, commandIds: write?.commandIds ?? [], committed: write?.committed ?? [], items: write?.items ?? null, ...(ref ? { ref } : {}) })
 
       const book = approvalBook()
       const cards = cardQueue(emit)
@@ -383,9 +384,9 @@ export class ChatAgent extends Context.Service<ChatAgent, {
           Effect.runPromiseWith(services)(effect.pipe(Effect.provideService(McpBoard, mcpBoard()), Effect.provideService(LocalFiles, { read: readLocalFile(filesDir) }))),
         claim: book.claim,
         finished: (id, summary, write) => {
-          if (id !== null && !resultSent.has(id)) results.set(id, { summary, ...(write?.batch ? { write: write.batch } : {}) })
+          if (id !== null && !resultSent.has(id)) results.set(id, { summary, ...(write?.batch ? { write: write.batch } : {}), ...(write?.ref ? { ref: write.ref } : {}) })
           // A write that ends after its row was closed (Stop) says what it did after all.
-          else if (id !== null && write) toolFinished(id, write.ok, summary, write.batch)
+          else if (id !== null && write) toolFinished(id, write.ok, summary, write.batch, write.ref)
           // Only a write lets the next card read the board after it: a read can end while an earlier write still runs.
           if (write) cards.written()
         },
@@ -650,7 +651,7 @@ export class ChatAgent extends Context.Service<ChatAgent, {
               // An error from one of the user's servers is its text, cut to a line.
               const failed = ok ? undefined : found?.server === undefined ? textOf(block.content) : externalError(textOf(block.content))
               const summary = (found?.write ? found.summary : undefined) || failed || found?.summary || ""
-              toolFinished(block.tool_use_id, ok, summary, found?.write)
+              toolFinished(block.tool_use_id, ok, summary, found?.write, found?.ref)
             }
             return
           }
