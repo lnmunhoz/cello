@@ -182,7 +182,17 @@ describe("doc_publish", () => {
       expect(reply.text).toContain("http://127.0.0.1:4747/CEL/pages/audit")
       expect(reply.data).toMatchObject({ link: expect.stringMatching(/^cello:\/\//) })
       // Cello chat's row links to the page it made, and the docked board opens it (CEL-254).
-      expect(reply.ref).toEqual({ kind: "doc", projectKey: "CEL", slug: "audit", name: "Audit" })
+      expect(reply.ref).toEqual({ kind: "doc", projectKey: "CEL", slug: "audit", name: "Audit", created: true })
+    }))
+
+  it.effect("publishing to a page that's there already updates it, so its ref isn't a new page", () =>
+    Effect.gen(function* () {
+      const reply = yield* runTool("doc_publish", { body: "# Audit", project: "CEL", slug: "audit" }, {
+        "label.list": () => Effect.succeed({ project: names.project, labels: [] }),
+        "document.publish": () =>
+          Effect.succeed({ result: { slug: "audit", kind: "page", title: "Audit", version: 2, createdAt: 1, updatedAt: 2, tasks: [] }, seq: 2 }),
+      })
+      expect(reply.ref).toMatchObject({ kind: "doc", slug: "audit", created: false })
     }))
 })
 
@@ -230,12 +240,13 @@ describe("a write that isn't a task batch, from Cello chat", () => {
     Effect.gen(function* () {
       const sent: Payload[] = []
       const reply = yield* runTool("milestone_save", { project: "CEL", name: "Beta" }, {
+        "label.list": () => Effect.succeed({ project: names.project, labels: [] }),
         "milestone.list": () => Effect.succeed(milestones),
         "milestone.create": recording(sent, () => ({ result: { id: "m1", name: "Beta", state: "open", targetDate: null, goal: "" }, seq: 1 })),
       }, { call: { baseId: "chat:s:tu1", signal: undefined } })
       expect(sent.map((p) => p["commandId"])).toEqual(["chat:s:tu1:milestone.create"])
       // What it made, for Cello chat's row and docked board (CEL-254).
-      expect(reply.ref).toEqual({ kind: "milestone", id: "m1", name: "Beta" })
+      expect(reply.ref).toEqual({ kind: "milestone", id: "m1", projectKey: "CEL", name: "Beta", created: true })
     }))
 
   it.effect("stopped after its reads, writes nothing and says so", () =>
@@ -243,6 +254,7 @@ describe("a write that isn't a task batch, from Cello chat", () => {
       const sent: Payload[] = []
       const stop = new AbortController()
       const failure = yield* Effect.flip(runTool("milestone_save", { project: "CEL", name: "Beta" }, {
+        "label.list": () => Effect.succeed({ project: names.project, labels: [] }),
         "milestone.list": () => Effect.sync(() => (stop.abort(), milestones)),
         "milestone.create": recording(sent),
       }, { call: { baseId: "chat:s:tu1", signal: stop.signal } }))

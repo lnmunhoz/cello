@@ -41,6 +41,8 @@ import { ListRow } from "../list/ListRow.tsx"
 import { isCollapsed, keyChars } from "../list/rows.ts"
 import { TaskInViewer } from "../task/TaskPanel.tsx"
 import { CHAT_COLOR } from "./ChatMark.tsx"
+import { paneRoute } from "./followChat.ts"
+import { GoToPill } from "./GoToPill.tsx"
 import type { ChatSide } from "./panelState.ts"
 import {
   DOCKED_VIEW_KEY,
@@ -64,8 +66,12 @@ export interface DockedTaskRef {
 /** What the docked board shows in place of its list: a task, or a milestone or page the chat made (CEL-254). */
 export type DockedOpen =
   | ({ readonly kind: "task" } & DockedTaskRef)
-  | { readonly kind: "milestone"; readonly id: string }
+  /** `name` until the board's copy of the milestone lands. */
+  | { readonly kind: "milestone"; readonly id: string; readonly projectKey: string; readonly name: string }
   | { readonly kind: "doc"; readonly projectKey: string; readonly slug: string }
+
+/** A project by its key, any case. */
+const projectByKey = (board: BoardState, key: string) => Object.values(board.projects).find((p) => p.key.toUpperCase() === key.toUpperCase())
 
 /** Tasks a turn made, scrolled to and washed teal once in the list (CEL-254); `id` replays it for the same tasks. */
 export interface DockedFlash {
@@ -139,6 +145,13 @@ export function DockedBoard({
     writeStored(DOCKED_VIEW_KEY, writeDockedView(next))
   }
 
+  // A turn's new tasks are touched, so their groups open unless you folded them: a new flash drops those choices.
+  const [flashSeen, setFlashSeen] = useState(flash?.id ?? 0)
+  if (flash !== null && flash.id !== flashSeen) {
+    setFlashSeen(flash.id)
+    setChosenGroups({})
+  }
+
   const asideRef = useRef<HTMLElement>(null)
 
   // A turn's new tasks: the first comes into view. An effect: scrolling is the DOM's, and the rows exist once rendered.
@@ -191,9 +204,24 @@ export function DockedBoard({
       {open?.kind === "task" ? (
         <DockedTaskPane task={open} projectName={project.name} onClose={onClose} />
       ) : open?.kind === "milestone" ? (
-        <DockedMilestonePane board={board} workspaceId={workspaceId} id={open.id} projectName={project.name} onOpenTask={onOpenTask} onClose={onClose} />
+        <DockedMilestonePane
+          key={open.id}
+          board={board}
+          workspaceId={workspaceId}
+          milestone={open}
+          projectName={project.name}
+          onOpenTask={onOpenTask}
+          onClose={onClose}
+        />
       ) : open?.kind === "doc" ? (
-        <DockedDocPane board={board} projectKey={open.projectKey} slug={open.slug} projectName={project.name} onClose={onClose} />
+        <DockedDocPane
+          key={`${open.projectKey}/${open.slug}`}
+          board={board}
+          projectKey={open.projectKey}
+          slug={open.slug}
+          projectName={project.name}
+          onClose={onClose}
+        />
       ) : (
         <>
           <header className="flex h-11 shrink-0 items-center gap-2 border-b border-line pr-2 pl-3.5">
@@ -270,11 +298,8 @@ export function DockedBoard({
 
       {pill !== null ? (
         <div className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center px-4">
-          <div className="pointer-events-auto max-w-full" data-chat-follow-pill="">
-            <Button variant="secondary" size="sm" onClick={onPill}>
-              <span className="truncate">Go to {pill}</span>
-              <ArrowRightIcon aria-hidden className="size-3 shrink-0" />
-            </Button>
+          <div className="pointer-events-auto max-w-full">
+            <GoToPill label={pill} onGo={onPill} />
           </div>
         </div>
       ) : null}
@@ -291,13 +316,16 @@ function PaneHeader({
   projectName,
   title,
   tooltip,
-  link,
+  route,
+  closeLabel = "Close",
   onClose,
 }: {
   readonly projectName: string
   readonly title: ReactNode
   readonly tooltip: string
-  readonly link: ReactNode
+  /** Where "Open in board" goes. */
+  readonly route: ReturnType<typeof paneRoute>
+  readonly closeLabel?: string
   readonly onClose: () => void
 }) {
   return (
@@ -308,8 +336,10 @@ function PaneHeader({
       <h2 className="flex min-w-0 flex-1 items-center gap-1.5 text-[13px] font-medium" title={tooltip}>
         {title}
       </h2>
-      {link}
-      <Button variant="ghost" size="iconMd" aria-label="Close" tooltip="Close" onClick={onClose}>
+      <LinkButton {...route} variant="ghost" size="iconMd" aria-label="Open in board">
+        <SquareArrowOutUpRightIcon className="size-4" />
+      </LinkButton>
+      <Button variant="ghost" size="iconMd" aria-label={closeLabel} tooltip="Close" onClick={onClose}>
         <XIcon className="size-4" />
       </Button>
     </header>
@@ -320,23 +350,23 @@ function PaneHeader({
 function DockedMilestonePane({
   board,
   workspaceId,
-  id,
+  milestone: open,
   projectName,
   onOpenTask,
   onClose,
 }: {
   readonly board: BoardState
   readonly workspaceId: string
-  readonly id: string
+  readonly milestone: Extract<DockedOpen, { kind: "milestone" }>
   readonly projectName: string
   readonly onOpenTask: (task: DockedTaskRef) => void
   readonly onClose: () => void
 }) {
-  const milestone = board.milestones[id]
-  const project = milestone ? board.projects[milestone.projectId] : undefined
-  const name = milestone?.name ?? "Milestone"
+  const milestone = board.milestones[open.id]
+  const project = projectByKey(board, open.projectKey)
+  const name = milestone?.name ?? open.name
   return (
-    <div data-chat-docked-milestone={id} className="flex min-h-0 flex-1 flex-col">
+    <div data-chat-docked-milestone={open.id} className="flex min-h-0 flex-1 flex-col">
       <PaneHeader
         projectName={projectName}
         tooltip={name}
@@ -346,13 +376,7 @@ function DockedMilestonePane({
             <span className="min-w-0 truncate text-ink">{name}</span>
           </>
         }
-        link={
-          project ? (
-            <LinkButton to="/$projectKey/milestones/$milestoneId" params={{ projectKey: project.key, milestoneId: id }} variant="ghost" size="iconMd" aria-label="Open in board">
-              <SquareArrowOutUpRightIcon className="size-4" />
-            </LinkButton>
-          ) : null
-        }
+        route={paneRoute(open)}
         onClose={onClose}
       />
       {milestone && project ? (
@@ -387,7 +411,7 @@ function DockedDocPane({
   readonly onClose: () => void
 }) {
   const [pinned, setPinned] = useState<number | undefined>(undefined)
-  const project = Object.values(board.projects).find((p) => p.key.toUpperCase() === projectKey.toUpperCase())
+  const project = projectByKey(board, projectKey)
   const title = (project ? documentBySlug(board, project.id, slug)?.title : undefined) ?? slug
   return (
     <div data-chat-docked-doc={slug} className="flex min-h-0 flex-1 flex-col">
@@ -400,11 +424,7 @@ function DockedDocPane({
             <span className="min-w-0 truncate text-ink">{title}</span>
           </>
         }
-        link={
-          <LinkButton to="/$projectKey/pages/$slug" params={{ projectKey, slug }} variant="ghost" size="iconMd" aria-label="Open in board">
-            <SquareArrowOutUpRightIcon className="size-4" />
-          </LinkButton>
-        }
+        route={paneRoute({ kind: "doc", projectKey, slug })}
         onClose={onClose}
       />
       <div className="flex min-h-0 flex-1 flex-col">
@@ -427,37 +447,20 @@ function DockedTaskPane({
   const found = useKeyedTask(key)
   return (
     <div data-chat-docked-task={key} className="flex min-h-0 flex-1 flex-col">
-      <header className="flex h-11 shrink-0 items-center gap-1.5 border-b border-line pr-2 pl-2.5">
-        <Button
-          variant="ghost"
-          size="iconMd"
-          aria-label={`Back to ${projectName}`}
-          tooltip={`Back to ${projectName}`}
-          onClick={onClose}
-        >
-          <ArrowLeftIcon className="size-4" />
-        </Button>
-        <h2
-          className="flex min-w-0 flex-1 items-center gap-1.5 text-[13px] font-medium"
-          title={found ? `${key} · ${found.task.title}` : key}
-        >
-          {found?.status ? <StatusIcon category={found.status.category} color={found.status.color} /> : null}
-          <span className="shrink-0 text-muted tabular-nums">{key}</span>
-          {found ? <span className="min-w-0 truncate text-ink">{found.task.title}</span> : null}
-        </h2>
-        <LinkButton
-          to="/$projectKey/$number"
-          params={{ projectKey: task.projectKey, number: String(task.number) }}
-          variant="ghost"
-          size="iconMd"
-          aria-label="Open in board"
-        >
-          <SquareArrowOutUpRightIcon className="size-4" />
-        </LinkButton>
-        <Button variant="ghost" size="iconMd" aria-label="Close task" tooltip="Close" onClick={onClose}>
-          <XIcon className="size-4" />
-        </Button>
-      </header>
+      <PaneHeader
+        projectName={projectName}
+        tooltip={found ? `${key} · ${found.task.title}` : key}
+        title={
+          <>
+            {found?.status ? <StatusIcon category={found.status.category} color={found.status.color} /> : null}
+            <span className="shrink-0 text-muted tabular-nums">{key}</span>
+            {found ? <span className="min-w-0 truncate text-ink">{found.task.title}</span> : null}
+          </>
+        }
+        route={paneRoute({ kind: "task", ...task })}
+        closeLabel="Close task"
+        onClose={onClose}
+      />
       <div className="flex min-h-0 flex-1 flex-col">
         <TaskInViewer projectKey={task.projectKey} number={task.number} />
       </div>
@@ -604,22 +607,27 @@ function DockedColumnsBoard({
     <div data-docked-columns="" className="flex min-h-0 flex-1 flex-col">
       {hiddenNotes.length > 0 ? (
         <div className="flex shrink-0 flex-col gap-1.5 px-3 pt-2.5">
-          {hiddenNotes.map(({ status, total, touched }) => (
-            <div
-              key={status.id}
-              data-docked-hidden-note={status.name}
-              className="flex items-center gap-2 rounded-lg border border-dashed border-line-strong py-1.5 pr-1.5 pl-2.5 text-xs text-muted"
-            >
-              <EyeOffIcon aria-hidden className="size-3.5 shrink-0" />
-              <span className="min-w-0 flex-1 truncate">
-                <strong className="font-medium text-ink">{status.name}</strong> is hidden on this board · {total}{" "}
-                {total === 1 ? "task" : "tasks"}, {touched} touched by this chat
-              </span>
-              <Button variant="ghost" size="sm" onClick={() => onUnfoldHidden(status.id)}>
-                Show here
-              </Button>
-            </div>
-          ))}
+          {hiddenNotes.map(({ status, total, touched }) => {
+            // A turn's new tasks in a column hidden here: the note flashes in their place.
+            const flashed = (columns.tasks[status.id] ?? []).map((t) => flashOf(t.key, flash)).find((f) => f !== null)
+            return (
+              <div
+                key={`${status.id}${flashed?.key ?? ""}`}
+                data-docked-hidden-note={status.name}
+                style={flashed?.style}
+                className={`flex items-center gap-2 rounded-lg border border-dashed border-line-strong py-1.5 pr-1.5 pl-2.5 text-xs text-muted ${flashed?.className ?? ""}`}
+              >
+                <EyeOffIcon aria-hidden className="size-3.5 shrink-0" />
+                <span className="min-w-0 flex-1 truncate">
+                  <strong className="font-medium text-ink">{status.name}</strong> is hidden on this board · {total}{" "}
+                  {total === 1 ? "task" : "tasks"}, {touched} touched by this chat
+                </span>
+                <Button variant="ghost" size="sm" onClick={() => onUnfoldHidden(status.id)}>
+                  Show here
+                </Button>
+              </div>
+            )
+          })}
         </div>
       ) : null}
 

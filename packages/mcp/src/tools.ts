@@ -339,7 +339,13 @@ const linked = (text: string, data: Reply["data"], links: Record<string, string>
   data: { ...data, links },
 })
 
-const milestoneRef = (m: { readonly id: string; readonly name: string }): WriteRef => ({ kind: "milestone", id: m.id, name: m.name })
+const milestoneRef = (m: { readonly id: string; readonly name: string }, projectKey: string, created: boolean): WriteRef => ({
+  kind: "milestone",
+  id: m.id,
+  projectKey,
+  name: m.name,
+  created,
+})
 
 /** task_archive and task_unarchive: the batch, each done one's line, its link. */
 const archiving = (rpc: "archive" | "unarchive", keys: ReadonlyArray<string>) =>
@@ -689,14 +695,15 @@ export const TOOLS: ReadonlyArray<CelloTool> = [
     Effect.fn("milestone_save")(function* (input) {
       const client = yield* CelloClient
       const ref = yield* projectOf(input.project)
+      const projectKey = yield* projectKeyOf(ref)
       const moves = input.rename !== undefined || input.before !== undefined || input.after !== undefined
       const ids = yield* writeIds
       if (moves || (yield* findMilestoneNamed(client, ref, input.name)) !== undefined) {
         const written = yield* editMilestone(client, ref, input.name, input, ids)
-        return { text: milestoneEditedText(written), data: { ...written, links: {} }, ref: milestoneRef(written.result) }
+        return { text: milestoneEditedText(written), data: { ...written, links: {} }, ref: milestoneRef(written.result, projectKey, false) }
       }
       const written = yield* createMilestone(client, ref, input.name, input, ids)
-      return { text: `Created milestone ${milestoneLine(written.result)}`, data: { ...written, links: {} }, ref: milestoneRef(written.result) }
+      return { text: `Created milestone ${milestoneLine(written.result)}`, data: { ...written, links: {} }, ref: milestoneRef(written.result, projectKey, true) }
     }),
   ),
   tool(
@@ -706,8 +713,10 @@ export const TOOLS: ReadonlyArray<CelloTool> = [
     { project, name: described(Schema.NonEmptyString, "The milestone's name; any case."), reopen: optional(Schema.Boolean, "Reopen it instead.") },
     Effect.fn("milestone_close")(function* (input) {
       const closing = input.reopen !== true
-      const { written, progress } = yield* setMilestoneState(yield* CelloClient, yield* projectOf(input.project), input.name, closing, yield* writeIds)
-      return { text: milestoneStateText(written, closing, progress), data: { ...written, links: {} }, ref: milestoneRef(written.result) }
+      const ref = yield* projectOf(input.project)
+      const projectKey = yield* projectKeyOf(ref)
+      const { written, progress } = yield* setMilestoneState(yield* CelloClient, ref, input.name, closing, yield* writeIds)
+      return { text: milestoneStateText(written, closing, progress), data: { ...written, links: {} }, ref: milestoneRef(written.result, projectKey, false) }
     }),
   ),
   tool(
@@ -860,7 +869,8 @@ export const TOOLS: ReadonlyArray<CelloTool> = [
       return {
         text: publishedText(written, url, link, sent.length),
         data: { ...written, url, link, links: { [written.result.slug]: link } },
-        ref: { kind: "doc", projectKey, slug: written.result.slug, name: written.result.title },
+        // Version 1: this publish made the page; a later one updated a page that was there.
+        ref: { kind: "doc", projectKey, slug: written.result.slug, name: written.result.title, created: written.result.version === 1 },
       }
     }),
   ),

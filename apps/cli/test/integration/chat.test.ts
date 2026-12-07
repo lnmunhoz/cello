@@ -1247,7 +1247,7 @@ describe("Cello chat approval modes", () => {
       const [milestone] = (yield* human["milestone.list"]({ project: { key: project.key } })).milestones
       expect(milestone!.milestone).toMatchObject({ name: "Beta", goal: args.goal, targetDate: "2027-01-15" })
       // The row knows the milestone it made, to open it (CEL-254).
-      expect(finished).toMatchObject({ ref: { kind: "milestone", id: milestone!.milestone.id, name: "Beta" } })
+      expect(finished).toMatchObject({ ref: { kind: "milestone", id: milestone!.milestone.id, name: "Beta", created: true } })
       expect(events.reduce(applyChatEvent, initialChatState).items).toContainEqual({ kind: "card", title: "Create milestone Beta", outcome: "approved" })
     }).pipe(Effect.scoped))
 

@@ -255,12 +255,13 @@ const decodeItemResult = Schema.decodeUnknownOption(Schema.fromJsonString(ItemRe
 export const parseItemResult = (text: string): ItemResult | null => Option.getOrNull(decodeItemResult(text))
 
 /**
- * What a write that isn't a task batch made or changed (CEL-254): a milestone by id, or a page by its project and slug.
- * Its row links to it, and Chat home's docked board opens it. `name`: the milestone's name or the page's title.
+ * What a write that isn't a task batch made or changed (CEL-254): a milestone or a page, with its project's key.
+ * Its row links to it; Chat home's docked board opens it only when `created` (made, not edited or closed).
+ * `name`: the milestone's name or the page's title.
  */
 export const WriteRef = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal("milestone"), id: Schema.String, name: Schema.String }),
-  Schema.Struct({ kind: Schema.Literal("doc"), projectKey: Schema.String, slug: Schema.String, name: Schema.String }),
+  Schema.Struct({ kind: Schema.Literal("milestone"), id: Schema.String, projectKey: Schema.String, name: Schema.String, created: Schema.Boolean }),
+  Schema.Struct({ kind: Schema.Literal("doc"), projectKey: Schema.String, slug: Schema.String, name: Schema.String, created: Schema.Boolean }),
 ])
 export type WriteRef = typeof WriteRef.Type
 

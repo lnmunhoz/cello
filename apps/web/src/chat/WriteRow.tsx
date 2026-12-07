@@ -14,7 +14,7 @@ import {
 import type { WriteRef } from "@cello/domain/chat"
 import { Link } from "@tanstack/react-router"
 import { createContext, Fragment, type ReactNode, useContext } from "react"
-import { useBoard } from "../lib/hooks.ts"
+import { paneRoute } from "./followChat.ts"
 import { isPlainClick } from "../viewer/viewer.ts"
 import { Linkified } from "../viewer/ViewerLink.tsx"
 import { singleLineText } from "./approval.ts"
@@ -26,16 +26,9 @@ export const WriteRefOpenContext = createContext<((ref: WriteRef) => void) | nul
 /** A write row's milestone or page as a link to its page, or into the docked board when there is one (CEL-254). */
 function RefLink({ target, children }: { readonly target: WriteRef; readonly children: ReactNode }) {
   const openHere = useContext(WriteRefOpenContext)
-  const board = useBoard()
-  const projectKey = target.kind === "doc" ? target.projectKey : board?.projects[board.milestones[target.id]?.projectId ?? ""]?.key
-  if (projectKey === undefined) return children
-  const link =
-    target.kind === "milestone"
-      ? { to: "/$projectKey/milestones/$milestoneId" as const, params: { projectKey, milestoneId: target.id } }
-      : { to: "/$projectKey/pages/$slug" as const, params: { projectKey, slug: target.slug } }
   return (
     <Link
-      {...link}
+      {...paneRoute(target)}
       data-chat-write-ref={target.kind}
       onClick={(e) => {
         if (openHere === null || !isPlainClick(e)) return

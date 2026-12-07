@@ -236,11 +236,11 @@ describe("applyChatEvent: the panel's state, shared by ChatHost and the web pane
 
   it("a write that made a milestone or a page keeps what it made on its row (CEL-254); one without leaves no ref", () => {
     const started = run([{ kind: "toolStarted", toolUseId: "tu1", tool: "milestone_save", summary: "Saving milestone Beta" }])
-    const ref = { kind: "milestone", id: "m1", name: "Beta" } as const
+    const ref = { kind: "milestone", id: "m1", projectKey: "CEL", name: "Beta", created: true } as const
     const event = { kind: "toolFinished", toolUseId: "tu1", ok: true, summary: "Created milestone Beta", commandIds: [], committed: [], items: null, ref } as const
     expect(parseChatEvent(event)).toEqual(event)
     expect(run([event], started).items.at(-1)).toEqual({ kind: "tool", toolUseId: "tu1", tool: "milestone_save", summary: "Created milestone Beta", ok: true, items: null, ref })
-    const doc = { kind: "doc", projectKey: "CEL", slug: "plan", name: "Plan" } as const
+    const doc = { kind: "doc", projectKey: "CEL", slug: "plan", name: "Plan", created: false } as const
     expect(parseChatEvent({ ...event, ref: doc })).toEqual({ ...event, ref: doc })
     expect(run([{ ...event, ref: undefined }], started).items.at(-1)).not.toHaveProperty("ref")
   })

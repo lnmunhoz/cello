@@ -56,7 +56,7 @@ import {
   type DockedProjectState,
 } from "./chatHomeState.ts"
 import { DockedBoard, type DockedFlash, type DockedOpen, type DockedTaskRef } from "./DockedBoard.tsx"
-import { FOLLOW_CHAT_KEY, followDecision, type PaneTarget, readFollowChat, targetLabel, turnStep, turnTarget, type TurnWatch, writeFollowChat } from "./followChat.ts"
+import { FOLLOW_CHAT_KEY, followDecision, type PaneTarget, readFollowChat, targetLabel, turnStep, type TurnWatch, writeFollowChat } from "./followChat.ts"
 import { busyThread, homeFlowOf } from "./homeFlow.ts"
 import { chatTakesEscape, retryPayload, setChatOpen, useChatSide } from "./panelState.ts"
 import { ThreadRow } from "./ThreadRow.tsx"
@@ -208,19 +208,6 @@ function DesktopChatHome() {
   }
   const sentTaskKey = activeTaskKey !== null && activeTaskKey !== dismissedTaskKey ? activeTaskKey : null
 
-  // The milestone or page the docked board shows is the chat's page (CEL-254), as a board page's is (CEL-252): only in
-  // the chat's project, and dismissible per page like the task.
-  const openMilestone = open?.kind === "milestone" && board ? board.milestones[open.id] : undefined
-  const panePage: { readonly page: ChatPage; readonly key: string; readonly label: string } | null =
-    openMilestone && openMilestone.projectId === pickedProject?.id
-      ? { page: { kind: "milestone", id: openMilestone.id }, key: `milestone:${openMilestone.id}`, label: openMilestone.name }
-      : open?.kind === "doc" && board && pickedProject && open.projectKey.toUpperCase() === pickedProject.key.toUpperCase()
-        ? { page: { kind: "doc", slug: open.slug }, key: `doc:${open.slug}`, label: documentBySlug(board, pickedProject.id, open.slug)?.title ?? open.slug }
-        : null
-  const [dismissedPage, setDismissedPage] = useState<string | null>(null)
-  if (dismissedPage !== null && panePage?.key !== dismissedPage) setDismissedPage(null)
-  const sentPage = panePage !== null && panePage.key !== dismissedPage ? panePage : null
-
   // Focus the composer on Chat home or an empty centered thread.
   const shouldFocusComposer =
     !isUnavailable &&
@@ -319,6 +306,18 @@ function DesktopChatHome() {
   }, [dockWanted, setChatDocked])
   useEffect(() => () => setChatDocked(false), [setChatDocked])
 
+  // The milestone or page the docked board shows is the chat's page (CEL-254), as a board page's is (CEL-252): only
+  // while the board shows it, in the chat's project, and dismissible per page like the task.
+  const panePage: { readonly page: ChatPage; readonly key: string; readonly label: string } | null =
+    dockShown && board && pickedProject && open !== null && open.kind !== "task" && open.projectKey.toUpperCase() === pickedProject.key.toUpperCase()
+      ? open.kind === "milestone"
+        ? { page: { kind: "milestone", id: open.id }, key: `milestone:${open.id}`, label: board.milestones[open.id]?.name ?? open.name }
+        : { page: { kind: "doc", slug: open.slug }, key: `doc:${open.slug}`, label: documentBySlug(board, pickedProject.id, open.slug)?.title ?? open.slug }
+      : null
+  const [dismissedPage, setDismissedPage] = useState<string | null>(null)
+  if (dismissedPage !== null && panePage?.key !== dismissedPage) setDismissedPage(null)
+  const sentPage = panePage !== null && panePage.key !== dismissedPage ? panePage : null
+
   // Follow chat (CEL-254): when a turn ends, the docked board opens what it made, or offers it in a pill when you
   // clicked or scrolled the board during the turn, or turned following off.
   const follow = readFollowChat(useStored(FOLLOW_CHAT_KEY))
@@ -334,36 +333,35 @@ function DesktopChatHome() {
       return
     }
     // The pane shows the project it's in, and the chat's next message goes there with it as its page.
-    const milestone = target.kind === "milestone" ? board?.milestones[target.id] : undefined
-    const projectKey = target.kind === "milestone" ? (milestone ? board?.projects[milestone.projectId]?.key : undefined) : target.projectKey
-    if (projectKey !== undefined && projectKey.toUpperCase() !== dockedProject?.key.toUpperCase()) {
+    if (target.projectKey.toUpperCase() !== dockedProject?.key.toUpperCase()) {
       setExplicitAll(false)
-      setPickedState({ key: projectKey, seenWriteId: latestWrite?.id ?? null })
+      setPickedState({ key: target.projectKey, seenWriteId: latestWrite?.id ?? null })
     }
     setOpen(
       target.kind === "task"
         ? { kind: "task", projectKey: target.projectKey, number: target.number }
         : target.kind === "milestone"
-          ? { kind: "milestone", id: target.id }
+          ? { kind: "milestone", id: target.id, projectKey: target.projectKey, name: target.name }
           : { kind: "doc", projectKey: target.projectKey, slug: target.slug },
     )
   }
-  const turnNow: TurnWatch = { sessionId: threadMatchesRoute ? routeSessionId : null, running: threadMatchesRoute && running }
-  const [turnWatch, setTurnWatch] = useState<TurnWatch>(turnNow)
-  if (turnWatch.sessionId !== turnNow.sessionId || turnWatch.running !== turnNow.running) {
-    const step = turnStep(turnWatch, turnNow)
-    setTurnWatch(turnNow)
-    if (step === "started") {
+  const [turnWatch, setTurnWatch] = useState<TurnWatch>({ sessionId: null, running: false, from: 0 })
+  const turn = turnStep(
+    turnWatch,
+    { sessionId: threadMatchesRoute ? routeSessionId : null, running: threadMatchesRoute && running },
+    chat?.items ?? [],
+  )
+  if (turn !== null) {
+    setTurnWatch(turn.watch)
+    if (turn.step === "reset") {
       setInteracted(false)
       setPill(null)
       setFlash(null)
-    } else if (step === "ended" && chat) {
-      const target = turnTarget(chat.items)
-      const decision = followDecision(target, { follow, auto: dockShown, interacted })
-      if (target !== null && decision === "jump") goTo(target)
-      else if (decision === "pill") setPill(target)
-    } else {
-      setPill(null)
+    } else if (dockShown) {
+      // Only where the board shows: a pill kept for a hidden board would turn up later, stale.
+      const decision = followDecision(turn.target, { follow, auto: true, interacted })
+      if (turn.target !== null && decision === "jump") goTo(turn.target)
+      else if (decision === "pill") setPill(turn.target)
     }
   }
 

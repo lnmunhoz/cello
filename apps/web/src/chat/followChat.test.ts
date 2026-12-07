@@ -1,6 +1,6 @@
 import type { ChatItem } from "@cello/domain/chat"
 import { describe, expect, it } from "vitest"
-import { followDecision, turnStep, turnTarget } from "./followChat.ts"
+import { followDecision, paneRoute, turnStep, turnTarget, type TurnWatch } from "./followChat.ts"
 
 const user = (text: string): ChatItem => ({ kind: "user", text })
 const created = (toolUseId: string, keys: ReadonlyArray<string>): Extract<ChatItem, { kind: "tool" }> => ({
@@ -11,20 +11,25 @@ const created = (toolUseId: string, keys: ReadonlyArray<string>): Extract<ChatIt
   ok: true,
   items: { done: keys.map((key) => ({ key, title: key, link: "l", summary: `Created ${key} in Backlog` })), failed: null, notRun: [] },
 })
-const milestone: ChatItem = {
+const milestone: Extract<ChatItem, { kind: "tool" }> = {
   kind: "tool",
   toolUseId: "m",
   tool: "milestone_save",
   summary: "Created milestone Brainstorming",
   ok: true,
   items: null,
-  ref: { kind: "milestone", id: "m1", name: "Brainstorming" },
+  ref: { kind: "milestone", id: "m1", projectKey: "CEL", name: "Brainstorming", created: true },
 }
-const doc: ChatItem = { ...milestone, toolUseId: "d", tool: "doc_publish", ref: { kind: "doc", projectKey: "CEL", slug: "plan", name: "Plan" } }
+const doc: ChatItem = {
+  ...milestone,
+  toolUseId: "d",
+  tool: "doc_publish",
+  ref: { kind: "doc", projectKey: "CEL", slug: "plan", name: "Plan", created: true },
+}
 
 describe("turnTarget: the one thing the docked board opens after a turn", () => {
   it("a milestone beats the tasks made in it, whichever came first", () => {
-    expect(turnTarget([user("go"), created("t", ["CEL-1", "CEL-2"]), milestone])).toEqual({ kind: "milestone", id: "m1", name: "Brainstorming" })
+    expect(turnTarget([user("go"), created("t", ["CEL-1", "CEL-2"]), milestone])).toEqual(milestone.ref)
     expect(turnTarget([user("go"), milestone, created("t", ["CEL-1"]), doc])).toMatchObject({ kind: "milestone", id: "m1" })
   })
 
@@ -40,6 +45,13 @@ describe("turnTarget: the one thing the docked board opens after a turn", () => 
     expect(turnTarget([user("a"), moved])).toBeNull()
     expect(turnTarget([])).toBeNull()
   })
+
+  it("only what the turn made: an edited or closed milestone, or a page published again, doesn't beat a new task", () => {
+    const edited: ChatItem = { ...milestone, summary: "Renamed milestone", ref: { ...milestone.ref!, created: false } }
+    const republished: ChatItem = { ...doc, ref: { kind: "doc", projectKey: "CEL", slug: "plan", name: "Plan", created: false } }
+    expect(turnTarget([user("go"), edited, republished, created("t", ["CEL-3"])])).toMatchObject({ kind: "task", key: "CEL-3" })
+    expect(turnTarget([user("go"), edited])).toBeNull()
+  })
 })
 
 describe("followDecision: jump, or a Go to pill", () => {
@@ -54,11 +66,39 @@ describe("followDecision: jump, or a Go to pill", () => {
   })
 })
 
-describe("turnStep: a turn starting or ending in the same thread", () => {
-  it("says started and ended; another thread is neither", () => {
-    expect(turnStep({ sessionId: "a", running: false }, { sessionId: "a", running: true })).toBe("started")
-    expect(turnStep({ sessionId: "a", running: true }, { sessionId: "a", running: false })).toBe("ended")
-    expect(turnStep({ sessionId: "a", running: true }, { sessionId: "b", running: false })).toBeNull()
-    expect(turnStep({ sessionId: "a", running: true }, { sessionId: "a", running: true })).toBeNull()
+describe("turnStep: a turn starting, ending, or another thread", () => {
+  const idle: TurnWatch = { sessionId: "a", running: false, from: 0 }
+
+  it("a turn ends with what it made since it started; nothing changed is no step", () => {
+    const start = turnStep(idle, { sessionId: "a", running: true }, [user("old")])
+    expect(start).toEqual({ watch: { sessionId: "a", running: true, from: 1 }, step: "reset", target: null })
+    const items = [user("old"), user("go"), created("t", ["CEL-4"])]
+    expect(turnStep(start!.watch, { sessionId: "a", running: false }, items)).toMatchObject({
+      step: "ended",
+      target: { kind: "task", key: "CEL-4" },
+    })
+    expect(turnStep(idle, { sessionId: "a", running: false }, items)).toBeNull()
+  })
+
+  it("a send that failed or was stopped before its message landed makes nothing: the last turn's milestone isn't opened again", () => {
+    const items = [user("make it"), milestone]
+    const pending = turnStep(idle, { sessionId: "a", running: true }, items)!.watch
+    expect(turnStep(pending, { sessionId: "a", running: false }, items)).toMatchObject({ step: "ended", target: null })
+  })
+
+  it("another thread starts afresh, running or not, and its turn ends with what it made", () => {
+    const busy: TurnWatch = { sessionId: "a", running: true, from: 0 }
+    const opened = turnStep(busy, { sessionId: "b", running: true }, [user("go")])
+    expect(opened).toEqual({ watch: { sessionId: "b", running: true, from: 1 }, step: "reset", target: null })
+    expect(turnStep(opened!.watch, { sessionId: "b", running: false }, [user("go"), doc])).toMatchObject({ step: "ended", target: { slug: "plan" } })
+    expect(turnStep(busy, { sessionId: "b", running: false }, [])).toMatchObject({ step: "reset" })
+  })
+})
+
+describe("paneRoute: where a milestone, page or task lives on the board", () => {
+  it("routes each by its project's key", () => {
+    expect(paneRoute(milestone.ref!)).toEqual({ to: "/$projectKey/milestones/$milestoneId", params: { projectKey: "CEL", milestoneId: "m1" } })
+    expect(paneRoute({ kind: "doc", projectKey: "CEL", slug: "plan" })).toEqual({ to: "/$projectKey/pages/$slug", params: { projectKey: "CEL", slug: "plan" } })
+    expect(paneRoute({ kind: "task", projectKey: "CEL", number: 7 })).toEqual({ to: "/$projectKey/$number", params: { projectKey: "CEL", number: "7" } })
   })
 })

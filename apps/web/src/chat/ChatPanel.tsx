@@ -7,7 +7,7 @@ import { formatTaskKey } from "@cello/domain/taskKey"
 import { Button, ResizeHandle, type WidthRule } from "@cello/ui"
 import { useAtomMount } from "@effect/atom-react"
 import { useNavigate, useParams } from "@tanstack/react-router"
-import { ArrowRightIcon, ChevronDownIcon, Maximize2Icon, PanelLeftIcon, PanelRightIcon, SquarePenIcon, XIcon } from "lucide-react"
+import { ChevronDownIcon, Maximize2Icon, PanelLeftIcon, PanelRightIcon, SquarePenIcon, XIcon } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { useBoard, useWorkspaceId } from "../lib/hooks.ts"
 import { useViewerItem } from "../viewer/store.ts"
@@ -26,7 +26,8 @@ import {
   StoppedBar,
 } from "./ChatStatusViews.tsx"
 import { ChatThread } from "./ChatThread.tsx"
-import { type PaneTarget, targetLabel, turnStep, turnTarget, type TurnWatch } from "./followChat.ts"
+import { type PaneTarget, paneRoute, targetLabel, turnStep, type TurnWatch } from "./followChat.ts"
+import { GoToPill } from "./GoToPill.tsx"
 import {
   CHAT_SHORTCUT,
   chatTakesEscape,
@@ -115,23 +116,16 @@ export function ChatPanel({
 
   // Floating over the full board (CEL-254): the board stays where you put it, and what a turn made is offered as a
   // Go to pill. Several new tasks are on the board already.
-  const turnNow: TurnWatch = { sessionId: chat?.sessionId ?? null, running }
-  const [turnWatch, setTurnWatch] = useState<TurnWatch>(turnNow)
-  const [made, setMade] = useState<PaneTarget | null>(null)
-  if (turnWatch.sessionId !== turnNow.sessionId || turnWatch.running !== turnNow.running) {
-    const ended = turnStep(turnWatch, turnNow) === "ended"
-    setTurnWatch(turnNow)
-    const target = ended && floating && chat ? turnTarget(chat.items) : null
-    setMade(target?.kind === "tasks" ? null : target)
+  const [turnWatch, setTurnWatch] = useState<TurnWatch>({ sessionId: null, running: false, from: 0 })
+  const [made, setMade] = useState<Exclude<PaneTarget, { kind: "tasks" }> | null>(null)
+  const turn = turnStep(turnWatch, { sessionId: chat?.sessionId ?? null, running }, chat?.items ?? [])
+  if (turn !== null) {
+    setTurnWatch(turn.watch)
+    setMade(floating && turn.target?.kind !== "tasks" ? turn.target : null)
   }
-  const goToMade = (target: PaneTarget) => {
+  const goToMade = (target: Exclude<PaneTarget, { kind: "tasks" }>) => {
     setMade(null)
-    if (target.kind === "task") void navigate({ to: "/$projectKey/$number", params: { projectKey: target.projectKey, number: String(target.number) } })
-    else if (target.kind === "doc") void navigate({ to: "/$projectKey/pages/$slug", params: { projectKey: target.projectKey, slug: target.slug } })
-    else if (target.kind === "milestone") {
-      const projectKey = board?.projects[board.milestones[target.id]?.projectId ?? ""]?.key
-      if (projectKey) void navigate({ to: "/$projectKey/milestones/$milestoneId", params: { projectKey, milestoneId: target.id } })
-    }
+    void navigate(paneRoute(target))
   }
 
   // Focus the composer when opening an empty ready thread or starting a new chat. An effect: focus is the DOM's, and
@@ -359,11 +353,8 @@ export function ChatPanel({
           ) : null}
 
           {made !== null ? (
-            <div className="flex shrink-0 justify-center px-3 pb-2" data-chat-follow-pill="">
-              <Button variant="secondary" size="sm" onClick={() => goToMade(made)}>
-                <span className="truncate">Go to {targetLabel(made)}</span>
-                <ArrowRightIcon aria-hidden className="size-3 shrink-0" />
-              </Button>
+            <div className="flex shrink-0 justify-center px-3 pb-2">
+              <GoToPill label={targetLabel(made)} onGo={() => goToMade(made)} />
             </div>
           ) : null}
 

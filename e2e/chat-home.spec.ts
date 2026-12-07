@@ -304,7 +304,7 @@ test("the docked board follows what a turn makes: a milestone opens with its pag
     commandIds: ["c:m"],
     committed: ["c:m"],
     items: null,
-    ref: { kind: "milestone", id: milestone.id, name: "Brainstorming" },
+    ref: { kind: "milestone", id: milestone.id, projectKey: key, name: "Brainstorming", created: true },
   })
   await expect(docked).toHaveAttribute("data-docked-view", "list")
   await emit(page, { kind: "turnEnded", reason: "done" })
@@ -316,15 +316,17 @@ test("the docked board follows what a turn makes: a milestone opens with its pag
 
   await composer.fill("Add a task to it")
   await composer.press("Enter")
-  await expect.poll(async () => (await sentCommands(page)).filter((c) => c.kind === "send").at(-1)).toMatchObject({
+  // The draft clears only once the send command is out, so it's there by now.
+  await expect(composer).toHaveValue("")
+  expect((await sentCommands(page)).filter((c) => c.kind === "send").at(-1)).toMatchObject({
     text: "Add a task to it",
     page: { kind: "milestone", id: milestone.id },
   })
 
   await caption(page, "The user clicked in the pane during the turn: no jump, a Go to pill instead")
   await emit(page, { kind: "userMessage", id: "u2", text: "Add a task to it" })
-  await docked.locator(`[data-chat-docked-milestone="${milestone.id}"]`).hover()
-  await page.mouse.wheel(0, 120)
+  // A click on the pane's title: unlike mouse.wheel, Playwright waits for a click to be handled.
+  await docked.locator(`[data-chat-docked-milestone="${milestone.id}"] header h2`).click()
   await emit(page, { kind: "toolStarted", toolUseId: "w-t", tool: "task_create", summary: "Creating 1 task" })
   await emit(page, {
     kind: "toolFinished",
