@@ -21,7 +21,7 @@
     "@cello/server": "workspace:*",
     "@cello/text": "workspace:*",
     "effect": "4.1.7",
-    "electron": "44.10.1",
+    "electron": "45.6.1",
     "electron-builder": "26.18.0"
   }
 }
