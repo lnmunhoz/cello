@@ -20,7 +20,7 @@
     "@cello/release": "workspace:*",
     "@cello/server": "workspace:*",
     "@cello/text": "workspace:*",
-    "effect": "4.1.7",
+    "effect": "4.2.0",
     "electron": "44.10.1",
     "electron-builder": "26.18.0"
   }

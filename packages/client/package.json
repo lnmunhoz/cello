@@ -9,6 +9,6 @@
     "@cello/contract": "workspace:*",
     "@cello/domain": "workspace:*",
     "@cello/text": "workspace:*",
-    "effect": "4.1.7"
+    "effect": "4.2.0"
   }
 }
