@@ -4,7 +4,7 @@
 import type { Project } from "@cello/contract/entities"
 import { isChatEffort, isChatModel, MAX_MESSAGE, type ApprovalMode, type ChatEffort, type ChatModel } from "@cello/domain/chat"
 import { Button, Menu, MenuContent, MenuGroup, MenuGroupLabel, MenuItemIndicator, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger, ProjectDot, type TextEditorAdapter, Textarea, textFieldAdapter, TriggerMenu, TriggerMenuContent, TriggerMenuEmpty, TriggerMenuItem, TriggerMenuList, TriggerMenuStatus, variants } from "@cello/ui"
-import { ArrowUpIcon, CheckIcon, ChevronDownIcon, HandIcon, LayoutGridIcon, PaperclipIcon, ZapIcon } from "lucide-react"
+import { ArrowUpIcon, CheckIcon, ChevronDownIcon, FileTextIcon, HandIcon, LayoutGridIcon, MilestoneIcon, PaperclipIcon, ZapIcon } from "lucide-react"
 import { type DragEvent, type ReactNode, type RefObject, useEffect, useRef, useState } from "react"
 import { ComposerFiles, RemovableChip } from "./ChatFileChips.tsx"
 import { type ChatFiles, messageText } from "./chatFiles.ts"
@@ -43,6 +43,8 @@ export function ChatComposer({
   onProjectKeyChange,
   taskKey,
   onDismissTask,
+  page = null,
+  onDismissPage = () => {},
   running,
   cardOpen = false,
   notice = null,
@@ -69,6 +71,9 @@ export function ChatComposer({
   /** Task currently open in the viewer or task panel, if not dismissed. */
   readonly taskKey: string | null
   readonly onDismissTask: () => void
+  /** The milestone or doc page it's sent from (CEL-252), by its name, if not dismissed. */
+  readonly page?: { readonly kind: "milestone" | "doc"; readonly label: string } | null
+  readonly onDismissPage?: () => void
   readonly running: boolean
   readonly cardOpen?: boolean
   /** Why Send waits, in place of the hint (Chat home while another thread is busy); typing stays open. */
@@ -317,6 +322,17 @@ export function ChatComposer({
                 }}
               />
             </span>
+          ) : null}
+
+          {page ? (
+            <RemovableChip
+              data-chat-page-chip={page.kind}
+              icon={page.kind === "milestone" ? <MilestoneIcon aria-hidden className="size-3 shrink-0" /> : <FileTextIcon aria-hidden className="size-3 shrink-0" />}
+              label={page.label}
+              removeLabel={`Remove ${page.label} from context`}
+              onRemove={onDismissPage}
+              disabled={disabled}
+            />
           ) : null}
 
           {taskKey ? (

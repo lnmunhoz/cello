@@ -1,5 +1,5 @@
 import { buildLine } from "@cello/release/build"
-import { Button, Input, SegmentedControl, SegmentedControlItem } from "@cello/ui"
+import { Button, Input, SegmentedControl, SegmentedControlItem, Switch } from "@cello/ui"
 import { useAtomSet } from "@effect/atom-react"
 import { Link } from "@tanstack/react-router"
 import { LayoutListIcon, PanelRightIcon } from "lucide-react"
@@ -14,6 +14,7 @@ import { useNow } from "../lib/useNow.ts"
 import { BAR_LAYOUT_KEY, LAYOUT_NAMES, useBarLayout } from "../search/layout.ts"
 import { useUpdateState } from "../updates/updates.ts"
 import { BoardSettings, useDesktopBoard } from "./BoardSettings.tsx"
+import { setChatFloating, useChatFloating } from "../chat/panelState.ts"
 import { ChatSettings, useDesktopChat } from "./ChatSettings.tsx"
 import { Section, SettingsColumn } from "./Section.tsx"
 import { UpdateSettings } from "./UpdateSettings.tsx"
@@ -63,6 +64,11 @@ export function Settings() {
         <Section title="Builds" description="Which build of Cello is running, and every build before it with what changed.">
           <RunningBuild />
         </Section>
+        {chat ? (
+          <Section title="Labs" description="Experiments. They may change or go away. Kept on this device.">
+            <Labs />
+          </Section>
+        ) : null}
       </SettingsColumn>
     </div>
   )
@@ -83,6 +89,24 @@ function SearchLayout() {
       </SegmentedControl>
       <span className="text-[13px] text-muted">{layout === "peek" ? "The results, and a preview of the highlighted one." : "Centred, one line per result."}</span>
     </div>
+  )
+}
+
+/** Experiments you turn on here (CEL-252). Each is off until you turn it on, and off leaves Cello as it was. */
+function Labs() {
+  const floating = useChatFloating()
+  return (
+    <ul className="divide-y divide-line rounded-lg border border-line" data-labs>
+      <li className="px-3 py-2.5">
+        <label className="flex items-center justify-between gap-3 text-[13px]">
+          <span className="font-medium">Floating chat</span>
+          <Switch checked={floating} onCheckedChange={setChatFloating} />
+        </label>
+        <p className="mt-1 text-[13px] text-muted">
+          On a board page the chat floats over the board instead of taking a column: a bar at the bottom that opens into a thread. ⌘E still opens it.
+        </p>
+      </li>
+    </ul>
   )
 }
 

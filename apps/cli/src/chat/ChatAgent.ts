@@ -855,7 +855,7 @@ export class ChatAgent extends Context.Service<ChatAgent, {
         if (!ready || claude === null) return
         const state = yield* Effect.result(boardState(command.workspaceId))
         if (state._tag === "Failure") return emit({ kind: "error", error: "board", message: "Can't reach the Cello board.", resetsAt: null })
-        chatScope = { workspaceId: command.workspaceId, projectKey: command.projectKey, taskKey: command.taskKey }
+        chatScope = { workspaceId: command.workspaceId, projectKey: command.projectKey, taskKey: command.taskKey, page: command.page ?? null }
         const text = [seed, boardContext(state.success, chatScope, config.now(), config.timeZone, config.flavor), command.text].filter(Boolean).join("\n\n")
         const handle = yield* onPicked(claude, live ?? (yield* queryFor(claude, command.text)), command.text)
         if (!announced) {

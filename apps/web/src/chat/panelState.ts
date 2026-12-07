@@ -1,6 +1,6 @@
 // Pure rules for the docked chat panel (CEL-153): open/closed persistence, width limits, shortcut,
 // thread title fallback, rename validation, search filter, scope reset, escape gating and Try again payload.
-import { MAX_TITLE, type ChatCommand, type ChatItem, type ChatState } from "@cello/domain/chat"
+import { MAX_TITLE, type ChatCommand, type ChatItem, type ChatPage, type ChatState } from "@cello/domain/chat"
 import type { WidthRule } from "@cello/ui"
 import { popupTakesEscape } from "../lib/escape.ts"
 import { useStored, writeStored } from "../lib/storage.ts"
@@ -19,6 +19,17 @@ export const writeChatOpen = (open: boolean): string => (open ? "1" : "0")
 /** Whether the panel is open on board pages, saved on this device: every place that lays it out follows a change. */
 export const useChatOpen = (): boolean => readChatOpen(useStored(CHAT_OPEN_KEY))
 export const setChatOpen = (open: boolean): void => writeStored(CHAT_OPEN_KEY, writeChatOpen(open))
+
+/**
+ * Settings → Labs → Floating chat (CEL-252): on a board page the chat floats over the board instead of taking a
+ * column. Folded, it is a bar at the bottom centre; open (the same `cello:chat-open` as the panel), a thread above it.
+ * Off unless turned on; saved on this device.
+ */
+export const CHAT_FLOATING_KEY = "cello:labs:floating-chat"
+export const readChatFloating = (stored: string | null): boolean => stored === "1"
+export const writeChatFloating = (on: boolean): string => (on ? "1" : "0")
+export const useChatFloating = (): boolean => readChatFloating(useStored(CHAT_FLOATING_KEY))
+export const setChatFloating = (on: boolean): void => writeStored(CHAT_FLOATING_KEY, writeChatFloating(on))
 
 /**
  * Which side of the board the chat sits on: the panel on a board page, and the thread beside the docked board in
@@ -96,4 +107,25 @@ export const chatTakesEscape = (
   const onBody = target === null || target === doc.body || target === doc.documentElement
   if (!onBody) return false
   return doc.querySelector(BLOCKS_CHAT_ESCAPE) === null
+}
+
+/** Whether Esc folds the floating chat back to its bar (CEL-252): only from inside it, after any open popup. */
+export const floatingFoldsOnEscape = (
+  target: Node | null,
+  panel: { readonly contains: (node: Node | null) => boolean } | null,
+  doc: Pick<Document, "querySelector">,
+): boolean => target !== null && panel?.contains(target) === true && !popupTakesEscape(doc)
+
+/**
+ * The page the chat is sent from (CEL-252): the milestone or doc in the route, when the chat is set to that page's
+ * project. A task beside a milestone page keeps the milestone; "No milestone" is no page.
+ */
+export const pageContextOf = (
+  route: { readonly projectKey?: string; readonly milestoneId?: string; readonly slug?: string },
+  chatProjectKey: string | null,
+): ChatPage | null => {
+  if (route.projectKey === undefined || chatProjectKey === null || route.projectKey.toUpperCase() !== chatProjectKey.toUpperCase()) return null
+  if (route.milestoneId !== undefined && route.milestoneId !== "none") return { kind: "milestone", id: route.milestoneId }
+  if (route.slug !== undefined) return { kind: "doc", slug: route.slug }
+  return null
 }

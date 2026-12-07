@@ -5,6 +5,10 @@ import {
   readChatSide,
   CHAT_SHORTCUT,
   chatTakesEscape,
+  floatingFoldsOnEscape,
+  pageContextOf,
+  readChatFloating,
+  writeChatFloating,
   currentThreadTitle,
   filterThreads,
   nextThreadTitle,
@@ -27,6 +31,40 @@ describe("panelState", () => {
     expect(readChatOpen("1")).toBe(true)
     expect(writeChatOpen(true)).toBe("1")
     expect(writeChatOpen(false)).toBe("0")
+  })
+
+  it("reads and writes the Labs floating chat switch, off unless turned on", () => {
+    expect(readChatFloating(null)).toBe(false)
+    expect(readChatFloating("0")).toBe(false)
+    expect(readChatFloating("junk")).toBe(false)
+    expect(readChatFloating("1")).toBe(true)
+    expect(writeChatFloating(true)).toBe("1")
+    expect(writeChatFloating(false)).toBe("0")
+  })
+
+  it("floatingFoldsOnEscape: folds only from inside the floating chat, and never while a popup is open", () => {
+    const inside = {} as Node
+    const outside = {} as Node
+    const panel = { contains: (node: Node | null) => node === inside }
+    const doc = (popup: boolean) => ({ body: null, documentElement: null, querySelector: (sel: string) => (popup && sel.includes("menu") ? ({} as Element) : null) })
+    expect(floatingFoldsOnEscape(inside, panel, doc(false))).toBe(true)
+    expect(floatingFoldsOnEscape(outside, panel, doc(false))).toBe(false)
+    expect(floatingFoldsOnEscape(null, panel, doc(false))).toBe(false)
+    expect(floatingFoldsOnEscape(inside, null, doc(false))).toBe(false)
+    expect(floatingFoldsOnEscape(inside, panel, doc(true))).toBe(false)
+  })
+
+  it("pageContextOf: a milestone or doc page of the chat's project is its context, anything else none (CEL-252)", () => {
+    expect(pageContextOf({ projectKey: "cel", milestoneId: "m1" }, "CEL")).toEqual({ kind: "milestone", id: "m1" })
+    expect(pageContextOf({ projectKey: "CEL", slug: "plan" }, "CEL")).toEqual({ kind: "doc", slug: "plan" })
+    // A task beside the milestone page: still that milestone.
+    const besideTask = { projectKey: "CEL", milestoneId: "m1", number: "4" }
+    expect(pageContextOf(besideTask, "CEL")).toEqual({ kind: "milestone", id: "m1" })
+    expect(pageContextOf({ projectKey: "CEL", milestoneId: "none" }, "CEL")).toBeNull()
+    expect(pageContextOf({ projectKey: "CEL" }, "CEL")).toBeNull()
+    // The chat set to another project, or to all projects, carries no page.
+    expect(pageContextOf({ projectKey: "CEL", milestoneId: "m1" }, "THAI")).toBeNull()
+    expect(pageContextOf({ projectKey: "CEL", milestoneId: "m1" }, null)).toBeNull()
   })
 
   it("derives the current thread title from threads, else the first user message, else New chat", () => {

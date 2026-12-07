@@ -9,8 +9,8 @@ Import everything from `@cello/ui`. Read [AGENTS.md](AGENTS.md) before adding to
 | Export | Variants and sizes | Built on | When to use |
 | --- | --- | --- | --- |
 | `buttonLook` |  | own | The button look, for an app wrapper that renders some other element as a button (a router link). |
-| `Button` | variant: primary, secondary, ghost, row, prompt, promptChip, scrollToEnd, more, danger, overlay, floating, nav, navQuiet, rail, dismiss, text; size: sm, md, row, prompt, chip, icon, iconMd, iconLg, iconPill, iconXs, text | `@ui-sdk/react/button` | Any clickable action that isn't a link: toolbar icons, form submits, menu-like rows, prompts. |
-| `ButtonLink` | variant: primary, secondary, ghost, row, prompt, promptChip, scrollToEnd, more, danger, overlay, floating, nav, navQuiet, rail, dismiss, text; size: sm, md, row, prompt, chip, icon, iconMd, iconLg, iconPill, iconXs, text | own | A link that looks like a button: for evidence and other things that open in a new tab. |
+| `Button` | variant: primary, secondary, ghost, row, prompt, promptChip, scrollToEnd, more, danger, overlay, floating, nav, navQuiet, rail, dismiss, text, dock; size: sm, md, row, prompt, chip, icon, iconMd, iconLg, iconPill, iconXs, text, dock | `@ui-sdk/react/button` | Any clickable action that isn't a link: toolbar icons, form submits, menu-like rows, prompts. |
+| `ButtonLink` | variant: primary, secondary, ghost, row, prompt, promptChip, scrollToEnd, more, danger, overlay, floating, nav, navQuiet, rail, dismiss, text, dock; size: sm, md, row, prompt, chip, icon, iconMd, iconLg, iconPill, iconXs, text, dock | own | A link that looks like a button: for evidence and other things that open in a new tab. |
 
 ## Checkbox.tsx
 

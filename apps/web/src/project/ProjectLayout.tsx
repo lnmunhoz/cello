@@ -13,6 +13,7 @@ import { DisplayOptions } from "../issues/DisplayOptions.tsx"
 import { isEmbed } from "../lib/embed.ts"
 import { useBoard, useWorkspaceId } from "../lib/hooks.ts"
 import { ChatPanel } from "../chat/ChatPanel.tsx"
+import { FloatingChat } from "../chat/FloatingChat.tsx"
 import { CHAT_WIDTH, CHAT_WIDTH_KEY, useChatSide } from "../chat/panelState.ts"
 import { useStoredWidth } from "../lib/useStoredWidth.ts"
 import { TaskPanel, useTaskPlacement } from "../task/TaskPanel.tsx"
@@ -51,7 +52,9 @@ export function ProjectLayout() {
   if (!project) return <NotFound title={`No project with the key ${projectKey.toUpperCase()}`} />
 
   const docked = placement === "side"
-  const chatShown = chatSlot.shown && !embed
+  // Floating (Settings → Labs, CEL-252), the chat is no column: it lies over the board's cell instead.
+  const chatFloats = chatSlot.floating && chatSlot.available && !embed
+  const chatShown = chatSlot.shown && !chatSlot.floating && !embed
   const columns = projectColumns({ chat: chatShown ? chatSide : null, taskDocked: docked })
   // Both panels are columns of this grid, whose width their limits are of: the chat leaves the board and a docked
   // task's minimum, and the task leaves the board and the chat as wide as it is.
@@ -76,6 +79,16 @@ export function ProjectLayout() {
       <div data-project-page="" className="col-start-(--board-column) row-start-3 flex min-h-0 min-w-0 flex-col">
         <Outlet />
       </div>
+      {chatFloats ? (
+        <FloatingChat
+          routeProjectKey={projectKey}
+          open={chatSlot.shown}
+          slideIn={chatSlot.slideIn}
+          onSlid={chatSlot.onSlid}
+          onOpen={chatSlot.onOpen}
+          onClose={chatSlot.onClose}
+        />
+      ) : null}
       {chatShown ? (
         <ChatPanel
           routeProjectKey={projectKey}

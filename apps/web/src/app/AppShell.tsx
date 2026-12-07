@@ -2,7 +2,7 @@ import { NoticeStack, Toaster, useShortcut } from "@cello/ui"
 import { Outlet, useLocation, useMatch, useNavigate, useParams, useRouter, useSearch } from "@tanstack/react-router"
 import { createContext, useEffect, useState } from "react"
 import { hasDesktopChat, useChatWaiting } from "../chat/chatAtom.ts"
-import { CHAT_SHORTCUT, setChatOpen, useChatOpen } from "../chat/panelState.ts"
+import { CHAT_SHORTCUT, setChatOpen, useChatFloating, useChatOpen } from "../chat/panelState.ts"
 import { isEmbed } from "../lib/embed.ts"
 import { useMediaQuery, useProjectKeys, useWorkspaceId } from "../lib/hooks.ts"
 import { readStored, writeStored } from "../lib/storage.ts"
@@ -41,14 +41,27 @@ import {
 /**
  * The chat panel on a board page, for the project layout that places it beside the board (CEL-153). `slideIn`: it
  * was just opened by hand (⌘E, the sidebar's Chat), so it slides in from its side once; `onSlid` says it has.
+ * `floating` (Settings → Labs, CEL-252): it floats over the board and takes no width, so `shown` means its thread is
+ * open above the bar, and `available` says the bar shows at all.
  */
 export interface ChatPanelSlot {
   readonly shown: boolean
+  readonly floating: boolean
+  readonly available: boolean
   readonly slideIn: boolean
   readonly onSlid: () => void
+  readonly onOpen: () => void
   readonly onClose: () => void
 }
-export const ChatPanelContext = createContext<ChatPanelSlot>({ shown: false, slideIn: false, onSlid: () => {}, onClose: () => {} })
+export const ChatPanelContext = createContext<ChatPanelSlot>({
+  shown: false,
+  floating: false,
+  available: false,
+  slideIn: false,
+  onSlid: () => {},
+  onOpen: () => {},
+  onClose: () => {},
+})
 
 /** A centered chat thread says when it shows the board docked beside it: only then does the sidebar fold to its rail. */
 export const ChatDockedContext = createContext<(shown: boolean) => void>(() => {})
@@ -82,7 +95,11 @@ export function AppShell() {
   // The keys, not the board: the shell re-renders when a project comes or goes, not on every change to a task.
   const projectKeys = useProjectKeys()
   const routeProjectThere = routeProjectKey !== null && (projectKeys?.split(" ").includes(routeProjectKey.toUpperCase()) ?? false)
-  const showChat = hasChat && chatOpen && routeProjectThere
+  const chatAvailable = hasChat && routeProjectThere
+  const showChat = chatAvailable && chatOpen
+  // Floating (Labs, CEL-252), the chat covers the board instead of taking a column: nothing makes room for it.
+  const chatFloating = useChatFloating()
+  const chatTakesWidth = showChat && !chatFloating
   // Collapse an expanded sidebar to its icon rail when narrow, in a centered chat thread beside the board, or when
   // both the chat panel and another right panel (viewer or docked task) would squeeze the board under 360px.
   const narrow = useMediaQuery(`(max-width: ${NARROW_WIDTH - 1}px)`)
@@ -92,7 +109,7 @@ export function AppShell() {
     chatWithBoard: chatDocked && isChatRoute,
     windowWidth,
     sidebarWidth: width,
-    chatOpen: showChat,
+    chatOpen: chatTakesWidth,
     siblingMin,
   })
   const [expandedHere, setExpandedHere] = useState(false)
@@ -156,7 +173,17 @@ export function AppShell() {
   // own (screen-reader-only text in rows below the fold), and clips it, so the page never grows past
   // the window and never scrolls.
   return (
-    <ChatPanelContext value={{ shown: showChat, slideIn, onSlid: () => setSlideIn(false), onClose: () => setChat(false) }}>
+    <ChatPanelContext
+      value={{
+        shown: showChat,
+        floating: chatFloating,
+        available: chatAvailable,
+        slideIn,
+        onSlid: () => setSlideIn(false),
+        onOpen: () => setChat(true),
+        onClose: () => setChat(false),
+      }}
+    >
       <ChatDockedContext value={setChatDocked}>
         <SidebarContext value={sidebar.mode}>
           <div ref={shellRef} className="relative flex h-dvh overflow-clip">
