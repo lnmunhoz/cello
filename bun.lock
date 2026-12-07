@@ -36,7 +36,7 @@
         "@cello/text": "workspace:*",
         "@effect/platform-bun": "4.1.7",
         "@modelcontextprotocol/sdk": "1.32.2",
-        "effect": "4.1.7",
+        "effect": "4.2.0",
       },
     },
     "apps/desktop": {
@@ -48,7 +48,7 @@
         "@cello/release": "workspace:*",
         "@cello/server": "workspace:*",
         "@cello/text": "workspace:*",
-        "effect": "4.1.7",
+        "effect": "4.2.0",
         "electron": "44.10.1",
         "electron-builder": "26.18.0",
       },
@@ -65,7 +65,7 @@
         "@cello/text": "workspace:*",
         "@effect/platform-bun": "4.1.7",
         "@effect/sql-sqlite-bun": "4.1.7",
-        "effect": "4.1.7",
+        "effect": "4.2.0",
       },
     },
     "apps/web": {
@@ -81,7 +81,7 @@
         "@tanstack/react-router": "1.170.46",
         "@ui-sdk/core": "0.1.0-beta.23",
         "@ui-sdk/react": "0.1.0-beta.23",
-        "effect": "4.1.7",
+        "effect": "4.2.0",
         "lucide-react": "1.84.0",
         "mermaid": "12.4.0",
         "motion": "14.14.0",
@@ -108,19 +108,19 @@
         "@cello/contract": "workspace:*",
         "@cello/domain": "workspace:*",
         "@cello/text": "workspace:*",
-        "effect": "4.1.7",
+        "effect": "4.2.0",
       },
     },
     "packages/contract": {
       "name": "@cello/contract",
       "dependencies": {
-        "effect": "4.1.7",
+        "effect": "4.2.0",
       },
     },
     "packages/domain": {
       "name": "@cello/domain",
       "dependencies": {
-        "effect": "4.1.7",
+        "effect": "4.2.0",
         "fractional-indexing": "4.0.0",
       },
     },
@@ -138,7 +138,7 @@
         "@cello/domain": "workspace:*",
         "@cello/release": "workspace:*",
         "@cello/text": "workspace:*",
-        "effect": "4.1.7",
+        "effect": "4.2.0",
       },
     },
     "packages/release": {
@@ -1024,7 +1024,7 @@
 
     "ee-first": ["ee-first@1.1.1", "", {}, "sha512-WMwm9LhRUo+WUaRN+vRuETqG89IgZphVSNkdFgeb6sS/E4OrDIN7t48CAewSHXc6C8lefD8KKfr5vY61brQlow=="],
 
-    "effect": ["effect@4.1.7", "", {}, "sha512-8QUe2XO3auHF5r7+bfIDWxyXlLA0sso4Sia1QYP+vrYA7qb3sq1u2eJmhyXGmKc8yZ+TY2SNxPozeMdyKmWing=="],
+    "effect": ["effect@4.2.0", "", {}, "sha512-F5lnrhVrAME4UWzeguo4Wi7PEKzWB9hLWa23FU1ZN5j3mY0EgJkLw0Oi+7Xu06IS+ek6Lyhop1lT3mN0+f6yvQ=="],
 
     "ejs": ["ejs@3.1.10", "", { "dependencies": { "jake": "^10.8.5" }, "bin": { "ejs": "bin/cli.js" } }, "sha512-UeJmFfOrAQS8OJWPZ4qtgHyWExa088/MtK5UEyoJGFH67cDEXkZSviOiKRCZ4Xij0zxI3JECgYs3oKx+AizQBA=="],
 
