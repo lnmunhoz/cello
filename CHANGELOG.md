@@ -3,6 +3,13 @@
 Every release of Cello, newest first. `bun run release` writes each section from main's commits since the
 previous tag; how releases work is in [docs/releases.md](docs/releases.md).
 
+## [0.14.0](https://github.com/lnmunhoz/cello/compare/v0.13.0...v0.14.0) (2026-12-07)
+
+### Features
+
+- bun run try opens a worktree's app for the human to try (CEL-255) ([9f9dbc5](https://github.com/lnmunhoz/cello/commit/9f9dbc57676fb367237d158c6528cfa5f2f3c79a))
+- the docked board follows what the chat makes, and the chat's page context moves with it (CEL-254) ([bf0917d](https://github.com/lnmunhoz/cello/commit/bf0917df1f56e9a7d85ea915b08ace8f7c81bb31))
+
 ## [0.13.0](https://github.com/lnmunhoz/cello/compare/v0.12.0...v0.13.0) (2026-12-07)
 
 ### Features
