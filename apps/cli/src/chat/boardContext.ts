@@ -1,11 +1,13 @@
 // The `<board_context>` block each chat message starts with (CEL-153): the board as the panel shows it, from
 // board state kept current by the event stream, so the model knows names without a tool call.
 import type { BoardState } from "@cello/client/sync/applyEvents"
+import { documentBySlug } from "@cello/client/sync/documents"
 import { milestonesOf, progressOf } from "@cello/client/sync/milestones"
 import { projectsOf, statusesOf, taskOfKey } from "@cello/client/sync/selectors"
 import { LABEL_GROUP_NAMES, LABEL_GROUPS } from "@cello/contract/entities"
 import { celloTaskLink } from "@cello/release/celloLink"
 import type { Flavor } from "@cello/release/flavor"
+import type { ChatPage } from "@cello/domain/chat"
 
 /** What the panel was showing when the message was sent. */
 export interface ChatScope {
@@ -13,6 +15,8 @@ export interface ChatScope {
   /** null for all projects. */
   readonly projectKey: string | null
   readonly taskKey: string | null
+  /** The milestone or doc page it was sent from (CEL-252); left out or null for none. */
+  readonly page?: ChatPage | null
 }
 
 /** Text goes in as data: on one line and without angle brackets, it can't close the block or open another. */
@@ -47,9 +51,23 @@ export const boardContext = (state: BoardState, scope: ChatScope, now: number, t
     })
     lines.push(`Open milestones: ${open.join(", ") || "none"}`)
   }
+  const page = project && scope.page ? pageLine(state, scope.workspaceId, project.id, scope.page) : null
+  if (page !== null) lines.push(page)
   if (scope.taskKey !== null) {
     const task = taskOfKey(state, scope.taskKey.toUpperCase())
     lines.push(`Open in the viewer: ${task ? `${task.key} "${plain(task.title)}" (${celloTaskLink(task.key, flavor)})` : plain(scope.taskKey)}`)
   }
   return ["<board_context>", ...lines, "</board_context>"].join("\n")
+}
+
+/** The page line, for a milestone or doc of the current project that the board has; null otherwise. */
+const pageLine = (state: BoardState, workspaceId: string, projectId: string, page: ChatPage): string | null => {
+  if (page.kind === "milestone") {
+    const milestone = state.milestones[page.id]
+    if (milestone?.projectId !== projectId) return null
+    const progress = progressOf(state, workspaceId, projectId, milestone.id)
+    return `Open page: milestone "${plain(milestone.name)}" (${progress.done} of ${progress.total} done, ${progress.percent}%); "this milestone" means it`
+  }
+  const doc = documentBySlug(state, projectId, page.slug)
+  return doc ? `Open page: doc "${plain(doc.title)}" (${plain(doc.slug)}); "this doc" means it` : null
 }

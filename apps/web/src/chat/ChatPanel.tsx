@@ -1,12 +1,13 @@
 // The docked chat panel (CEL-153): right edge of the main card on board pages, next to ViewerPanel.
 // Resizable with ResizeHandle + useStoredWidth; handles off, checking, setup (signed-out, not-found,
 // outdated, cannot-start), live conversation with threads, read-only/expired threads, and stopped bar.
+import { documentBySlug } from "@cello/client/sync/documents"
 import { projectsOf } from "@cello/client/sync/selectors"
 import { formatTaskKey } from "@cello/domain/taskKey"
 import { Button, ResizeHandle, type WidthRule } from "@cello/ui"
 import { useAtomMount } from "@effect/atom-react"
 import { useNavigate, useParams } from "@tanstack/react-router"
-import { Maximize2Icon, PanelLeftIcon, PanelRightIcon, SquarePenIcon, XIcon } from "lucide-react"
+import { ChevronDownIcon, Maximize2Icon, PanelLeftIcon, PanelRightIcon, SquarePenIcon, XIcon } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { useBoard, useWorkspaceId } from "../lib/hooks.ts"
 import { useViewerItem } from "../viewer/store.ts"
@@ -26,8 +27,11 @@ import {
 } from "./ChatStatusViews.tsx"
 import { ChatThread } from "./ChatThread.tsx"
 import {
+  CHAT_SHORTCUT,
   chatTakesEscape,
+  floatingFoldsOnEscape,
   otherSide,
+  pageContextOf,
   retryPayload,
   setChatSide,
   syncPickedProject,
@@ -48,6 +52,7 @@ export function ChatPanel({
   slideIn,
   onSlid,
   onClose,
+  floating = false,
 }: {
   readonly routeProjectKey: string
   /** Which side of the board it sits on: its border and resize edge face the board. */
@@ -60,6 +65,8 @@ export function ChatPanel({
   readonly slideIn: boolean
   readonly onSlid: () => void
   readonly onClose: () => void
+  /** Settings → Labs (CEL-252): a card over the board, opened from its bar; closing folds it back to the bar. */
+  readonly floating?: boolean
 }) {
   const store = useDesktopChat()
   // Refresh threads when the panel opens or becomes ready.
@@ -112,6 +119,25 @@ export function ChatPanel({
     if (emptyLive) textareaRef.current?.focus({ preventScroll: true })
   }, [emptyLive, chat?.sessionId])
 
+  // Opened by hand as a floating card: the composer takes the keys, so you type straight away. An effect: focus is the DOM's.
+  useEffect(() => {
+    if (floating && slideIn) textareaRef.current?.focus({ preventScroll: true })
+  }, [floating, slideIn])
+
+  // Floating and idle, Esc from inside the card folds it back to its bar (a running turn's Esc stops it instead).
+  // Bubble phase, so an open menu inside it closes first. An effect: it listens on the window while it floats.
+  useEffect(() => {
+    if (!floating || running) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return
+      if (!floatingFoldsOnEscape(isNode(e.target) ? e.target : null, panelRef.current, document)) return
+      e.preventDefault()
+      onClose()
+    }
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [floating, running, onClose])
+
   // Esc stops a running turn only when focus is inside the chat panel or on body with nothing else open.
   // Bubble phase so viewer, dialogs, popups, open rows, task panel and keyboard card moves always win first. An effect:
   // it listens on the window, for as long as a turn runs.
@@ -132,6 +158,19 @@ export function ChatPanel({
   const projects = board && workspaceId ? projectsOf(board, workspaceId) : []
   const pickedProject = projectKey === null ? null : (projects.find((p) => p.key.toUpperCase() === projectKey.toUpperCase()) ?? null)
 
+  // The milestone or doc page it's sent from (CEL-252), for the chat's project; dismissible per page, like the task.
+  const routePage = pageContextOf(params, pickedProject?.key ?? null)
+  const pageKey = routePage === null ? null : routePage.kind === "milestone" ? `milestone:${routePage.id}` : `doc:${routePage.slug}`
+  const [dismissedPage, setDismissedPage] = useState<string | null>(null)
+  if (dismissedPage !== null && pageKey !== dismissedPage) setDismissedPage(null)
+  const pageName =
+    routePage === null || pageKey === dismissedPage || !board || !pickedProject
+      ? undefined
+      : routePage.kind === "milestone"
+        ? board.milestones[routePage.id]?.name
+        : documentBySlug(board, pickedProject.id, routePage.slug)?.title
+  const sentPage = pageName === undefined ? null : routePage
+
   const handleSend = () => {
     const text = messageText(draft, files.ids)
     if (!text || files.saving || !workspaceId || running || chat?.openCard !== null || status !== "ready") return
@@ -141,6 +180,7 @@ export function ChatPanel({
       workspaceId,
       projectKey: pickedProject?.key ?? null,
       taskKey: sentTaskKey,
+      ...(sentPage ? { page: sentPage } : {}),
       ...filesField(files.ids),
     })
     if (!sent) return
@@ -193,20 +233,26 @@ export function ChatPanel({
       aria-label="Cello chat"
       data-side-panel="chat"
       data-chat-status={checking ? "checking" : status}
-      data-chat-side={side}
+      data-chat-side={floating ? "floating" : side}
       data-slide-in={slideIn ? "" : undefined}
       onAnimationEnd={(e) => {
         if (e.target === e.currentTarget && e.animationName.startsWith("chat-panel-in")) onSlid()
       }}
-      className={`chat-panel-slide relative col-start-(--chat-column) row-span-full md:col-start-(--chat-column-wide) flex min-h-0 shrink-0 flex-col border-line bg-surface ${side === "left" ? "border-r" : "border-l"}`}
+      className={
+        floating
+          ? "chat-panel-slide pointer-events-auto relative flex h-full max-h-144 w-full max-w-2xl min-h-0 flex-col overflow-clip rounded-xl border border-line-strong bg-surface shadow-pop"
+          : `chat-panel-slide relative col-start-(--chat-column) row-span-full md:col-start-(--chat-column-wide) flex min-h-0 shrink-0 flex-col border-line bg-surface ${side === "left" ? "border-r" : "border-l"}`
+      }
     >
-      <ResizeHandle
-        edge={side === "left" ? "right" : "left"}
-        label="Resize chat"
-        rule={rule}
-        width={width}
-        onResize={onResize}
-      />
+      {floating ? null : (
+        <ResizeHandle
+          edge={side === "left" ? "right" : "left"}
+          label="Resize chat"
+          rule={rule}
+          width={width}
+          onResize={onResize}
+        />
+      )}
 
       <header className="flex h-11 shrink-0 items-center gap-1.5 border-b border-line pr-2 pl-3.5">
         <ChatMark size={16} />
@@ -228,7 +274,7 @@ export function ChatPanel({
             <Button variant="ghost" size="icon" aria-label="Open full" tooltip="Open full" onClick={handleOpenFull}>
               <Maximize2Icon className="size-3.5" />
             </Button>
-            <Button
+            {floating ? null : <Button
               variant="ghost"
               size="icon"
               aria-label={`Move chat to the ${otherSide(side)}`}
@@ -237,14 +283,20 @@ export function ChatPanel({
               onClick={() => setChatSide(otherSide(side))}
             >
               {side === "left" ? <PanelRightIcon className="size-3.5" /> : <PanelLeftIcon className="size-3.5" />}
-            </Button>
+            </Button>}
           </>
         ) : (
           <span className="flex-1" />
         )}
-        <Button variant="ghost" size="icon" aria-label="Close chat" tooltip="Close" onClick={onClose}>
-          <XIcon className="size-3.5" />
-        </Button>
+        {floating ? (
+          <Button variant="ghost" size="icon" aria-label="Fold chat" tooltip="Fold to the bar" shortcut={CHAT_SHORTCUT} onClick={onClose}>
+            <ChevronDownIcon className="size-3.5" />
+          </Button>
+        ) : (
+          <Button variant="ghost" size="icon" aria-label="Close chat" tooltip="Close" onClick={onClose}>
+            <XIcon className="size-3.5" />
+          </Button>
+        )}
       </header>
 
       {status === "off" ? (
@@ -294,6 +346,8 @@ export function ChatPanel({
               onProjectKeyChange={(key) => setPickedState({ route: routeProjectKey.toUpperCase(), key })}
               taskKey={sentTaskKey}
               onDismissTask={() => setDismissedTaskKey(activeTaskKey)}
+              page={sentPage && pageName !== undefined ? { kind: sentPage.kind, label: pageName } : null}
+              onDismissPage={() => setDismissedPage(pageKey)}
               running={running}
               cardOpen={chat.openCard !== null}
               approvalMode={chat.approvalMode}

@@ -37,6 +37,8 @@ export const buttonLook = variants(
       dismiss: "text-faint hover:bg-hover hover:text-ink",
       /** Text in a line that does something when pressed (the task key that copies itself). */
       text: "cursor-pointer hover:bg-hover hover:text-ink",
+      /** The folded floating chat (Labs, CEL-252): a raised pill over the board that reads like a field to type in. */
+      dock: "justify-start gap-2.5 border border-line-strong bg-raised font-normal text-faint shadow-pop hover:bg-hover hover:text-muted",
     },
     size: {
       sm: "h-6 rounded-md px-2 text-xs",
@@ -56,6 +58,8 @@ export const buttonLook = variants(
       iconXs: "size-4 rounded-full",
       /** No box of its own: as tall as the text around it, with a little room to show its hover. */
       text: "-mx-1 rounded-sm px-1",
+      /** Full-width pill as tall as a composer's line, for the folded floating chat. */
+      dock: "h-10 w-full rounded-full px-4 text-[13px]",
     },
   },
   { variant: "secondary", size: "md" },

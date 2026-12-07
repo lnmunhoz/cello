@@ -159,7 +159,8 @@ function Viewer({ item }: { item: ViewerItem }) {
   const [width, resize] = useStoredWidth(WIDTH_KEY, VIEWER_WIDTH)
   // The chat on a project page sits inside the page beside it, so the viewer leaves room for it too.
   const chatWidth = readWidth(useStored(CHAT_WIDTH_KEY), CHAT_WIDTH)
-  const rule = withSibling(VIEWER_WIDTH, useContext(ChatPanelContext).shown ? chatWidth : 0)
+  const chatSlot = useContext(ChatPanelContext)
+  const rule = withSibling(VIEWER_WIDTH, chatSlot.shown && !chatSlot.floating ? chatWidth : 0)
   const ref = useRef<HTMLElement>(null)
   const router = useRouter()
   const Icon = KIND_ICON[item.kind]

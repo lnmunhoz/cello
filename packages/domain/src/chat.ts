@@ -130,6 +130,16 @@ export const McpServerInfo = Schema.Struct({
 })
 export type McpServerInfo = typeof McpServerInfo.Type
 
+/**
+ * The page the chat is sent from (CEL-252), besides the task: a milestone by id or a doc by slug, in the message's
+ * project. It goes into `<board_context>` by its name on the board, so the text here is only a key to look up.
+ */
+export const ChatPage = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("milestone"), id: Id }),
+  Schema.Struct({ kind: Schema.Literal("doc"), slug: Id }),
+])
+export type ChatPage = typeof ChatPage.Type
+
 export const ChatCommand = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("status") }),
   Schema.Struct({
@@ -140,6 +150,8 @@ export const ChatCommand = Schema.Union([
     projectKey: Schema.NullOr(Schema.String.check(Schema.isPattern(new RegExp(PROJECT_KEY.source, "i")))),
     /** The task open in the viewer. It goes into `<board_context>`, so only a real key's shape gets through. */
     taskKey: Schema.NullOr(Schema.String.check(Schema.isMaxLength(30), Schema.isPattern(new RegExp(TASK_KEY.source, "i")))),
+    /** The milestone or doc page it was sent from (CEL-252). An app from before drops it. */
+    page: Schema.optionalKey(Schema.NullOr(ChatPage)),
     /** The page's: the ids `chat.attach` answered with (CEL-245). */
     files: Schema.optionalKey(Schema.Array(Id).check(Schema.isMaxLength(MAX_CHAT_FILES))),
     /** ChatHost's to the child: those files as it saved them. One from a page is dropped. */
