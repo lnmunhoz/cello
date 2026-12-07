@@ -50,6 +50,7 @@ import { commentedText, contextText, type createdText, reactedText, taskDetailTe
 import { type ChangeItem, commandIds, limitsFor, TaskActions } from "@cello/client/TaskActions"
 import { DocumentKind, LABEL_GROUPS, type ProjectRef, STATUS_KINDS, type Task } from "@cello/contract/entities"
 import type { UploadedFile } from "@cello/contract/rpcs"
+import type { WriteRef } from "@cello/domain/chat"
 import { nameOf } from "@cello/domain/names"
 import { cleanReaction } from "@cello/domain/reaction"
 import { celloOpenLink, celloTaskLink } from "@cello/release/celloLink"
@@ -74,6 +75,8 @@ export interface Reply {
   readonly isError?: boolean
   /** A task batch's items and command ids, for Cello chat's row; never sent over MCP. */
   readonly batch?: BatchResult
+  /** The milestone or page a write made or changed, for Cello chat's row to open (CEL-254); never sent over MCP. */
+  readonly ref?: WriteRef
 }
 
 /**
@@ -335,6 +338,8 @@ const linked = (text: string, data: Reply["data"], links: Record<string, string>
   text: `${text}\n${replyLine(link)}`,
   data: { ...data, links },
 })
+
+const milestoneRef = (m: { readonly id: string; readonly name: string }): WriteRef => ({ kind: "milestone", id: m.id, name: m.name })
 
 /** task_archive and task_unarchive: the batch, each done one's line, its link. */
 const archiving = (rpc: "archive" | "unarchive", keys: ReadonlyArray<string>) =>
@@ -688,10 +693,10 @@ export const TOOLS: ReadonlyArray<CelloTool> = [
       const ids = yield* writeIds
       if (moves || (yield* findMilestoneNamed(client, ref, input.name)) !== undefined) {
         const written = yield* editMilestone(client, ref, input.name, input, ids)
-        return { text: milestoneEditedText(written), data: { ...written, links: {} } }
+        return { text: milestoneEditedText(written), data: { ...written, links: {} }, ref: milestoneRef(written.result) }
       }
       const written = yield* createMilestone(client, ref, input.name, input, ids)
-      return { text: `Created milestone ${milestoneLine(written.result)}`, data: { ...written, links: {} } }
+      return { text: `Created milestone ${milestoneLine(written.result)}`, data: { ...written, links: {} }, ref: milestoneRef(written.result) }
     }),
   ),
   tool(
@@ -702,7 +707,7 @@ export const TOOLS: ReadonlyArray<CelloTool> = [
     Effect.fn("milestone_close")(function* (input) {
       const closing = input.reopen !== true
       const { written, progress } = yield* setMilestoneState(yield* CelloClient, yield* projectOf(input.project), input.name, closing, yield* writeIds)
-      return { text: milestoneStateText(written, closing, progress), data: { ...written, links: {} } }
+      return { text: milestoneStateText(written, closing, progress), data: { ...written, links: {} }, ref: milestoneRef(written.result) }
     }),
   ),
   tool(
@@ -852,7 +857,11 @@ export const TOOLS: ReadonlyArray<CelloTool> = [
         ...(sent.length ? { files: sent } : {}),
       })
       const { url, link } = yield* pageLinks(projectKey, written.result.slug)
-      return { text: publishedText(written, url, link, sent.length), data: { ...written, url, link, links: { [written.result.slug]: link } } }
+      return {
+        text: publishedText(written, url, link, sent.length),
+        data: { ...written, url, link, links: { [written.result.slug]: link } },
+        ref: { kind: "doc", projectKey, slug: written.result.slug, name: written.result.title },
+      }
     }),
   ),
   tool(

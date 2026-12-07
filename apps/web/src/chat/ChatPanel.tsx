@@ -7,7 +7,7 @@ import { formatTaskKey } from "@cello/domain/taskKey"
 import { Button, ResizeHandle, type WidthRule } from "@cello/ui"
 import { useAtomMount } from "@effect/atom-react"
 import { useNavigate, useParams } from "@tanstack/react-router"
-import { ChevronDownIcon, Maximize2Icon, PanelLeftIcon, PanelRightIcon, SquarePenIcon, XIcon } from "lucide-react"
+import { ArrowRightIcon, ChevronDownIcon, Maximize2Icon, PanelLeftIcon, PanelRightIcon, SquarePenIcon, XIcon } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { useBoard, useWorkspaceId } from "../lib/hooks.ts"
 import { useViewerItem } from "../viewer/store.ts"
@@ -26,6 +26,7 @@ import {
   StoppedBar,
 } from "./ChatStatusViews.tsx"
 import { ChatThread } from "./ChatThread.tsx"
+import { type PaneTarget, targetLabel, turnStep, turnTarget, type TurnWatch } from "./followChat.ts"
 import {
   CHAT_SHORTCUT,
   chatTakesEscape,
@@ -111,6 +112,27 @@ export function ChatPanel({
   const running = (chat?.running ?? false) || pendingSend !== null
   const isInitialChecking = isChatInitialChecking(store)
   const isUnavailable = status === "off" || SETUP_STATUSES.has(status) || isInitialChecking
+
+  // Floating over the full board (CEL-254): the board stays where you put it, and what a turn made is offered as a
+  // Go to pill. Several new tasks are on the board already.
+  const turnNow: TurnWatch = { sessionId: chat?.sessionId ?? null, running }
+  const [turnWatch, setTurnWatch] = useState<TurnWatch>(turnNow)
+  const [made, setMade] = useState<PaneTarget | null>(null)
+  if (turnWatch.sessionId !== turnNow.sessionId || turnWatch.running !== turnNow.running) {
+    const ended = turnStep(turnWatch, turnNow) === "ended"
+    setTurnWatch(turnNow)
+    const target = ended && floating && chat ? turnTarget(chat.items) : null
+    setMade(target?.kind === "tasks" ? null : target)
+  }
+  const goToMade = (target: PaneTarget) => {
+    setMade(null)
+    if (target.kind === "task") void navigate({ to: "/$projectKey/$number", params: { projectKey: target.projectKey, number: String(target.number) } })
+    else if (target.kind === "doc") void navigate({ to: "/$projectKey/pages/$slug", params: { projectKey: target.projectKey, slug: target.slug } })
+    else if (target.kind === "milestone") {
+      const projectKey = board?.projects[board.milestones[target.id]?.projectId ?? ""]?.key
+      if (projectKey) void navigate({ to: "/$projectKey/milestones/$milestoneId", params: { projectKey, milestoneId: target.id } })
+    }
+  }
 
   // Focus the composer when opening an empty ready thread or starting a new chat. An effect: focus is the DOM's, and
   // the composer's textarea exists only once this has rendered.
@@ -333,6 +355,15 @@ export function ChatPanel({
           {stopped || restarting ? (
             <div className="shrink-0 px-3 pb-2">
               <StoppedBar restarting={restarting} childExited={chat.error?.error === "child-exited"} />
+            </div>
+          ) : null}
+
+          {made !== null ? (
+            <div className="flex shrink-0 justify-center px-3 pb-2" data-chat-follow-pill="">
+              <Button variant="secondary" size="sm" onClick={() => goToMade(made)}>
+                <span className="truncate">Go to {targetLabel(made)}</span>
+                <ArrowRightIcon aria-hidden className="size-3 shrink-0" />
+              </Button>
             </div>
           ) : null}
 

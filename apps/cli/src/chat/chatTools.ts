@@ -4,7 +4,7 @@
 // call (ToolCall), stopping at Stop: an SDK replay of the call writes nothing twice. A task_update's items carry the
 // versions its card showed, so a change someone made since is refused.
 import type { BatchResult } from "@cello/client/batch"
-import type { ItemResult } from "@cello/domain/chat"
+import type { ItemResult, WriteRef } from "@cello/domain/chat"
 import { plural } from "@cello/domain/words"
 import { ToolCall } from "@cello/mcp/McpBoard"
 import { callTool } from "@cello/mcp/server"
@@ -27,10 +27,11 @@ export interface ChatToolDeps {
   readonly finished: (id: string | null, summary: string, write?: WriteDone) => void
 }
 
-/** How a write or destructive call ended: ok when all of it went in, and a task write's items. */
+/** How a write or destructive call ended: ok when all of it went in, a task write's items, or the milestone or page it made. */
 export interface WriteDone {
   readonly ok: boolean
   readonly batch?: BatchResult
+  readonly ref?: WriteRef
 }
 
 const UNCHECKED_NOTE = "Lucas unchecked these on the card, so they weren't changed. Don't retry them unless he asks."
@@ -91,7 +92,7 @@ export const chatTools = (deps: ChatToolDeps): ReadonlyArray<ChatTool> =>
         return errorResult(reply.text)
       }
       // A read's row keeps the line it started with; a write's says what it did.
-      if (write) deps.finished(id, writeLine(reply.text), { ok: true })
+      if (write) deps.finished(id, writeLine(reply.text), { ok: true, ...(reply.ref ? { ref: reply.ref } : {}) })
       return { content: [{ type: "text", text: reply.text }], ...(reply.data === undefined ? {} : { structuredContent: reply.data }) }
     },
   }))

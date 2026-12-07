@@ -220,6 +220,17 @@ describe("createHomeFlow: Chat home's flows, out of the page", () => {
     expect(emptied).toBe(1)
   })
 
+  it("sends in the thread with the milestone or page the docked board shows (CEL-254)", () => {
+    const t = setup(ready({ sessionId: A, items: [{ kind: "user", text: "older" }] }), A)
+    t.flow.setDraft("add tasks here")
+    t.flow.sendInThread({ workspaceId: "w1", projectKey: "CEL", taskKey: null, page: { kind: "milestone", id: "m1" } })
+    expect(t.commands.at(-1)).toEqual({ kind: "send", text: "add tasks here", workspaceId: "w1", projectKey: "CEL", taskKey: null, page: { kind: "milestone", id: "m1" } })
+    t.setChat(ready({ sessionId: A, items: [{ kind: "user", text: "add tasks here" }] }))
+    t.flow.setDraft("again")
+    t.flow.sendInThread({ workspaceId: "w1", projectKey: "CEL", taskKey: null, page: null })
+    expect(t.commands.at(-1)).toEqual({ kind: "send", text: "again", workspaceId: "w1", projectKey: "CEL", taskKey: null })
+  })
+
   it("sends nothing with no words and no files", () => {
     const t = setup(ready({ sessionId: A }))
     let emptied = 0

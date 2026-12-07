@@ -424,7 +424,22 @@ body {
     background: transparent;
   }
 }
+/* Tasks a chat turn just made, in Chat home's docked board (CEL-254): a wash in the chat's colour (--flash), fading once. */
+.chat-flash {
+  border-radius: var(--radius-md);
+  animation-name: chat-flash;
+  animation-duration: var(--motion-flash);
+  animation-timing-function: var(--motion-ease-out);
+}
+@keyframes chat-flash {
+  from {
+    background: color-mix(in srgb, var(--flash) 28%, transparent);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
+  .chat-flash {
+    animation-timing-function: steps(1, end);
+  }
   .activity-flash {
     animation-timing-function: steps(1, end);
   }

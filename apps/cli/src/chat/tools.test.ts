@@ -60,7 +60,8 @@ describe("chatTools: the MCP tools, in-process (CEL-244)", () => {
   it("only a write reports as one: a read that fails can't let the next card show while an earlier write runs", async () => {
     const finished: unknown[] = []
     const approval = { baseId: "chat:s:tu2", unchecked: [], signal: undefined, tool: "milestone_save", input: {} }
-    const answers = [{ text: "No task CEL-99. Find it with task_list or cello_search.", isError: true }, { text: "Created milestone Beta\ncello://x" }]
+    const ref = { kind: "milestone", id: "m1", name: "Beta" }
+    const answers = [{ text: "No task CEL-99. Find it with task_list or cello_search.", isError: true }, { text: "Created milestone Beta\ncello://x", ref }]
     const tools = chatTools({
       run: <A>() => Promise.resolve(answers.shift() as A),
       claim: () => approval,
@@ -71,7 +72,8 @@ describe("chatTools: the MCP tools, in-process (CEL-244)", () => {
     await tools.find((t) => t.name === "milestone_save")!.handler({ name: "Beta" }, extra("tu2"))
     expect(finished).toEqual([
       ["tu1", "No task CEL-99. Find it with task_list or cello_search.", undefined],
-      ["tu2", "Created milestone Beta", { ok: true }],
+      // What it made goes with it, for the row to open (CEL-254).
+      ["tu2", "Created milestone Beta", { ok: true, ref }],
     ])
   })
 })

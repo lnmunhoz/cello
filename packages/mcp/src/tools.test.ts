@@ -181,6 +181,8 @@ describe("doc_publish", () => {
       expect(reply.isError).toBeUndefined()
       expect(reply.text).toContain("http://127.0.0.1:4747/CEL/pages/audit")
       expect(reply.data).toMatchObject({ link: expect.stringMatching(/^cello:\/\//) })
+      // Cello chat's row links to the page it made, and the docked board opens it (CEL-254).
+      expect(reply.ref).toEqual({ kind: "doc", projectKey: "CEL", slug: "audit", name: "Audit" })
     }))
 })
 
@@ -227,11 +229,13 @@ describe("a write that isn't a task batch, from Cello chat", () => {
   it.effect("takes its command id from the tool call, so a replay writes nothing twice", () =>
     Effect.gen(function* () {
       const sent: Payload[] = []
-      yield* runTool("milestone_save", { project: "CEL", name: "Beta" }, {
+      const reply = yield* runTool("milestone_save", { project: "CEL", name: "Beta" }, {
         "milestone.list": () => Effect.succeed(milestones),
         "milestone.create": recording(sent, () => ({ result: { id: "m1", name: "Beta", state: "open", targetDate: null, goal: "" }, seq: 1 })),
       }, { call: { baseId: "chat:s:tu1", signal: undefined } })
       expect(sent.map((p) => p["commandId"])).toEqual(["chat:s:tu1:milestone.create"])
+      // What it made, for Cello chat's row and docked board (CEL-254).
+      expect(reply.ref).toEqual({ kind: "milestone", id: "m1", name: "Beta" })
     }))
 
   it.effect("stopped after its reads, writes nothing and says so", () =>

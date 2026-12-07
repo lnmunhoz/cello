@@ -55,12 +55,14 @@ export function MilestonePage() {
   return <MilestoneView key={milestoneId} board={board} workspaceId={workspaceId} project={project} milestone={milestone} openNumber={openNumber} />
 }
 
-function MilestoneView({ board, workspaceId, project, milestone, openNumber }: {
+/** A milestone's page itself; `onOpenTask` opens its tasks somewhere other than beside the page, such as Chat home's docked board (CEL-254). */
+export function MilestoneView({ board, workspaceId, project, milestone, openNumber, onOpenTask }: {
   board: BoardState
   workspaceId: string
   project: Project
   milestone: Milestone | null
   openNumber: number | undefined
+  onOpenTask?: (number: number) => void
 }) {
   const id = milestone?.id ?? NONE
   const groups = milestoneGroups(board, workspaceId, project.id, milestone?.id ?? null)
@@ -93,7 +95,7 @@ function MilestoneView({ board, workspaceId, project, milestone, openNumber }: {
     <div ref={listRef} role="region" aria-label={milestone ? `Milestone ${milestone.name}` : "No milestone"} className={`min-h-0 flex-1 overflow-y-auto px-6 py-6 ${behindTask(placement)}`}>
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
         {milestone ? <Header board={board} workspaceId={workspaceId} project={project} milestone={milestone} /> : <NoneHeader count={milestoneTasks(board, workspaceId, project.id, null).length} />}
-        {milestone === null || milestone.state === "open" ? <AddTask board={board} workspaceId={workspaceId} project={project} milestone={milestone} /> : null}
+        {milestone === null || milestone.state === "open" ? <AddTask board={board} workspaceId={workspaceId} project={project} milestone={milestone} onOpenTask={onOpenTask} /> : null}
         <div className="flex flex-col">
           {groups.length === 0 ? (
             <p className="px-2 py-4 text-[13px] text-muted">{milestone ? `No tasks in ${milestone.name} yet.` : "Every open task is in a milestone."}</p>
@@ -120,6 +122,7 @@ function MilestoneView({ board, workspaceId, project, milestone, openNumber }: {
                             note={milestone ? <ReopenedNote task={task} board={board} milestone={milestone} /> : null}
                             onFocus={() => setFocused(task.id)}
                             onKeyDown={onRowKeyDown}
+                            onOpen={onOpenTask ? () => onOpenTask(task.number) : undefined}
                           />
                         </li>
                       ))}
@@ -234,7 +237,7 @@ function ReopenedFromHistory({ task, board, milestone, category }: { task: Task;
  * Add a task: its title, then Enter makes it in the default column (Backlog, CEL-234), at the bottom,
  * already in this milestone, and opens it beside the page.
  */
-function AddTask({ board, workspaceId, project, milestone }: { board: BoardState; workspaceId: string; project: Project; milestone: Milestone | null }) {
+function AddTask({ board, workspaceId, project, milestone, onOpenTask }: { board: BoardState; workspaceId: string; project: Project; milestone: Milestone | null; onOpenTask?: ((number: number) => void) | undefined }) {
   const [title, setTitle] = useState("")
   const create = useAtomSet(commands.createTask, { mode: "promiseExit" })
   const navigate = useNavigate()
@@ -248,7 +251,7 @@ function AddTask({ board, workspaceId, project, milestone }: { board: BoardState
     const exit = await create({ projectId: project.id, title: text, statusId: status.id, ...placementAtEnd(tasks), milestoneId: milestone?.id ?? null })
     if (Exit.isSuccess(exit)) {
       const number = exit.value.number
-      const open = () => void navigate({ to: "/$projectKey/milestones/$milestoneId/$number", params: { projectKey: project.key, milestoneId: milestone?.id ?? NONE, number: String(number) } })
+      const open = onOpenTask ? () => onOpenTask(number) : () => void navigate({ to: "/$projectKey/milestones/$milestoneId/$number", params: { projectKey: project.key, milestoneId: milestone?.id ?? NONE, number: String(number) } })
       open()
       notifyHiddenTaskCreated(exit.value, status, open)
     }

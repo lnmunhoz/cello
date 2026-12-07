@@ -254,6 +254,16 @@ const decodeItemResult = Schema.decodeUnknownOption(Schema.fromJsonString(ItemRe
 /** A write tool's result text (its JSON), or null: how a reopened thread gets its write rows back. */
 export const parseItemResult = (text: string): ItemResult | null => Option.getOrNull(decodeItemResult(text))
 
+/**
+ * What a write that isn't a task batch made or changed (CEL-254): a milestone by id, or a page by its project and slug.
+ * Its row links to it, and Chat home's docked board opens it. `name`: the milestone's name or the page's title.
+ */
+export const WriteRef = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("milestone"), id: Schema.String, name: Schema.String }),
+  Schema.Struct({ kind: Schema.Literal("doc"), projectKey: Schema.String, slug: Schema.String, name: Schema.String }),
+])
+export type WriteRef = typeof WriteRef.Type
+
 export const ChatItem = Schema.Union([
   /** `files`: what was attached to it (CEL-245). */
   Schema.Struct({ kind: Schema.Literal("user"), text: Schema.String, files: Schema.optionalKey(Schema.Array(ChatFileInfo)) }),
@@ -271,6 +281,7 @@ export const ChatItem = Schema.Union([
     ok: Schema.NullOr(Schema.Boolean),
     items: Schema.NullOr(ItemResult),
     server: Schema.optionalKey(Schema.String),
+    ref: Schema.optionalKey(WriteRef),
   }),
   /** `auto`: applied without asking (approval mode `auto`). `external`: a call to one of the user's MCP servers. */
   Schema.Struct({
@@ -422,6 +433,7 @@ export const ChatEvent = Schema.Union([
     commandIds: Schema.Array(Schema.String),
     committed: Schema.Array(Schema.String),
     items: Schema.NullOr(ItemResult),
+    ref: Schema.optionalKey(WriteRef),
   }),
   // External first: it would also read as a board card with no rows.
   ExternalApproval,
@@ -532,7 +544,9 @@ export const applyChatEvent = (state: ChatState, event: ChatEvent): ChatState =>
       return {
         ...state,
         items: state.items.map((item) =>
-          item.kind === "tool" && item.toolUseId === event.toolUseId ? { ...item, ok: event.ok, summary: event.summary, items: event.items } : item
+          item.kind === "tool" && item.toolUseId === event.toolUseId
+            ? { ...item, ok: event.ok, summary: event.summary, items: event.items, ...(event.ref ? { ref: event.ref } : {}) }
+            : item
         ),
       }
     case "approvalRequested":

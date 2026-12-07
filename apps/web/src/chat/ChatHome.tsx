@@ -1,8 +1,9 @@
 // Chat home (`/chat`) and centered chat thread (`/chat/$sessionId`) (CEL-153, slice 6).
 // One mounted page over the shared desktop chat atom, so moving between home, centered thread,
 // and the docked side panel keeps the exact same live thread without starting a second query.
+import { documentBySlug } from "@cello/client/sync/documents"
 import { projectsOf } from "@cello/client/sync/selectors"
-import { isSessionId } from "@cello/domain/chat"
+import { type ChatPage, isSessionId } from "@cello/domain/chat"
 import { formatTaskKey } from "@cello/domain/taskKey"
 import { Button } from "@cello/ui"
 import { useAtomValue } from "@effect/atom-react"
@@ -23,6 +24,7 @@ import { ChatDockedContext } from "../app/AppShell.tsx"
 import { SidebarContext } from "../app/Sidebar.tsx"
 import { LinkButton } from "../components/LinkButton.tsx"
 import { useBoard, useWorkspaceId } from "../lib/hooks.ts"
+import { useStored, writeStored } from "../lib/storage.ts"
 import { useNow } from "../lib/useNow.ts"
 import { TaskOpenContext } from "../task/TaskKey.tsx"
 import { closeViewer, useViewerItem } from "../viewer/store.ts"
@@ -53,11 +55,13 @@ import {
   type TouchedCache,
   type DockedProjectState,
 } from "./chatHomeState.ts"
-import { DockedBoard, type DockedTaskRef } from "./DockedBoard.tsx"
+import { DockedBoard, type DockedFlash, type DockedOpen, type DockedTaskRef } from "./DockedBoard.tsx"
+import { FOLLOW_CHAT_KEY, followDecision, type PaneTarget, readFollowChat, targetLabel, turnStep, turnTarget, type TurnWatch, writeFollowChat } from "./followChat.ts"
 import { busyThread, homeFlowOf } from "./homeFlow.ts"
 import { chatTakesEscape, retryPayload, setChatOpen, useChatSide } from "./panelState.ts"
 import { ThreadRow } from "./ThreadRow.tsx"
 import { ThreadsMenu } from "./ThreadsMenu.tsx"
+import { WriteRefOpenContext } from "./WriteRow.tsx"
 import { isNode } from "../lib/dom.ts"
 
 const HOME_PROMPTS = [
@@ -115,7 +119,7 @@ function DesktopChatHome() {
 
   const [showAllThreads, setShowAllThreads] = useState(false)
   const [boardVisible, setBoardVisible] = useState(true)
-  const [openTask, setOpenTask] = useState<DockedTaskRef | null>(null)
+  const [open, setOpen] = useState<DockedOpen | null>(null)
   const [dismissedTaskKey, setDismissedTaskKey] = useState<string | null>(null)
 
   const chatColRef = useRef<HTMLDivElement>(null)
@@ -161,7 +165,7 @@ function DesktopChatHome() {
   const [prevSessionId, setPrevSessionId] = useState<string | null>(routeSessionId)
   if (routeSessionId !== prevSessionId) {
     setPrevSessionId(routeSessionId)
-    setOpenTask(null)
+    setOpen(null)
     setDismissedTaskKey(null)
     setPickedState((prev) => ({ key: prev.key, seenWriteId: null }))
   }
@@ -198,11 +202,24 @@ function DesktopChatHome() {
   const syncedTouched = syncTouched(touched, threadMatchesRoute && chat ? chat.items : [])
   if (syncedTouched !== touched) setTouched(syncedTouched)
 
-  const activeTaskKey = openTask ? formatTaskKey(openTask.projectKey, openTask.number) : null
+  const activeTaskKey = open?.kind === "task" ? formatTaskKey(open.projectKey, open.number) : null
   if (dismissedTaskKey !== null && activeTaskKey !== dismissedTaskKey) {
     setDismissedTaskKey(null)
   }
   const sentTaskKey = activeTaskKey !== null && activeTaskKey !== dismissedTaskKey ? activeTaskKey : null
+
+  // The milestone or page the docked board shows is the chat's page (CEL-254), as a board page's is (CEL-252): only in
+  // the chat's project, and dismissible per page like the task.
+  const openMilestone = open?.kind === "milestone" && board ? board.milestones[open.id] : undefined
+  const panePage: { readonly page: ChatPage; readonly key: string; readonly label: string } | null =
+    openMilestone && openMilestone.projectId === pickedProject?.id
+      ? { page: { kind: "milestone", id: openMilestone.id }, key: `milestone:${openMilestone.id}`, label: openMilestone.name }
+      : open?.kind === "doc" && board && pickedProject && open.projectKey.toUpperCase() === pickedProject.key.toUpperCase()
+        ? { page: { kind: "doc", slug: open.slug }, key: `doc:${open.slug}`, label: documentBySlug(board, pickedProject.id, open.slug)?.title ?? open.slug }
+        : null
+  const [dismissedPage, setDismissedPage] = useState<string | null>(null)
+  if (dismissedPage !== null && panePage?.key !== dismissedPage) setDismissedPage(null)
+  const sentPage = panePage !== null && panePage.key !== dismissedPage ? panePage : null
 
   // Focus the composer on Chat home or an empty centered thread.
   const shouldFocusComposer =
@@ -247,7 +264,8 @@ function DesktopChatHome() {
   const sentFiles = { files: files.saving ? [] : files.ids, taken: files.clear }
   const handleSendFromHome = () => !files.saving && homeFlow.sendFromHome({ workspaceId, projectKey: pickedProject?.key ?? null }, sentFiles)
 
-  const handleSendInThread = () => !files.saving && homeFlow.sendInThread({ workspaceId, projectKey: pickedProject?.key ?? null, taskKey: sentTaskKey }, sentFiles)
+  const handleSendInThread = () =>
+    !files.saving && homeFlow.sendInThread({ workspaceId, projectKey: pickedProject?.key ?? null, taskKey: sentTaskKey, page: sentPage?.page ?? null }, sentFiles)
 
   const handleNewChat = (seed?: string) => {
     if (seed) return homeFlow.startFrom(seed, pickedProject?.key ?? null)
@@ -286,7 +304,7 @@ function DesktopChatHome() {
   // A task key clicked with a doc open beside the chat: the doc closes so the task shows.
   const handleOpenTaskInDock = (task: DockedTaskRef) => {
     if (viewerItem !== null) closeViewer()
-    setOpenTask(task)
+    setOpen({ kind: "task", ...task })
     setBoardVisible(true)
   }
 
@@ -300,6 +318,54 @@ function DesktopChatHome() {
     setChatDocked(dockWanted)
   }, [dockWanted, setChatDocked])
   useEffect(() => () => setChatDocked(false), [setChatDocked])
+
+  // Follow chat (CEL-254): when a turn ends, the docked board opens what it made, or offers it in a pill when you
+  // clicked or scrolled the board during the turn, or turned following off.
+  const follow = readFollowChat(useStored(FOLLOW_CHAT_KEY))
+  const [interacted, setInteracted] = useState(false)
+  const [pill, setPill] = useState<PaneTarget | null>(null)
+  const [flash, setFlash] = useState<DockedFlash | null>(null)
+  const goTo = (target: PaneTarget) => {
+    setPill(null)
+    setBoardVisible(true)
+    if (target.kind === "tasks") {
+      setOpen(null)
+      setFlash({ keys: new Set(target.keys), id: (flash?.id ?? 0) + 1 })
+      return
+    }
+    // The pane shows the project it's in, and the chat's next message goes there with it as its page.
+    const milestone = target.kind === "milestone" ? board?.milestones[target.id] : undefined
+    const projectKey = target.kind === "milestone" ? (milestone ? board?.projects[milestone.projectId]?.key : undefined) : target.projectKey
+    if (projectKey !== undefined && projectKey.toUpperCase() !== dockedProject?.key.toUpperCase()) {
+      setExplicitAll(false)
+      setPickedState({ key: projectKey, seenWriteId: latestWrite?.id ?? null })
+    }
+    setOpen(
+      target.kind === "task"
+        ? { kind: "task", projectKey: target.projectKey, number: target.number }
+        : target.kind === "milestone"
+          ? { kind: "milestone", id: target.id }
+          : { kind: "doc", projectKey: target.projectKey, slug: target.slug },
+    )
+  }
+  const turnNow: TurnWatch = { sessionId: threadMatchesRoute ? routeSessionId : null, running: threadMatchesRoute && running }
+  const [turnWatch, setTurnWatch] = useState<TurnWatch>(turnNow)
+  if (turnWatch.sessionId !== turnNow.sessionId || turnWatch.running !== turnNow.running) {
+    const step = turnStep(turnWatch, turnNow)
+    setTurnWatch(turnNow)
+    if (step === "started") {
+      setInteracted(false)
+      setPill(null)
+      setFlash(null)
+    } else if (step === "ended" && chat) {
+      const target = turnTarget(chat.items)
+      const decision = followDecision(target, { follow, auto: dockShown, interacted })
+      if (target !== null && decision === "jump") goTo(target)
+      else if (decision === "pill") setPill(target)
+    } else {
+      setPill(null)
+    }
+  }
 
   const stopped = status === "stopped" && !checking
   const restarting = status === "stopped" && checking && !isInitialChecking
@@ -480,6 +546,17 @@ function DesktopChatHome() {
 
   return (
     <TaskOpenContext value={dockedProject ? handleOpenTaskInDock : null}>
+      <WriteRefOpenContext
+        value={
+          dockedProject
+            ? (ref) => {
+                // As a task key does: a doc open beside the chat closes so the board shows.
+                if (viewerItem !== null) closeViewer()
+                goTo(ref)
+              }
+            : null
+        }
+      >
       <div
         className={`flex min-h-0 flex-1 ${chatSide === "right" ? "flex-row-reverse" : ""}`}
         data-chat-side={chatSide}
@@ -633,6 +710,8 @@ function DesktopChatHome() {
                   onProjectKeyChange={handleProjectPick}
                   taskKey={sentTaskKey}
                   onDismissTask={() => setDismissedTaskKey(activeTaskKey)}
+                  page={sentPage ? { kind: sentPage.page.kind, label: sentPage.label } : null}
+                  onDismissPage={() => setDismissedPage(panePage?.key ?? null)}
                   running={running}
                   cardOpen={chat.openCard !== null}
                   approvalMode={chat.approvalMode}
@@ -666,13 +745,22 @@ function DesktopChatHome() {
             project={dockedProject}
             touchedTasks={touchedTasks}
             pendingColumns={pendingColumns}
-            openTask={openTask}
+            open={open}
             onOpenTask={handleOpenTaskInDock}
-            onCloseTask={() => setOpenTask(null)}
+            onClose={() => setOpen(null)}
             onHide={() => setBoardVisible(false)}
+            follow={follow}
+            onFollowChange={(on) => writeStored(FOLLOW_CHAT_KEY, writeFollowChat(on))}
+            pill={pill === null ? null : targetLabel(pill)}
+            onPill={() => pill !== null && goTo(pill)}
+            flash={flash}
+            onInteract={() => {
+              if (running && !interacted) setInteracted(true)
+            }}
           />
         ) : null}
       </div>
+      </WriteRefOpenContext>
     </TaskOpenContext>
   )
 }

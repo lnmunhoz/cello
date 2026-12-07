@@ -11,10 +11,43 @@ import {
   PencilIcon,
   PlusIcon,
 } from "lucide-react"
-import { Fragment } from "react"
+import type { WriteRef } from "@cello/domain/chat"
+import { Link } from "@tanstack/react-router"
+import { createContext, Fragment, type ReactNode, useContext } from "react"
+import { useBoard } from "../lib/hooks.ts"
+import { isPlainClick } from "../viewer/viewer.ts"
 import { Linkified } from "../viewer/ViewerLink.tsx"
 import { singleLineText } from "./approval.ts"
 import type { ToolItem } from "./groupItems.ts"
+
+/** Opens a write row's milestone or page somewhere other than its board page: Chat home's docked board (CEL-254). */
+export const WriteRefOpenContext = createContext<((ref: WriteRef) => void) | null>(null)
+
+/** A write row's milestone or page as a link to its page, or into the docked board when there is one (CEL-254). */
+function RefLink({ target, children }: { readonly target: WriteRef; readonly children: ReactNode }) {
+  const openHere = useContext(WriteRefOpenContext)
+  const board = useBoard()
+  const projectKey = target.kind === "doc" ? target.projectKey : board?.projects[board.milestones[target.id]?.projectId ?? ""]?.key
+  if (projectKey === undefined) return children
+  const link =
+    target.kind === "milestone"
+      ? { to: "/$projectKey/milestones/$milestoneId" as const, params: { projectKey, milestoneId: target.id } }
+      : { to: "/$projectKey/pages/$slug" as const, params: { projectKey, slug: target.slug } }
+  return (
+    <Link
+      {...link}
+      data-chat-write-ref={target.kind}
+      onClick={(e) => {
+        if (openHere === null || !isPlainClick(e)) return
+        e.preventDefault()
+        openHere(target)
+      }}
+      className="rounded-sm underline decoration-line-strong underline-offset-2 outline-none hover:decoration-current focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      {children}
+    </Link>
+  )
+}
 
 function WriteIcon({ tool, summary }: { readonly tool: string; readonly summary: string }) {
   const cls = "mt-0.5 size-3.5 shrink-0 text-muted"
@@ -141,7 +174,7 @@ export function WriteRow({ tool, fresh }: { readonly tool: ToolItem; readonly fr
     <div data-chat-write={tool.toolUseId} className={`grid grid-cols-[16px_1fr] items-start gap-x-2 py-0.5 text-[13px] text-ink ${enter}`}>
       <WriteIcon tool={tool.tool} summary={tool.summary} />
       <span className="min-w-0 leading-snug">
-        <Linkified text={tool.summary} />
+        {tool.ref ? <RefLink target={tool.ref}>{tool.summary}</RefLink> : <Linkified text={tool.summary} />}
       </span>
     </div>
   )

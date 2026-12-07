@@ -268,6 +268,88 @@ test("Chat home empty -> send -> centered thread with docked grouped list, Board
   await expect(page.locator("[data-chat-project-picker]")).toContainText("box")
 })
 
+test("the docked board follows what a turn makes: a milestone opens with its page chip, a click in the pane leaves a Go to pill, write rows link (CEL-254)", async ({
+  page,
+  cello,
+}) => {
+  const key = uniqueKey("FOLW")
+  const project = await seedProject(cello, "Follow", key)
+  const { statuses } = await defaultWorkspace(cello)
+  const milestone = (await cello.run((c) => c["milestone.create"]({ commandId: newCommandId(), projectId: project.id, name: "Brainstorming", goal: "" }))).result
+  const task = (
+    await cello.run((c) => c["task.create"]({ commandId: newCommandId(), projectId: project.id, statusId: statuses["Todo"]!.id, title: "Sketch the flow" }))
+  ).result
+  await installFakeChat(page, {
+    ...initialChatState,
+    status: { status: "ready", detail: null, claude: { path: "/Users/me/.local/bin/claude", version: "2.1.333" } },
+  })
+
+  await page.goto(`/chat?project=${key}`)
+  const composer = page.getByLabel("Message Cello chat")
+  await composer.fill("Make a Brainstorming milestone")
+  await composer.press("Enter")
+  await emit(page, { kind: "threadOpened", sessionId: SESSION_3, mode: "live", items: [] })
+  await emit(page, { kind: "userMessage", id: "u1", text: "Make a Brainstorming milestone" })
+  const docked = page.locator("[data-chat-docked-board]")
+  await expect(docked).toHaveAttribute("data-docked-view", "list")
+  await expect(docked.locator("[data-chat-follow]").getByRole("switch")).toBeChecked()
+
+  await caption(page, "A turn that made a milestone: the docked board opens it at turn end, and the chat's page becomes it")
+  await emit(page, { kind: "toolStarted", toolUseId: "w-m", tool: "milestone_save", summary: "Creating milestone" })
+  await emit(page, {
+    kind: "toolFinished",
+    toolUseId: "w-m",
+    ok: true,
+    summary: "Created milestone Brainstorming",
+    commandIds: ["c:m"],
+    committed: ["c:m"],
+    items: null,
+    ref: { kind: "milestone", id: milestone.id, name: "Brainstorming" },
+  })
+  await expect(docked).toHaveAttribute("data-docked-view", "list")
+  await emit(page, { kind: "turnEnded", reason: "done" })
+  await expect(docked).toHaveAttribute("data-docked-view", "milestone")
+  await expect(docked.locator(`[data-chat-docked-milestone="${milestone.id}"]`)).toContainText("Brainstorming")
+  await expect(page.locator('[data-chat-page-chip="milestone"]')).toContainText("Brainstorming")
+  await page.mouse.move(0, 0)
+  await snapPair(page, "chat-home-follow-milestone")
+
+  await composer.fill("Add a task to it")
+  await composer.press("Enter")
+  await expect.poll(async () => (await sentCommands(page)).filter((c) => c.kind === "send").at(-1)).toMatchObject({
+    text: "Add a task to it",
+    page: { kind: "milestone", id: milestone.id },
+  })
+
+  await caption(page, "The user clicked in the pane during the turn: no jump, a Go to pill instead")
+  await emit(page, { kind: "userMessage", id: "u2", text: "Add a task to it" })
+  await docked.locator(`[data-chat-docked-milestone="${milestone.id}"]`).hover()
+  await page.mouse.wheel(0, 120)
+  await emit(page, { kind: "toolStarted", toolUseId: "w-t", tool: "task_create", summary: "Creating 1 task" })
+  await emit(page, {
+    kind: "toolFinished",
+    toolUseId: "w-t",
+    ok: true,
+    summary: `Created ${task.key}`,
+    commandIds: ["c:t"],
+    committed: ["c:t"],
+    items: { done: [{ key: task.key, title: task.title, link: `cello://${task.key}`, summary: `Created ${task.key} in Todo` }], failed: null, notRun: [] },
+  })
+  await emit(page, { kind: "turnEnded", reason: "done" })
+  const pill = docked.locator("[data-chat-follow-pill]")
+  await expect(pill).toContainText(`Go to ${task.key}`)
+  await expect(docked).toHaveAttribute("data-docked-view", "milestone")
+  await page.mouse.move(0, 0)
+  await snapPair(page, "chat-home-follow-pill")
+  await pill.getByRole("button").click()
+  await expect(docked.locator(`[data-chat-docked-task="${task.key}"]`)).toBeVisible()
+  await expect(pill).toHaveCount(0)
+
+  await caption(page, "The milestone's write row is a link that opens it in the docked board")
+  await page.locator('[data-chat-stream] [data-chat-write-ref="milestone"]').click()
+  await expect(docked.locator(`[data-chat-docked-milestone="${milestone.id}"]`)).toBeVisible()
+})
+
 test("Chat home with threads, Waiting for you badge, opening a thread, Open full <-> Dock to the board, ⌘E off board, and narrow rail", async ({
   page,
   cello,
