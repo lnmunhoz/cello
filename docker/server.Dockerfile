@@ -9,7 +9,7 @@
 # no .git, so compose passes it as the named context `git` (compose.example.yml). Without one this empty
 # stage stands in, the log is empty, and builds list no changes.
 FROM scratch AS git
-FROM --platform=$BUILDPLATFORM alpine:3.20 AS log
+FROM --platform=$BUILDPLATFORM alpine:3.25 AS log
 RUN apk add --no-cache git
 RUN --mount=type=bind,from=git,target=/repo \
     (git -c safe.directory='*' --git-dir=/repo log --first-parent --max-count=1000 --format='%H%x09%s' HEAD 2>/dev/null || true) > /commits.tsv
