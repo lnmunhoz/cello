@@ -3,6 +3,12 @@
 Every release of Cello, newest first. `bun run release` writes each section from main's commits since the
 previous tag; how releases work is in [docs/releases.md](docs/releases.md).
 
+## [0.13.0](https://github.com/lnmunhoz/cello/compare/v0.12.0...v0.13.0) (2026-12-07)
+
+### Features
+
+- Labs floating chat, and the chat knows the milestone or doc page it's on (CEL-252) ([d334f90](https://github.com/lnmunhoz/cello/commit/d334f90e0f6c8c4f3398835f2ee7b689cbe410f3))
+
 ## [0.12.0](https://github.com/lnmunhoz/cello/compare/v0.11.0...v0.12.0) (2026-12-04)
 
 ### Features
