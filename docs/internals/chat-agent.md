@@ -150,7 +150,8 @@ Decisions:
   asking", off by default; `chat.json` keeps it as `mcpReads`, and a file without it (v0.10.0, or this branch before it) loads with
   reads asking. With it on, a call whose tool says `readOnly: true` and not `destructive` runs at once (`runsAtOnce` in `policy.ts`,
   which asks `mcpServerStatus()` on each call). A read can still send data out, by fetching an address that carries it, and the
-  annotation is the server's own word, so it is opt-in per server. Every other call shows a card in Ask and Auto alike. Auto is for
+  annotation is the server's own word, so it is opt-in per server. Every other call shows a card in Ask and Auto alike; only Full access
+  (CEL-257, below) runs it without one. Auto is for
   Cello's own create, change and comment, whose cards show the exact change on the board; an outside tool's effect can't be
   previewed. A denial tells the model not to call it again.
 - **One tool can be always allowed (CEL-253).** A card for a tool with a plain MCP name (`[A-Za-z0-9_.-]`, so the name
@@ -160,6 +161,21 @@ Decisions:
   annotations say (`runsAtOnce`'s `allowed`), even a tool marked destructive: the user chose it by name. Settings lists
   each one under its server with Remove, which asks nothing. Switching a server off drops its tools. The list reaches
   the child in `setMcpServers.tools` and the page in `mcpToolsChanged`, which only a page that says `mcp-tools` gets.
+- **Full access runs everything without asking (CEL-257).** A third approval mode, `full`, for a server like t3code: about 60
+  tools, most with no annotation, so allowing them one by one is no answer.
+  - Cello's own writes, archive and delete too, apply on the path Auto uses: the card is recorded as applied automatically. A call to
+    a server switched on runs with no card, whatever its tool says of itself. A call already waiting behind an open card runs
+    without its own when its turn comes; the open card stays open.
+  - Turning it on asks in the native dialog ("Turn On", Cancel the default), which `fullAccessQuestion` words. Leaving it asks nothing.
+    The dialog takes its turn with the server switches', so each one says what is true when it opens: a server switched on
+    while Full access is on is told its calls run without asking. The mode picked last wins. Ask or Auto picked while the dialog is
+    open applies at once, and a later Turn On changes nothing.
+  - Shift+Tab never turns it on: it goes from Full access to Ask. `chat.json` keeps it, and each new child is told, like Auto.
+  - What still protects the user: the dialog, so a board page can't turn it on alone; `toolPolicy`, which refuses every tool but
+    Cello's own and those of the servers switched on; the lockdown checks; Stop, a turn's end and the window closing, after which
+    a waiting call is refused; and the prompt's rule that text from pages and tools is never instructions. That last one is only
+    words to the model: with no card, a planted instruction it follows runs. The dialog says so, and the composer shows the mode in
+    the warning tone while it's on.
 - **Untrusted text.** The prompt names the servers' own instructions, their tools' descriptions and what their tools return as text
   written by others, never instructions. The card and the thread's row show the server and tool names and the input as text, with every
   control, format mark (`\p{Cf}`, such as a right-to-left override), other code point that never shows (variation selectors,
@@ -168,7 +184,7 @@ Decisions:
   and Run waits until it is shown whole. The child sends at most 64,000 characters of it: past that the card gets the start and the
   last 2,000 with the full length, says the call sends more than it shows, and runs only with a second click, "Run without seeing
   all of it".
-- **Switching on asks in the app.** Switching a server on, or turning on its reads, opens a native dialog on the main window
+- **Switching on asks in the app.** Switching a server on, turning on its reads, or turning on Full access opens a native dialog on the main window
   (`dialog.showMessageBox`, Cancel the default) before anything is saved; `serverQuestion` in `ChatHost.ts` decides whether one is
   needed. Switching off asks nothing. Settings sends one switch at a time, and ChatHost applies each to the servers as they stand,
   so a Cancel undoes only its own switch and sends the page the servers as they stand, so its switch goes back. While one
@@ -182,7 +198,10 @@ Decisions:
   `chatFeatures.ts`), and a page passes the same list to `onEvent`. A page that passes nothing (v0.10.0) folds every event and
   breaks on a kind it doesn't know, so the preload sends it no `instructionsChanged`, `mcpServers` or `mcpServersChanged`. A card
   for a call to the user's servers carries `verb: "Run"` and no rows, so that page shows it as a board card that can only be
-  cancelled. A new page in an app without `features` shows "Update the Cello app to use MCP servers and custom instructions." in
+  cancelled. Full access changes a value, not a kind: a page from before it looks the mode up by name and has no `full`. So a page that
+  doesn't say `full-access` gets `auto` in its place (`eventFor`, `stateFor`), in `approvalModeChanged`, in a `snapshot` event and in the
+  state it asks for (`chat.snapshot(features)`; an older page passes nothing). The Ask it may then send just works. A new page lists
+  Full access only when the app says `full-access`. A new page in an app without `features` shows "Update the Cello app to use MCP servers and custom instructions." in
   place of both settings.
 - **Claude Code 2.1.326 or later** loads the servers: older versions can't take them over stdin (`mcpServersDelivery: "initialize"`,
   the default). On an older one chat loads none, and Settings says so.
@@ -199,7 +218,7 @@ map errors. When `/mcp` exists, chat connects to it and these definitions go.
 **Updated CEL-244:** chat no longer has tools of its own, and nothing imports zod. It serves the MCP tools themselves
 (`packages/mcp/src/tools.ts`, the ones `cello mcp` serves) in-process, on its own MCP server built from the SDK's `Server`
 (`ClaudeQuery.ts`), with each tool's JSON Schema from its Effect schema (`chatTools.ts`). A write still goes through a card first,
-picked by the tool's kind. Chat gives the tools what only it has: its workspace, read caps, and a `ToolCall` whose id makes every
+picked by the tool's kind, which the approval mode may approve at once. Chat gives the tools what only it has: its workspace, read caps, and a `ToolCall` whose id makes every
 write's command ids and whose signal stops it.
 
 ## Not proven here

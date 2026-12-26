@@ -1,6 +1,6 @@
 import { type ChatEvent, initialChatState, MAX_MCP_SERVERS } from "@cello/domain/chat"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { type ChatChild, ChatHost, type ChildHandlers, scrubStderr, type ServerQuestion, serverQuestion, toolQuestion } from "./ChatHost.ts"
+import { type ChatChild, ChatHost, fullAccessQuestion, type ChildHandlers, scrubStderr, type ServerQuestion, serverQuestion, toolQuestion } from "./ChatHost.ts"
 
 /** Children that record what they're told; a test plays their side through `handlers`. */
 const fakeChildren = () => {
@@ -345,6 +345,139 @@ describe("ChatHost", () => {
       host.command({ kind: "status" })
       host.stop("board")
       expect(host.state.approvalMode).toBe("auto")
+    })
+
+    describe("Full access (CEL-257)", () => {
+      const mode = (next: "ask" | "auto" | "full") => ({ kind: "setApprovalMode", mode: next }) as const
+      /** A dialog the test answers when it says so. */
+      const held = (answers: { next: boolean | Promise<boolean> }) => {
+        const dialog = Promise.withResolvers<boolean>()
+        answers.next = dialog.promise
+        return dialog
+      }
+
+      it("asks the desktop dialog first, and until Turn On nothing changes: not the page, the file or the child", async () => {
+        const { host, children, events, settings, asked, answers } = setup(JSON.stringify({ approvalMode: "auto", mcpServers: ["proxy", "notes"] }))
+        host.command({ kind: "status" })
+        const started = children.runs[0]!.written.length
+        const before = settings.text
+        const dialog = held(answers)
+        host.command(mode("full"))
+        await Promise.resolve()
+        expect(asked).toEqual([fullAccessQuestion(["proxy", "notes"])])
+        expect(asked[0]!.button).toBe("Turn On")
+        expect(events).toEqual([])
+        expect(settings.text).toBe(before)
+        expect(children.runs[0]!.written).toHaveLength(started)
+        expect(host.state.approvalMode).toBe("auto")
+        dialog.resolve(true)
+        await host.serversSettled
+        expect(events).toEqual([{ kind: "approvalModeChanged", mode: "full" }])
+        expect(JSON.parse(settings.text!)).toMatchObject({ approvalMode: "full" })
+        expect(children.runs[0]!.written.slice(started)).toEqual([mode("full")])
+      })
+
+      it("a cancel, or a dialog that fails, says the mode as it stands and changes nothing", async () => {
+        for (const answer of [() => false, () => Promise.reject(new Error("no window"))]) {
+          const { host, children, events, settings, answers } = setup(JSON.stringify({ approvalMode: "auto" }))
+          host.command({ kind: "status" })
+          const started = children.runs[0]!.written.length
+          answers.next = answer()
+          host.command(mode("full"))
+          await host.serversSettled
+          expect(events).toEqual([{ kind: "approvalModeChanged", mode: "auto" }])
+          expect(JSON.parse(settings.text!).approvalMode).toBe("auto")
+          expect(children.runs[0]!.written).toHaveLength(started)
+        }
+      })
+
+      it("asks nothing when it's on already, on the way out of it, or between ask and auto: each applies at once", () => {
+        const { host, events, asked } = setup(JSON.stringify({ approvalMode: "full" }))
+        for (const next of ["full", "ask", "auto", "ask"] as const) {
+          host.command(mode(next))
+          expect(host.state.approvalMode).toBe(next)
+        }
+        expect(asked).toEqual([])
+        expect(events.map((e) => e.kind === "approvalModeChanged" && e.mode)).toEqual(["full", "ask", "auto", "ask"])
+      })
+
+      it("a mode picked while the dialog is open applies at once and wins: a late Turn On doesn't put full back", async () => {
+        for (const later of ["ask", "auto"] as const) {
+          const { host, children, events, settings, answers } = setup(JSON.stringify({ approvalMode: "auto" }))
+          host.command({ kind: "status" })
+          const dialog = held(answers)
+          host.command(mode("full"))
+          await Promise.resolve()
+          host.command(mode(later))
+          expect(host.state.approvalMode).toBe(later)
+          dialog.resolve(true)
+          await host.serversSettled
+          expect(host.state.approvalMode).toBe(later)
+          expect(JSON.parse(settings.text!).approvalMode).toBe(later)
+          expect(events).toEqual([{ kind: "approvalModeChanged", mode: later }])
+          expect(children.runs[0]!.written).not.toContainEqual(mode("full"))
+        }
+      })
+
+      it("full picked again while its dialog is open opens no second one: the open one answers it", async () => {
+        for (const [answer, ends] of [[true, "full"], [false, "ask"]] as const) {
+          const { host, events, asked, answers } = setup()
+          const dialog = held(answers)
+          host.command(mode("full"))
+          await Promise.resolve()
+          host.command(mode("ask"))
+          host.command(mode("full"))
+          dialog.resolve(answer)
+          await host.serversSettled
+          expect(asked).toHaveLength(1)
+          expect(host.state.approvalMode).toBe(ends)
+          expect(events.at(-1)).toEqual({ kind: "approvalModeChanged", mode: ends })
+        }
+      })
+
+      it("takes its turn with the server switches, so each dialog says what is true when it opens", async () => {
+        const { host, asked, answers } = setup()
+        const dialog = held(answers)
+        host.command(flip("proxy", "server", true))
+        host.command(mode("full"))
+        host.command(flip("notes", "server", true))
+        await Promise.resolve()
+        expect(asked.map((q) => q.message)).toEqual(["Turn on proxy in Cello chat?"])
+        expect(asked[0]!.detail).toContain("Each call shows you a card first")
+        answers.next = true
+        dialog.resolve(true)
+        await host.serversSettled
+        expect(asked.map((q) => q.message)).toEqual(["Turn on proxy in Cello chat?", "Turn on Full access in Cello chat?", "Turn on notes in Cello chat?"])
+        expect(asked[1]!.detail).toContain("(proxy)")
+        expect(asked[2]!.detail).toContain("Full access is on, so each call runs without asking.")
+        expect(asked[2]!.detail).not.toContain("shows you a card")
+      })
+
+      it("the dialog says what runs without asking, what could go wrong, and how to go back", () => {
+        const { detail } = fullAccessQuestion(["proxy", "notes"])
+        expect(detail).toContain("Every change to the board, archive and delete too, and every call to the MCP servers switched on (proxy, notes) will run without asking.")
+        expect(detail).toContain("Text Claude reads on a page or in a tool's answer could lead it to run something you didn't ask for.")
+        expect(detail).toContain("You can switch back at any time")
+        expect(fullAccessQuestion([]).detail).toContain("every call to an MCP server you switch on will run without asking.")
+      })
+
+      it("saved, it reaches each new child after status, with no dialog: after the app restarts and after a crash", () => {
+        const { host, children, asked } = setup(JSON.stringify({ approvalMode: "full" }))
+        host.command({ kind: "status" })
+        children.runs[0]!.handlers.exit(1, "boom")
+        host.command({ kind: "status" })
+        for (const run of children.runs) expect(run.written).toEqual([{ kind: "status" }, mode("full")])
+        expect(children.runs).toHaveLength(2)
+        expect(asked).toEqual([])
+      })
+
+      it("a child can't turn it on", () => {
+        const { host, events, say } = setup()
+        host.command({ kind: "status" })
+        say({ kind: "approvalModeChanged", mode: "full" })
+        expect(events).toEqual([])
+        expect(host.state.approvalMode).toBe("ask")
+      })
     })
 
     it("an unknown saved mode reads as ask", () => {

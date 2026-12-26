@@ -44,7 +44,7 @@ test("Settings → Chat: the servers from Claude Code's config with a switch eac
   await expect(servers.locator('[data-chat-mcp-server="future"]')).toContainText("Not supported")
   await expect(servers.locator('[data-chat-mcp-server="future"]').getByRole("switch")).toBeDisabled()
   await expect(servers.locator('[data-chat-mcp-server="Cello"]').getByRole("switch")).toBeDisabled()
-  await expect(servers).toContainText("Every call asks you first, in Auto too, unless you let a server's reads run without asking, or check \"Always run it without asking\" on a tool's card.")
+  await expect(servers).toContainText("Every call asks you first, in Auto too, unless you let a server's reads run without asking, or check \"Always run it without asking\" on a tool's card. In Full access no call asks.")
   await expect(servers.locator("[data-chat-mcp-reads]")).toHaveCount(0)
 
   await caption(page, "Switching one on sends that one switch, by name; until the app's own dialog is answered, every switch waits")

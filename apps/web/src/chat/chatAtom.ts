@@ -115,7 +115,7 @@ export const createChatStore = (getBridge: () => DesktopChat | undefined, now: (
       set({ chat: snapshotFailed(), checking: false, checkedAt: now(), lastSend: null, pendingSend: null })
     }
 
-    void bridge.snapshot().then(
+    void bridge.snapshot(CHAT_FEATURES).then(
       (snap) => {
         if (!alive) return
         if (!snap) return settleFailure()

@@ -1213,6 +1213,21 @@ describe("Cello chat approval modes", () => {
       expect((yield* human["task.get"]({ key: "CEL-1" })).task.archivedAt).not.toBeNull()
     }).pipe(Effect.scoped))
 
+  it.live("full: an archive applies with no decision, its card marked auto like a write's (CEL-257)", () =>
+    Effect.gen(function* () {
+      const seen: ToolAnswer[] = []
+      const { agent, next, send, human, events } = yield* setup([useTool("task_archive", { keys: ["CEL-1"] }, seen)])
+      yield* agent.setApprovalMode("full")
+      expect(yield* next("approvalModeChanged")).toEqual({ kind: "approvalModeChanged", mode: "full" })
+      yield* send("Archive it")
+      expect(yield* next("approvalRequested")).toMatchObject({ toolUseId: "tu1", auto: true })
+      expect(yield* next("approvalResolved")).toMatchObject({ outcome: "approved", kept: 1 })
+      yield* next("turnEnded")
+      expect(seen[0]).toMatchObject({ isError: false, denied: false })
+      expect((yield* human["task.get"]({ key: "CEL-1" })).task.archivedAt).not.toBeNull()
+      expect(events.reduce(applyChatEvent, initialChatState)).toMatchObject({ approvalMode: "full", openCard: null })
+    }).pipe(Effect.scoped))
+
   it.live("a write that isn't a task's: in ask mode a plain card, what it does and a line per field in words, then it runs as approved", () =>
     Effect.gen(function* () {
       const seen: ToolAnswer[] = []
@@ -1737,6 +1752,56 @@ describe("Cello chat with the user's MCP servers (CEL-241)", () => {
         { kind: "card", title: "proxy · call_tool_write", outcome: "cancelled", external: true },
         { kind: "card", title: "proxy · plain", outcome: "approved", external: true },
       ])
+    }).pipe(Effect.scoped))
+
+  it.live("full: every call to a server switched on runs with no card, whatever its tool says; back to ask, the next asks again (CEL-257)", () =>
+    Effect.gen(function* () {
+      const seen: Array<{ allowed: boolean; message?: string }> = []
+      const { agent, next, send, events } = yield* setup(
+        [externalCall("call_tool_write", { title: "New issue" }, seen), externalCall("plain", { a: 1 }, seen, "ext2"), externalCall("unlisted", {}, seen, "ext3"), externalCall("plain", {}, seen, "ext4")],
+        { servers: SERVERS, serverStatus: status },
+      )
+      yield* agent.setMcpServers(["proxy"], [])
+      yield* agent.setApprovalMode("full")
+      for (const text of ["File it", "Try the other", "And one it doesn't list"]) {
+        yield* send(text)
+        yield* next("turnEnded")
+      }
+      expect(seen).toEqual([{ allowed: true }, { allowed: true }, { allowed: true }])
+      expect(events.some((e) => e.kind === "approvalRequested")).toBe(false)
+      yield* agent.setApprovalMode("ask")
+      yield* send("Again")
+      const card = yield* next("approvalRequested")
+      expect(card).toMatchObject({ toolUseId: "ext4", server: "proxy", tool: "plain" })
+      yield* agent.decide({ kind: "decide", requestId: card.requestId, allow: false })
+      yield* next("turnEnded")
+    }).pipe(Effect.scoped))
+
+  it.live("full, turned on with a card open: that card still waits, and the call behind it runs without its own (CEL-257)", () =>
+    Effect.gen(function* () {
+      const seen: Array<{ allowed: boolean; message?: string }> = []
+      const { agent, next, send, events } = yield* setup([
+        async function* ({ callExternal }) {
+          yield init([["proxy", "connected"]], ["mcp__proxy__call_tool_write", "mcp__proxy__plain"])
+          yield externalUse("ext1", "proxy", "call_tool_write", {})
+          yield externalUse("ext2", "proxy", "plain", {})
+          const answers = await Promise.all([callExternal("ext1", "proxy", "call_tool_write", {}), callExternal("ext2", "proxy", "plain", {})])
+          for (const [i, answer] of answers.entries()) {
+            seen.push(answer)
+            yield toolResult(`ext${i + 1}`, answer.allowed ? { text: "ok", isError: false } : { text: answer.message!, isError: true })
+          }
+          yield* reply("Done.")({} as Turn)
+        },
+      ], { servers: SERVERS, serverStatus: status })
+      yield* agent.setMcpServers(["proxy"], [])
+      yield* send("Do both")
+      const open = yield* next("approvalRequested")
+      yield* agent.setApprovalMode("full")
+      expect(events.filter((e) => e.kind === "approvalResolved")).toEqual([])
+      yield* agent.decide({ kind: "decide", requestId: open.requestId, allow: false })
+      yield* next("turnEnded")
+      expect(seen).toEqual([{ allowed: false, message: EXTERNAL_DENIED }, { allowed: true }])
+      expect(events.filter((e) => e.kind === "approvalRequested")).toHaveLength(1)
     }).pipe(Effect.scoped))
 
   it.live("a session that loaded a server not switched on ends before it answers", () =>

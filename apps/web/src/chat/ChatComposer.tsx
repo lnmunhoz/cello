@@ -1,19 +1,26 @@
 // The chat composer (CEL-153): bordered input box with project picker (defaulting to the board page's
-// project, plus "All projects"), the Ask/Auto switch, the model and effort picker, optional open-task context chip,
+// project, plus "All projects"), the approval mode menu, the model and effort picker, optional open-task context chip,
 // and Send / Stop button swap. Files (CEL-245) are pasted into it, dropped on it or picked with the paperclip.
 import type { Project } from "@cello/contract/entities"
-import { isChatEffort, isChatModel, MAX_MESSAGE, type ApprovalMode, type ChatEffort, type ChatModel } from "@cello/domain/chat"
+import { isApprovalMode, isChatEffort, isChatModel, MAX_MESSAGE, type ApprovalMode, type ChatEffort, type ChatModel } from "@cello/domain/chat"
 import { Button, Menu, MenuContent, MenuGroup, MenuGroupLabel, MenuItemIndicator, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger, ProjectDot, type TextEditorAdapter, Textarea, textFieldAdapter, TriggerMenu, TriggerMenuContent, TriggerMenuEmpty, TriggerMenuItem, TriggerMenuList, TriggerMenuStatus, variants } from "@cello/ui"
-import { ArrowUpIcon, CheckIcon, ChevronDownIcon, FileTextIcon, HandIcon, LayoutGridIcon, MilestoneIcon, PaperclipIcon, ZapIcon } from "lucide-react"
+import { ArrowUpIcon, CheckIcon, ChevronDownIcon, FileTextIcon, HandIcon, LayoutGridIcon, MilestoneIcon, PaperclipIcon, ShieldOffIcon, ZapIcon } from "lucide-react"
 import { type DragEvent, type ReactNode, type RefObject, useEffect, useRef, useState } from "react"
 import { ComposerFiles, RemovableChip } from "./ChatFileChips.tsx"
 import { type ChatFiles, messageText } from "./chatFiles.ts"
-import { APPROVAL_MODES } from "./approval.ts"
+import { APPROVAL_MODES, offeredModes } from "./approval.ts"
 import { useBoard } from "../lib/hooks.ts"
 import { matchMentions, MENTION_QUERY, mentionTasksOf, mentionText } from "./taskMentions.ts"
 import { CHAT_EFFORTS, CHAT_MODELS, modelLabel } from "./model.ts"
 
 const ALL_PROJECTS = "__all__"
+
+/** Each approval mode's mark, in the trigger and its menu: Full access in the warning tone, so it's always seen to be on. */
+const MODE_ICONS: Readonly<Record<ApprovalMode, ReactNode>> = {
+  ask: <HandIcon aria-hidden className="size-3 shrink-0" />,
+  auto: <ZapIcon aria-hidden className="size-3 shrink-0 text-accent" />,
+  full: <ShieldOffIcon aria-hidden className="size-3 shrink-0 text-idle" />,
+}
 
 type ComposerSize = "panel" | "home" | "centered"
 
@@ -81,7 +88,7 @@ export function ChatComposer({
   readonly disabled: boolean
   readonly showHint: boolean
   readonly size?: ComposerSize
-  /** Ask: every change shows a card. Auto: changes apply at once; an archive or a delete still asks. Shift+Tab switches. */
+  /** Ask: every change shows a card. Auto: changes apply at once; an archive or a delete still asks. Full access: nothing asks. Shift+Tab switches Ask and Auto. */
   readonly approvalMode: ApprovalMode
   readonly onApprovalModeChange: (mode: ApprovalMode) => void
   /** What the next message runs on; a reply already running keeps its own. */
@@ -242,22 +249,45 @@ export function ChatComposer({
             </MenuContent>
           </Menu>
 
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={disabled}
-            aria-label={`Approval mode: ${mode.label}. Switch to ${APPROVAL_MODES[mode.next].label}`}
-            tooltip={`${mode.hint} · Shift+Tab to switch`}
-            data-chat-approval-mode={approvalMode}
-            onClick={() => onApprovalModeChange(mode.next)}
-          >
-            {approvalMode === "auto" ? (
-              <ZapIcon aria-hidden className="size-3 shrink-0 text-accent" />
-            ) : (
-              <HandIcon aria-hidden className="size-3 shrink-0" />
-            )}
-            {mode.label}
-          </Button>
+          <Menu>
+            <MenuTrigger
+              variant="setting"
+              disabled={disabled}
+              aria-label={`Approval mode: ${mode.label}`}
+              title={`${mode.hint} · Shift+Tab for ${APPROVAL_MODES[mode.next].label}`}
+              data-chat-approval-mode={approvalMode}
+            >
+              {MODE_ICONS[approvalMode]}
+              {/* Up to this width the toolbar has no room to spare beside a long model name: the chevron and "access" go first. */}
+              {approvalMode === "full" ? (
+                <span className="whitespace-nowrap text-idle">
+                  Full<span className="@max-[410px]:hidden"> access</span>
+                </span>
+              ) : (
+                mode.label
+              )}
+              <span className="contents @max-[410px]:hidden">
+                <ChevronDownIcon aria-hidden className="size-3 shrink-0 text-faint" />
+              </span>
+            </MenuTrigger>
+            <MenuContent side="top" align="start" size="wide">
+              {/* The app answers with the mode as it stands: Full access waits for its dialog, so the menu shows no pick of its own. */}
+              <MenuRadioGroup value={approvalMode} onValueChange={(value) => isApprovalMode(value) && onApprovalModeChange(value)}>
+                {offeredModes(window.celloDesktop?.chat?.features).map((m) => (
+                  <MenuRadioItem key={m} value={m} layout="detail" closeOnSelect>
+                    <span className="mt-0.5 flex shrink-0">{MODE_ICONS[m]}</span>
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className="leading-tight text-ink">{APPROVAL_MODES[m].label}</span>
+                      <span className="text-[11px] leading-snug text-muted">{APPROVAL_MODES[m].hint}</span>
+                    </span>
+                    <MenuItemIndicator>
+                      <CheckIcon className="size-3.5" />
+                    </MenuItemIndicator>
+                  </MenuRadioItem>
+                ))}
+              </MenuRadioGroup>
+            </MenuContent>
+          </Menu>
 
           <Menu>
             <MenuTrigger

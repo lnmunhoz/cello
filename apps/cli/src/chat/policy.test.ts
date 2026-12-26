@@ -47,6 +47,10 @@ describe("appliesAtOnce: which calls skip the card, by the tool's kind", () => {
     expect(appliesAtOnce("auto", "write")).toBe(true)
     expect(appliesAtOnce("auto", "destructive")).toBe(false)
   })
+
+  it("in full mode, every one (CEL-257)", () => {
+    for (const kind of ["write", "destructive"] as const) expect(appliesAtOnce("full", kind)).toBe(true)
+  })
 })
 
 describe("approvalBook", () => {
@@ -315,6 +319,11 @@ describe("the user's MCP servers (CEL-241)", () => {
     for (const [annotations, expected] of table) expect(runsAtOnce(annotations, true), JSON.stringify(annotations)).toBe(expected)
   })
 
+  it("Full access adds no server: a call to anything but Cello's own and the servers switched on is denied before any mode is read (CEL-257)", () => {
+    expect(toolPolicy("Bash", undefined, ["mcpproxy"])).toMatchObject({ behavior: "deny" })
+    expect(toolPolicy("mcp__other__x", { name: "other", source: "dynamic" }, ["mcpproxy"])).toMatchObject({ behavior: "deny" })
+  })
+
   it("runsAtOnce: a tool the user always allows runs whatever it says of itself, reads on or off (CEL-253)", () => {
     for (const annotations of [{ destructive: true }, { readOnly: false }, undefined]) {
       expect(runsAtOnce(annotations, false, true)).toBe(true)
@@ -332,7 +341,7 @@ describe("cardQueue: a call to one of the user's servers (CEL-241)", () => {
     return { events, queue }
   }
 
-  it("shows its card and waits for a decision; there is no mode to pass", async () => {
+  it("shows its card and waits for a decision", async () => {
     const { events, queue } = setup()
     const answer = queue.askExternal(external, new AbortController().signal)
     await Promise.resolve()
@@ -341,6 +350,32 @@ describe("cardQueue: a call to one of the user's servers (CEL-241)", () => {
     expect(events[0]).not.toHaveProperty("auto")
     queue.decide(events[0]!.requestId as string, true, undefined)
     expect(await answer).toEqual({ outcome: "approved", kept: [] })
+  })
+
+  it("in full, a call waiting behind an open card runs with no card of its own when its turn comes; the open one stays open (CEL-257)", async () => {
+    const { events, queue } = setup()
+    let full = false
+    const open = queue.askExternal(external, new AbortController().signal, () => full)
+    const waiting = queue.askExternal({ ...external, title: "waiting" }, new AbortController().signal, () => full)
+    full = true
+    expect(events.map((e) => e.title ?? e.outcome)).toEqual(["mcpproxy · call_tool_write"])
+    queue.decide(events[0]!.requestId as string, false, undefined)
+    expect(await open).toEqual({ outcome: "cancelled" })
+    expect(await waiting).toEqual({ outcome: "approved", kept: [] })
+    expect(events.map((e) => e.title ?? e.outcome)).toEqual(["mcpproxy · call_tool_write", "cancelled"])
+  })
+
+  it("in full, a turn that ends with calls waiting runs none of them: each closes (CEL-257)", async () => {
+    const { events, queue } = setup()
+    const turn = new AbortController()
+    // As the chat makes them: one signal for each call, following the turn's.
+    const signal = () => AbortSignal.any([new AbortController().signal, turn.signal])
+    let full = false
+    const answers = Promise.all(["one", "two", "three"].map((title) => queue.askExternal({ ...external, title }, signal(), () => full)))
+    full = true
+    turn.abort()
+    expect(await answers).toEqual([{ outcome: "closed" }, { outcome: "closed" }, { outcome: "closed" }])
+    expect(events.map((e) => e.title ?? e.outcome)).toEqual(["one", "closed"])
   })
 
   it("in auto mode, behind an auto board card, it still waits; deny is a cancel", async () => {

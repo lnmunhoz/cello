@@ -3,11 +3,11 @@
 // one SDK session in this board's own folder (threads.ts). The board's state follows the event stream, so each
 // message carries a current `<board_context>`. The tools are the MCP tools `cello mcp` serves (chatTools.ts). Reads
 // run; each write waits for Lucas to approve its card, unless the approval mode is `auto` and the call isn't
-// destructive (policy.ts). The model and effort picked in the panel
+// destructive, or it is `full` (policy.ts). The model and effort picked in the panel
 // apply from the next message: the live query switches before it gets it, or, if it can't, a new one resumes the thread.
 // The MCP servers switched on in Settings and the user's own instructions (CEL-241) are fixed per query: a change
 // to either starts a new query that resumes the thread at the next message. A call to one of those servers runs at
-// once when its tool says it only reads, and shows a card otherwise, in either approval mode (policy.ts).
+// once when the user lets it (a read, a tool always allowed, Full access), and shows a card otherwise (policy.ts).
 //
 // Every SDK call can fail (a deleted transcript, a claude that exits): each becomes an `error` event with a short
 // sentence of ours, never claude's own error text, which can carry its stderr and an apiKeyHelper's output.
@@ -337,8 +337,9 @@ export class ChatAgent extends Context.Service<ChatAgent, {
       /** The thread list has been sent since this thread's first turn. */
       let listed = false
       let mode: "live" | "read-only" | "expired" = "live"
-      /** Read as each write call arrives: a switch never changes a card already asked for. */
+      /** Read as each call would run or show its card: a switch reaches the calls waiting, never a card already open. */
       let approvalMode: ApprovalMode = "ask"
+      const fullAccess = () => approvalMode === "full"
       /** Read as each message is sent: a switch never changes a reply already running. */
       let model: ChatModel = DEFAULT_MODEL
       let effort: ChatEffort = DEFAULT_EFFORT
@@ -413,8 +414,8 @@ export class ChatAgent extends Context.Service<ChatAgent, {
 
       /**
        * Asks for a write with a card. Approved, the input with only the checked rows is recorded for its handler under
-       * this call's command ids, with the turn's signal; a name problem refuses the call with no card. In `auto` mode (as
-       * it is when the card reaches the front) the card approves itself with every row, on the same path, so the
+       * this call's command ids, with the turn's signal; a name problem refuses the call with no card. In `auto` mode, or
+       * `full` (as it is when the card reaches the front), the card approves itself with every row, on the same path, so the
        * handler's checks and the queue's order hold.
        */
       const approve = async (tool: CelloTool, raw: unknown, toolUseId: string, sdkSignal: AbortSignal) => {
@@ -444,7 +445,8 @@ export class ChatAgent extends Context.Service<ChatAgent, {
       /**
        * A call to one of the user's servers: it runs when the user always allows that tool (CEL-253), or let that
        * server's reads run without asking and its tool says, now, that it only reads (asked each call, so a server that
-       * reconnected with other tools is read again); anything else waits for a card, in either mode.
+       * reconnected with other tools is read again), or in Full access (CEL-257); anything else waits for a card, and
+       * runs without one if Full access is on by its turn.
        */
       const external = async (handle: Live, server: string, tool: string, input: Parameters<CanUseTool>[1], options: Parameters<CanUseTool>[2]) => {
         handle.asked.add(options.toolUseID)
@@ -454,7 +456,7 @@ export class ChatAgent extends Context.Service<ChatAgent, {
         // land on whatever comes next.
         if (handle.closed || turnSignal === undefined || turnSignal.aborted) return { behavior: "deny" as const, message: CLOSED }
         const annotations = status.find((s) => s.name === server && s.source !== "sdk")?.tools?.find((t) => t.name === tool)?.annotations
-        if (runsAtOnce(annotations, serverReads.includes(server), isAllowed(serverTools, server, tool))) return { behavior: "allow" as const, updatedInput: input }
+        if (fullAccess() || runsAtOnce(annotations, serverReads.includes(server), isAllowed(serverTools, server, tool))) return { behavior: "allow" as const, updatedInput: input }
         // All of it is the server's or the model's text: what doesn't show is written out, so the card reads as it runs.
         const label = options.title ?? options.displayName
         const shownTool = showHidden(tool)
@@ -466,7 +468,7 @@ export class ChatAgent extends Context.Service<ChatAgent, {
           label: label === undefined ? null : cut(showHidden(label), 200),
           annotation: annotations?.destructive === true ? "destructive" : annotations?.readOnly === true ? "read-only" : "none",
           ...cardInput(input),
-        }, AbortSignal.any([options.signal, turnSignal]))
+        }, AbortSignal.any([options.signal, turnSignal]), fullAccess)
         if (answer.outcome === "approved") return { behavior: "allow" as const, updatedInput: input }
         return { behavior: "deny" as const, message: answer.outcome === "cancelled" ? EXTERNAL_DENIED : CLOSED }
       }

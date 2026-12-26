@@ -320,7 +320,7 @@ export function DecidedCardRow({
 }: {
   readonly title: string
   readonly outcome: CardOutcome
-  /** Applied by the approval mode `auto`: no card was shown. */
+  /** Applied by the approval mode `auto` or `full`: no card was shown. */
   readonly auto?: boolean
   readonly fresh: boolean
 }) {

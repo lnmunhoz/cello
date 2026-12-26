@@ -125,7 +125,9 @@ export function ChatThread({
           {loaded.length === 0
             ? "It reads and changes tasks on this board, nothing else."
             : `It reads and changes tasks on this board, and can use ${loaded.join(", ")}.`}{" "}
-          {state.approvalMode === "auto"
+          {state.approvalMode === "full"
+            ? "Full access is on: board changes, archive, and calls to other servers run without asking."
+            : state.approvalMode === "auto"
             ? "Auto is on: board changes apply without asking; archive, and calls to other servers, still ask."
             : "Every change asks you first."}
         </p>
