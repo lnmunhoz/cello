@@ -3,6 +3,13 @@
 Every release of Cello, newest first. `bun run release` writes each section from main's commits since the
 previous tag; how releases work is in [docs/releases.md](docs/releases.md).
 
+## [0.15.0](https://github.com/lnmunhoz/cello/compare/v0.14.0...v0.15.0) (2026-12-26)
+
+### Features
+
+- the chat has a Full access mode beside Ask and Auto, where nothing asks before it runs (CEL-257) ([d53c109](https://github.com/lnmunhoz/cello/commit/d53c109687be1eb8b9afca4dcb9efd577c383dfe))
+- the chat can always run one tool of an MCP server without asking (CEL-253) ([374d781](https://github.com/lnmunhoz/cello/commit/374d7811639ef61951ab8885d647b9bcf3bcb428))
+
 ## [0.14.0](https://github.com/lnmunhoz/cello/compare/v0.13.0...v0.14.0) (2026-12-07)
 
 ### Features
