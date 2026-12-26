@@ -1,14 +1,17 @@
 // The card for a call to one of the user's MCP servers (CEL-241): the server, the tool and the input as it will be
 // sent, as text, with what doesn't show written out by the child. It asks in either approval mode. A long input shows
 // its start and its end until opened, and runs only once opened; one longer than the card was sent runs only with a
-// second click that says so.
+// second click that says so. "Always run it without asking" (CEL-253) sends `allowMcpTool` with the run, and the
+// app asks in its own dialog before saving it; only a plain tool name, in an app that knows it, offers it.
 import type { ChatCommand, ExternalApproval } from "@cello/domain/chat"
-import { MAX_CARD_INPUT } from "@cello/domain/chat"
-import { Button } from "@cello/ui"
+import { isAllowableTool, MAX_CARD_INPUT } from "@cello/domain/chat"
+import { TOOLS_FEATURE } from "@cello/domain/chatFeatures"
+import { Button, Checkbox } from "@cello/ui"
 import { PlugIcon } from "lucide-react"
 import { useState } from "react"
 import { externalInputView } from "./approval.ts"
 import { CardActions, CardFrame, useCardAnswer } from "./CardFrame.tsx"
+import { chatCommand } from "./chatAtom.ts"
 
 /** What the tool says of itself, as the card's line under its title. */
 const MARKED: Readonly<Record<ExternalApproval["annotation"], string>> = {
@@ -32,6 +35,8 @@ export function ExternalApprovalCard({
   const answer = useCardAnswer(card.requestId, onDecide)
   const [open, setOpen] = useState(false)
   const [sure, setSure] = useState(false)
+  const [always, setAlways] = useState(false)
+  const canAllow = window.celloDesktop?.chat?.features?.includes(TOOLS_FEATURE) === true && isAllowableTool(card.tool)
   const whole = card.tail === null
   const long = card.length > MAX_CARD_INPUT
   const view = externalInputView(card, open)
@@ -40,6 +45,7 @@ export function ExternalApprovalCard({
   const run = () => {
     if (!whole && !sure) return setSure(true)
     answer.decide({ kind: "decide", requestId: card.requestId, allow: true })
+    if (always && canAllow) chatCommand({ kind: "allowMcpTool", server: card.server, tool: card.tool, on: true })
   }
 
   return (
@@ -94,6 +100,12 @@ export function ExternalApprovalCard({
               </Button>
             )}
           </div>
+        ) : null}
+        {canAllow ? (
+          <label data-chat-external-always="" className="mt-2 flex cursor-pointer items-center gap-2 text-xs text-muted">
+            <Checkbox size="sm" checked={always} disabled={answer.submitted} onCheckedChange={(next) => setAlways(next === true)} />
+            <span className="min-w-0 break-words">Always run {card.tool} without asking</span>
+          </label>
         ) : null}
       </div>
     </CardFrame>

@@ -6,10 +6,12 @@
 // and stops when chat is turned off (<userData>/chat.json), on a board switch and on quit: stdin closed, then killed by
 // its pid if it hangs. The approval mode, model and effort are saved there too, with the MCP servers switched on and
 // the custom instructions (CEL-241), and ChatHost tells each new child the saved ones. Switching a server on, or letting
-// its reads run without asking, waits for the desktop's own dialog (`confirm`): a board page can't do it alone.
+// its reads run without asking, or always allowing one of its tools (CEL-253), waits for the desktop's own dialog
+// (`confirm`): a board page can't do it alone.
 import { spawn } from "node:child_process"
 import * as readline from "node:readline"
 import {
+  type AllowedTool,
   applyChatEvent,
   type ApprovalMode,
   type AttachedFile,
@@ -26,14 +28,19 @@ import {
   isApprovalMode,
   isChatEffort,
   isChatModel,
+  isAllowed,
+  MAX_ALLOWED_TOOLS,
   MAX_MCP_SERVERS,
   parseChatAttach,
   parseChatCommand,
   parseChatEvent,
   type ServerChoice,
   type ServerSwitch,
+  toolsOf,
+  type ToolSwitch,
   widened,
   withSwitch,
+  withTool,
 } from "@cello/domain/chat"
 import { isRecord } from "@cello/domain/record"
 
@@ -64,8 +71,9 @@ export interface ChatHostOptions {
   readonly start: (handlers: ChildHandlers) => ChatChild | string
   /**
    * <userData>/chat.json: `{ "enabled": boolean, "approvalMode": "ask" | "auto", "model": ChatModel, "effort": ChatEffort,
-   * "instructions": string, "mcpServers": string[], "mcpReads": string[] }`. Server names only: their configs stay in
-   * Claude Code's. `mcpReads`: the servers on whose reads run without asking; a file without it has every read asking.
+   * "instructions": string, "mcpServers": string[], "mcpReads": string[], "mcpTools": { server, tool }[] }`. Server
+   * names only: their configs stay in Claude Code's. `mcpReads`: the servers on whose reads run without asking; a file
+   * without it has every read asking. `mcpTools`: the tools that run without a card (CEL-253); a file without it has none.
    */
   readonly settings: { read(): string | null; write(text: string): void }
   /** The desktop's own dialog, Cancel the default: true when the human chose to go ahead. */
@@ -86,6 +94,8 @@ const ndjson = (command: ChatCommand) => `${JSON.stringify(command)}\n`
 export interface ServerQuestion {
   readonly message: string
   readonly detail: string
+  /** The button that goes ahead; Cancel is the other. */
+  readonly button: string
 }
 
 const READS_RISK = "A read can still send data out, for example by fetching a web address. Turn this on only for servers you trust."
@@ -105,8 +115,18 @@ export const serverQuestion = (before: ServerChoice, after: ServerChoice): Serve
   return {
     message: on.length === 0 ? `${letReads("Let")}?` : reads.length === 0 ? `${turnOn}?` : `${turnOn}, and ${letReads("let")}?`,
     detail: details.join("\n\n"),
+    button: "Turn On",
   }
 }
+
+/** What the desktop asks before a tool of one of the user's servers runs without a card from now on (CEL-253). */
+export const toolQuestion = (server: string, tool: string): ServerQuestion => ({
+  message: `Let ${server} · ${tool} run without asking in Cello chat?`,
+  detail:
+    `Each call to ${tool} will run at once, with the input Claude writes and without a card, whatever ${server} says the tool does. ` +
+    "Turn this on only for tools you trust. You can take it off in Settings → Chat.",
+  button: "Always Allow",
+})
 
 interface Settings {
   enabled: boolean
@@ -116,9 +136,10 @@ interface Settings {
   instructions: string
   mcpServers: ReadonlyArray<string>
   mcpReads: ReadonlyArray<string>
+  mcpTools: ReadonlyArray<AllowedTool>
 }
 
-const DEFAULTS: Settings = { enabled: true, approvalMode: "ask", model: DEFAULT_MODEL, effort: DEFAULT_EFFORT, instructions: "", mcpServers: [], mcpReads: [] }
+const DEFAULTS: Settings = { enabled: true, approvalMode: "ask", model: DEFAULT_MODEL, effort: DEFAULT_EFFORT, instructions: "", mcpServers: [], mcpReads: [], mcpTools: [] }
 
 /** A saved value its command's schema accepts, or none: the same limits as the panel's. */
 const savedInstructions = (text: unknown) => {
@@ -130,6 +151,16 @@ const savedServers = (names: unknown, reads: unknown): ServerChoice => {
   if (command?.kind !== "setMcpServers") return { names: DEFAULTS.mcpServers, reads: DEFAULTS.mcpReads }
   const withReads = parseChatCommand({ kind: "setMcpServers", names, reads })
   return { names: command.names, reads: withReads?.kind === "setMcpServers" ? withReads.reads.filter((n) => command.names.includes(n)) : [] }
+}
+
+/** The saved tools `allowMcpTool` would accept, of servers in `names`, each once, up to the most. */
+const savedTools = (tools: unknown, names: ReadonlyArray<string>): ReadonlyArray<AllowedTool> => {
+  if (!Array.isArray(tools)) return DEFAULTS.mcpTools
+  const kept = tools.reduce<ReadonlyArray<AllowedTool>>((list, item: unknown) => {
+    const command = parseChatCommand({ kind: "allowMcpTool", server: isRecord(item) ? item.server : null, tool: isRecord(item) ? item.tool : null, on: true })
+    return command?.kind === "allowMcpTool" ? withTool(list, names, command) : list
+  }, [])
+  return kept.slice(0, MAX_ALLOWED_TOOLS)
 }
 
 /**
@@ -149,6 +180,7 @@ const settingsIn = (text: string | null): Settings => {
       instructions: savedInstructions(saved?.instructions),
       mcpServers: servers.names,
       mcpReads: servers.reads,
+      mcpTools: savedTools(saved?.mcpTools, servers.names),
     }
   } catch {
     return DEFAULTS
@@ -164,6 +196,7 @@ export class ChatHost {
   #instructions: string
   #mcpServers: ReadonlyArray<string>
   #mcpReads: ReadonlyArray<string>
+  #mcpTools: ReadonlyArray<AllowedTool>
   /** Server switches go one at a time: each applies to the servers as the one before left them, after its dialog. */
   #serversChanging: Promise<void> = Promise.resolve()
   #state: ChatState
@@ -189,6 +222,7 @@ export class ChatHost {
     this.#instructions = saved.instructions
     this.#mcpServers = saved.mcpServers
     this.#mcpReads = saved.mcpReads
+    this.#mcpTools = saved.mcpTools
     this.#state = this.#initial()
   }
 
@@ -237,6 +271,7 @@ export class ChatHost {
     if (command.kind === "setModel") return this.#setModel(command.model, command.effort)
     if (command.kind === "setInstructions") return this.#setInstructions(command.text)
     if (command.kind === "switchMcpServer") return this.#switchMcpServer(command)
+    if (command.kind === "allowMcpTool") return this.#allowMcpTool(command)
     // ChatHost's own to the child: a page's would skip the dialog.
     if (command.kind === "setMcpServers") return
     if (!this.#enabled) return this.#emit(OFF)
@@ -279,6 +314,7 @@ export class ChatHost {
       instructions: this.#instructions,
       mcpServers: this.#mcpServers,
       mcpReads: this.#mcpReads,
+      mcpTools: this.#mcpTools,
     }
     return this.#enabled ? initial : applyChatEvent(initial, OFF)
   }
@@ -309,6 +345,7 @@ export class ChatHost {
           instructions: this.#instructions,
           mcpServers: this.#mcpServers,
           mcpReads: this.#mcpReads,
+          mcpTools: this.#mcpTools,
         }),
       )
     } catch {
@@ -347,19 +384,52 @@ export class ChatHost {
    * goes back. Every switch is answered with one `mcpServersChanged`.
    */
   #switchMcpServer(change: ServerSwitch): void {
-    const apply = async () => {
+    this.#queueServers(async () => {
       const before = { names: this.#mcpServers, reads: this.#mcpReads }
       const after = withSwitch(before, change)
       const question = serverQuestion(before, after)
       const refused = after.names.length > MAX_MCP_SERVERS || (question !== null && !(await this.#options.confirm(question).catch(() => false)))
       if (refused) return this.#emit({ kind: "mcpServersChanged", names: this.#mcpServers, reads: this.#mcpReads })
+      // A server switched off takes its tools always allowed with it.
+      const tools = toolsOf(this.#mcpTools, after.names)
+      const toolsChanged = tools.length !== this.#mcpTools.length
       this.#mcpServers = after.names
       this.#mcpReads = after.reads
+      this.#mcpTools = tools
       this.#save()
       this.#emit({ kind: "mcpServersChanged", ...after })
-      this.#child?.write(ndjson({ kind: "setMcpServers", ...after }))
-    }
-    // One that throws (the window gone mid-emit) doesn't stop the ones after it.
+      if (toolsChanged) this.#emit({ kind: "mcpToolsChanged", tools })
+      this.#child?.write(ndjson(this.#serversCommand(toolsChanged)))
+    })
+  }
+
+  /**
+   * One tool always allowed or taken off (CEL-253), in turn with the server switches. Allowing one waits for the
+   * desktop's dialog; a tool of a server not switched on, a cancel, or one past the most says the tools as they stand.
+   * Every change is answered with one `mcpToolsChanged`.
+   */
+  #allowMcpTool(change: ToolSwitch): void {
+    this.#queueServers(async () => {
+      const tools = withTool(this.#mcpTools, this.#mcpServers, change)
+      const widens = change.on && !isAllowed(this.#mcpTools, change.server, change.tool) && isAllowed(tools, change.server, change.tool)
+      const refused =
+        tools.length > MAX_ALLOWED_TOOLS || (change.on && !widens) || (widens && !(await this.#options.confirm(toolQuestion(change.server, change.tool)).catch(() => false)))
+      if (refused) return this.#emit({ kind: "mcpToolsChanged", tools: this.#mcpTools })
+      this.#mcpTools = tools
+      this.#save()
+      this.#emit({ kind: "mcpToolsChanged", tools })
+      this.#child?.write(ndjson(this.#serversCommand(true)))
+    })
+  }
+
+  /** The servers as they stand, for the child: the tools only when there are some, or `toolsChanged` says they went. */
+  #serversCommand(toolsChanged = false): ChatCommand {
+    const tools = this.#mcpTools.length > 0 || toolsChanged ? { tools: this.#mcpTools } : {}
+    return { kind: "setMcpServers", names: this.#mcpServers, reads: this.#mcpReads, ...tools }
+  }
+
+  /** Server changes go one at a time; one that throws (the window gone mid-emit) doesn't stop the ones after it. */
+  #queueServers(apply: () => Promise<void>): void {
     this.#serversChanging = this.#serversChanging.then(apply).catch(() => {})
   }
 
@@ -401,7 +471,7 @@ export class ChatHost {
       started.write(ndjson({ kind: "setModel", model: this.#model, effort: this.#effort }))
     }
     // With no servers and no instructions of its own.
-    if (this.#mcpServers.length > 0) started.write(ndjson({ kind: "setMcpServers", names: this.#mcpServers, reads: this.#mcpReads }))
+    if (this.#mcpServers.length > 0) started.write(ndjson(this.#serversCommand()))
     if (this.#instructions !== "") started.write(ndjson({ kind: "setInstructions", text: this.#instructions }))
     // A new child starts a new session: the thread on screen is resumed, so claude has what the screen shows.
     const { sessionId, items } = this.#state
@@ -429,7 +499,8 @@ export class ChatHost {
       event.kind === "approvalModeChanged" ||
       event.kind === "modelChanged" ||
       event.kind === "instructionsChanged" ||
-      event.kind === "mcpServersChanged"
+      event.kind === "mcpServersChanged" ||
+      event.kind === "mcpToolsChanged"
     ) return
     this.#heard = true
     if (this.#resuming !== null && (event.kind === "threadOpened" || event.kind === "error")) {

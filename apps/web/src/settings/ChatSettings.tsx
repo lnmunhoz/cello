@@ -2,9 +2,10 @@
 // Mac can run it. The app's main process keeps the switch (<userData>/chat.json) and runs the chat; this shows it.
 // Which side of the board the chat sits on is kept in this browser (`cello:chat-side`), like the search layout.
 // The MCP servers chat may use and the custom instructions (CEL-241) are kept there too; the list of servers comes
-// from the chat child, which reads Claude Code's user config.
+// from the chat child, which reads Claude Code's user config. Under each server, the tools always allowed from a
+// card (CEL-253), each with Remove.
 import { type ChatState, type ChatStatus, MAX_INSTRUCTIONS, MAX_MCP_SERVERS, MCP_FLOOR, type McpServerInfo, type ServerChoice, type ServerSwitch } from "@cello/domain/chat"
-import { MCP_FEATURE } from "@cello/domain/chatFeatures"
+import { MCP_FEATURE, TOOLS_FEATURE } from "@cello/domain/chatFeatures"
 import { Button, Field, SegmentedControl, SegmentedControlItem, Switch, Textarea } from "@cello/ui"
 import { PanelLeftIcon, PanelRightIcon } from "lucide-react"
 import { useEffect, useState } from "react"
@@ -128,6 +129,8 @@ function McpServers({ chat }: { chat: ChatState }) {
     setWaiting(null)
   }
   const shown = shownChoice(confirmed, waiting)
+  // An app from before CEL-253 has no tools always allowed.
+  const knowsTools = window.celloDesktop?.chat?.features?.includes(TOOLS_FEATURE) === true
   const flip = (change: ServerSwitch) => {
     if (asksFirst(confirmed, change)) setWaiting(change)
     chatCommand({ kind: "switchMcpServer", ...change })
@@ -139,7 +142,8 @@ function McpServers({ chat }: { chat: ChatState }) {
           <p className="font-medium">MCP servers</p>
           <p className="text-muted">
             From Claude Code&apos;s user config, not a project&apos;s .mcp.json or plugins. Every call asks you first, in Auto too, unless you let a
-            server&apos;s reads run without asking. A server switched on loads with your next message.
+            server&apos;s reads run without asking, or check &quot;Always run it without asking&quot; on a tool&apos;s card. A server switched on loads
+            with your next message.
           </p>
         </div>
         <Button size="sm" onClick={() => chatCommand({ kind: "refreshMcpServers" })}>
@@ -203,6 +207,7 @@ function McpServers({ chat }: { chat: ChatState }) {
                       </p>
                     </div>
                   ) : null}
+                  {checked && knowsTools ? <AllowedTools server={server.name} tools={chat.mcpTools} /> : null}
                 </li>
               )
             })}
@@ -210,6 +215,28 @@ function McpServers({ chat }: { chat: ChatState }) {
         </>
       )}
     </li>
+  )
+}
+
+/** The tools of `server` that run without a card (CEL-253): each comes off with Remove, which asks nothing. */
+function AllowedTools({ server, tools }: { server: string; tools: ChatState["mcpTools"] }) {
+  const mine = tools.filter((t) => t.server === server)
+  if (mine.length === 0) return null
+  return (
+    <div className="mt-2 border-t border-line pt-2" data-chat-mcp-tools="">
+      <p>Run without asking</p>
+      <ul className="mt-1 space-y-1">
+        {mine.map(({ tool }) => (
+          <li key={tool} className="flex items-center justify-between gap-3" data-chat-mcp-tool={tool}>
+            <span className="min-w-0 truncate font-mono text-xs">{tool}</span>
+            <Button variant="secondary" size="sm" onClick={() => chatCommand({ kind: "allowMcpTool", server, tool, on: false })}>
+              Remove
+            </Button>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-1 text-muted">Each call runs at once, without a card, whatever the server says the tool does.</p>
+    </div>
   )
 }
 

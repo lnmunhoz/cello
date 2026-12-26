@@ -9,11 +9,22 @@
  */
 export const MCP_FEATURE = "mcp-switch"
 
-/** What this build's chat knows. */
-export const CHAT_FEATURES: ReadonlyArray<string> = [MCP_FEATURE]
+/** Tools always allowed (CEL-253): the `mcpToolsChanged` event, and the `allowMcpTool` command a card and Settings send. */
+export const TOOLS_FEATURE = "mcp-tools"
 
-const MCP_EVENTS: ReadonlySet<string> = new Set(["instructionsChanged", "mcpServers", "mcpServersChanged"])
+/** What this build's chat knows. */
+export const CHAT_FEATURES: ReadonlyArray<string> = [MCP_FEATURE, TOOLS_FEATURE]
+
+/** The events only a page that knows a feature gets, by kind. */
+const GATED = new Map<string, string>([
+  ["instructionsChanged", MCP_FEATURE],
+  ["mcpServers", MCP_FEATURE],
+  ["mcpServersChanged", MCP_FEATURE],
+  ["mcpToolsChanged", TOOLS_FEATURE],
+])
 
 /** Whether an event of `kind` goes to a listener that said it knows `features` (anything else: it said nothing). */
-export const reaches = (kind: string, features: unknown): boolean =>
-  !MCP_EVENTS.has(kind) || (Array.isArray(features) && features.includes(MCP_FEATURE))
+export const reaches = (kind: string, features: unknown): boolean => {
+  const needs = GATED.get(kind)
+  return needs === undefined || (Array.isArray(features) && features.includes(needs))
+}

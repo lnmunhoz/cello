@@ -11,8 +11,8 @@
 // claims it once. That holds even if a later SDK, or an allow rule, ran a handler without asking canUseTool.
 //
 // The MCP servers the user switched on (CEL-241) come through `mcpServers` as `dynamic` servers. A call to one runs
-// at once only when the user let that server's reads run without asking and its tool says it only reads (runsAtOnce);
-// any other shows a card, in either approval mode.
+// at once only when the user always allows that tool by name (CEL-253), or let that server's reads run without asking
+// and its tool says it only reads (runsAtOnce); any other shows a card, in either approval mode.
 import type { ApprovalMode, ApprovalRequested, BoardApproval, ExternalApproval } from "@cello/domain/chat"
 import { type CelloTool, type ToolKind, TOOLS } from "@cello/mcp/tools"
 
@@ -53,10 +53,11 @@ export interface ToolAnnotations {
  * Whether a call to one of the user's tools runs without a card: only for a server whose reads the user let run
  * without asking (`readsOn`, off by default), and only when the tool itself says it only reads, and not also that it
  * destroys. No annotation, or one that says nothing, asks. Read from the tool's own annotations, so mcpproxy's
- * `call_tool_read` runs and its `call_tool_write` asks, whatever tool either one calls.
+ * `call_tool_read` runs and its `call_tool_write` asks, whatever tool either one calls. `allowed`: the user always
+ * allows this tool by name (CEL-253), so it runs whatever it says of itself.
  */
-export const runsAtOnce = (annotations: ToolAnnotations | undefined, readsOn: boolean): boolean =>
-  readsOn && annotations?.readOnly === true && annotations.destructive !== true
+export const runsAtOnce = (annotations: ToolAnnotations | undefined, readsOn: boolean, allowed = false): boolean =>
+  allowed || (readsOn && annotations?.readOnly === true && annotations.destructive !== true)
 
 /** Whether a call's card approves itself: in `auto` mode, a write; never a destructive call (an archive), which asks. */
 export const appliesAtOnce = (mode: ApprovalMode, kind: ToolKind): boolean => mode === "auto" && kind === "write"

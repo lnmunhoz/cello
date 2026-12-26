@@ -200,10 +200,11 @@ function run() {
     settings: fileSettings(path.join(app.getPath("userData"), "chat.json")),
     emit: (event, seq) => live()?.showChatEvent(event, seq),
     files: chatFiles(path.join(app.getPath("userData"), "chat", "files")),
-    // A server switched on, or its reads let run without asking (CEL-241): the desktop asks, so a board page can't alone.
-    confirm: async ({ message, detail }) => {
+    // A server switched on, its reads let run without asking (CEL-241), or a tool always allowed (CEL-253): the desktop
+    // asks, so a board page can't alone.
+    confirm: async ({ message, detail, button }) => {
       const window = live()?.window
-      const options = { type: "warning" as const, message, detail, buttons: ["Cancel", "Turn On"], defaultId: 0, cancelId: 0 }
+      const options = { type: "warning" as const, message, detail, buttons: ["Cancel", button], defaultId: 0, cancelId: 0 }
       const { response } = await (window ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options))
       return response === 1
     },

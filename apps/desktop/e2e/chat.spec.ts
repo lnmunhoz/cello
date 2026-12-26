@@ -90,7 +90,7 @@ test("CEL-153: Settings → Chat starts cello chat serve for the board, shows Cl
   await section.getByRole("switch", { name: "Use Cello chat" }).click()
   await expect(section.getByRole("switch", { name: "Use Cello chat" })).not.toBeChecked()
   await expect(section.locator("[data-chat-status]")).toHaveCount(0)
-  expect(JSON.parse(fs.readFileSync(path.join(userData, "chat.json"), "utf8"))).toEqual({ enabled: false, approvalMode: "ask", model: "sonnet", effort: "low", instructions: "", mcpServers: [], mcpReads: [] })
+  expect(JSON.parse(fs.readFileSync(path.join(userData, "chat.json"), "utf8"))).toEqual({ enabled: false, approvalMode: "ask", model: "sonnet", effort: "low", instructions: "", mcpServers: [], mcpReads: [], mcpTools: [] })
 
   await recording.caption("A reloaded page gets the state from the app: still off")
   await board.reload()
@@ -100,7 +100,7 @@ test("CEL-153: Settings → Chat starts cello chat serve for the board, shows Cl
   await chatSection(board).getByRole("switch", { name: "Use Cello chat" }).click()
   await expect(chatSection(board).locator("[data-chat-status]")).toHaveText("Claude Code is signed out")
   expect(fs.readFileSync(envFile, "utf8").trim().split("\n")).toHaveLength(2)
-  expect(JSON.parse(fs.readFileSync(path.join(userData, "chat.json"), "utf8"))).toEqual({ enabled: true, approvalMode: "ask", model: "sonnet", effort: "low", instructions: "", mcpServers: [], mcpReads: [] })
+  expect(JSON.parse(fs.readFileSync(path.join(userData, "chat.json"), "utf8"))).toEqual({ enabled: true, approvalMode: "ask", model: "sonnet", effort: "low", instructions: "", mcpServers: [], mcpReads: [], mcpTools: [] })
 
   await recording.caption("Switching an MCP server on asks in the app's own dialog, Cancel the default; Cancel puts the switch back")
   const record = path.join(userData, "dialogs.jsonl")

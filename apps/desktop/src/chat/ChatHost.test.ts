@@ -1,6 +1,6 @@
 import { type ChatEvent, initialChatState, MAX_MCP_SERVERS } from "@cello/domain/chat"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { type ChatChild, ChatHost, type ChildHandlers, scrubStderr, type ServerQuestion, serverQuestion } from "./ChatHost.ts"
+import { type ChatChild, ChatHost, type ChildHandlers, scrubStderr, type ServerQuestion, serverQuestion, toolQuestion } from "./ChatHost.ts"
 
 /** Children that record what they're told; a test plays their side through `handlers`. */
 const fakeChildren = () => {
@@ -48,6 +48,7 @@ const setup = (saved: string | null = null) => {
 }
 
 const flip = (name: string, which: "server" | "reads", on: boolean) => ({ kind: "switchMcpServer", name, which, on }) as const
+const allow = (server: string, tool: string, on: boolean) => ({ kind: "allowMcpTool", server, tool, on }) as const
 
 const READY: ChatEvent = { kind: "status", status: "ready", detail: null, claude: { path: "/bin/claude", version: "2.1.300" } }
 const CARD: ChatEvent = { kind: "approvalRequested", requestId: "r1", toolUseId: "t1", title: "Move 2 tasks", verb: "Move", rows: [] }
@@ -270,7 +271,7 @@ describe("ChatHost", () => {
     say(READY)
     host.command({ kind: "setEnabled", on: false })
     const run = children.runs[0]!
-    expect(JSON.parse(settings.text!)).toEqual({ enabled: false, approvalMode: "ask", model: "sonnet", effort: "low", instructions: "", mcpServers: [], mcpReads: [] })
+    expect(JSON.parse(settings.text!)).toEqual({ enabled: false, approvalMode: "ask", model: "sonnet", effort: "low", instructions: "", mcpServers: [], mcpReads: [], mcpTools: [] })
     expect(host.state.status.status).toBe("off")
     expect(run).toMatchObject({ ended: true, killed: false })
     // setEnabled never reaches the child.
@@ -291,7 +292,7 @@ describe("ChatHost", () => {
     expect(children.runs).toHaveLength(0)
     expect(host.state.status.status).toBe("off")
     host.command({ kind: "setEnabled", on: true })
-    expect(JSON.parse(settings.text!)).toEqual({ enabled: true, approvalMode: "ask", model: "sonnet", effort: "low", instructions: "", mcpServers: [], mcpReads: [] })
+    expect(JSON.parse(settings.text!)).toEqual({ enabled: true, approvalMode: "ask", model: "sonnet", effort: "low", instructions: "", mcpServers: [], mcpReads: [], mcpTools: [] })
     expect(children.runs[0]!.written).toEqual([{ kind: "status" }])
   })
 
@@ -307,7 +308,7 @@ describe("ChatHost", () => {
       const { host, children, settings, events } = setup()
       host.command({ kind: "status" })
       host.command({ kind: "setApprovalMode", mode: "auto" })
-      expect(JSON.parse(settings.text!)).toEqual({ enabled: true, approvalMode: "auto", model: "sonnet", effort: "low", instructions: "", mcpServers: [], mcpReads: [] })
+      expect(JSON.parse(settings.text!)).toEqual({ enabled: true, approvalMode: "auto", model: "sonnet", effort: "low", instructions: "", mcpServers: [], mcpReads: [], mcpTools: [] })
       expect(events.at(-1)).toEqual({ kind: "approvalModeChanged", mode: "auto" })
       expect(host.state.approvalMode).toBe("auto")
       expect(children.runs[0]!.written).toEqual([{ kind: "status" }, { kind: "setApprovalMode", mode: "auto" }])
@@ -317,7 +318,7 @@ describe("ChatHost", () => {
       const { host, children, settings } = setup(JSON.stringify({ enabled: false }))
       host.command({ kind: "setApprovalMode", mode: "auto" })
       expect(children.runs).toHaveLength(0)
-      expect(JSON.parse(settings.text!)).toEqual({ enabled: false, approvalMode: "auto", model: "sonnet", effort: "low", instructions: "", mcpServers: [], mcpReads: [] })
+      expect(JSON.parse(settings.text!)).toEqual({ enabled: false, approvalMode: "auto", model: "sonnet", effort: "low", instructions: "", mcpServers: [], mcpReads: [], mcpTools: [] })
       expect(host.state).toMatchObject({ approvalMode: "auto", status: { status: "off" } })
     })
 
@@ -334,7 +335,7 @@ describe("ChatHost", () => {
       host.command({ kind: "listThreads" })
       expect(children.runs[1]!.written).toEqual([{ kind: "status" }, { kind: "setApprovalMode", mode: "auto" }, { kind: "listThreads" }])
       host.command({ kind: "setEnabled", on: false })
-      expect(JSON.parse(settings.text!)).toEqual({ enabled: false, approvalMode: "auto", model: "sonnet", effort: "low", instructions: "", mcpServers: [], mcpReads: [] })
+      expect(JSON.parse(settings.text!)).toEqual({ enabled: false, approvalMode: "auto", model: "sonnet", effort: "low", instructions: "", mcpServers: [], mcpReads: [], mcpTools: [] })
       host.command({ kind: "setEnabled", on: true })
       expect(children.runs[2]!.written).toEqual([{ kind: "status" }, { kind: "setApprovalMode", mode: "auto" }])
     })
@@ -363,7 +364,7 @@ describe("ChatHost", () => {
       const { host, children, settings, events } = setup()
       host.command({ kind: "status" })
       host.command({ kind: "setModel", model: "opus", effort: "high" })
-      expect(JSON.parse(settings.text!)).toEqual({ enabled: true, approvalMode: "ask", model: "opus", effort: "high", instructions: "", mcpServers: [], mcpReads: [] })
+      expect(JSON.parse(settings.text!)).toEqual({ enabled: true, approvalMode: "ask", model: "opus", effort: "high", instructions: "", mcpServers: [], mcpReads: [], mcpTools: [] })
       expect(events.at(-1)).toEqual({ kind: "modelChanged", model: "opus", effort: "high" })
       expect(host.state).toMatchObject({ model: "opus", effort: "high" })
       expect(children.runs[0]!.written).toEqual([{ kind: "status" }, { kind: "setModel", model: "opus", effort: "high" }])
@@ -373,7 +374,7 @@ describe("ChatHost", () => {
       const { host, children, settings } = setup(JSON.stringify({ enabled: false }))
       host.command({ kind: "setModel", model: "haiku", effort: "medium" })
       expect(children.runs).toHaveLength(0)
-      expect(JSON.parse(settings.text!)).toEqual({ enabled: false, approvalMode: "ask", model: "haiku", effort: "medium", instructions: "", mcpServers: [], mcpReads: [] })
+      expect(JSON.parse(settings.text!)).toEqual({ enabled: false, approvalMode: "ask", model: "haiku", effort: "medium", instructions: "", mcpServers: [], mcpReads: [], mcpTools: [] })
       expect(host.state).toMatchObject({ model: "haiku", effort: "medium", status: { status: "off" } })
     })
 
@@ -392,7 +393,7 @@ describe("ChatHost", () => {
       host.command({ kind: "listThreads" })
       expect(children.runs[1]!.written).toEqual([...start, { kind: "listThreads" }])
       host.command({ kind: "setEnabled", on: false })
-      expect(JSON.parse(settings.text!)).toEqual({ ...saved, enabled: false, instructions: "", mcpServers: [], mcpReads: [] })
+      expect(JSON.parse(settings.text!)).toEqual({ ...saved, enabled: false, instructions: "", mcpServers: [], mcpReads: [], mcpTools: [] })
       host.command({ kind: "setEnabled", on: true })
       expect(children.runs[2]!.written).toEqual(start)
     })
@@ -434,6 +435,7 @@ describe("ChatHost", () => {
         instructions: "Be brief.",
         mcpServers: ["proxy"],
         mcpReads: ["proxy"],
+        mcpTools: [],
       })
       expect(events).toEqual([
         { kind: "mcpServersChanged", names: ["proxy"], reads: [] },
@@ -479,6 +481,56 @@ describe("ChatHost", () => {
       await host.serversSettled
       expect(asked).toHaveLength(1)
       expect(host.state).toMatchObject({ mcpServers: ["notes"], mcpReads: [] })
+    })
+
+    it("always allowing a tool asks the dialog first, then saves it and tells the child; a cancel changes nothing (CEL-253)", async () => {
+      const { host, children, events, settings, asked, answers } = setup(JSON.stringify({ mcpServers: ["t3code"] }))
+      host.command({ kind: "status" })
+      answers.next = false
+      host.command(allow("t3code", "t3_thread_launch", true))
+      await host.serversSettled
+      expect(asked).toEqual([toolQuestion("t3code", "t3_thread_launch")])
+      expect(asked[0]!.message).toBe("Let t3code · t3_thread_launch run without asking in Cello chat?")
+      expect(events.at(-1)).toEqual({ kind: "mcpToolsChanged", tools: [] })
+      expect(settings.text).toContain('"mcpServers":["t3code"]')
+      expect(host.state.mcpTools).toEqual([])
+      answers.next = true
+      host.command(allow("t3code", "t3_thread_launch", true))
+      await host.serversSettled
+      const tools = [{ server: "t3code", tool: "t3_thread_launch" }]
+      expect(events.at(-1)).toEqual({ kind: "mcpToolsChanged", tools })
+      expect(JSON.parse(settings.text!).mcpTools).toEqual(tools)
+      expect(children.runs[0]!.written.at(-1)).toEqual({ kind: "setMcpServers", names: ["t3code"], reads: [], tools })
+      // Allowed already, or taken off again: no dialog.
+      host.command(allow("t3code", "t3_thread_launch", true))
+      host.command(allow("t3code", "t3_thread_launch", false))
+      await host.serversSettled
+      expect(asked).toHaveLength(2)
+      expect(host.state.mcpTools).toEqual([])
+      expect(children.runs[0]!.written.at(-1)).toEqual({ kind: "setMcpServers", names: ["t3code"], reads: [], tools: [] })
+    })
+
+    it("a tool of a server not switched on can't be allowed, and switching its server off drops it", async () => {
+      const { host, children, events, asked } = setup(JSON.stringify({ mcpServers: ["t3code"], mcpTools: [{ server: "t3code", tool: "launch" }] }))
+      expect(host.state.mcpTools).toEqual([{ server: "t3code", tool: "launch" }])
+      host.command({ kind: "status" })
+      expect(children.runs[0]!.written).toContainEqual({ kind: "setMcpServers", names: ["t3code"], reads: [], tools: [{ server: "t3code", tool: "launch" }] })
+      host.command(allow("other", "x", true))
+      await host.serversSettled
+      expect(asked).toEqual([])
+      host.command(flip("t3code", "server", false))
+      await host.serversSettled
+      expect(host.state.mcpTools).toEqual([])
+      expect(events.slice(-2)).toEqual([
+        { kind: "mcpServersChanged", names: [], reads: [] },
+        { kind: "mcpToolsChanged", tools: [] },
+      ])
+      expect(children.runs[0]!.written.at(-1)).toEqual({ kind: "setMcpServers", names: [], reads: [], tools: [] })
+    })
+
+    it("a saved list keeps only plain tool names of servers switched on", () => {
+      const { host } = setup(JSON.stringify({ mcpServers: ["a"], mcpTools: [{ server: "a", tool: "ok" }, { server: "b", tool: "x" }, { server: "a", tool: "a b" }, "junk"] }))
+      expect(host.state.mcpTools).toEqual([{ server: "a", tool: "ok" }])
     })
 
     it("asks nothing for what was already on, and reads only count for a server switched on", () => {

@@ -3,6 +3,7 @@
 // one of those servers has its own row, and one that doesn't run at once waits on a card showing its input as text.
 import type { ChatState, ExternalApproval } from "../packages/domain/src/chat.ts"
 import { EXTERNAL_DENIED, initialChatState, MAX_MCP_SERVERS } from "../packages/domain/src/chat.ts"
+import { MCP_FEATURE } from "../packages/domain/src/chatFeatures.ts"
 import { caption, expect, seedProject, test, uniqueKey } from "./fixtures.ts"
 import { emit, installFakeChat, sentCommands } from "./fakeChat.ts"
 
@@ -43,7 +44,7 @@ test("Settings → Chat: the servers from Claude Code's config with a switch eac
   await expect(servers.locator('[data-chat-mcp-server="future"]')).toContainText("Not supported")
   await expect(servers.locator('[data-chat-mcp-server="future"]').getByRole("switch")).toBeDisabled()
   await expect(servers.locator('[data-chat-mcp-server="Cello"]').getByRole("switch")).toBeDisabled()
-  await expect(servers).toContainText("Every call asks you first, in Auto too, unless you let a server's reads run without asking.")
+  await expect(servers).toContainText("Every call asks you first, in Auto too, unless you let a server's reads run without asking, or check \"Always run it without asking\" on a tool's card.")
   await expect(servers.locator("[data-chat-mcp-reads]")).toHaveCount(0)
 
   await caption(page, "Switching one on sends that one switch, by name; until the app's own dialog is answered, every switch waits")
@@ -207,4 +208,85 @@ test("thread: a read runs in its own row, a write waits on a card with its input
   await caption(page, "A server that didn't connect: the thread says so, and goes on")
   await emit(page, { kind: "mcpServers", servers: [{ name: "mcpproxy", transport: "http", summary: "mcp.example.com", status: "failed" }] })
   await expect(panel.locator("[data-chat-servers-down]")).toContainText("mcpproxy isn't connected")
+})
+
+test("CEL-253: \"Always run it without asking\" on a card runs it and asks the app to allow the tool; Settings lists it with Remove", async ({ page, cello }) => {
+  const key = uniqueKey("MCPA")
+  await seedProject(cello, "Dictionary", key)
+  await installFakeChat(page, { ...READY, sessionId: SESSION, mcpServers: ["t3code"] })
+  await page.goto(`/${key}/issues`)
+  await page.keyboard.press(modE)
+  const panel = page.locator('[data-side-panel="chat"]')
+  const card = (requestId: string, tool: string): ExternalApproval => ({
+    kind: "approvalRequested",
+    requestId,
+    toolUseId: requestId,
+    title: `t3code · ${tool}`,
+    server: "t3code",
+    tool,
+    label: null,
+    annotation: "destructive",
+    input: "{}",
+    tail: null,
+    length: 2,
+    verb: "Run",
+    rows: [],
+  })
+
+  await caption(page, "A card for a plain tool name offers to always run it, unchecked at first")
+  await emit(page, { kind: "userMessage", id: "u1", text: "Start a thread to plan THAI-114" })
+  await emit(page, card("req-a1", "t3_thread_launch"))
+  const first = panel.locator('[data-chat-approval-card="req-a1"]')
+  const always = first.locator("[data-chat-external-always]")
+  await expect(always).toContainText("Always run t3_thread_launch without asking")
+  await expect(always.getByRole("checkbox")).not.toBeChecked()
+
+  await caption(page, "Checked, Run approves this call and asks the app to allow the tool; the app's own dialog decides")
+  await always.getByRole("checkbox").click()
+  await first.getByRole("button", { name: "Run t3_thread_launch" }).click()
+  const sent = await sentCommands(page)
+  expect(sent.filter((c) => c.kind === "decide" || c.kind === "allowMcpTool").slice(-2)).toEqual([
+    { kind: "decide", requestId: "req-a1", allow: true },
+    { kind: "allowMcpTool", server: "t3code", tool: "t3_thread_launch", on: true },
+  ])
+  await emit(page, { kind: "approvalResolved", requestId: "req-a1", outcome: "approved", kept: 0 })
+  await emit(page, { kind: "mcpToolsChanged", tools: [{ server: "t3code", tool: "t3_thread_launch" }] })
+
+  await caption(page, "Left unchecked, Run sends only the answer; a name with hidden characters never offers it")
+  await emit(page, card("req-a2", "other_tool"))
+  const second = panel.locator('[data-chat-approval-card="req-a2"]')
+  await second.getByRole("button", { name: "Run other_tool" }).click()
+  expect((await sentCommands(page)).filter((c) => c.kind === "allowMcpTool")).toHaveLength(1)
+  await emit(page, { kind: "approvalResolved", requestId: "req-a2", outcome: "approved", kept: 0 })
+  await emit(page, card("req-a3", String.raw`send\u{202e}liame`))
+  await expect(panel.locator('[data-chat-approval-card="req-a3"]')).toBeVisible()
+  await expect(panel.locator('[data-chat-approval-card="req-a3"] [data-chat-external-always]')).toHaveCount(0)
+
+  await caption(page, "Settings lists the tool under its server; Remove takes it off, with no dialog")
+  await page.goto("/settings")
+  await emit(page, { kind: "mcpServers", servers: [{ name: "t3code", transport: "stdio", summary: "t3", status: "connected" }] })
+  // A fresh page starts from the fake app's first state: it hears the tool again.
+  await emit(page, { kind: "mcpToolsChanged", tools: [{ server: "t3code", tool: "t3_thread_launch" }] })
+  const tools = page.locator('[data-chat-mcp-server="t3code"] [data-chat-mcp-tools]')
+  await expect(tools.locator('[data-chat-mcp-tool="t3_thread_launch"]')).toContainText("t3_thread_launch")
+  await tools.getByRole("button", { name: "Remove" }).click()
+  expect((await sentCommands(page)).filter((c) => c.kind === "allowMcpTool").at(-1)).toEqual({ kind: "allowMcpTool", server: "t3code", tool: "t3_thread_launch", on: false })
+  await emit(page, { kind: "mcpToolsChanged", tools: [] })
+  await expect(page.locator("[data-chat-mcp-tools]")).toHaveCount(0)
+})
+
+test("CEL-253: an app from before tools always allowed offers no checkbox on the card", async ({ page, cello }) => {
+  const key = uniqueKey("MCPB")
+  await seedProject(cello, "Dictionary", key)
+  await installFakeChat(page, { ...READY, sessionId: SESSION, mcpServers: ["t3code"] }, { features: [MCP_FEATURE] })
+  await page.goto(`/${key}/issues`)
+  await page.keyboard.press(modE)
+  const panel = page.locator('[data-side-panel="chat"]')
+  await emit(page, { kind: "userMessage", id: "u1", text: "Go" })
+  await emit(page, {
+    kind: "approvalRequested", requestId: "req-b1", toolUseId: "b1", title: "t3code · t3_thread_launch", server: "t3code", tool: "t3_thread_launch",
+    label: null, annotation: "destructive", input: "{}", tail: null, length: 2, verb: "Run", rows: [],
+  })
+  await expect(panel.locator('[data-chat-approval-card="req-b1"]')).toBeVisible()
+  await expect(panel.locator("[data-chat-external-always]")).toHaveCount(0)
 })
