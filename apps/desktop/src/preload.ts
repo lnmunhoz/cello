@@ -1,10 +1,10 @@
 // The board's preload (sandboxed, context-isolated): exposes `window.celloDesktop` so the web app
 // can open pages in the side panel. The main process accepts only http(s) URLs from it.
 import { contextBridge, ipcRenderer } from "electron"
-import { CHAT_FEATURES, reaches } from "@cello/domain/chatFeatures"
+import { CHAT_FEATURES, eventFor, stateFor } from "@cello/domain/chatFeatures"
 import type { DesktopBoardState } from "@cello/domain/desktopBoard"
 import type { UpdateState } from "@cello/release/updates"
-import type { CelloDesktop, DesktopAppNotice, DesktopChatEvent, OpenMessage } from "../../web/src/lib/desktop.ts"
+import type { CelloDesktop, DesktopAppNotice, DesktopChatEvent, DesktopChatSnapshot, OpenMessage } from "../../web/src/lib/desktop.ts"
 import type { OpenTaskMessage } from "../../web/src/viewer/viewer.ts"
 import {
   APP_NOTICE,
@@ -49,11 +49,14 @@ ipcRenderer.on(BOARD_STATE, (_event, next: DesktopBoardState) => {
   for (const listener of boardListeners) listener(next)
 })
 
-// Cello chat (CEL-153): events go to the listeners there are now, each only those it knows (CEL-241); a page catches
-// up with `snapshot`.
+// Cello chat (CEL-153): events go to the listeners there are now, each only those it knows (CEL-241), with an approval
+// mode it knows (CEL-257); a page catches up with `snapshot`.
 const chatListeners: Array<{ readonly listener: (entry: DesktopChatEvent) => void; readonly features: unknown }> = []
 ipcRenderer.on(CHAT_EVENT, (_event, next: DesktopChatEvent) => {
-  for (const { listener, features } of chatListeners) if (reaches(next.event.kind, features)) listener(next)
+  for (const { listener, features } of chatListeners) {
+    const event = eventFor(next.event, features)
+    if (event) listener({ seq: next.seq, event })
+  }
 })
 
 /** Sends a command to main as plain data. */
@@ -115,7 +118,8 @@ const bridge: CelloDesktop = {
         if (index >= 0) chatListeners.splice(index, 1)
       }
     },
-    snapshot: () => ipcRenderer.invoke(CHAT_SNAPSHOT),
+    snapshot: (features) =>
+      ipcRenderer.invoke(CHAT_SNAPSHOT).then((snapshot: DesktopChatSnapshot | null) => snapshot && { seq: snapshot.seq, state: stateFor(snapshot.state, features) }),
     // Bytes don't survive sendPlain's JSON, so only these fields go, each checked here and again by main (parseChatAttach).
     attach: (file) => {
       const bytes = (value: unknown) => (Object.prototype.toString.call(value) === "[object Uint8Array]" ? value : undefined)

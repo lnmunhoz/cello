@@ -142,8 +142,8 @@ function McpServers({ chat }: { chat: ChatState }) {
           <p className="font-medium">MCP servers</p>
           <p className="text-muted">
             From Claude Code&apos;s user config, not a project&apos;s .mcp.json or plugins. Every call asks you first, in Auto too, unless you let a
-            server&apos;s reads run without asking, or check &quot;Always run it without asking&quot; on a tool&apos;s card. A server switched on loads
-            with your next message.
+            server&apos;s reads run without asking, or check &quot;Always run it without asking&quot; on a tool&apos;s card. In Full access no call
+            asks. A server switched on loads with your next message.
           </p>
         </div>
         <Button size="sm" onClick={() => chatCommand({ kind: "refreshMcpServers" })}>

@@ -3,7 +3,7 @@
 // can't switch off (managed policy) could skip it. Chat sets no allowedTools and marks its MCP tools `always_ask`,
 // and loads no other tools (ChatAgent checks the init message), so in practice each cello call lands here. Reads
 // run, by the MCP tool's kind (CEL-244); every write and destructive call shows a card, which approval mode `auto`
-// approves at once for a write but never for a destructive call. Trust is keyed on the server's `source`, never on the
+// approves at once for a write but never for a destructive call, and `full` (CEL-257) for both. Trust is keyed on the server's `source`, never on the
 // name: only an in-process server this process registered says "sdk". No `mcpServer` at all means a claude older than
 // the floor.
 //
@@ -12,7 +12,8 @@
 //
 // The MCP servers the user switched on (CEL-241) come through `mcpServers` as `dynamic` servers. A call to one runs
 // at once only when the user always allows that tool by name (CEL-253), or let that server's reads run without asking
-// and its tool says it only reads (runsAtOnce); any other shows a card, in either approval mode.
+// and its tool says it only reads (runsAtOnce); any other shows a card, in `ask` and `auto` alike. In `full` every one
+// runs at once (ChatAgent). No mode changes toolPolicy: a call it denies stays denied.
 import type { ApprovalMode, ApprovalRequested, BoardApproval, ExternalApproval } from "@cello/domain/chat"
 import { type CelloTool, type ToolKind, TOOLS } from "@cello/mcp/tools"
 
@@ -59,8 +60,8 @@ export interface ToolAnnotations {
 export const runsAtOnce = (annotations: ToolAnnotations | undefined, readsOn: boolean, allowed = false): boolean =>
   allowed || (readsOn && annotations?.readOnly === true && annotations.destructive !== true)
 
-/** Whether a call's card approves itself: in `auto` mode, a write; never a destructive call (an archive), which asks. */
-export const appliesAtOnce = (mode: ApprovalMode, kind: ToolKind): boolean => mode === "auto" && kind === "write"
+/** Whether a call's card approves itself: in `auto` mode, a write but not a destructive call (an archive), which asks; in `full`, both. */
+export const appliesAtOnce = (mode: ApprovalMode, kind: ToolKind): boolean => mode === "full" || (mode === "auto" && kind === "write")
 
 /** A write's result when its card was cancelled, closed undecided, or never approved (the panel hides those rows). */
 export { CARD_CANCELLED as CANCELLED, CARD_CLOSED as CLOSED, NOT_APPROVED } from "@cello/domain/chat"
@@ -124,8 +125,8 @@ export type Prepare = () => Promise<{ readonly card: Card } | { readonly deny: s
  * a card closed or refused before it showed leaves no trace. `auto` is asked when the card is about to show, so a
  * mode switch reaches calls already waiting: an auto card takes the same path and is approved with every row as soon
  * as it shows; an open card stays open whatever the mode does. A call to one of the user's servers comes through
- * `askExternal`, which takes no mode: its entry has none to read, so only a decision approves it. Its approval lets
- * the next card show at once, as no board write follows it.
+ * `askExternal`, whose `auto` is read at the same moment: then it runs with no card and leaves no trace here (its row in
+ * the thread shows it). Its approval lets the next card show at once, as no board write follows it.
  */
 export const cardQueue = (emit: (event: ApprovalRequested | { readonly kind: "approvalResolved"; readonly requestId: string; readonly outcome: "approved" | "cancelled" | "closed"; readonly kept: number }) => void) => {
   type Entry = {
@@ -139,7 +140,7 @@ export const cardQueue = (emit: (event: ApprovalRequested | { readonly kind: "ap
       /** Read when the card is about to show: the approval mode then, not when the call came. */
       readonly auto: () => boolean
     }
-    | { readonly kind: "external"; readonly card: ExternalCard }
+    | { readonly kind: "external"; readonly card: ExternalCard; readonly signal: AbortSignal; readonly auto: () => boolean }
   )
   const waiting: Entry[] = []
   /** An approved write is running: the next card waits to read the board after it. */
@@ -150,6 +151,9 @@ export const cardQueue = (emit: (event: ApprovalRequested | { readonly kind: "ap
     if (entry === undefined || entry.preparing || writing) return
     entry.preparing = true
     if (entry.kind === "external") {
+      // A turn's end closes its calls one by one: the ones behind the first come here with their signal aborted.
+      if (entry.signal.aborted) return settle(entry, { outcome: "closed" })
+      if (entry.auto()) return settle(entry, { outcome: "approved", kept: [] })
       entry.event = { kind: "approvalRequested", requestId: crypto.randomUUID(), ...entry.card, verb: "Run", rows: [] }
       return emit(entry.event)
     }
@@ -188,9 +192,9 @@ export const cardQueue = (emit: (event: ApprovalRequested | { readonly kind: "ap
   return {
     ask: (prepare: Prepare, signal: AbortSignal, auto: () => boolean = () => false): Promise<CardAnswer> =>
       enqueue(signal, (answer) => ({ kind: "board", prepare, auto, answer, event: null, preparing: false })),
-    /** A call to one of the user's servers: its card waits for a decision, whatever the approval mode. */
-    askExternal: (card: ExternalCard, signal: AbortSignal): Promise<CardAnswer> =>
-      enqueue(signal, (answer) => ({ kind: "external", card, answer, event: null, preparing: false })),
+    /** A call to one of the user's servers: its card waits for a decision, unless `auto` (Full access) says otherwise by its turn. */
+    askExternal: (card: ExternalCard, signal: AbortSignal, auto: () => boolean = () => false): Promise<CardAnswer> =>
+      enqueue(signal, (answer) => ({ kind: "external", card, signal, auto, answer, event: null, preparing: false })),
     /** The open card's answer: approve with the checked rows (all when left out; none is a cancel), or cancel. */
     decide: (requestId: string, allow: boolean, items: ReadonlyArray<number> | undefined) => {
       const front = waiting[0]

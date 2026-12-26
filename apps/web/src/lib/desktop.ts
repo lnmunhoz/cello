@@ -65,11 +65,14 @@ export interface DesktopChat {
   readonly features?: ReadonlyArray<string>
   /**
    * Calls `listener` with each sequenced event from now on, until the returned function is called. A page passes
-   * what it knows, and gets only events it does (`reaches`).
+   * what it knows, and gets only events and an approval mode it does (`eventFor`).
    */
   onEvent(listener: (entry: DesktopChatEvent) => void, features?: ReadonlyArray<string>): () => void
-  /** The state as main has it now and its sequence number; null only for a page that isn't the board. */
-  snapshot(): Promise<DesktopChatSnapshot | null>
+  /**
+   * The state as main has it now and its sequence number; null only for a page that isn't the board. A page passes what
+   * it knows here too: one that doesn't say Full access reads it as Auto (CEL-257).
+   */
+  snapshot(features?: ReadonlyArray<string>): Promise<DesktopChatSnapshot | null>
   command(command: ChatCommand): void
   /**
    * Saves a pasted, dropped or picked file for the next message (CEL-245): its id for the send's `files`, or null when

@@ -200,8 +200,8 @@ function run() {
     settings: fileSettings(path.join(app.getPath("userData"), "chat.json")),
     emit: (event, seq) => live()?.showChatEvent(event, seq),
     files: chatFiles(path.join(app.getPath("userData"), "chat", "files")),
-    // A server switched on, its reads let run without asking (CEL-241), or a tool always allowed (CEL-253): the desktop
-    // asks, so a board page can't alone.
+    // A server switched on, its reads let run without asking (CEL-241), a tool always allowed (CEL-253), or Full access
+    // (CEL-257): the desktop asks, so a board page can't alone.
     confirm: async ({ message, detail, button }) => {
       const window = live()?.window
       const options = { type: "warning" as const, message, detail, buttons: ["Cancel", button], defaultId: 0, cancelId: 0 }

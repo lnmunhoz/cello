@@ -6,8 +6,8 @@
 // and stops when chat is turned off (<userData>/chat.json), on a board switch and on quit: stdin closed, then killed by
 // its pid if it hangs. The approval mode, model and effort are saved there too, with the MCP servers switched on and
 // the custom instructions (CEL-241), and ChatHost tells each new child the saved ones. Switching a server on, or letting
-// its reads run without asking, or always allowing one of its tools (CEL-253), waits for the desktop's own dialog
-// (`confirm`): a board page can't do it alone.
+// its reads run without asking, always allowing one of its tools (CEL-253), or turning on Full access (CEL-257), waits
+// for the desktop's own dialog (`confirm`): a board page can't do it alone.
 import { spawn } from "node:child_process"
 import * as readline from "node:readline"
 import {
@@ -70,7 +70,7 @@ export interface ChatHostOptions {
   /** Starts `cello chat serve`, or says why it can't (no cello binary, no board open yet). */
   readonly start: (handlers: ChildHandlers) => ChatChild | string
   /**
-   * <userData>/chat.json: `{ "enabled": boolean, "approvalMode": "ask" | "auto", "model": ChatModel, "effort": ChatEffort,
+   * <userData>/chat.json: `{ "enabled": boolean, "approvalMode": "ask" | "auto" | "full", "model": ChatModel, "effort": ChatEffort,
    * "instructions": string, "mcpServers": string[], "mcpReads": string[], "mcpTools": { server, tool }[] }`. Server
    * names only: their configs stay in Claude Code's. `mcpReads`: the servers on whose reads run without asking; a file
    * without it has every read asking. `mcpTools`: the tools that run without a card (CEL-253); a file without it has none.
@@ -103,14 +103,16 @@ const READS_RISK = "A read can still send data out, for example by fetching a we
 /**
  * What the desktop asks before a change to the servers goes ahead, or null when it needs no asking: only switching a
  * server on, or letting its reads run without asking, widens what chat may do. It names every server it widens.
+ * `fullAccess`: on already, so a server switched on runs without cards from its first call (CEL-257).
  */
-export const serverQuestion = (before: ServerChoice, after: ServerChoice): ServerQuestion | null => {
+export const serverQuestion = (before: ServerChoice, after: ServerChoice, fullAccess = false): ServerQuestion | null => {
   const { on, reads } = widened(before, after)
   if (on.length === 0 && reads.length === 0) return null
   const turnOn = `Turn on ${on.join(", ")} in Cello chat`
   const letReads = (verb: string) => `${verb} reads from ${reads.join(", ")} run without asking`
   const details: string[] = []
-  if (on.length > 0) details.push(`Claude in Cello chat can then call the tools of ${on.join(", ")}. Each call shows you a card first, unless you let its reads run without asking.`)
+  const eachCall = fullAccess ? "Full access is on, so each call runs without asking." : "Each call shows you a card first, unless you let its reads run without asking."
+  if (on.length > 0) details.push(`Claude in Cello chat can then call the tools of ${on.join(", ")}. ${eachCall}`)
   if (reads.length > 0) details.push(`Calls that ${reads.join(", ")} ${reads.length === 1 ? "marks" : "mark"} read-only will run without a card. ${READS_RISK}`)
   return {
     message: on.length === 0 ? `${letReads("Let")}?` : reads.length === 0 ? `${turnOn}?` : `${turnOn}, and ${letReads("let")}?`,
@@ -126,6 +128,16 @@ export const toolQuestion = (server: string, tool: string): ServerQuestion => ({
     `Each call to ${tool} will run at once, with the input Claude writes and without a card, whatever ${server} says the tool does. ` +
     "Turn this on only for tools you trust. You can take it off in Settings → Chat.",
   button: "Always Allow",
+})
+
+/** What the desktop asks before Full access goes on (CEL-257), with `servers` switched on. */
+export const fullAccessQuestion = (servers: ReadonlyArray<string>): ServerQuestion => ({
+  message: "Turn on Full access in Cello chat?",
+  detail:
+    `Every change to the board, archive and delete too, and every call to ${servers.length === 0 ? "an MCP server you switch on" : `the MCP servers switched on (${servers.join(", ")})`} will run without asking.\n\n` +
+    "Text Claude reads on a page or in a tool's answer could lead it to run something you didn't ask for. " +
+    "You can switch back at any time, under the chat's message box.",
+  button: "Turn On",
 })
 
 interface Settings {
@@ -191,13 +203,15 @@ export class ChatHost {
   readonly #options: ChatHostOptions
   #enabled: boolean
   #approvalMode: ApprovalMode
+  /** The mode picked last: ahead of `#approvalMode` only while `full` waits for its dialog. */
+  #pickedMode: ApprovalMode
   #model: ChatModel
   #effort: ChatEffort
   #instructions: string
   #mcpServers: ReadonlyArray<string>
   #mcpReads: ReadonlyArray<string>
   #mcpTools: ReadonlyArray<AllowedTool>
-  /** Server switches go one at a time: each applies to the servers as the one before left them, after its dialog. */
+  /** Changes that may ask go one at a time (server switches, tools, Full access): each applies to what the one before left. */
   #serversChanging: Promise<void> = Promise.resolve()
   #state: ChatState
   /** Strictly increasing stamp on every emitted event; snapshots carry the seq they were taken at. */
@@ -217,6 +231,7 @@ export class ChatHost {
     const saved = settingsIn(options.settings.read())
     this.#enabled = saved.enabled
     this.#approvalMode = saved.approvalMode
+    this.#pickedMode = saved.approvalMode
     this.#model = saved.model
     this.#effort = saved.effort
     this.#instructions = saved.instructions
@@ -236,7 +251,7 @@ export class ChatHost {
     return { seq: this.#seq, state: this.#state }
   }
 
-  /** Settles when the server changes sent so far have, each after its dialog. */
+  /** Settles when the changes sent so far that may ask (servers, tools, Full access) have, each after its dialog. */
   get serversSettled(): Promise<void> {
     return this.#serversChanging
   }
@@ -264,7 +279,7 @@ export class ChatHost {
     return saved.length === 0 ? rest : { ...rest, attached: saved }
   }
 
-  /** A command from the board, already checked by `parseChatCommand`; a server change settles after its dialog. */
+  /** A command from the board, already checked by `parseChatCommand`; a change that asks settles after its dialog. */
   command(command: ChatCommand): void {
     if (command.kind === "setEnabled") return this.#setEnabled(command.on)
     if (command.kind === "setApprovalMode") return this.#setApprovalMode(command.mode)
@@ -353,8 +368,28 @@ export class ChatHost {
     }
   }
 
-  /** Saved and shown here, whether or not a child runs; a running one hears it, a new one hears it at start. */
+  /**
+   * Ask and Auto apply at once. Turning Full access on waits for the desktop's dialog (CEL-257), in turn with the
+   * server switches, so each dialog says what is true when it opens. The mode picked last wins: a Turn On after another
+   * mode was picked changes nothing, and Full access picked again while its dialog is open is answered by that dialog. A
+   * cancel says the mode as it stands.
+   */
   #setApprovalMode(mode: ApprovalMode): void {
+    this.#pickedMode = mode
+    if (mode !== "full" || this.#approvalMode === "full") return this.#applyApprovalMode(mode)
+    const waits = () => this.#pickedMode === "full" && this.#approvalMode !== "full"
+    this.#queueServers(async () => {
+      if (!waits()) return
+      const on = await this.#options.confirm(fullAccessQuestion(this.#mcpServers)).catch(() => false)
+      if (!waits()) return
+      if (on) return this.#applyApprovalMode("full")
+      this.#pickedMode = this.#approvalMode
+      this.#emit({ kind: "approvalModeChanged", mode: this.#approvalMode })
+    })
+  }
+
+  /** Saved and shown here, whether or not a child runs; a running one hears it, a new one hears it at start. */
+  #applyApprovalMode(mode: ApprovalMode): void {
     this.#approvalMode = mode
     this.#save()
     this.#emit({ kind: "approvalModeChanged", mode })
@@ -387,7 +422,7 @@ export class ChatHost {
     this.#queueServers(async () => {
       const before = { names: this.#mcpServers, reads: this.#mcpReads }
       const after = withSwitch(before, change)
-      const question = serverQuestion(before, after)
+      const question = serverQuestion(before, after, this.#approvalMode === "full")
       const refused = after.names.length > MAX_MCP_SERVERS || (question !== null && !(await this.#options.confirm(question).catch(() => false)))
       if (refused) return this.#emit({ kind: "mcpServersChanged", names: this.#mcpServers, reads: this.#mcpReads })
       // A server switched off takes its tools always allowed with it.
@@ -428,7 +463,7 @@ export class ChatHost {
     return { kind: "setMcpServers", names: this.#mcpServers, reads: this.#mcpReads, ...tools }
   }
 
-  /** Server changes go one at a time; one that throws (the window gone mid-emit) doesn't stop the ones after it. */
+  /** Changes that may ask go one at a time; one that throws (the window gone mid-emit) doesn't stop the ones after it. */
   #queueServers(apply: () => Promise<void>): void {
     this.#serversChanging = this.#serversChanging.then(apply).catch(() => {})
   }

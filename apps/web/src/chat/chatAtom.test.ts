@@ -24,7 +24,8 @@ const fakeBridge = (initial: ChatState = initialChatState, initialSeq = 0) => {
       listeners.add(listener)
       return () => listeners.delete(listener)
     },
-    snapshot() {
+    snapshot(features) {
+      said.push(features)
       return snapshotPromise
     },
     command(cmd) {
@@ -63,12 +64,12 @@ describe("createChatStore: shared desktop chat atom (CEL-153)", () => {
     expect(registry.get(store.atom)).toBeNull()
   })
 
-  it("tells the app what this page knows as it listens, so a newer app sends it MCP events (CEL-241)", () => {
+  it("tells the app what this page knows as it listens and as it asks for the state, so a newer app sends it MCP events and Full access (CEL-241, CEL-257)", () => {
     const fake = fakeBridge()
     const registry = AtomRegistry.make()
     const store = createChatStore(() => fake.bridge)
     registry.mount(store.atom)
-    expect(fake.said).toEqual([CHAT_FEATURES])
+    expect(fake.said).toEqual([CHAT_FEATURES, CHAT_FEATURES])
   })
 
   it("a desktop app older than this page (no approval mode, model or effort) or newer (ones this page doesn't know) reads as ask, sonnet and low", async () => {

@@ -1,4 +1,5 @@
 import type { BoardApproval } from "@cello/domain/chat"
+import { CHAT_FEATURES, MCP_FEATURE, TOOLS_FEATURE } from "@cello/domain/chatFeatures"
 import { describe, expect, it } from "vitest"
 import {
   APPROVAL_MODES,
@@ -6,6 +7,7 @@ import {
   cardProjectKey,
   externalInputView,
   formatApproveLabel,
+  offeredModes,
   OUTCOME_LABEL,
   singleLineText,
 } from "./approval.ts"
@@ -111,13 +113,20 @@ describe("approval mode", () => {
     expect(cardOutcomeLabel("cancelled", false)).toBe("Cancelled")
   })
 
-  it("says what each mode does, and which one the switch goes to", () => {
-    expect(APPROVAL_MODES.ask).toMatchObject({ label: "Ask", hint: "Ask: approve each change", next: "auto" })
+  it("says what each mode does, and which one Shift+Tab goes to: never full", () => {
+    expect(APPROVAL_MODES.ask).toMatchObject({ label: "Ask", hint: "Approve each change", next: "auto" })
     expect(APPROVAL_MODES.auto).toMatchObject({
       label: "Auto",
-      hint: "Auto: changes apply without asking; archiving or deleting still asks",
+      hint: "Board changes apply without asking; archive, delete and calls to other servers still ask",
       next: "ask",
     })
+    expect(APPROVAL_MODES.full).toMatchObject({ label: "Full access", hint: "Everything runs without asking, archive, delete and calls to other servers too", next: "ask" })
+  })
+
+  it("offers Full access only when the app says it knows it (CEL-257)", () => {
+    expect(offeredModes(CHAT_FEATURES)).toEqual(["ask", "auto", "full"])
+    expect(offeredModes([MCP_FEATURE, TOOLS_FEATURE])).toEqual(["ask", "auto"])
+    expect(offeredModes(undefined)).toEqual(["ask", "auto"])
   })
 })
 

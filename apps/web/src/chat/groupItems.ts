@@ -17,7 +17,7 @@ export type ChatBlock =
       readonly key: string
       readonly title: string
       readonly outcome: CardItem["outcome"]
-      /** Applied by the approval mode `auto`, with no card to decide. */
+      /** Applied by the approval mode `auto` or `full`, with no card to decide. */
       readonly auto: boolean
     }
   | { readonly kind: "write"; readonly key: string; readonly tool: ToolItem }

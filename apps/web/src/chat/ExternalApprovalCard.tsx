@@ -1,7 +1,7 @@
 // The card for a call to one of the user's MCP servers (CEL-241): the server, the tool and the input as it will be
-// sent, as text, with what doesn't show written out by the child. It asks in either approval mode. A long input shows
-// its start and its end until opened, and runs only once opened; one longer than the card was sent runs only with a
-// second click that says so. "Always run it without asking" (CEL-253) sends `allowMcpTool` with the run, and the
+// sent, as text, with what doesn't show written out by the child. Ask and Auto show it alike; Full access (CEL-257)
+// shows none. A long input shows its start and its end until opened, and runs only once opened; one longer than the
+// card was sent runs only with a second click that says so. "Always run it without asking" (CEL-253) sends `allowMcpTool` with the run, and the
 // app asks in its own dialog before saving it; only a plain tool name, in an app that knows it, offers it.
 import type { ChatCommand, ExternalApproval } from "@cello/domain/chat"
 import { isAllowableTool, MAX_CARD_INPUT } from "@cello/domain/chat"

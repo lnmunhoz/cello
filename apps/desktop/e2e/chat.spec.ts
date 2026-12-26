@@ -4,6 +4,7 @@
 import * as fs from "node:fs"
 import * as path from "node:path"
 import { expect, test, type Page } from "@playwright/test"
+import { CHAT_FEATURES } from "../../../packages/domain/src/chatFeatures.ts"
 import { recordWindow, screenshotWindow, type Recording } from "./recorder.ts"
 import {
   answerQuitQuestion,
@@ -127,6 +128,35 @@ test("CEL-153: Settings → Chat starts cello chat serve for the board, shows Cl
   await board.reload()
   await expect(proxy).not.toBeChecked()
   expect(fs.readFileSync(record, "utf8").trim().split("\n")).toHaveLength(2)
+
+  await recording.caption("Full access asks in the app's own dialog (CEL-257); a page that doesn't say it knows it is told Auto, in the state it asks for and in the event")
+  // As the board's page would: `features` is what it says it knows.
+  const modes = (features?: string[]) => board.evaluate(async (features) => (await window.celloDesktop!.chat!.snapshot(features))?.state.approvalMode, features)
+  const pick = (mode: "ask" | "full") =>
+    board.evaluate((mode) => {
+      const chat = window.celloDesktop!.chat!
+      // Each listener stays: only its first answer counts.
+      const heard = (features?: ReadonlyArray<string>) =>
+        new Promise<string>((resolve) => {
+          chat.onEvent(({ event }) => {
+            if (event.kind === "approvalModeChanged") resolve(event.mode)
+          }, features)
+        })
+      const answers = Promise.all([heard(chat.features), heard()])
+      chat.command({ kind: "setApprovalMode", mode })
+      return answers
+    }, mode)
+  await answerQuitQuestion(app, 0, record)
+  expect(await pick("full")).toEqual(["ask", "ask"])
+  await answerQuitQuestion(app, 1, record)
+  expect(await pick("full")).toEqual(["full", "auto"])
+  expect(await modes([...CHAT_FEATURES])).toBe("full")
+  expect(await modes()).toBe("auto")
+  expect(JSON.parse(fs.readFileSync(record, "utf8").trim().split("\n").at(-1)!)).toMatchObject({ message: "Turn on Full access in Cello chat?", buttons: ["Cancel", "Turn On"], defaultId: 0, cancelId: 0 })
+  expect(JSON.parse(fs.readFileSync(path.join(userData, "chat.json"), "utf8"))).toMatchObject({ approvalMode: "full" })
+  // Leaving it asks nothing.
+  expect(await pick("ask")).toEqual(["ask", "ask"])
+  expect(fs.readFileSync(record, "utf8").trim().split("\n")).toHaveLength(4)
 
   await recording.caption("⌘E / Ctrl+E reaches the board in Electron and toggles the chat panel while ⌘L stays Open Location…")
   // Not CHAT: that key is reserved for the Chat page's address (/chat).

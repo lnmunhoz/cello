@@ -61,8 +61,12 @@ const decodeAttach = Schema.decodeUnknownOption(ChatAttach)
 /** The attach request, or null for anything that isn't one. */
 export const parseChatAttach = (value: unknown): ChatAttach | null => Option.getOrNull(decodeAttach(value))
 
-/** `ask`: every write shows a card. `auto`: a tool of kind write runs at once; a destructive one (an archive, a delete) still asks. */
-export const ApprovalMode = Schema.Literals(["ask", "auto"])
+/**
+ * `ask`: every write shows a card. `auto`: a tool of kind write runs at once; a destructive one (an archive, a delete)
+ * still asks. `full` (Full access, CEL-257): nothing asks, a call to one of the user's MCP servers included. ChatHost
+ * turns it on only after the desktop's own dialog.
+ */
+export const ApprovalMode = Schema.Literals(["ask", "auto", "full"])
 export type ApprovalMode = typeof ApprovalMode.Type
 
 /** Claude Code's model aliases: each follows Claude Code's current model of that kind. */
@@ -334,7 +338,7 @@ export const ChatItem = Schema.Union([
     server: Schema.optionalKey(Schema.String),
     ref: Schema.optionalKey(WriteRef),
   }),
-  /** `auto`: applied without asking (approval mode `auto`). `external`: a call to one of the user's MCP servers. */
+  /** `auto`: applied without asking (approval mode `auto` or `full`). `external`: a call to one of the user's MCP servers. */
   Schema.Struct({
     kind: Schema.Literal("card"),
     title: Schema.String,
@@ -353,7 +357,7 @@ export type ChatItem = typeof ChatItem.Type
  * milestone, title, description, priority, due date, parent, place, comment. A comment or a new description has
  * `to` as its first line, `body` as the whole text (shown in full: it's what gets written) and `links`, every link
  * and image address in it, listed so a planted one can't hide; a description's `from` is the current one, cut.
- * `decide` answers with the `index`es left checked. `auto`: approval mode `auto` applied it with every row, no
+ * `decide` answers with the `index`es left checked. `auto`: approval mode `auto` or `full` applied it with every row, no
  * decision asked; its `approvalResolved` follows at once, and the tool row shows how it went. `plain`: a write that
  * isn't a task's (a milestone, label, page, column...): one row whose changes are the fields it sets, nothing to
  * uncheck (CEL-244); a page from before reads it as a card with one row.
@@ -391,8 +395,8 @@ export const CARD_EDGE = 2_000
 /**
  * A call to one of the user's MCP servers waiting for approval (CEL-241): its server, its tool, the SDK's label for
  * it when there is one (the server's own words), what its tool says of itself, and its input as formatted JSON with
- * hidden characters written out (`showHidden`). All of it is untrusted text: the card shows it as text. It is never
- * approved by approval mode `auto`. `verb` and the empty `rows` are for a page built before these cards: it reads one
+ * hidden characters written out (`showHidden`). All of it is untrusted text: the card shows it as text. Approval mode
+ * `auto` never approves one, and in `full` the call runs with no card at all. `verb` and the empty `rows` are for a page built before these cards: it reads one
  * as a board card, which with no rows can't be approved, only cancelled.
  */
 export const ExternalApproval = Schema.Struct({

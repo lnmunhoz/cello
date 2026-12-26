@@ -1,5 +1,6 @@
 // Pure formatting helpers for Cello chat approval cards and write rows (CEL-153).
 import { type ApprovalMode, type BoardApproval, CARD_EDGE, type ChatItem, type ExternalApproval, MAX_CARD_INPUT } from "@cello/domain/chat"
+import { FULL_FEATURE } from "@cello/domain/chatFeatures"
 import { parseTaskKey, PROJECT_KEY_PATTERN } from "@cello/domain/taskKey"
 import { plural } from "@cello/domain/words"
 
@@ -11,17 +12,25 @@ export const OUTCOME_LABEL: Readonly<Record<CardOutcome, string>> = {
   closed: "Closed",
 }
 
-/** A decided card's outcome, as its line says it: one the auto mode applied says so. */
+/** A decided card's outcome, as its line says it: one Auto or Full access applied says so. */
 export const cardOutcomeLabel = (outcome: CardOutcome, auto: boolean): string =>
   auto && outcome === "approved" ? "Applied automatically" : OUTCOME_LABEL[outcome]
 
-/** The composer's approval mode switch (Shift+Tab): its label, what the mode does, and the mode it switches to. */
+/**
+ * The composer's approval modes: each one's label, what it does, and the mode Shift+Tab goes to, which is never Full
+ * access: that one is picked from the menu.
+ */
 export const APPROVAL_MODES: Readonly<
   Record<ApprovalMode, { readonly label: string; readonly hint: string; readonly next: ApprovalMode }>
 > = {
-  ask: { label: "Ask", hint: "Ask: approve each change", next: "auto" },
-  auto: { label: "Auto", hint: "Auto: changes apply without asking; archiving or deleting still asks", next: "ask" },
+  ask: { label: "Ask", hint: "Approve each change", next: "auto" },
+  auto: { label: "Auto", hint: "Board changes apply without asking; archive, delete and calls to other servers still ask", next: "ask" },
+  full: { label: "Full access", hint: "Everything runs without asking, archive, delete and calls to other servers too", next: "ask" },
 }
+
+/** The modes the composer lists: Full access only in an app that says it knows it, as an older one ignores the command. */
+export const offeredModes = (features: ReadonlyArray<string> | undefined): ReadonlyArray<ApprovalMode> =>
+  features?.includes(FULL_FEATURE) ? ["ask", "auto", "full"] : ["ask", "auto"]
 
 /**
  * Primary Approve button label: the card's verb plus what stays checked, e.g.

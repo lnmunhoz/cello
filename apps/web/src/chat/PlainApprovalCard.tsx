@@ -1,6 +1,6 @@
 // The card for a write that has no card of its own (CEL-244): the action, a line per field as it will be sent, and
 // Approve or Deny. In ask mode every such write shows one; in auto mode a write runs at once and only a destructive
-// call shows it.
+// call shows it; in Full access none does.
 import type { BoardApproval, ChatCommand } from "@cello/domain/chat"
 import { PencilIcon } from "lucide-react"
 import { ChangeLine } from "./ApprovalCard.tsx"

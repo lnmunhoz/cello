@@ -5,6 +5,7 @@ import * as fs from "node:fs"
 import * as path from "node:path"
 import type { ChatState } from "../packages/domain/src/chat.ts"
 import { initialChatState } from "../packages/domain/src/chat.ts"
+import { MCP_FEATURE, TOOLS_FEATURE } from "../packages/domain/src/chatFeatures.ts"
 import { addTasks, animationsSettled, caption, defaultWorkspace, expect, newCommandId, seedProject, test, uniqueKey } from "./fixtures.ts"
 import type { Page } from "@playwright/test"
 import { attachedFiles, emit, installFakeChat, sentCommands, setNextSnapshot } from "./fakeChat.ts"
@@ -882,7 +883,7 @@ test("approval card: reload survival, cancel, queued card plain-text security, e
   await expect(batchRow.locator("[data-chat-write-not-run]")).toContainText(new RegExp(`^Not run: ${key}-3`))
 })
 
-test("approval mode: the Ask/Auto switch and Shift+Tab, an auto write applies with no card, an archive still asks", async ({
+test("approval mode: the Ask, Auto and Full access menu and Shift+Tab, an auto write applies with no card, an archive still asks", async ({
   page,
   cello,
 }) => {
@@ -906,14 +907,20 @@ test("approval mode: the Ask/Auto switch and Shift+Tab, an auto write applies wi
   await caption(page, "The composer says the approval mode: Ask by default")
   await expect(modeSwitch).toHaveAttribute("data-chat-approval-mode", "ask")
   await expect(modeSwitch).toContainText("Ask")
-  await expect(modeSwitch).toHaveAccessibleDescription(/Ask: approve each change/)
+  await expect(modeSwitch).toHaveAccessibleDescription(/Approve each change/)
 
-  await caption(page, "Click it, or Shift+Tab in the composer, to switch")
+  await caption(page, "It opens a menu, each mode with what it does; Shift+Tab in the composer switches Ask and Auto too")
   await modeSwitch.click()
+  const modes = page.getByRole("menu").getByRole("menuitemradio")
+  await expect(modes).toHaveText([/^AskApprove each change/, /^AutoBoard changes apply without asking/, /^Full accessEverything runs without asking/])
+  await expect(modes.nth(0)).toBeChecked()
+  await snapPair(page, "mode-menu")
+  await modes.nth(1).click()
+  await expect(page.getByRole("menu")).toHaveCount(0)
   expect((await sentCommands(page)).filter((c) => c.kind === "setApprovalMode")).toEqual([{ kind: "setApprovalMode", mode: "auto" }])
   await emit(page, { kind: "approvalModeChanged", mode: "auto" })
   await expect(modeSwitch).toHaveAttribute("data-chat-approval-mode", "auto")
-  await expect(modeSwitch).toHaveAccessibleDescription(/Auto: changes apply without asking; archiving or deleting still asks/)
+  await expect(modeSwitch).toHaveAccessibleDescription(/Board changes apply without asking; archive, delete and calls to other servers still ask/)
   await panel.getByRole("textbox", { name: "Message Cello chat" }).focus()
   await page.keyboard.press("Shift+Tab")
   await expect(panel.getByRole("textbox", { name: "Message Cello chat" })).toBeFocused()
@@ -1113,6 +1120,63 @@ test("model picker: Sonnet · Low by default, a Model group with hints and an Ef
   expect((await setModels()).at(-1)).toEqual({ kind: "setModel", model: "haiku", effort: "high" })
 })
 
+test("CEL-257: Full access waits for the app's dialog, shows in the warning tone, and Shift+Tab leaves it and never turns it on", async ({ page, cello }) => {
+  const key = uniqueKey("FULL")
+  await seedProject(cello, "Dictionary", key)
+  await installFakeChat(page, {
+    ...initialChatState,
+    status: { status: "ready", detail: null, claude: { path: "/Users/me/.local/bin/claude", version: "2.1.333" } },
+    approvalMode: "auto",
+  })
+  await page.goto(`/${key}/issues`)
+  await page.keyboard.press(modE)
+  const panel = chatPanel(page)
+  const trigger = panel.locator("[data-chat-approval-mode]")
+  const setModes = async () => (await sentCommands(page)).flatMap((c) => (c.kind === "setApprovalMode" ? [c.mode] : []))
+
+  await caption(page, "Picking Full access asks the app; until its own dialog is answered the composer shows the mode as it stands")
+  await trigger.click()
+  await page.getByRole("menu").getByRole("menuitemradio", { name: /^Full access/ }).click()
+  expect(await setModes()).toEqual(["full"])
+  await expect(trigger).toHaveAttribute("data-chat-approval-mode", "auto")
+
+  await caption(page, "Turned on: the composer says so in the warning tone, and the empty chat says what it means")
+  await emit(page, { kind: "approvalModeChanged", mode: "full" })
+  await expect(trigger).toHaveAttribute("data-chat-approval-mode", "full")
+  await expect(trigger).toHaveAccessibleName("Approval mode: Full access")
+  await expect(panel.locator("[data-chat-empty]")).toContainText("Full access is on: board changes, archive, and calls to other servers run without asking.")
+  await page.mouse.move(0, 0)
+  await snapPair(page, "full-access")
+  await trigger.click()
+  await expect(page.getByRole("menu").getByRole("menuitemradio", { name: /^Full access/ })).toBeChecked()
+  await snapPair(page, "full-access-menu")
+  await page.keyboard.press("Escape")
+
+  await caption(page, "Shift+Tab goes from Full access to Ask, then between Ask and Auto")
+  await panel.getByRole("textbox", { name: "Message Cello chat" }).focus()
+  for (const mode of ["ask", "auto", "ask"] as const) {
+    await page.keyboard.press("Shift+Tab")
+    expect((await setModes()).at(-1)).toBe(mode)
+    await emit(page, { kind: "approvalModeChanged", mode })
+    await expect(trigger).toHaveAttribute("data-chat-approval-mode", mode)
+  }
+  expect((await setModes()).filter((m) => m === "full")).toHaveLength(1)
+})
+
+test("CEL-257: an app from before Full access offers Ask and Auto only", async ({ page, cello }) => {
+  const key = uniqueKey("FULB")
+  await seedProject(cello, "Dictionary", key)
+  await installFakeChat(
+    page,
+    { ...initialChatState, status: { status: "ready", detail: null, claude: { path: "/Users/me/.local/bin/claude", version: "2.1.333" } } },
+    { features: [MCP_FEATURE, TOOLS_FEATURE] },
+  )
+  await page.goto(`/${key}/issues`)
+  await page.keyboard.press(modE)
+  await chatPanel(page).locator("[data-chat-approval-mode]").click()
+  await expect(page.getByRole("menu").getByRole("menuitemradio")).toHaveText([/^Ask/, /^Auto/])
+})
+
 test("at its narrowest the panel's composer keeps Send and Stop in view: with Opus · Extra high, Auto and a task chip, the pickers shrink instead", async ({
   page,
   cello,
@@ -1165,6 +1229,12 @@ test("at its narrowest the panel's composer keeps Send and Stop in view: with Op
   expect(await modelPicker.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
   await page.mouse.move(0, 0)
   await snapPair(page, "composer-320-running")
+
+  await caption(page, "Full access fits there too")
+  await emit(page, { kind: "approvalModeChanged", mode: "full" })
+  await expect(panel.locator("[data-chat-approval-mode]")).toHaveText(/^Full/)
+  await fits("Stop")
+  await snapPair(page, "composer-320-full")
 })
 
 test("files in chat: pick, paste and drop files into the composer, take one out, send them alone, and the message shows their chips (CEL-245)", async ({

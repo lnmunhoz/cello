@@ -33,6 +33,7 @@ describe("parseChatCommand: what the panel and ChatHost may send the agent (CEL-
       { kind: "setEnabled", on: false },
       { kind: "setApprovalMode", mode: "auto" },
       { kind: "setApprovalMode", mode: "ask" },
+      { kind: "setApprovalMode", mode: "full" },
       { kind: "setModel", model: "opus", effort: "high" },
       { kind: "setModel", model: "haiku", effort: "max" },
     ]) expect(parseChatCommand(ok), JSON.stringify(ok)).toEqual(ok)
