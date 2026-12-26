@@ -314,6 +314,13 @@ describe("the user's MCP servers (CEL-241)", () => {
     ]
     for (const [annotations, expected] of table) expect(runsAtOnce(annotations, true), JSON.stringify(annotations)).toBe(expected)
   })
+
+  it("runsAtOnce: a tool the user always allows runs whatever it says of itself, reads on or off (CEL-253)", () => {
+    for (const annotations of [{ destructive: true }, { readOnly: false }, undefined]) {
+      expect(runsAtOnce(annotations, false, true)).toBe(true)
+      expect(runsAtOnce(annotations, false, false)).toBe(false)
+    }
+  })
 })
 
 describe("cardQueue: a call to one of the user's servers (CEL-241)", () => {

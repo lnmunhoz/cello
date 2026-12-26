@@ -30,6 +30,9 @@ import {
   EXTERNAL_DENIED,
   MCP_FLOOR,
   type McpServerInfo,
+  type AllowedTool,
+  isAllowed,
+  toolsOf,
   type WriteRef,
 } from "@cello/domain/chat"
 import { CHAT_SOURCE, showHidden } from "@cello/domain/origin"
@@ -302,7 +305,7 @@ export class ChatAgent extends Context.Service<ChatAgent, {
   readonly setApprovalMode: (mode: ApprovalMode) => Effect.Effect<void>
   readonly setModel: (model: ChatModel, effort: ChatEffort) => Effect.Effect<void>
   readonly setInstructions: (text: string) => Effect.Effect<void>
-  readonly setMcpServers: (names: ReadonlyArray<string>, reads: ReadonlyArray<string>) => Effect.Effect<void>
+  readonly setMcpServers: (names: ReadonlyArray<string>, reads: ReadonlyArray<string>, tools?: ReadonlyArray<AllowedTool>) => Effect.Effect<void>
   readonly refreshMcpServers: () => Effect.Effect<void>
   readonly newChat: (seed: string | undefined) => Effect.Effect<void>
   readonly listThreads: () => Effect.Effect<void>
@@ -345,6 +348,8 @@ export class ChatAgent extends Context.Service<ChatAgent, {
       let serverNames: ReadonlyArray<string> = []
       /** The servers whose reads run without asking: read at each call, so a change needs no new query. */
       let serverReads: ReadonlyArray<string> = []
+      /** The tools that run without a card, whatever they say of themselves (CEL-253): read at each call too. */
+      let serverTools: ReadonlyArray<AllowedTool> = []
       /** What the last query's claude said of each server switched on. */
       const serverStatuses = new Map<string, McpServerInfo["status"]>()
       /** A title given before the thread's first message: it starts with it. */
@@ -437,9 +442,9 @@ export class ChatAgent extends Context.Service<ChatAgent, {
       }
 
       /**
-       * A call to one of the user's servers: it runs when the user let that server's reads run without asking and its
-       * tool says, now, that it only reads (asked each call, so a server that reconnected with other tools is read
-       * again); anything else waits for a card, in either mode.
+       * A call to one of the user's servers: it runs when the user always allows that tool (CEL-253), or let that
+       * server's reads run without asking and its tool says, now, that it only reads (asked each call, so a server that
+       * reconnected with other tools is read again); anything else waits for a card, in either mode.
        */
       const external = async (handle: Live, server: string, tool: string, input: Parameters<CanUseTool>[1], options: Parameters<CanUseTool>[2]) => {
         handle.asked.add(options.toolUseID)
@@ -449,7 +454,7 @@ export class ChatAgent extends Context.Service<ChatAgent, {
         // land on whatever comes next.
         if (handle.closed || turnSignal === undefined || turnSignal.aborted) return { behavior: "deny" as const, message: CLOSED }
         const annotations = status.find((s) => s.name === server && s.source !== "sdk")?.tools?.find((t) => t.name === tool)?.annotations
-        if (runsAtOnce(annotations, serverReads.includes(server))) return { behavior: "allow" as const, updatedInput: input }
+        if (runsAtOnce(annotations, serverReads.includes(server), isAllowed(serverTools, server, tool))) return { behavior: "allow" as const, updatedInput: input }
         // All of it is the server's or the model's text: what doesn't show is written out, so the card reads as it runs.
         const label = options.title ?? options.displayName
         const shownTool = showHidden(tool)
@@ -907,9 +912,10 @@ export class ChatAgent extends Context.Service<ChatAgent, {
        * Only names: each is loaded from the user's config at the next query, and a name it doesn't have loads nothing.
        * The desktop app sends it to each new child, so the list reaches Settings as the child starts.
        */
-      const setMcpServers = Effect.fn("ChatAgent.setMcpServers")(function* (names: ReadonlyArray<string>, reads: ReadonlyArray<string>) {
+      const setMcpServers = Effect.fn("ChatAgent.setMcpServers")(function* (names: ReadonlyArray<string>, reads: ReadonlyArray<string>, tools: ReadonlyArray<AllowedTool> = []) {
         serverNames = names
         serverReads = reads.filter((n) => names.includes(n))
+        serverTools = toolsOf(tools, names)
         // A server still on keeps what Claude Code last said of it; one switched off has nothing to say.
         for (const name of serverStatuses.keys()) if (!names.includes(name)) serverStatuses.delete(name)
         emitServers(yield* Effect.promise(config.readMcpServers))

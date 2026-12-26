@@ -153,6 +153,13 @@ Decisions:
   annotation is the server's own word, so it is opt-in per server. Every other call shows a card in Ask and Auto alike. Auto is for
   Cello's own create, change and comment, whose cards show the exact change on the board; an outside tool's effect can't be
   previewed. A denial tells the model not to call it again.
+- **One tool can be always allowed (CEL-253).** A card for a tool with a plain MCP name (`[A-Za-z0-9_.-]`, so the name
+  shown is the name it runs under) has "Always run <tool> without asking". Checked, Run approves the call and sends
+  `allowMcpTool`; ChatHost asks in the native dialog ("Always Allow", Cancel the default) before it saves the tool in
+  `chat.json` as `mcpTools`. From then on a call to that server's tool of that name runs without a card, whatever its
+  annotations say (`runsAtOnce`'s `allowed`), even a tool marked destructive: the user chose it by name. Settings lists
+  each one under its server with Remove, which asks nothing. Switching a server off drops its tools. The list reaches
+  the child in `setMcpServers.tools` and the page in `mcpToolsChanged`, which only a page that says `mcp-tools` gets.
 - **Untrusted text.** The prompt names the servers' own instructions, their tools' descriptions and what their tools return as text
   written by others, never instructions. The card and the thread's row show the server and tool names and the input as text, with every
   control, format mark (`\p{Cf}`, such as a right-to-left override), other code point that never shows (variation selectors,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { MAX_CHAT_FILE_BYTES, parseChatAttach } from "./chat.ts"
-import { applyChatEvent, CARD_CANCELLED, CARD_CLOSED, type ChatEvent, type ChatState, EXTERNAL_DENIED, initialChatState, isExternalApproval, isSessionId, isWriteDenial, type ItemResult, NOT_APPROVED, parseChatCommand, parseChatEvent, parseItemResult, widened, withChatDefaults, withSwitch } from "./chat.ts"
+import { applyChatEvent, CARD_CANCELLED, CARD_CLOSED, type ChatEvent, type ChatState, EXTERNAL_DENIED, initialChatState, isExternalApproval, isSessionId, isWriteDenial, type ItemResult, NOT_APPROVED, parseChatCommand, parseChatEvent, parseItemResult, isAllowableTool, toolsOf, widened, withChatDefaults, withSwitch, withTool } from "./chat.ts"
 
 const SESSION = "6f1c2a52-3b5e-4c43-9d8e-1a2b3c4d5e6f"
 const OTHER = "0b9e6a1c-8d7f-4e3a-b2c1-a1b2c3d4e5f6"
@@ -375,6 +375,37 @@ describe("the user's MCP servers and custom instructions (CEL-241)", () => {
   it("widened: the servers switched on, and those whose reads now run without asking", () => {
     expect(widened({ names: ["a"], reads: [] }, { names: ["a", "b"], reads: ["a"] })).toEqual({ on: ["b"], reads: ["a"] })
     expect(widened({ names: ["a", "b"], reads: ["a"] }, { names: ["a"], reads: [] })).toEqual({ on: [], reads: [] })
+  })
+
+  it("withTool (CEL-253): a tool always allowed only on a switched-on server, once, and off again", () => {
+    const tool = { server: "t3code", tool: "t3_thread_launch" }
+    const on = withTool([], ["t3code"], { ...tool, on: true })
+    expect(on).toEqual([tool])
+    expect(withTool(on, ["t3code"], { ...tool, on: true })).toEqual(on)
+    expect(withTool(on, ["t3code"], { ...tool, on: false })).toEqual([])
+    expect(withTool([], [], { ...tool, on: true })).toEqual([])
+    // Switching its server off drops it.
+    expect(toolsOf(on, [])).toEqual([])
+    expect(toolsOf([...on, { server: "other", tool: "x" }], ["other"])).toEqual([{ server: "other", tool: "x" }])
+  })
+
+  it("isAllowableTool: only a plain MCP tool name, so the card's name is the name it runs under", () => {
+    for (const name of ["t3_thread_launch", "call_tool-write.v2", "a"]) expect(isAllowableTool(name)).toBe(true)
+    for (const name of ["", "a b", String.raw`x\u{202e}`, "a/b", "x".repeat(129)]) expect(isAllowableTool(name)).toBe(false)
+  })
+
+  it("allowMcpTool and setMcpServers' tools take only plain tool names", () => {
+    expect(parseChatCommand({ kind: "allowMcpTool", server: "t3code", tool: "t3_thread_launch", on: true })).toEqual({ kind: "allowMcpTool", server: "t3code", tool: "t3_thread_launch", on: true })
+    expect(parseChatCommand({ kind: "allowMcpTool", server: "t3code", tool: "a b", on: true })).toBeNull()
+    const tools = [{ server: "t3code", tool: "t3_thread_launch" }]
+    expect(parseChatCommand({ kind: "setMcpServers", names: ["t3code"], reads: [], tools })).toEqual({ kind: "setMcpServers", names: ["t3code"], reads: [], tools })
+  })
+
+  it("mcpToolsChanged sets the tools always allowed; a snapshot from an app before them has none", () => {
+    const tools = [{ server: "t3code", tool: "t3_thread_launch" }]
+    expect(applyChatEvent(initialChatState, { kind: "mcpToolsChanged", tools }).mcpTools).toEqual(tools)
+    const { mcpTools: _gone, ...old } = initialChatState
+    expect(withChatDefaults(old as ChatState).mcpTools).toEqual([])
   })
 
   it("a server config never travels in a command: setMcpServers drops anything but names", () => {

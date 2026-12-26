@@ -122,6 +122,45 @@ export const widened = (before: ServerChoice, after: ServerChoice) => ({
   reads: after.reads.filter((name) => after.names.includes(name) && !before.reads.includes(name)),
 })
 
+/** The most tools chat runs without asking (CEL-253). */
+export const MAX_ALLOWED_TOOLS = 200
+
+/**
+ * A plain MCP tool name: letters, digits, `_`, `-` and `.`, as MCP's tool names are. Only such a tool can be always
+ * allowed, so the name its card shows (hidden characters written out) is the name it runs under.
+ */
+const TOOL_NAME = /^[A-Za-z0-9_.-]{1,128}$/
+export const isAllowableTool = (name: string): boolean => TOOL_NAME.test(name)
+
+const ToolName = Schema.String.check(Schema.isPattern(TOOL_NAME))
+
+/** A tool of one of the user's servers that runs without a card, whatever it says of itself (CEL-253). */
+export const AllowedTool = Schema.Struct({ server: ServerName, tool: ToolName })
+export type AllowedTool = typeof AllowedTool.Type
+const AllowedTools = Schema.Array(AllowedTool).check(Schema.isMaxLength(MAX_ALLOWED_TOOLS))
+
+/** One tool always allowed, or not (`allowMcpTool`). */
+export interface ToolSwitch {
+  readonly server: string
+  readonly tool: string
+  readonly on: boolean
+}
+
+const sameTool = (a: AllowedTool, b: AllowedTool) => a.server === b.server && a.tool === b.tool
+
+/** The tools of servers in `names`: a server switched off loses its tools. */
+export const toolsOf = (tools: ReadonlyArray<AllowedTool>, names: ReadonlyArray<string>): ReadonlyArray<AllowedTool> =>
+  tools.filter((t) => names.includes(t.server))
+
+/** `tools` with one switched: on only for a server in `names`, and once. */
+export const withTool = (tools: ReadonlyArray<AllowedTool>, names: ReadonlyArray<string>, { server, tool, on }: ToolSwitch): ReadonlyArray<AllowedTool> => {
+  const without = tools.filter((t) => !sameTool(t, { server, tool }))
+  return on && names.includes(server) ? [...without, { server, tool }] : without
+}
+
+/** Whether `tools` has this one. */
+export const isAllowed = (tools: ReadonlyArray<AllowedTool>, server: string, tool: string): boolean => tools.some((t) => sameTool(t, { server, tool }))
+
 export const McpServerInfo = Schema.Struct({
   name: Schema.String,
   transport: Schema.NullOr(Schema.Literals(["stdio", "http", "sse"])),
@@ -185,7 +224,18 @@ export const ChatCommand = Schema.Union([
    * `reads`: the servers whose calls that only read run without a card ("Reads run without asking"); only names in
    * `names` count. ChatHost ignores one from a board page, which sends `switchMcpServer`.
    */
-  Schema.Struct({ kind: Schema.Literal("setMcpServers"), names: ServerNames, reads: ServerNames }),
+  Schema.Struct({
+    kind: Schema.Literal("setMcpServers"),
+    names: ServerNames,
+    reads: ServerNames,
+    /** The tools that run without a card (CEL-253); only those of servers in `names` count. Left out: none. */
+    tools: Schema.optionalKey(AllowedTools),
+  }),
+  /**
+   * "Always run this tool without asking" on a card, or taken off in Settings (CEL-253). ChatHost's own, like
+   * `switchMcpServer`: allowing one waits for its dialog.
+   */
+  Schema.Struct({ kind: Schema.Literal("allowMcpTool"), server: ServerName, tool: ToolName, on: Schema.Boolean }),
   /**
    * One of Settings' switches (CEL-241): a server (`server`) or its "Reads run without asking" (`reads`), on or off.
    * ChatHost's own: it applies the change to the servers as they stand, after its dialog when it widens what chat may
@@ -407,6 +457,8 @@ export const ChatState = Schema.Struct({
   mcpServers: Schema.Array(Schema.String),
   /** The switched-on servers whose reads run without asking. */
   mcpReads: Schema.Array(Schema.String),
+  /** The tools that run without a card (CEL-253). */
+  mcpTools: Schema.Array(AllowedTool),
   /** The servers in the user's Claude Code config with each one's status; null until the child has read it. */
   servers: Schema.NullOr(Schema.Array(McpServerInfo)),
   /** The last turn's failure, until the next message. */
@@ -450,6 +502,8 @@ export const ChatEvent = Schema.Union([
   /** ChatHost's own, like the two above (CEL-241). */
   Schema.Struct({ kind: Schema.Literal("instructionsChanged"), text: Schema.String }),
   Schema.Struct({ kind: Schema.Literal("mcpServersChanged"), names: Schema.Array(Schema.String), reads: Schema.Array(Schema.String) }),
+  /** ChatHost's own too (CEL-253): the tools that run without a card. */
+  Schema.Struct({ kind: Schema.Literal("mcpToolsChanged"), tools: Schema.Array(AllowedTool) }),
   /** The child's: the servers in the user's Claude Code config, at its start, after a refresh and once a chat connects. */
   Schema.Struct({ kind: Schema.Literal("mcpServers"), servers: Schema.Array(McpServerInfo) }),
   Schema.Struct({ kind: Schema.Literal("turnEnded"), reason: Schema.Literals(["done", "stopped", "max-turns", "error"]) }),
@@ -480,6 +534,7 @@ export const initialChatState: ChatState = {
   instructions: "",
   mcpServers: [],
   mcpReads: [],
+  mcpTools: [],
   servers: null,
   error: null,
 }
@@ -499,6 +554,7 @@ export const withChatDefaults = (state: ChatState): ChatState => ({
   // The defaults' own arrays, so a page can tell an answer from the app (a new array) from a refold.
   mcpServers: Array.isArray(state.mcpServers) ? state.mcpServers : initialChatState.mcpServers,
   mcpReads: Array.isArray(state.mcpReads) ? state.mcpReads : initialChatState.mcpReads,
+  mcpTools: Array.isArray(state.mcpTools) ? state.mcpTools : initialChatState.mcpTools,
   servers: Array.isArray(state.servers) ? state.servers : null,
 })
 
@@ -566,6 +622,8 @@ export const applyChatEvent = (state: ChatState, event: ChatEvent): ChatState =>
       return { ...state, instructions: event.text }
     case "mcpServersChanged":
       return { ...state, mcpServers: event.names, mcpReads: event.reads }
+    case "mcpToolsChanged":
+      return { ...state, mcpTools: event.tools }
     case "mcpServers":
       return { ...state, servers: event.servers }
     case "turnEnded":

@@ -1664,6 +1664,37 @@ describe("Cello chat with the user's MCP servers (CEL-241)", () => {
       expect(events.some((e) => e.kind === "approvalRequested")).toBe(false)
     }).pipe(Effect.scoped))
 
+  it.live("a tool the user always allows runs with no card, whatever it says of itself; another tool of its server still asks (CEL-253)", () =>
+    Effect.gen(function* () {
+      const seen: Array<{ allowed: boolean; message?: string }> = []
+      const { agent, next, send, events } = yield* setup(
+        [externalCall("call_tool_write", { title: "New issue" }, seen), externalCall("plain", { a: 1 }, seen, "ext2"), externalCall("call_tool_write", {}, seen, "ext3")],
+        { servers: SERVERS, serverStatus: status },
+      )
+      yield* agent.setMcpServers(["proxy"], [], [{ server: "proxy", tool: "call_tool_write" }, { server: "other", tool: "plain" }])
+      yield* send("File it")
+      expect(yield* next("toolStarted")).toMatchObject({ toolUseId: "ext1", tool: "call_tool_write", server: "proxy" })
+      expect(yield* next("toolFinished")).toMatchObject({ toolUseId: "ext1", ok: true })
+      yield* next("turnEnded")
+      expect(seen).toEqual([{ allowed: true }])
+      expect(events.some((e) => e.kind === "approvalRequested")).toBe(false)
+
+      // Only by its own server's name: "plain" is allowed for another server.
+      yield* send("Try the other")
+      const card = yield* next("approvalRequested")
+      expect(card).toMatchObject({ server: "proxy", tool: "plain" })
+      yield* agent.decide({ kind: "decide", requestId: card.requestId, allow: false })
+      yield* next("turnEnded")
+
+      // Taken off again: it asks.
+      yield* agent.setMcpServers(["proxy"], [], [])
+      yield* send("File another")
+      const again = yield* next("approvalRequested")
+      expect(again).toMatchObject({ toolUseId: "ext3", tool: "call_tool_write" })
+      yield* agent.decide({ kind: "decide", requestId: again.requestId, allow: false })
+      yield* next("turnEnded")
+    }).pipe(Effect.scoped))
+
   it.live("any other call shows a card with server, tool and input and waits, in auto too; a denial tells the model to stop", () =>
     Effect.gen(function* () {
       const seen: Array<{ allowed: boolean; message?: string }> = []
